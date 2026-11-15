@@ -35,6 +35,8 @@ oranger.config({
   },
 })
 
+require("tabs")
+
 oranger.bind(mod .. " + Return",       "Terminal",      "foot")
 oranger.bind(mod .. " + P",            "Run",           "wmenu-run")
 oranger.bind(mod .. " + SHIFT + C",    "Close window",  ":close #")
@@ -55,6 +57,7 @@ oranger.bind(mod .. " + L",            "Grow master",   ":mfact +0.05")
 oranger.bind(mod .. " + T",            "Tile",          ":layout tile")
 oranger.bind(mod .. " + F",            "Float all",     ":layout floating")
 oranger.bind(mod .. " + M",            "Monocle",       ":layout monocle")
+oranger.bind(mod .. " + G",            "Tabs",          ":layout tabs")
 oranger.bind(mod .. " + space",        "Last layout",   ":layout")
 oranger.bind(mod .. " + SHIFT + space", "Float window", ":float #")
 oranger.bind(mod .. " + E",            "Fullscreen",    ":full #")

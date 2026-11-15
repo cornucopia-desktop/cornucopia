@@ -96,39 +96,6 @@ l_client_kill(lua_State *stack)
 	return 0;
 }
 
-/* one resize for a whole rectangle, not four */
-static int
-l_client_place(lua_State *stack)
-{
-	Client *client = checkclient(stack, 1);
-	struct wlr_box box;
-
-	box.x = (int)luaL_checkinteger(stack, 2);
-	box.y = (int)luaL_checkinteger(stack, 3);
-	box.width = (int)luaL_checkinteger(stack, 4);
-	box.height = (int)luaL_checkinteger(stack, 5);
-	resize(client, box, 0);
-	return 0;
-}
-
-/* off until the next arrange */
-static int
-l_client_hide(lua_State *stack)
-{
-	Client *client = checkclient(stack, 1);
-
-	wlr_scene_node_set_enabled(&client->scene->node, 0);
-	client_set_suspended(client, 1);
-	return 0;
-}
-
-static int
-l_client_raise(lua_State *stack)
-{
-	wlr_scene_node_raise_to_top(&checkclient(stack, 1)->scene->node);
-	return 0;
-}
-
 /* every push makes a new handle, so compare what they point at */
 static int
 l_handle_eq(lua_State *stack)
@@ -155,8 +122,9 @@ l_client_index(lua_State *stack)
 	Client *client = checkclient(stack, 1);
 	const char *key = luaL_checkstring(stack, 2);
 
-	/* the ext-foreign-toplevel id */
-	if (!strcmp(key, "id"))         lua_pushstring(stack, client->foreign ? client->foreign->identifier : NULL);
+	if (!strcmp(key, "id"))         lua_pushinteger(stack, client->identifier);
+	else if (!strcmp(key, "capture")) /* the ext-foreign-toplevel id */
+		lua_pushstring(stack, client->foreign ? client->foreign->identifier : NULL);
 	else if (!strcmp(key, "appid")) lua_pushstring(stack, client_get_appid(client));
 	else if (!strcmp(key, "title")) lua_pushstring(stack, client_get_title(client));
 	else if (!strcmp(key, "tags"))  lua_pushinteger(stack, client->tags);
@@ -174,9 +142,6 @@ l_client_index(lua_State *stack)
 	else if (!strcmp(key, "borderpx")) lua_pushinteger(stack, client->borderwidth);
 	else if (!strcmp(key, "focus")) lua_pushcfunction(stack, l_client_focus);
 	else if (!strcmp(key, "kill"))  lua_pushcfunction(stack, l_client_kill);
-	else if (!strcmp(key, "place")) lua_pushcfunction(stack, l_client_place);
-	else if (!strcmp(key, "hide"))  lua_pushcfunction(stack, l_client_hide);
-	else if (!strcmp(key, "raise")) lua_pushcfunction(stack, l_client_raise);
 	else lua_pushnil(stack);
 	return 1;
 }

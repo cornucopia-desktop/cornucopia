@@ -72,7 +72,7 @@ clean:
 dist: clean
 	mkdir -p oranger-$(VERSION)
 	cp -R LICENSE licenses Makefile README.md config.mk bldit.lua \
-		src protocols oranger.lua oranger.1 oranger.desktop oranger-$(VERSION)
+		src protocols oranger.lua tabs.lua oranger.1 oranger.desktop oranger-$(VERSION)
 	tar -caf oranger-$(VERSION).tar.gz oranger-$(VERSION)
 	rm -rf oranger-$(VERSION)
 
@@ -85,12 +85,12 @@ install: $(BUILD)/oranger
 	cp -f oranger.1 $(DESTDIR)$(MANDIR)/man1
 	chmod 644 $(DESTDIR)$(MANDIR)/man1/oranger.1
 	mkdir -p $(DESTDIR)$(DATADIR)/oranger
-	cp -f oranger.lua $(DESTDIR)$(DATADIR)/oranger/oranger.lua
-	chmod 644 $(DESTDIR)$(DATADIR)/oranger/oranger.lua
+	cp -f oranger.lua tabs.lua $(DESTDIR)$(DATADIR)/oranger/
+	chmod 644 $(DESTDIR)$(DATADIR)/oranger/oranger.lua $(DESTDIR)$(DATADIR)/oranger/tabs.lua
 	mkdir -p $(DESTDIR)$(DATADIR)/wayland-sessions
 	cp -f oranger.desktop $(DESTDIR)$(DATADIR)/wayland-sessions/oranger.desktop
 	chmod 644 $(DESTDIR)$(DATADIR)/wayland-sessions/oranger.desktop
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/oranger $(DESTDIR)$(MANDIR)/man1/oranger.1 \
-		$(DESTDIR)$(DATADIR)/oranger/oranger.lua \
+		$(DESTDIR)$(DATADIR)/oranger/oranger.lua $(DESTDIR)$(DATADIR)/oranger/tabs.lua \
 		$(DESTDIR)$(DATADIR)/wayland-sessions/oranger.desktop

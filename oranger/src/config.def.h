@@ -1,5 +1,5 @@
 /* Taken from https://github.com/djpohly/dwl/issues/466 */
-/* HEDL: the tunables below are not const. hedl.config() writes them and a
+/* the tunables below are not const. oranger.config() writes them and a
  * reload re-applies them to live clients, pointers and the keyboard. */
 #define COLOR(hex)    { ((hex >> 24) & 0xFF) / 255.0f, \
                         ((hex >> 16) & 0xFF) / 255.0f, \
@@ -178,14 +178,7 @@ static const Key keys[] = {
 	CHVT(7), CHVT(8), CHVT(9), CHVT(10), CHVT(11), CHVT(12),
 };
 
-/* HEDL: MODKEY is LOGO, not ALT. Alt belongs to the applications, and every
- * bind a hedl config writes is on super, so the mouse ought to agree. */
-/* HEDL: how close to an edge a resize drag has to start for that edge to be
- * the one that moves. Grab anywhere in the middle and it is the bottom right,
- * which is what dwl always did. */
-static int resize_margin = 64;
-
-/* HEDL: the space between two windows, and between a window and the screen
+/* the space between two windows, and between a window and the screen
  * edge. Zero is dwl's own look. */
 static int gappx = 0;
 

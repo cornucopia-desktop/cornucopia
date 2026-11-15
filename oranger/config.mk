@@ -1,4 +1,4 @@
-_VERSION = 0.8
+_VERSION = 0.1
 VERSION  = `git describe --tags --dirty 2>/dev/null || echo $(_VERSION)`
 
 PKG_CONFIG = pkg-config
@@ -24,12 +24,10 @@ WLR_LIBS = `$(PKG_CONFIG) --libs wlroots-0.20`
 #	-I$(PWD)/wlroots/0.20/include/wlroots-0.20
 #WLR_LIBS = -Wl,-rpath,$(PWD)/wlroots/0.20/lib64 -L$(PWD)/wlroots/0.20/lib64 -lwlroots-0.20
 
-# XWayland is on. Steam and any game with a captured cursor need it.
-# lua54, not lua. The version is in the package name, so a 5.4 to 5.5 break
-# arrives when we change this and not when Arch ships it. Same reason as
-# wlroots0.20.
+# versioned, so a Lua 5.5 break arrives when we change this
 LUA = lua5.4
 
+# on for Steam and games with a captured cursor; `make XWAYLAND= XLIBS=` drops it
 XWAYLAND = -DXWAYLAND
 XLIBS = xcb xcb-icccm
 

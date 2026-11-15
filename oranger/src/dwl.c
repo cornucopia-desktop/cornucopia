@@ -77,7 +77,7 @@
 /* macros */
 #define MAX(A, B)               ((A) > (B) ? (A) : (B))
 #define MIN(A, B)               ((A) < (B) ? (A) : (B))
-/* HEDL: num lock too. A bind is written the way a person says it, and nobody
+/* num lock too. A bind is written the way a person says it, and nobody
  * says "super and one, with num lock off". */
 #define CLEANMASK(mask)         (mask & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2))
 #define VISIBLEON(C, M)         ((M) && (C)->mon == (M) && ((C)->tags & (M)->tagset[(M)->seltags]))
@@ -144,10 +144,10 @@ typedef struct {
 	unsigned int bw;
 	uint32_t tags;
 	int isfloating, isurgent, isfullscreen;
-	int rulefloat; /* HEDL: floating because a rule or the client said so */
-	struct wlr_box anim; /* HEDL: the box on screen, easing toward geom */
+	int rulefloat; /* floating because a rule or the client said so */
+	struct wlr_box anim; /* the box on screen, easing toward geom */
 	uint32_t resize; /* configure serial of a pending resize */
-	/* HEDL: what a screen recorder asks for this window by. */
+	/* what a screen recorder asks for this window by. */
 	struct wlr_ext_foreign_toplevel_handle_v1 *foreign;
 } Client;
 
@@ -155,7 +155,7 @@ typedef struct {
 	uint32_t mod;
 	xkb_keysym_t keysym;
 	const char *action;
-	Arg arg; /* HEDL: not const, the Lua config builds these at runtime */
+	Arg arg; /* not const, the Lua config builds these at runtime */
 } Key;
 
 typedef struct {
@@ -190,7 +190,7 @@ typedef struct {
 
 typedef struct {
 	const char *symbol;
-	const char *name; /* HEDL: what the Lua config calls it */
+	const char *name; /* what the Lua config calls it */
 	void (*arrange)(Monitor *);
 } Layout;
 
@@ -259,7 +259,7 @@ static void arrangelayer(Monitor *m, struct wl_list *list,
 static void arrangelayers(Monitor *m);
 static void axisnotify(struct wl_listener *listener, void *data);
 static void buttonpress(struct wl_listener *listener, void *data);
-static void capturerequest(struct wl_listener *listener, void *data); /* HEDL */
+static void capturerequest(struct wl_listener *listener, void *data);
 static void chvt(const Arg *arg);
 static void checkidleinhibitor(struct wlr_surface *exclude);
 static void cleanup(void);
@@ -317,7 +317,6 @@ static void motionabsolute(struct wl_listener *listener, void *data);
 static void motionnotify(uint32_t time, struct wlr_input_device *device, double sx,
 		double sy, double sx_unaccel, double sy_unaccel);
 static void motionrelative(struct wl_listener *listener, void *data);
-static void movestack(const Arg *arg); /* HEDL */
 static void moveresize(const Arg *arg);
 static void outputmgrapply(struct wl_listener *listener, void *data);
 static void outputmgrapplyortest(struct wlr_output_configuration_v1 *config, int test);
@@ -332,8 +331,8 @@ static void requestdecorationmode(struct wl_listener *listener, void *data);
 static void requeststartdrag(struct wl_listener *listener, void *data);
 static void requestmonstate(struct wl_listener *listener, void *data);
 static void resize(Client *c, struct wlr_box geo, int interact);
-static void drawgeom(Client *c); /* HEDL */
-static float mrulesapply(Monitor *m, const char *name); /* HEDL */
+static void drawgeom(Client *c);
+static float mrulesapply(Monitor *m, const char *name);
 static void run(char *startup_cmd);
 static void setcursor(struct wl_listener *listener, void *data);
 static void setcursorshape(struct wl_listener *listener, void *data);
@@ -380,10 +379,10 @@ static struct wlr_scene_tree *layers[NUM_LAYERS];
 static struct wlr_scene_tree *drag_icon;
 /* Map from ZWLR_LAYER_SHELL_* constants to Lyr* enum */
 static const int layermap[] = { LyrBg, LyrBottom, LyrTop, LyrOverlay };
-static struct wlr_ext_foreign_toplevel_list_v1 *foreign_list; /* HEDL */
+static struct wlr_ext_foreign_toplevel_list_v1 *foreign_list;
 static struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1
-		*capture_mgr; /* HEDL */
-static struct wlr_gamma_control_manager_v1 *gamma_mgr; /* HEDL */
+		*capture_mgr;
+static struct wlr_gamma_control_manager_v1 *gamma_mgr;
 static struct wlr_renderer *drw;
 static struct wlr_allocator *alloc;
 static struct wlr_compositor *compositor;
@@ -420,10 +419,6 @@ static KeyboardGroup *kb_group;
 static unsigned int cursor_mode;
 static Client *grabc;
 static int grabcx, grabcy; /* client-relative */
-/* HEDL: which edges a resize drag took hold of. Stock dwl warps the pointer
- * to the bottom right and only ever moves that corner. */
-enum { EdgeLeft = 1, EdgeRight = 2, EdgeTop = 4, EdgeBottom = 8 };
-static unsigned int grabedge;
 
 static struct wlr_output_layout *output_layout;
 static struct wlr_box sgeom;
@@ -432,7 +427,7 @@ static Monitor *selmon;
 
 /* global event handlers */
 static struct wl_listener cursor_axis = {.notify = axisnotify};
-/* HEDL: named, and not LISTEN_STATIC. wlroots' image capture source manager
+/* named, and not LISTEN_STATIC. wlroots' image capture source manager
  * asserts that its new_request signal has no listeners left when the display
  * is destroyed, so a heap listener nobody removes aborts on quit. */
 static struct wl_listener capture_request = {.notify = capturerequest};
@@ -491,12 +486,6 @@ static struct wlr_xwayland *xwayland;
 
 /* the Lua config. See D14 */
 #include "script.h"
-
-/* one command a line, into the same registry the keyboard uses. See D2, D3 */
-#include "cmd.h"
-
-/* kipp on stdout, replacing dwl's own status format. See D13 */
-#include "pub.h"
 
 /* function implementations */
 void
@@ -624,7 +613,7 @@ buttonpress(struct wl_listener *listener, void *data)
 		/* Change focus if the button was _pressed_ over a client */
 		xytonode(cursor->x, cursor->y, NULL, &c, NULL, NULL, NULL);
 		if (c && !client_is_unmanaged(c))
-			dropxfocus(); /* HEDL */
+			dropxfocus();
 		if (c && (!client_is_unmanaged(c) || client_wants_focus(c)))
 			focusclient(c, 1);
 
@@ -672,7 +661,7 @@ checkidleinhibitor(struct wlr_surface *exclude)
 	wlr_idle_notifier_v1_set_inhibited(idle_notifier, inhibited);
 }
 
-/* HEDL: a client asked to capture one window. wlroots renders the scene
+/* a client asked to capture one window. wlroots renders the scene
  * subtree itself, so this only has to say which subtree. */
 void
 capturerequest(struct wl_listener *listener, void *data)
@@ -712,9 +701,7 @@ cleanup(void)
 	/* Destroy after the wayland display (when the monitors are already destroyed)
 	   to avoid destroying them with an invalid scene output. */
 	wlr_scene_node_destroy(&scene->tree.node);
-	pubcleanup();    /* HEDL: hook 4 of 7 */
-	cmdcleanup();    /* HEDL: hook 5 of 7 */
-	scriptcleanup(); /* HEDL: hook 6 of 7 */
+	scriptcleanup();
 }
 
 void
@@ -778,7 +765,7 @@ cleanuplisteners(void)
 	wl_list_remove(&start_drag.link);
 	wl_list_remove(&new_session_lock.link);
 #ifdef XWAYLAND
-	/* HEDL: only if it started. setup() adds these inside the branch that
+	/* only if it started. setup() adds these inside the branch that
 	 * creates the server, so on a machine with no Xwayland binary the links
 	 * are still zeroed and removing them walks a null pointer. Nothing on a
 	 * desktop hits it; a headless test rig hits it every time, which is how
@@ -1044,7 +1031,7 @@ createmon(struct wl_listener *listener, void *data)
 	 * monitor) becomes available. */
 	struct wlr_output *wlr_output = data;
 	const MonitorRule *r;
-	float scale; /* HEDL */
+	float scale;
 	size_t i;
 	struct wlr_output_state state;
 	Monitor *m;
@@ -1075,7 +1062,7 @@ createmon(struct wl_listener *listener, void *data)
 			break;
 		}
 	}
-	/* HEDL: the Lua rules run after config.h's, so they win, and a monitor
+	/* the Lua rules run after config.h's, so they win, and a monitor
 	 * plugged in later gets them too. */
 	if ((scale = mrulesapply(m, wlr_output->name)) > 0) {
 		wlr_output_state_set_scale(&state, scale);
@@ -1478,7 +1465,7 @@ keypress(struct wl_listener *listener, void *data)
 		for (i = 0; i < nsyms; i++)
 			handled = keybinding(mods, syms[i]) || handled;
 
-		/* HEDL: xkb hands us what the key produced, so SHIFT+1 arrives as
+		/* xkb hands us what the key produced, so SHIFT+1 arrives as
 		 * `exclam` and never matches a bind written as "SUPER + SHIFT + 1".
 		 * config.h dodges this by naming both symbols; a config in a
 		 * language should not have to. So the unshifted symbol is tried
@@ -1583,7 +1570,7 @@ mapnotify(struct wl_listener *listener, void *data)
 
 	/* Create scene tree for this client and its border */
 	c->scene = client_surface(c)->data = wlr_scene_tree_create(layers[LyrTile]);
-	/* HEDL: the window becomes capturable at the moment it becomes visible. */
+	/* the window becomes capturable at the moment it becomes visible. */
 	if ((c->foreign = wlr_ext_foreign_toplevel_handle_v1_create(foreign_list, &state)))
 		c->foreign->data = c;
 	/* Enabled later by a call to arrange() */
@@ -1641,7 +1628,6 @@ unset_fullscreen:
 		if (w != c && w != p && w->isfullscreen && m == w->mon && (w->tags & c->tags))
 			setfullscreen(w, 0);
 	}
-	emit(EV_MAP, c); /* HEDL */
 }
 
 void
@@ -1747,26 +1733,8 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 			.width = grabc->geom.width, .height = grabc->geom.height}, 1);
 		return;
 	} else if (cursor_mode == CurResize) {
-		/* HEDL: the edge that was grabbed is the edge that moves. An
-		 * opposite edge stays where it is, which is what x and y are for. */
-		struct wlr_box g = grabc->geom;
-		int edge;
-
-		if (grabedge & EdgeLeft) {
-			edge = g.x + g.width;
-			g.x = MIN((int)round(cursor->x), edge - 1);
-			g.width = edge - g.x;
-		} else if (grabedge & EdgeRight) {
-			g.width = (int)round(cursor->x) - g.x;
-		}
-		if (grabedge & EdgeTop) {
-			edge = g.y + g.height;
-			g.y = MIN((int)round(cursor->y), edge - 1);
-			g.height = edge - g.y;
-		} else if (grabedge & EdgeBottom) {
-			g.height = (int)round(cursor->y) - g.y;
-		}
-		resize(grabc, g, 1);
+		resize(grabc, (struct wlr_box){.x = grabc->geom.x, .y = grabc->geom.y,
+			.width = (int)round(cursor->x) - grabc->geom.x, .height = (int)round(cursor->y) - grabc->geom.y}, 1);
 		return;
 	}
 
@@ -1899,11 +1867,42 @@ pointerfocus(Client *c, struct wlr_surface *surface, double sx, double sy,
 	wlr_seat_pointer_notify_motion(seat, time, sx, sy);
 }
 
-/* HEDL: the 16 call sites are dwl's and stay dwl's. Only the format moved. */
 void
 printstatus(void)
 {
-	publish();
+	Monitor *m = NULL;
+	Client *c;
+	uint32_t occ, urg, sel;
+
+	wl_list_for_each(m, &mons, link) {
+		occ = urg = 0;
+		wl_list_for_each(c, &clients, link) {
+			if (c->mon != m)
+				continue;
+			occ |= c->tags;
+			if (c->isurgent)
+				urg |= c->tags;
+		}
+		if ((c = focustop(m))) {
+			printf("%s title %s\n", m->wlr_output->name, client_get_title(c));
+			printf("%s appid %s\n", m->wlr_output->name, client_get_appid(c));
+			printf("%s fullscreen %d\n", m->wlr_output->name, c->isfullscreen);
+			printf("%s floating %d\n", m->wlr_output->name, c->isfloating);
+			sel = c->tags;
+		} else {
+			printf("%s title \n", m->wlr_output->name);
+			printf("%s appid \n", m->wlr_output->name);
+			printf("%s fullscreen \n", m->wlr_output->name);
+			printf("%s floating \n", m->wlr_output->name);
+			sel = 0;
+		}
+
+		printf("%s selmon %u\n", m->wlr_output->name, m == selmon);
+		printf("%s tags %"PRIu32" %"PRIu32" %"PRIu32" %"PRIu32"\n",
+			m->wlr_output->name, occ, m->tagset[m->seltags], sel, urg);
+		printf("%s layout %s\n", m->wlr_output->name, m->ltsymbol);
+	}
+	fflush(stdout);
 }
 
 void
@@ -1941,10 +1940,10 @@ rendermon(struct wl_listener *listener, void *data)
 			goto skip;
 	}
 
-	if (animstep(m)) /* HEDL: hook 4 of 4, see D10 */
+	if (animstep(m))
 		wlr_output_schedule_frame(m->wlr_output);
 
-	/* HEDL: opacity lives on the scene buffers, and every commit builds a
+	/* opacity lives on the scene buffers, and every commit builds a
 	 * fresh set of them. Doing it on focus alone showed for one frame and
 	 * went with the next thing the client drew, and doing it from our own
 	 * commit handler was undone by the scene's, which runs after it. Here
@@ -2004,9 +2003,6 @@ run(char *startup_cmd)
 	 * master, etc */
 	if (!wlr_backend_start(backend))
 		die("startup: backend_start");
-
-	emit(EV_START, NULL); /* HEDL: hook 7 of 7. Monitors exist by here, so
-	                       * this is the first point a script can see one. */
 
 	/* Now that the socket exists and the backend is started, run the startup command */
 	if (startup_cmd) {
@@ -2383,9 +2379,7 @@ setup(void)
 		fprintf(stderr, "failed to setup XWayland X server, continuing without it\n");
 	}
 #endif
-	scriptsetup(); /* HEDL: hook 1 of 7, see D10 */
-	cmdsetup();    /* HEDL: hook 2 of 7 */
-	pubsetup();    /* HEDL: hook 3 of 7 */
+	scriptsetup();
 }
 
 void
@@ -2427,7 +2421,6 @@ unmapnotify(struct wl_listener *listener, void *data)
 {
 	/* Called when the surface is unmapped, and should no longer be shown. */
 	Client *c = wl_container_of(listener, c, unmap);
-	emit(EV_UNMAP, c); /* HEDL: first thing, while it is still on the list */
 	if (c->foreign) {
 		wlr_ext_foreign_toplevel_handle_v1_destroy(c->foreign);
 		c->foreign = NULL;
@@ -2570,7 +2563,6 @@ updatetitle(struct wl_listener *listener, void *data)
 		wlr_ext_foreign_toplevel_handle_v1_update_state(c->foreign, &state);
 	if (c == focustop(c->mon))
 		printstatus();
-	emit(EV_TITLE, c); /* HEDL */
 }
 
 void
@@ -2584,7 +2576,6 @@ urgent(struct wl_listener *listener, void *data)
 
 	c->isurgent = 1;
 	printstatus();
-	emit(EV_URGENT, c); /* HEDL */
 
 	if (client_surface(c)->mapped)
 		client_set_border_color(c, urgentcolor);
@@ -2771,7 +2762,7 @@ main(int argc, char *argv[])
 		else if (c == 'd')
 			log_level = WLR_DEBUG;
 		else if (c == 'v')
-			die("hedl " VERSION);
+			die("oranger " VERSION);
 		else
 			goto usage;
 	}

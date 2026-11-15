@@ -2,13 +2,13 @@
  * The Lua config.
  *
  * Shaped after Hyprland's `hl.*` (D14), because that shape is proven and
- * already familiar on this machine. The global is `hedl`:
+ * already familiar on this machine. The global is `oranger`:
  *
- *   hedl.bind("SUPER + Return", "Terminal", hedl.dsp.spawn("foot"))
- *   hedl.bind("SUPER + J", "Focus next",    hedl.dsp.focusstack(1))
- *   hedl.unbind("SUPER + P")
+ *   oranger.bind("SUPER + Return", "Terminal", oranger.dsp.spawn("foot"))
+ *   oranger.bind("SUPER + J", "Focus next",    oranger.dsp.focusstack(1))
+ *   oranger.unbind("SUPER + P")
  *
- * A dispatcher is a value, not a call (D15). hedl.dsp.<name>(arg) coerces the
+ * A dispatcher is a value, not a call (D15). oranger.dsp.<name>(arg) coerces the
  * argument by the kind bind.h records and hands back a bound Arg, so the same
  * object can be given to a bind, to a rule, or later to the command channel.
  *
@@ -27,15 +27,15 @@
 #include <lua.h>
 #include <lualib.h>
 
-#define CLIENT_MT   "hedl.client"
-#define MONITOR_MT  "hedl.monitor"
-#define DISPATCH_MT "hedl.dispatch"
-/* Where the shipped hedl.lua lands. The Makefile passes it, derived from
+#define CLIENT_MT   "oranger.client"
+#define MONITOR_MT  "oranger.monitor"
+#define DISPATCH_MT "oranger.dispatch"
+/* Where the shipped oranger.lua lands. The Makefile passes it, derived from
  * PREFIX, so a build into /usr/local does not read /usr. */
 #ifndef SYSCONF
-#define SYSCONF     "/usr/local/share/hedl"
+#define SYSCONF     "/usr/local/share/oranger"
 #endif
-#define SYSCONFIG   SYSCONF "/hedl.lua"
+#define SYSCONFIG   SYSCONF "/oranger.lua"
 
 typedef struct {
 	const Action *a;
@@ -54,11 +54,6 @@ static int lualayoutrefs[MAXLUALAYOUTS];
 static int nlualayouts;
 static int inlayout;
 
-/* hedl.pub lines, "kind\tsubject" -> the whole line. */
-#define FACTMAX 1024
-static int pubfacts = LUA_NOREF;
-static struct wl_event_source *pubidle;
-
 /* ---------------------------------------------------------------- callback */
 
 static void
@@ -68,7 +63,7 @@ luacall(int ref)
 		return;
 	lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
 	if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
-		fprintf(stderr, "hedl: %s\n", lua_tostring(L, -1));
+		fprintf(stderr, "oranger: %s\n", lua_tostring(L, -1));
 		lua_pop(L, 1);
 	}
 }
@@ -80,84 +75,8 @@ luadrop(int ref)
 		luaL_unref(L, LUA_REGISTRYINDEX, ref);
 }
 
-/* ----------------------------------------------------------------- events */
-
-/*
- * hedl.on(event, fn). Events fan out, so a name holds a list and every
- * listener runs. That is the difference from a layout, which has to be exactly
- * one function because something must decide the geometry.
- *
- * Every hook point is a place dwl already calls printstatus(), which is the
- * complete list of things that happen at human rate.
- */
-static const char *events[] = {"start", "map", "unmap", "focus", "title", "urgent"};
-
-static int hooks[LENGTH(events)][16];
-static int nhooks[LENGTH(events)];
-
-static void
-hooksclear(void)
-{
-	size_t e;
-	int i;
-
-	for (e = 0; e < LENGTH(events); e++) {
-		for (i = 0; i < nhooks[e]; i++)
-			luadrop(hooks[e][i]);
-		nhooks[e] = 0;
-	}
-}
-
-static void pushclient(lua_State *S, Client *c);
 static int tocolor(lua_State *S, int idx, float out[4]);
 static int field(lua_State *S, const char *k);
-
-/* A listener that throws says so and the rest still run. */
-static void
-emit(int e, Client *c)
-{
-	Client *live;
-	int i, found = 0;
-
-	if (!L || !nhooks[e])
-		return;
-	/* A title can be set before a window is mapped and after it is gone, so
-	 * check before handing it over rather than making every listener do it. */
-	if (c) {
-		wl_list_for_each(live, &clients, link)
-			if (live == c)
-				found = 1;
-		if (!found)
-			return;
-	}
-	for (i = 0; i < nhooks[e]; i++) {
-		lua_rawgeti(L, LUA_REGISTRYINDEX, hooks[e][i]);
-		pushclient(L, c);
-		if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
-			fprintf(stderr, "hedl: on(%s): %s\n", events[e], lua_tostring(L, -1));
-			lua_pop(L, 1);
-		}
-	}
-}
-
-static int
-l_on(lua_State *S)
-{
-	const char *name = luaL_checkstring(S, 1);
-	size_t e;
-
-	luaL_checktype(S, 2, LUA_TFUNCTION);
-	for (e = 0; e < LENGTH(events); e++) {
-		if (strcmp(events[e], name))
-			continue;
-		if (nhooks[e] == (int)LENGTH(hooks[e]))
-			return luaL_error(S, "too many listeners on '%s'", name);
-		lua_pushvalue(S, 2);
-		hooks[e][nhooks[e]++] = luaL_ref(S, LUA_REGISTRYINDEX);
-		return 0;
-	}
-	return luaL_error(S, "no event named '%s'", name);
-}
 
 /* ---------------------------------------------------------------- windows */
 
@@ -480,80 +399,6 @@ l_arrange(lua_State *S)
 	return 0;
 }
 
-/* X5 again: a newline or a tab from Lua would forge a line or a field. */
-static void
-lineput(char *line, size_t *n, char sep, const char *s)
-{
-	if (sep && *n < FACTMAX - 1)
-		line[(*n)++] = sep;
-	for (; *s && *n < FACTMAX - 1; s++)
-		line[(*n)++] = (unsigned char)*s < 0x20 || *s == 0x7f ? ' ' : *s;
-}
-
-static int
-keycmp(const void *a, const void *b)
-{
-	return strcmp(*(const char *const *)a, *(const char *const *)b);
-}
-
-static void
-pubnow(void *data)
-{
-	pubidle = NULL;
-	printstatus();
-}
-
-/*
- * hedl.pub(kind, subject, { key = value }) puts one line in the status and
- * keeps it until the same kind and subject is published again. No table
- * removes it. Keys are sorted so the same facts make the same line.
- */
-static int
-l_pub(lua_State *S)
-{
-	const char *attrs[32];
-	char line[FACTMAX];
-	size_t len = 0;
-	int i, n = 0;
-
-	lua_settop(S, 3);
-	lineput(line, &len, 0, luaL_checkstring(S, 1));
-	lineput(line, &len, '\t', luaL_checkstring(S, 2));
-	if (!lua_isnil(S, 3)) {
-		luaL_checktype(S, 3, LUA_TTABLE);
-		lua_pushnil(S);
-		while (lua_next(S, 3)) {
-			lua_pop(S, 1);
-			if (lua_type(S, -1) != LUA_TSTRING)
-				return luaL_error(S, "attribute names are strings");
-			if (n == (int)LENGTH(attrs))
-				return luaL_error(S, "more than %d attributes", n);
-			attrs[n++] = lua_tostring(S, -1);
-		}
-		qsort(attrs, n, sizeof(*attrs), keycmp);
-		for (i = 0; i < n; i++) {
-			lua_getfield(S, 3, attrs[i]);
-			lineput(line, &len, '\t', attrs[i]);
-			lineput(line, &len, '=', luaL_tolstring(S, -1, NULL));
-			lua_pop(S, 2);
-		}
-		line[len++] = '\n';
-	}
-
-	lua_rawgeti(S, LUA_REGISTRYINDEX, pubfacts);
-	lua_pushfstring(S, "%s\t%s", lua_tostring(S, 1), lua_tostring(S, 2));
-	if (lua_isnil(S, 3))
-		lua_pushnil(S);
-	else
-		lua_pushlstring(S, line, len);
-	lua_rawset(S, -3);
-
-	/* A layout publishes a few at a time, so they go out together. */
-	if (!pubidle)
-		pubidle = wl_event_loop_add_idle(event_loop, pubnow, NULL);
-	return 0;
-}
-
 /* The layouts this build has, so a script can cycle them without a list. */
 static int
 l_layouts(lua_State *S)
@@ -576,7 +421,7 @@ l_layouts(lua_State *S)
 /* ---------------------------------------------------------- monitor rules */
 
 /*
- * hedl.monitor_rule("eDP-1", { scale = 1.5, layout = "tile", x = 0, y = 0 })
+ * oranger.monitor_rule("eDP-1", { scale = 1.5, layout = "tile", x = 0, y = 0 })
  *
  * Replaces config.h's monrules[]. Name matching is a substring, as dwl does
  * it, and a nil name is the fallback every monitor falls through to. Applied
@@ -661,7 +506,7 @@ l_env(lua_State *S)
 /* ------------------------------------------------------------------ rules */
 
 /*
- * hedl.window_rule({ class = "^steam$", title = "^Steam$" }, { tile = true })
+ * oranger.window_rule({ class = "^steam$", title = "^Steam$" }, { tile = true })
  *
  * Replaces dwl's static rules[] array. Matching is the same regex machinery
  * the opacity lists use, on app-id and title separately rather than either,
@@ -851,7 +696,7 @@ animstep(Monitor *m)
 /*
  * A layout in Lua (D12).
  *
- *   hedl.layout("dwindle", function(ctx)
+ *   oranger.layout("dwindle", function(ctx)
  *     for i, c in ipairs(ctx.clients) do c:place(...) end
  *   end)
  *
@@ -917,7 +762,7 @@ luaarrange(Monitor *m)
 	if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
 		inlayout = 0;
 		lua_sethook(L, NULL, 0, 0);
-		fprintf(stderr, "hedl: layout '%s': %s\n", lualayoutnames[idx],
+		fprintf(stderr, "oranger: layout '%s': %s\n", lualayoutnames[idx],
 				lua_tostring(L, -1));
 		lua_pop(L, 1);
 		/* Stop calling it. A layout that throws every frame would fill the
@@ -1108,9 +953,9 @@ coerce(lua_State *S, const Action *a, int idx, Arg *arg)
  * hold the same object (D15). Calling one runs it, which is what lets a script
  * compose two of them into one bind:
  *
- *   hedl.bind("ALT + 1", "follow", function()
- *     hedl.dsp.tag(1)()
- *     hedl.dsp.view(1)()
+ *   oranger.bind("ALT + 1", "follow", function()
+ *     oranger.dsp.tag(1)()
+ *     oranger.dsp.view(1)()
  *   end)
  */
 static int
@@ -1286,7 +1131,7 @@ patload(lua_State *S, const char *key, Patterns *p)
 		if (regcomp(&p->re[p->n], src, REG_EXTENDED | REG_NOSUB) == 0)
 			p->n++;
 		else
-			fprintf(stderr, "hedl: %s: bad pattern '%s', skipped\n", key, src);
+			fprintf(stderr, "oranger: %s: bad pattern '%s', skipped\n", key, src);
 		lua_pop(S, 1);
 	}
 	lua_pop(S, 1);
@@ -1384,7 +1229,7 @@ applyclients(void)
 		wlr_scene_rect_set_color(root_bg, rootcolor);
 }
 
-/* HEDL: the xkb_rule_names fields are all one shape, so they share one
+/* the xkb_rule_names fields are all one shape, so they share one
  * reader. Without kb_layout a machine installed with a German keymap still
  * typed a US layout under Wayland, because nothing but xkb_rules decides it. */
 static void
@@ -1411,7 +1256,7 @@ applykeymap(void)
 		wlr_keyboard_set_keymap(&kb_group->wlr_group->keyboard, km);
 		xkb_keymap_unref(km);
 	} else {
-		fprintf(stderr, "hedl: bad xkb rules, keeping the old keymap\n");
+		fprintf(stderr, "oranger: bad xkb rules, keeping the old keymap\n");
 	}
 	xkb_context_unref(ctx);
 	wlr_keyboard_set_repeat_info(&kb_group->wlr_group->keyboard,
@@ -1442,9 +1287,6 @@ l_config(lua_State *S)
 		n = (int)borderpx;
 		getint(S, "border_size", &n);
 		borderpx = n < 0 ? 0 : (unsigned int)n;
-		getint(S, "resize_margin", &resize_margin);
-		if (resize_margin < 0)
-			resize_margin = 0;
 		getint(S, "gaps", &gappx);
 		if (gappx < 0)
 			gappx = 0;
@@ -1511,17 +1353,12 @@ l_config(lua_State *S)
 	return 0;
 }
 
-/* Defined in pub.h, which is included after this file and reads the bind list
- * this one fills. Every reload publishes the keyboard again. */
-static void pubbinds(void);
-
 /* ------------------------------------------------------------------ binds */
 
 static int
 l_bind(lua_State *S)
 {
 	const char *spec = luaL_checkstring(S, 1);
-	const char *kept, *note = NULL;
 	Dispatch *d;
 	uint32_t mod;
 	xkb_keysym_t sym;
@@ -1535,24 +1372,16 @@ l_bind(lua_State *S)
 	if (!parsekey(spec, &mod, &sym))
 		return luaL_error(S, "cannot parse key '%s'", spec);
 
-	/* Lua owns both strings and will collect them, so the bind gets copies.
-	 * keep() is the same list every argv a bind points at goes on, and
-	 * bindclear() frees it. A key written in a loop is a different string
-	 * every time round, which is the reason this cannot borrow. */
-	kept = keep(strdup(spec));
-	if (at == 3 && lua_isstring(S, 2))
-		note = keep(strdup(lua_tostring(S, 2)));
-
 	if (lua_isfunction(S, at)) {
 		lua_pushvalue(S, at);
 		ref = luaL_ref(S, LUA_REGISTRYINDEX);
 		bindremove(mod, sym);
-		bindadd(mod, sym, NULL, (Arg){.i = ref}, kept, note);
+		bindadd(mod, sym, NULL, (Arg){.i = ref});
 		return 0;
 	}
 	d = luaL_checkudata(S, at, DISPATCH_MT);
 	bindremove(mod, sym);
-	bindadd(mod, sym, d->a->name, d->arg, kept, note);
+	bindadd(mod, sym, d->a->name, d->arg);
 	return 0;
 }
 
@@ -1680,20 +1509,17 @@ scriptopen(void)
 	lua_pushcfunction(L, l_handle_eq);       lua_setfield(L, -2, "__eq");
 	lua_pop(L, 1);
 
-	lua_newtable(L);
-	pubfacts = luaL_ref(L, LUA_REGISTRYINDEX);
-
 	/* Ours first, so a user file can require() the defaults it overrides.
 	 * The same directory scriptload() reads the config from, or a file
-	 * beside hedl.lua is not on the path that loads hedl.lua. */
-	snprintf(path, sizeof(path), "%s/hedl/?.lua;" SYSCONF "/?.lua",
+	 * beside oranger.lua is not on the path that loads oranger.lua. */
+	snprintf(path, sizeof(path), "%s/oranger/?.lua;" SYSCONF "/?.lua",
 			confighome());
 	lua_getglobal(L, "package");
 	lua_pushstring(L, path);
 	lua_setfield(L, -2, "path");
 	lua_pop(L, 1);
 
-	lua_newtable(L);                            /* hedl */
+	lua_newtable(L);                            /* oranger */
 	lua_pushcfunction(L, l_bind);
 	lua_setfield(L, -2, "bind");
 	lua_pushcfunction(L, l_unbind);
@@ -1710,14 +1536,10 @@ scriptopen(void)
 	lua_setfield(L, -2, "monitors");
 	lua_pushcfunction(L, l_layouts);
 	lua_setfield(L, -2, "layouts");
-	lua_pushcfunction(L, l_on);
-	lua_setfield(L, -2, "on");
 	lua_pushcfunction(L, l_layout);
 	lua_setfield(L, -2, "layout");
 	lua_pushcfunction(L, l_arrange);
 	lua_setfield(L, -2, "arrange");
-	lua_pushcfunction(L, l_pub);
-	lua_setfield(L, -2, "pub");
 	lua_pushcfunction(L, l_window_rule);
 	lua_setfield(L, -2, "window_rule");
 	lua_pushcfunction(L, l_monitor_rule);
@@ -1725,14 +1547,14 @@ scriptopen(void)
 	lua_pushcfunction(L, l_env);
 	lua_setfield(L, -2, "env");
 
-	lua_newtable(L);                            /* hedl.dsp */
+	lua_newtable(L);                            /* oranger.dsp */
 	for (a = actions; a < END(actions); a++) {
 		lua_pushlightuserdata(L, (void *)a);
 		lua_pushcclosure(L, l_dispatch, 1);
 		lua_setfield(L, -2, a->name);
 	}
 	lua_setfield(L, -2, "dsp");
-	lua_setglobal(L, "hedl");
+	lua_setglobal(L, "oranger");
 }
 
 /*
@@ -1747,69 +1569,52 @@ scriptopen(void)
 static void
 scriptload(void)
 {
-	const char *cfg = getenv("HEDL_CONFIG");
+	const char *cfg = getenv("ORANGER_CONFIG");
 	char path[512];
 	Key *oldkeys = luakeys;
-	Named *oldnames = luanames;
 	size_t oldn = nluakeys, oldnowned = nowned;
 	void **oldowned = owned;
-	int oldhooks[LENGTH(events)][16], oldnhooks[LENGTH(events)];
-	size_t e;
-
-	memcpy(oldhooks, hooks, sizeof(hooks));
-	memcpy(oldnhooks, nhooks, sizeof(nhooks));
 
 	if (!cfg) {
-		snprintf(path, sizeof(path), "%s/hedl/hedl.lua", confighome());
+		snprintf(path, sizeof(path), "%s/oranger/oranger.lua", confighome());
 		cfg = path;
 	}
 	if (access(cfg, R_OK) != 0) {
 		/* The shipped file is the default, not config.h. config.h is what
-		 * is left when hedl is run from its build tree with nothing
+		 * is left when oranger is run from its build tree with nothing
 		 * installed, and it holds the same binds. */
 		if (access(SYSCONFIG, R_OK) != 0) {
-			fprintf(stderr, "hedl: no config at %s or %s, using config.h\n",
+			fprintf(stderr, "oranger: no config at %s or %s, using config.h\n",
 					cfg, SYSCONFIG);
 			return;
 		}
-		fprintf(stderr, "hedl: no config at %s\n", cfg);
+		fprintf(stderr, "oranger: no config at %s\n", cfg);
 		cfg = SYSCONFIG;
 	}
 
 	luakeys = NULL;
-	luanames = NULL;
 	nluakeys = 0;
 	owned = NULL;
 	nowned = 0;
-	memset(nhooks, 0, sizeof(nhooks));
 
 	usermodsclear();
 
 	if (luaL_dofile(L, cfg) != LUA_OK) {
-		fprintf(stderr, "hedl: %s\n", lua_tostring(L, -1));
+		fprintf(stderr, "oranger: %s\n", lua_tostring(L, -1));
 		lua_pop(L, 1);
 		bindclear();     /* whatever this attempt managed to build */
-		hooksclear();
 		wrulesclear();
 		mrulesclear();
 		luakeys = oldkeys;
-		luanames = oldnames;
 		nluakeys = oldn;
 		owned = oldowned;
 		nowned = oldnowned;
-		memcpy(hooks, oldhooks, sizeof(hooks));
-		memcpy(nhooks, oldnhooks, sizeof(nhooks));
-		fprintf(stderr, "hedl: config not loaded, keeping %s\n",
+		fprintf(stderr, "oranger: config not loaded, keeping %s\n",
 				oldn ? "the previous binds" : "config.h");
 		return;
 	}
 
 	/* It ran, so the old set is what gets thrown away. */
-	for (e = 0; e < LENGTH(events); e++) {
-		int i;
-		for (i = 0; i < oldnhooks[e]; i++)
-			luadrop(oldhooks[e][i]);
-	}
 	while (oldn)
 		if (!oldkeys[--oldn].action)
 			luadrop(oldkeys[oldn].arg.i);
@@ -1817,14 +1622,12 @@ scriptload(void)
 		free(oldowned[--oldnowned]);
 	free(oldowned);
 	free(oldkeys);
-	free(oldnames);
-	fprintf(stderr, "hedl: %s, %zu binds\n", cfg, nluakeys);
+	fprintf(stderr, "oranger: %s, %zu binds\n", cfg, nluakeys);
 	/* Everything the config touched is already live somewhere, so push it
 	 * out rather than making the user log back in. */
 	applyclients();
 	applypointers();
 	applykeymap();
-	pubbinds();
 }
 
 void
@@ -1843,7 +1646,6 @@ scriptsetup(void)
 static void
 scriptcleanup(void)
 {
-	hooksclear();
 	wrulesclear();
 	mrulesclear();
 	patclear(&opaque);
@@ -1852,6 +1654,5 @@ scriptcleanup(void)
 		lua_close(L);
 	L = NULL;
 	basemods = LUA_NOREF;
-	pubfacts = LUA_NOREF;
 	bindclear();
 }

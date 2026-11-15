@@ -9,13 +9,11 @@
  * client.h is the precedent for a .h that holds bodies. See D10.
  */
 
-/* HEDL: defined in script.h, which is included after this file. */
-static void applyopacity(Client *c, int focused);
-static void emit(int e, Client *c);
-static int animstep(Monitor *m);
-static void wrulesapply(Client *c);
+/* defined in script.h, which is included after this file */
 static int animate(Client *c);
-enum { EV_START, EV_MAP, EV_UNMAP, EV_FOCUS, EV_TITLE, EV_URGENT };
+static int animstep(Monitor *m);
+static void applyopacity(Client *c, int focused);
+static void wrulesapply(Client *c);
 
 void
 applyrules(Client *c)
@@ -44,11 +42,11 @@ applyrules(Client *c)
 	}
 
 	c->isfloating |= client_is_float_type(c);
-	/* HEDL: remember the float the rules and the client asked for, so
+	/* remember the float the rules and the client asked for, so
 	 * setlayout can tell it apart from one the user made by hand. */
 	c->rulefloat = c->isfloating;
 	setmon(c, mon, newtags);
-	wrulesapply(c); /* HEDL: last, because setmon overwrites bw and tags */
+	wrulesapply(c); /* last, because setmon overwrites bw and tags */
 }
 
 void
@@ -98,7 +96,7 @@ chvt(const Arg *arg)
 }
 
 /*
- * HEDL: the pointers we have configured. createpointer applies the user's
+ * the pointers we have configured. createpointer applies the user's
  * input settings, so a reload has to be able to find the devices again.
  */
 static struct wlr_pointer **pointers;
@@ -130,7 +128,7 @@ createpointer(struct wlr_pointer *pointer)
 {
 	struct libinput_device *device;
 
-	/* HEDL: remember it, so hedl.config() on reload reaches the pointers
+	/* remember it, so oranger.config() on reload reaches the pointers
 	 * that are already plugged in and not only the next one. */
 	if (!pointerknown(pointer))
 		pointerkeep(pointer);
@@ -138,7 +136,7 @@ createpointer(struct wlr_pointer *pointer)
 	if (wlr_input_device_is_libinput(&pointer->base)
 			&& (device = wlr_libinput_get_device_handle(&pointer->base))) {
 
-		/* HEDL: every one of these is nested under `touchpad` in the Lua
+		/* every one of these is nested under `touchpad` in the Lua
 		 * config, so a device that is not one gets none of them. Applied to
 		 * a mouse, natural_scroll inverts its wheel and left_handed swaps
 		 * its buttons. A finger count is libinput's touchpad test, and dwl
@@ -220,9 +218,8 @@ focusclient(Client *c, int lift)
 		 * handling a drag operation */
 		if (!exclusive_focus && !seat->drag) {
 			client_set_border_color(c, focuscolor);
-			applyopacity(c, 1); /* HEDL */
+			applyopacity(c, 1);
 		}
-		emit(EV_FOCUS, c); /* HEDL */
 	}
 
 	/* Deactivate old client if focus is changing */
@@ -240,7 +237,7 @@ focusclient(Client *c, int lift)
 		 * and probably other clients */
 		} else if (old_c && !client_is_unmanaged(old_c) && (!c || !client_wants_focus(c))) {
 			client_set_border_color(old_c, bordercolor);
-			applyopacity(old_c, 0); /* HEDL */
+			applyopacity(old_c, 0);
 
 			client_activate_surface(old, 0);
 		}
@@ -318,7 +315,7 @@ killclient(const Arg *arg)
 		client_send_close(sel);
 }
 
-/* HEDL: half the gap on every side of a window, laid out over an area already
+/* half the gap on every side of a window, laid out over an area already
  * inset by the same, so the space between two windows and the space at the
  * screen edge both come to gappx. */
 static struct wlr_box
@@ -352,89 +349,6 @@ monocle(Monitor *m)
 		wlr_scene_node_raise_to_top(&c->scene->node);
 }
 
-/* HEDL: the pointer says which way it is about to stretch things. */
-static const char *
-edgecursor(unsigned int edge)
-{
-	switch (edge) {
-	case EdgeLeft:               return "w-resize";
-	case EdgeRight:              return "e-resize";
-	case EdgeTop:                return "n-resize";
-	case EdgeBottom:             return "s-resize";
-	case EdgeLeft | EdgeTop:     return "nw-resize";
-	case EdgeRight | EdgeTop:    return "ne-resize";
-	case EdgeLeft | EdgeBottom:  return "sw-resize";
-	default:                     return "se-resize";
-	}
-}
-
-/* HEDL: which edges the pointer is on, if any. The margin is capped at a
- * third of the window so that a small one keeps a middle you can move it by.
- */
-static unsigned int
-edgesat(Client *c, double x, double y)
-{
-	int mx = MIN(resize_margin, c->geom.width / 3);
-	int my = MIN(resize_margin, c->geom.height / 3);
-	unsigned int edge = 0;
-
-	if (x - c->geom.x <= mx)
-		edge |= EdgeLeft;
-	else if (c->geom.x + c->geom.width - x <= mx)
-		edge |= EdgeRight;
-	if (y - c->geom.y <= my)
-		edge |= EdgeTop;
-	else if (c->geom.y + c->geom.height - y <= my)
-		edge |= EdgeBottom;
-	return edge;
-}
-
-/* HEDL: dwl has no way to move a window inside the layout, only zoom to the
- * top of it. This is the dwm patch of the same name: take the focused window
- * out of the list and put it back one place along, so the layout redraws with
- * it somewhere else. */
-void
-movestack(const Arg *arg)
-{
-	Client *c = NULL, *sel = focustop(selmon);
-
-	if (!sel || sel->isfullscreen)
-		return;
-
-	/* Moving a window along the layout is a statement that it belongs in
-	 * one. A floating window would otherwise change places in a list that
-	 * decides nothing about where it is drawn, and appear not to move. */
-	if (sel->isfloating)
-		setfloating(sel, 0);
-
-	if (arg->i > 0) {
-		wl_list_for_each(c, &sel->link, link) {
-			if (&c->link == &clients)
-				continue;   /* the head is not a client */
-			if (VISIBLEON(c, selmon))
-				break;
-		}
-	} else {
-		wl_list_for_each_reverse(c, &sel->link, link) {
-			if (&c->link == &clients)
-				continue;
-			if (VISIBLEON(c, selmon))
-				break;
-		}
-	}
-	if (!c || c == sel)
-		return;   /* nothing else is on this tag */
-
-	wl_list_remove(&sel->link);
-	if (arg->i > 0)
-		wl_list_insert(&c->link, &sel->link);
-	else
-		wl_list_insert(c->link.prev, &sel->link);
-
-	arrange(selmon);
-	printstatus();
-}
-
 void
 moveresize(const Arg *arg)
 {
@@ -446,31 +360,19 @@ moveresize(const Arg *arg)
 
 	/* Float the window and tell motionnotify to grab it */
 	setfloating(grabc, 1);
-	grabedge = edgesat(grabc, cursor->x, cursor->y);
-
 	switch (cursor_mode = arg->ui) {
 	case CurMove:
-		/* HEDL: a drag that starts on an edge stretches that edge, whichever
-		 * button it was. Only the middle of a window moves it. */
-		if (grabedge) {
-			cursor_mode = CurResize;
-			wlr_cursor_set_xcursor(cursor, cursor_mgr, edgecursor(grabedge));
-			break;
-		}
 		grabcx = (int)round(cursor->x) - grabc->geom.x;
 		grabcy = (int)round(cursor->y) - grabc->geom.y;
 		wlr_cursor_set_xcursor(cursor, cursor_mgr, "all-scroll");
 		break;
 	case CurResize:
-		if (!grabedge) {
-			grabedge = EdgeRight | EdgeBottom;
-			/* Doesn't work for X11 output - the next absolute motion event
-			 * returns the cursor to where it started */
-			wlr_cursor_warp_closest(cursor, NULL,
-					grabc->geom.x + grabc->geom.width,
-					grabc->geom.y + grabc->geom.height);
-		}
-		wlr_cursor_set_xcursor(cursor, cursor_mgr, edgecursor(grabedge));
+		/* Doesn't work for X11 output - the next absolute motion event
+		 * returns the cursor to where it started */
+		wlr_cursor_warp_closest(cursor, NULL,
+				grabc->geom.x + grabc->geom.width,
+				grabc->geom.y + grabc->geom.height);
+		wlr_cursor_set_xcursor(cursor, cursor_mgr, "se-resize");
 		break;
 	}
 }
@@ -495,7 +397,7 @@ resize(Client *c, struct wlr_box geo, int interact)
 	c->geom = geo;
 	applybounds(c, bbox);
 
-	/* HEDL: geom is the target. anim is what is drawn, and rendermon walks
+	/* geom is the target. anim is what is drawn, and rendermon walks
 	 * it there. A drag is already following the pointer and a window that
 	 * has never been placed has nowhere to come from, so both snap. */
 	if (!animate(c) || interact || c->anim.width == 0)
@@ -504,7 +406,7 @@ resize(Client *c, struct wlr_box geo, int interact)
 }
 
 /*
- * HEDL: the second half of dwl's resize, against c->anim rather than c->geom.
+ * the second half of dwl's resize, against c->anim rather than c->geom.
  * The surface is still told its target size, so a client renders once per
  * change and not once per frame; only the box it is shown in moves.
  */
@@ -567,7 +469,7 @@ setlayout(const Arg *arg)
 	if (arg && arg->v)
 		selmon->lt[selmon->sellt] = (Layout *)arg->v;
 	strncpy(selmon->ltsymbol, selmon->lt[selmon->sellt]->symbol, LENGTH(selmon->ltsymbol));
-	/* HEDL: a tiling layout is a reset. A window the user dragged or toggled
+	/* a tiling layout is a reset. A window the user dragged or toggled
 	 * goes back into the tiling; a dialog or a rule-floated window does not,
 	 * because it never asked to be tiled in the first place. */
 	if (selmon->lt[selmon->sellt]->arrange) {
@@ -601,7 +503,7 @@ spawn(const Arg *arg)
 		dup2(STDERR_FILENO, STDOUT_FILENO);
 		setsid();
 		execvp(((char **)arg->v)[0], (char **)arg->v);
-		die("dwl: execvp %s failed:", ((char **)arg->v)[0]);
+		die("oranger: execvp %s failed:", ((char **)arg->v)[0]);
 	}
 }
 
@@ -632,7 +534,7 @@ tile(Monitor *m)
 	unsigned int mw, my, ty;
 	int i, n = 0;
 	Client *c;
-	/* HEDL: the area a gap has already been taken out of. Every box below is
+	/* the area a gap has already been taken out of. Every box below is
 	 * measured in it, and gapped() takes the other half out of each window.
 	 * The running totals use the box, not c->geom, because the geometry a
 	 * client ends up with is the gapped one and the next window starts where

@@ -41,8 +41,7 @@ static void luadrop(int ref);
 #define ISLUA(k)  ((k)->action == NULL)
 #define LUAREF(k) ((k)->arg.i)
 
-/* dwl's 18, plus reload and movestack. `emit` joins them when the event
- * socket does. */
+/* dwl's 18, plus reload. `emit` joins them when the event socket does. */
 static const Action actions[] = {
 	{ "reload",           reload,           ARG_NONE   },
 	{ "chvt",             chvt,             ARG_UI     },
@@ -51,7 +50,6 @@ static const Action actions[] = {
 	{ "incnmaster",       incnmaster,       ARG_I      },
 	{ "killclient",       killclient,       ARG_NONE   },
 	{ "moveresize",       moveresize,       ARG_UI     },
-	{ "movestack",        movestack,        ARG_I      },
 	{ "quit",             quit,             ARG_NONE   },
 	{ "setlayout",        setlayout,        ARG_LAYOUT },
 	{ "setmfact",         setmfact,         ARG_F      },
@@ -74,19 +72,6 @@ static Key *luakeys;
 static size_t nluakeys;
 static void **owned;   /* strings and argvs the binds point at */
 static size_t nowned;
-
-/*
- * What the config called each bind, one row for each of luakeys and moved
- * with it. Out of Key for the reason the Lua reference is: config.h's rows
- * stay as upstream wrote them. The strings themselves are on `owned`, so
- * nothing here is freed twice.
- */
-typedef struct {
-	const char *spec;   /* the key as the config wrote it */
-	const char *desc;   /* what it does, in words, or NULL */
-} Named;
-
-static Named *luanames;
 
 static void *
 keep(void *p)
@@ -111,35 +96,23 @@ bindclear(void)
 		free(owned[--nowned]);
 	free(owned);
 	free(luakeys);
-	free(luanames);
 	owned = NULL;
 	luakeys = NULL;
-	luanames = NULL;
 	nluakeys = 0;
 }
 
 static void
-bindadd(uint32_t mod, xkb_keysym_t sym, const char *action, Arg arg,
-		const char *spec, const char *desc)
+bindadd(uint32_t mod, xkb_keysym_t sym, const char *action, Arg arg)
 {
 	Key *k = realloc(luakeys, (nluakeys + 1) * sizeof(*luakeys));
-	Named *n;
-
 	if (!k)
 		die("bindadd:");
 	luakeys = k;
-	if (!(n = realloc(luanames, (nluakeys + 1) * sizeof(*luanames))))
-		die("bindadd:");
-	luanames = n;
-
-	k = &luakeys[nluakeys];
+	k = &luakeys[nluakeys++];
 	k->mod = mod;
 	k->keysym = sym;
 	k->action = action;
 	k->arg = arg;
-	luanames[nluakeys].spec = spec;
-	luanames[nluakeys].desc = desc;
-	nluakeys++;
 }
 
 /* Last one wins, so a later bind on the same key replaces an earlier one. */
@@ -154,8 +127,6 @@ bindremove(uint32_t mod, xkb_keysym_t sym)
 			luadrop(LUAREF(&luakeys[i]));
 		memmove(&luakeys[i], &luakeys[i + 1],
 				(nluakeys - i - 1) * sizeof(*luakeys));
-		memmove(&luanames[i], &luanames[i + 1],
-				(nluakeys - i - 1) * sizeof(*luanames));
 		nluakeys--;
 	}
 }
@@ -205,7 +176,7 @@ keybinding(uint32_t mods, xkb_keysym_t sym)
 			return 1;
 		}
 		if (!(a = actionbyname(k->action))) {
-			fprintf(stderr, "hedl: no action named '%s'\n", k->action);
+			fprintf(stderr, "oranger: no action named '%s'\n", k->action);
 			return 0;
 		}
 		a->func(&k->arg);
@@ -224,7 +195,7 @@ buttonbinding(uint32_t mods, unsigned int button)
 				|| button != b->button || !b->action)
 			continue;
 		if (!(a = actionbyname(b->action))) {
-			fprintf(stderr, "hedl: no action named '%s'\n", b->action);
+			fprintf(stderr, "oranger: no action named '%s'\n", b->action);
 			return 0;
 		}
 		a->func(&b->arg);

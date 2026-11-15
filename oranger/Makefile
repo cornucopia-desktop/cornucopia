@@ -5,7 +5,7 @@ include config.mk
 
 # flags for compiling
 DWLCPPFLAGS = -Isrc -Iwayland-gen -DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L \
-	-DVERSION=\"$(VERSION)\" -DSYSCONF=\"$(DATADIR)/hedl\" $(XWAYLAND)
+	-DVERSION=\"$(VERSION)\" -DSYSCONF=\"$(DATADIR)/oranger\" $(XWAYLAND)
 DWLDEVCFLAGS = -g -Wpedantic -Wall -Wextra -Wdeclaration-after-statement \
 	-Wno-unused-parameter -Wshadow -Wunused-macros -Werror=strict-prototypes \
 	-Werror=implicit -Werror=return-type -Werror=incompatible-pointer-types \
@@ -25,11 +25,11 @@ GEN = wayland-gen/cursor-shape-v1-protocol.h \
 	wayland-gen/wlr-output-power-management-unstable-v1-protocol.h \
 	wayland-gen/xdg-shell-protocol.h
 
-all: hedl
-hedl: dwl.o util.o
+all: oranger
+oranger: dwl.o util.o
 	$(CC) dwl.o util.o $(DWLCFLAGS) $(LDFLAGS) $(LDLIBS) -o $@
 dwl.o: src/dwl.c src/client.h src/config.h src/policy.h src/bind.h \
-		src/script.h src/pub.h src/cmd.h config.mk $(GEN)
+		src/script.h config.mk $(GEN)
 	$(CC) $(CPPFLAGS) $(DWLCFLAGS) -o $@ -c src/dwl.c
 util.o: src/util.c src/util.h
 	$(CC) $(CPPFLAGS) $(DWLCFLAGS) -o $@ -c src/util.c
@@ -64,31 +64,31 @@ wayland-gen/xdg-shell-protocol.h:
 src/config.h:
 	cp src/config.def.h $@
 clean:
-	rm -f hedl *.o
+	rm -f oranger *.o
 	rm -rf wayland-gen
 
 dist: clean
-	mkdir -p hedl-$(VERSION)
-	cp -R LICENSE licenses Makefile CHANGELOG.md README.md config.mk bldit.lua \
-		src protocols hedl.lua hedl.1 hedl.desktop hedl-$(VERSION)
-	tar -caf hedl-$(VERSION).tar.gz hedl-$(VERSION)
-	rm -rf hedl-$(VERSION)
+	mkdir -p oranger-$(VERSION)
+	cp -R LICENSE licenses Makefile README.md config.mk bldit.lua \
+		src protocols oranger.lua oranger.1 oranger.desktop oranger-$(VERSION)
+	tar -caf oranger-$(VERSION).tar.gz oranger-$(VERSION)
+	rm -rf oranger-$(VERSION)
 
-install: hedl
+install: oranger
 	mkdir -p $(DESTDIR)$(PREFIX)/bin
-	rm -f $(DESTDIR)$(PREFIX)/bin/hedl
-	cp -f hedl $(DESTDIR)$(PREFIX)/bin
-	chmod 755 $(DESTDIR)$(PREFIX)/bin/hedl
+	rm -f $(DESTDIR)$(PREFIX)/bin/oranger
+	cp -f oranger $(DESTDIR)$(PREFIX)/bin
+	chmod 755 $(DESTDIR)$(PREFIX)/bin/oranger
 	mkdir -p $(DESTDIR)$(MANDIR)/man1
-	cp -f hedl.1 $(DESTDIR)$(MANDIR)/man1
-	chmod 644 $(DESTDIR)$(MANDIR)/man1/hedl.1
-	mkdir -p $(DESTDIR)$(DATADIR)/hedl
-	cp -f hedl.lua $(DESTDIR)$(DATADIR)/hedl/hedl.lua
-	chmod 644 $(DESTDIR)$(DATADIR)/hedl/hedl.lua
+	cp -f oranger.1 $(DESTDIR)$(MANDIR)/man1
+	chmod 644 $(DESTDIR)$(MANDIR)/man1/oranger.1
+	mkdir -p $(DESTDIR)$(DATADIR)/oranger
+	cp -f oranger.lua $(DESTDIR)$(DATADIR)/oranger/oranger.lua
+	chmod 644 $(DESTDIR)$(DATADIR)/oranger/oranger.lua
 	mkdir -p $(DESTDIR)$(DATADIR)/wayland-sessions
-	cp -f hedl.desktop $(DESTDIR)$(DATADIR)/wayland-sessions/hedl.desktop
-	chmod 644 $(DESTDIR)$(DATADIR)/wayland-sessions/hedl.desktop
+	cp -f oranger.desktop $(DESTDIR)$(DATADIR)/wayland-sessions/oranger.desktop
+	chmod 644 $(DESTDIR)$(DATADIR)/wayland-sessions/oranger.desktop
 uninstall:
-	rm -f $(DESTDIR)$(PREFIX)/bin/hedl $(DESTDIR)$(MANDIR)/man1/hedl.1 \
-		$(DESTDIR)$(DATADIR)/hedl/hedl.lua \
-		$(DESTDIR)$(DATADIR)/wayland-sessions/hedl.desktop
+	rm -f $(DESTDIR)$(PREFIX)/bin/oranger $(DESTDIR)$(MANDIR)/man1/oranger.1 \
+		$(DESTDIR)$(DATADIR)/oranger/oranger.lua \
+		$(DESTDIR)$(DATADIR)/wayland-sessions/oranger.desktop

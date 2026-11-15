@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=hedl
+Name=oranger
 Comment=A Wayland compositor, soft-forked from dwl
-Exec=hedl
+Exec=oranger
 Type=Application

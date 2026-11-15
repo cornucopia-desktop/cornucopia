@@ -1,0 +1,76 @@
+"""Headless oranger for the tests: start it, read its socket, open foot windows."""
+import os, shutil, socket, subprocess, tempfile, time
+
+
+class Oranger:
+    def __init__(self, binary, config=None):
+        self.scratch = tempfile.mkdtemp()
+        os.mkdir(self.scratch + "/runtime", 0o700)
+        if config:
+            os.makedirs(self.scratch + "/config/oranger")
+            with open(self.scratch + "/config/oranger/oranger.lua", "w") as file:
+                file.write(config)
+        self.env = dict(os.environ, XDG_RUNTIME_DIR=self.scratch + "/runtime",
+                        XDG_CONFIG_HOME=self.scratch + "/config", ORANGERDIR=self.scratch + "/oranger",
+                        WLR_BACKENDS="headless", WLR_RENDERER="pixman")
+        self.path = self.scratch + "/oranger/kipp"
+        self.windows = []
+        self.process = subprocess.Popen([os.path.abspath(binary)], env=self.env, stderr=subprocess.DEVNULL)
+        for _ in range(50):
+            if os.path.exists(self.path):
+                break
+            time.sleep(0.1)
+        self.reader = self.connect()
+        self.greeting = self.lines()
+        self.display = next(line[1] for line in self.greeting if line[0] == "display")
+        self.counter = 0
+
+    def connect(self):
+        reader = socket.socket(socket.AF_UNIX)
+        reader.connect(self.path)
+        reader.settimeout(0.7)
+        return reader
+
+    def lines(self, reader=None):
+        data = b""
+        try:
+            while chunk := (reader or self.reader).recv(65536):
+                data += chunk
+        except socket.timeout:
+            pass
+        return [line.split("\t") for line in data.decode().splitlines()]
+
+    def window(self, app):
+        """Opens foot as app; returns its window id, or None if no win fact names it."""
+        self.windows.append(subprocess.Popen(["foot", "-a", app], env=dict(self.env, WAYLAND_DISPLAY=self.display),
+                                             stderr=subprocess.DEVNULL))
+        for _ in range(10):
+            for line in self.lines():
+                if line[0] == "win" and f"app={app}" in line:
+                    return line[1]
+        return None
+
+    def step(self, text):
+        """Runs one step; returns its answer line and every line before it."""
+        self.counter += 1
+        reference = f"t{self.counter}"
+        self.reader.sendall(f"WM_LINE\tref={reference}\tstep={text}\n".encode())
+        stream = self.lines()
+        answer = next((line for line in stream if f"ref={reference}" in line), None)
+        return answer, stream
+
+    def close(self):
+        for window in self.windows:
+            window.terminate()
+        self.process.terminate()
+        self.process.wait()
+        shutil.rmtree(self.scratch)
+
+
+failures = 0
+
+
+def check(condition, requirement):
+    global failures
+    print(("ok   " if condition else "FAIL ") + requirement)
+    failures += not condition

@@ -4,3 +4,4 @@ ws.md
 
 # Filled by download-deps.sh.
 vendor/
+__pycache__/

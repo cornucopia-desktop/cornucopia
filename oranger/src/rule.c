@@ -2,84 +2,84 @@
 #include "oranger.h"
 #include "client.h"
 
-WindowRule *wrules;
-size_t nwrules;
-MonRule *mrules;
-size_t nmrules;
+WindowRule *luawindowrules;
+size_t luawindowrulecount;
+MonRule *luamonitorrules;
+size_t luamonitorrulecount;
 
-static void wrulesapply(Client *c);
+static void wrulesapply(Client *client);
 
 void
-applyrules(Client *c)
+applyrules(Client *client)
 {
 	/* rule matching */
 	const char *appid, *title;
 	uint32_t newtags = 0;
-	int i;
-	const Rule *r;
-	Monitor *mon = selmon, *m;
+	int index;
+	const Rule *rule;
+	Monitor *target = selectedmonitor, *monitor;
 
-	appid = client_get_appid(c);
-	title = client_get_title(c);
+	appid = client_get_appid(client);
+	title = client_get_title(client);
 
-	for (r = rules; r < rules + rulecount; r++) {
-		if ((!r->title || strstr(title, r->title))
-				&& (!r->id || strstr(appid, r->id))) {
-			c->isfloating = r->isfloating;
-			newtags |= r->tags;
-			i = 0;
-			wl_list_for_each(m, &mons, link) {
-				if (r->monitor == i++)
-					mon = m;
+	for (rule = rules; rule < rules + rulecount; rule++) {
+		if ((!rule->title || strstr(title, rule->title))
+				&& (!rule->id || strstr(appid, rule->id))) {
+			client->isfloating = rule->isfloating;
+			newtags |= rule->tags;
+			index = 0;
+			wl_list_for_each(monitor, &monitors, link) {
+				if (rule->monitor == index++)
+					target = monitor;
 			}
 		}
 	}
 
-	c->isfloating |= client_is_float_type(c);
+	client->isfloating |= client_is_float_type(client);
 	/* so setlayout can tell this float from one the user made */
-	c->rulefloat = c->isfloating;
-	setmon(c, mon, newtags);
-	wrulesapply(c); /* last, because setmon overwrites bw and tags */
+	client->rulefloat = client->isfloating;
+	setmon(client, target, newtags);
+	wrulesapply(client); /* last, because setmon overwrites borderwidth and tags */
 }
 
 void
 mrulesclear(void)
 {
-	while (nmrules)
-		luadrop(mrules[--nmrules].ref);
-	free(mrules);
-	mrules = NULL;
+	while (luamonitorrulecount)
+		luadrop(luamonitorrules[--luamonitorrulecount].reference);
+	free(luamonitorrules);
+	luamonitorrules = NULL;
 }
 
 /* returns the scale to set, or 0 to leave it */
 float
-mrulesapply(Monitor *m, const char *name)
+mrulesapply(Monitor *monitor, const char *name)
 {
 	float scale = 0;
-	size_t i;
+	size_t index;
 
-	for (i = 0; i < nmrules; i++) {
-		if (mrules[i].name[0] && !strstr(name, mrules[i].name))
+	for (index = 0; index < luamonitorrulecount; index++) {
+		if (luamonitorrules[index].name[0] && !strstr(name, luamonitorrules[index].name))
 			continue;
-		lua_rawgeti(L, LUA_REGISTRYINDEX, mrules[i].ref);
-		if (field(L, "mfact"))   { m->mfact = (float)lua_tonumber(L, -1); lua_pop(L, 1); }
-		if (field(L, "nmaster")) { m->nmaster = (int)lua_tointeger(L, -1); lua_pop(L, 1); }
-		if (field(L, "x"))       { m->m.x = (int)lua_tointeger(L, -1); lua_pop(L, 1); }
-		if (field(L, "y"))       { m->m.y = (int)lua_tointeger(L, -1); lua_pop(L, 1); }
-		if (field(L, "scale"))   { scale = (float)lua_tonumber(L, -1); lua_pop(L, 1); }
-		if (field(L, "layout")) {
-			const char *want = lua_tostring(L, -1);
-			const Layout *l;
-			int j;
-			for (l = layouts; l < layouts + layoutcount; l++)
-				if (!strcmp(l->name, want))
-					m->lt[0] = l;
-			for (j = 0; j < nlualayouts; j++)
-				if (!strcmp(lualayoutnames[j], want))
-					m->lt[0] = &lualayouts[j];
-			lua_pop(L, 1);
+		lua_rawgeti(lua, LUA_REGISTRYINDEX, luamonitorrules[index].reference);
+		if (field(lua, "mfact"))   { monitor->masterfactor = (float)lua_tonumber(lua, -1); lua_pop(lua, 1); }
+		if (field(lua, "nmaster")) { monitor->mastercount = (int)lua_tointeger(lua, -1); lua_pop(lua, 1); }
+		if (field(lua, "x"))       { monitor->geometry.x = (int)lua_tointeger(lua, -1); lua_pop(lua, 1); }
+		if (field(lua, "y"))       { monitor->geometry.y = (int)lua_tointeger(lua, -1); lua_pop(lua, 1); }
+		if (field(lua, "scale"))   { scale = (float)lua_tonumber(lua, -1); lua_pop(lua, 1); }
+		if (field(lua, "layout")) {
+			const char *want = lua_tostring(lua, -1);
+			const Layout *layout;
+			int entry;
+			for (layout = layouts; layout < layouts + layoutcount; layout++)
+				if (!strcmp(layout->name, want))
+					monitor->layout[0] = layout;
+			for (entry = 0; entry < lualayoutcount; entry++)
+				if (!strcmp(lualayoutnames[entry], want))
+					monitor->layout[0] = &lualayouts[entry];
+			lua_pop(lua, 1);
 		}
-		lua_pop(L, 1);
+		lua_pop(lua, 1);
 	}
 	return scale;
 }
@@ -87,64 +87,64 @@ mrulesapply(Monitor *m, const char *name)
 void
 wrulesclear(void)
 {
-	while (nwrules) {
-		nwrules--;
-		if (wrules[nwrules].hasid)
-			regfree(&wrules[nwrules].id);
-		if (wrules[nwrules].hastitle)
-			regfree(&wrules[nwrules].title);
-		luadrop(wrules[nwrules].ref);
+	while (luawindowrulecount) {
+		luawindowrulecount--;
+		if (luawindowrules[luawindowrulecount].hasid)
+			regfree(&luawindowrules[luawindowrulecount].id);
+		if (luawindowrules[luawindowrulecount].hastitle)
+			regfree(&luawindowrules[luawindowrulecount].title);
+		luadrop(luawindowrules[luawindowrulecount].reference);
 	}
-	free(wrules);
-	wrules = NULL;
+	free(luawindowrules);
+	luawindowrules = NULL;
 }
 
 static void
-wrulesapply(Client *c)
+wrulesapply(Client *client)
 {
-	const char *appid = client_get_appid(c), *title = client_get_title(c);
-	size_t i;
-	int v, moved = 0;
+	const char *appid = client_get_appid(client), *title = client_get_title(client);
+	size_t index;
+	int value, moved = 0;
 
-	for (i = 0; i < nwrules; i++) {
-		WindowRule *r = &wrules[i];
-		if (r->hasid && (!appid || regexec(&r->id, appid, 0, NULL, 0)))
+	for (index = 0; index < luawindowrulecount; index++) {
+		WindowRule *rule = &luawindowrules[index];
+		if (rule->hasid && (!appid || regexec(&rule->id, appid, 0, NULL, 0)))
 			continue;
-		if (r->hastitle && (!title || regexec(&r->title, title, 0, NULL, 0)))
+		if (rule->hastitle && (!title || regexec(&rule->title, title, 0, NULL, 0)))
 			continue;
 
-		lua_rawgeti(L, LUA_REGISTRYINDEX, r->ref);
-		if (field(L, "tags")) {
-			v = (int)lua_tointeger(L, -1);
-			c->tags = v <= 0 ? c->tags : (uint32_t)1 << (v - 1);
+		lua_rawgeti(lua, LUA_REGISTRYINDEX, rule->reference);
+		if (field(lua, "tags")) {
+			value = (int)lua_tointeger(lua, -1);
+			client->tags = value <= 0 ? client->tags : (uint32_t)1 << (value - 1);
 			moved = 1;
-			lua_pop(L, 1);
+			lua_pop(lua, 1);
 		}
 		/* "tile = true" and "floating = false" mean the same */
-		if (field(L, "floating")) {
-			setfloating(c, lua_toboolean(L, -1));
-			lua_pop(L, 1);
+		if (field(lua, "floating")) {
+			setfloating(client, lua_toboolean(lua, -1));
+			lua_pop(lua, 1);
 		}
-		if (field(L, "tile")) {
-			setfloating(c, !lua_toboolean(L, -1));
-			lua_pop(L, 1);
+		if (field(lua, "tile")) {
+			setfloating(client, !lua_toboolean(lua, -1));
+			lua_pop(lua, 1);
 		}
-		if (field(L, "borderpx")) {
-			c->bw = (unsigned int)lua_tointeger(L, -1);
+		if (field(lua, "borderpx")) {
+			client->borderwidth = (unsigned int)lua_tointeger(lua, -1);
 			moved = 1;
-			lua_pop(L, 1);
+			lua_pop(lua, 1);
 		}
-		if (field(L, "bordercolor")) {
-			float col[4];
-			tocolor(L, -1, col);
-			client_set_border_color(c, col);
-			lua_pop(L, 1);
+		if (field(lua, "bordercolor")) {
+			float color[4];
+			tocolor(lua, -1, color);
+			client_set_border_color(client, color);
+			lua_pop(lua, 1);
 		}
-		lua_pop(L, 1);
+		lua_pop(lua, 1);
 	}
-	if (moved && c->mon) {
-		c->rulefloat = c->isfloating;
-		arrange(c->mon);
+	if (moved && client->monitor) {
+		client->rulefloat = client->isfloating;
+		arrange(client->monitor);
 		printstatus();
 	}
 }

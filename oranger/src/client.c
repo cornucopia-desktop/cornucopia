@@ -23,67 +23,67 @@ static void sethints(struct wl_listener *listener, void *data);
 #endif
 
 static void
-applybounds(Client *c, struct wlr_box *bbox)
+applybounds(Client *client, struct wlr_box *boundingbox)
 {
 	/* set minimum possible */
-	c->geom.width = MAX(1 + 2 * (int)c->bw, c->geom.width);
-	c->geom.height = MAX(1 + 2 * (int)c->bw, c->geom.height);
+	client->geometry.width = MAX(1 + 2 * (int)client->borderwidth, client->geometry.width);
+	client->geometry.height = MAX(1 + 2 * (int)client->borderwidth, client->geometry.height);
 
-	if (c->geom.x >= bbox->x + bbox->width)
-		c->geom.x = bbox->x + bbox->width - c->geom.width;
-	if (c->geom.y >= bbox->y + bbox->height)
-		c->geom.y = bbox->y + bbox->height - c->geom.height;
-	if (c->geom.x + c->geom.width <= bbox->x)
-		c->geom.x = bbox->x;
-	if (c->geom.y + c->geom.height <= bbox->y)
-		c->geom.y = bbox->y;
+	if (client->geometry.x >= boundingbox->x + boundingbox->width)
+		client->geometry.x = boundingbox->x + boundingbox->width - client->geometry.width;
+	if (client->geometry.y >= boundingbox->y + boundingbox->height)
+		client->geometry.y = boundingbox->y + boundingbox->height - client->geometry.height;
+	if (client->geometry.x + client->geometry.width <= boundingbox->x)
+		client->geometry.x = boundingbox->x;
+	if (client->geometry.y + client->geometry.height <= boundingbox->y)
+		client->geometry.y = boundingbox->y;
 }
 
 /* a client asked to capture one window; wlroots renders the subtree */
 void
 capturerequest(struct wl_listener *listener, void *data)
 {
-	struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1_request *req = data;
-	Client *c = req->toplevel_handle->data;
-	struct wlr_ext_image_capture_source_v1 *src;
+	struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1_request *request = data;
+	Client *client = request->toplevel_handle->data;
+	struct wlr_ext_image_capture_source_v1 *source;
 
-	if (!c || !(src = wlr_ext_image_capture_source_v1_create_with_scene_node(
-			&c->scene->node, wl_display_get_event_loop(dpy), alloc, drw)))
+	if (!client || !(source = wlr_ext_image_capture_source_v1_create_with_scene_node(
+			&client->scene->node, wl_display_get_event_loop(display), allocator, renderer)))
 		return;
-	wlr_ext_foreign_toplevel_image_capture_source_manager_v1_request_accept(req, src);
+	wlr_ext_foreign_toplevel_image_capture_source_manager_v1_request_accept(request, source);
 }
 
 static void
 commitnotify(struct wl_listener *listener, void *data)
 {
-	Client *c = wl_container_of(listener, c, commit);
+	Client *client = wl_container_of(listener, client, commit);
 
-	if (c->surface.xdg->initial_commit) {
+	if (client->surface.xdg->initial_commit) {
 		/*
 		 * Get the monitor this client will be rendered on
 		 * Note that if the user set a rule in which the client is placed on
 		 * a different monitor based on its title, this will likely select
 		 * a wrong monitor.
 		 */
-		applyrules(c);
-		if (c->mon) {
-			client_set_scale(client_surface(c), c->mon->wlr_output->scale);
+		applyrules(client);
+		if (client->monitor) {
+			client_set_scale(client_surface(client), client->monitor->wlr_output->scale);
 		}
-		setmon(c, NULL, 0); /* Make sure to reapply rules in mapnotify() */
+		setmon(client, NULL, 0); /* Make sure to reapply rules in mapnotify() */
 
-		wlr_xdg_toplevel_set_wm_capabilities(c->surface.xdg->toplevel,
+		wlr_xdg_toplevel_set_wm_capabilities(client->surface.xdg->toplevel,
 				WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN);
-		if (c->decoration)
-			requestdecorationmode(&c->set_decoration_mode, c->decoration);
-		wlr_xdg_toplevel_set_size(c->surface.xdg->toplevel, 0, 0);
+		if (client->decoration)
+			requestdecorationmode(&client->set_decoration_mode, client->decoration);
+		wlr_xdg_toplevel_set_size(client->surface.xdg->toplevel, 0, 0);
 		return;
 	}
 
-	resize(c, c->geom, (c->isfloating && !c->isfullscreen));
+	resize(client, client->geometry, (client->isfloating && !client->isfullscreen));
 
 	/* mark a pending resize as completed */
-	if (c->resize && c->resize <= c->surface.xdg->current.configure_serial)
-		c->resize = 0;
+	if (client->resize && client->resize <= client->surface.xdg->current.configure_serial)
+		client->resize = 0;
 }
 
 static void
@@ -91,26 +91,26 @@ commitpopup(struct wl_listener *listener, void *data)
 {
 	struct wlr_surface *surface = data;
 	struct wlr_xdg_popup *popup = wlr_xdg_popup_try_from_wlr_surface(surface);
-	LayerSurface *l = NULL;
-	Client *c = NULL;
+	LayerSurface *layer = NULL;
+	Client *client = NULL;
 	struct wlr_box box;
 	int type = -1;
 
 	if (!popup->base->initial_commit)
 		return;
 
-	type = toplevel_from_wlr_surface(popup->base->surface, &c, &l);
+	type = toplevel_from_wlr_surface(popup->base->surface, &client, &layer);
 	if (!popup->parent || type < 0)
 		return;
 	popup->base->surface->data = wlr_scene_xdg_surface_create(
 			popup->parent->data, popup->base);
-	if ((l && !l->mon) || (c && !c->mon)) {
+	if ((layer && !layer->monitor) || (client && !client->monitor)) {
 		wlr_xdg_popup_destroy(popup);
 		return;
 	}
-	box = type == LayerShell ? l->mon->m : c->mon->w;
-	box.x -= (type == LayerShell ? l->scene->node.x : c->geom.x);
-	box.y -= (type == LayerShell ? l->scene->node.y : c->geom.y);
+	box = type == LayerShell ? layer->monitor->geometry : client->monitor->windowarea;
+	box.x -= (type == LayerShell ? layer->scene->node.x : client->geometry.x);
+	box.y -= (type == LayerShell ? layer->scene->node.y : client->geometry.y);
 	wlr_xdg_popup_unconstrain_from_box(popup, &box);
 	wl_list_remove(&listener->link);
 	free(listener);
@@ -119,14 +119,14 @@ commitpopup(struct wl_listener *listener, void *data)
 void
 createdecoration(struct wl_listener *listener, void *data)
 {
-	struct wlr_xdg_toplevel_decoration_v1 *deco = data;
-	Client *c = deco->toplevel->base->data;
-	c->decoration = deco;
+	struct wlr_xdg_toplevel_decoration_v1 *decoration = data;
+	Client *client = decoration->toplevel->base->data;
+	client->decoration = decoration;
 
-	LISTEN(&deco->events.request_mode, &c->set_decoration_mode, requestdecorationmode);
-	LISTEN(&deco->events.destroy, &c->destroy_decoration, destroydecoration);
+	LISTEN(&decoration->events.request_mode, &client->set_decoration_mode, requestdecorationmode);
+	LISTEN(&decoration->events.destroy, &client->destroy_decoration, destroydecoration);
 
-	requestdecorationmode(&c->set_decoration_mode, deco);
+	requestdecorationmode(&client->set_decoration_mode, decoration);
 }
 
 void
@@ -134,20 +134,20 @@ createnotify(struct wl_listener *listener, void *data)
 {
 	/* This event is raised when a client creates a new toplevel (application window). */
 	struct wlr_xdg_toplevel *toplevel = data;
-	Client *c = NULL;
+	Client *client = NULL;
 
 	/* Allocate a Client for this surface */
-	c = toplevel->base->data = ecalloc(1, sizeof(*c));
-	c->surface.xdg = toplevel->base;
-	c->bw = borderpx;
+	client = toplevel->base->data = ecalloc(1, sizeof(*client));
+	client->surface.xdg = toplevel->base;
+	client->borderwidth = borderpixels;
 
-	LISTEN(&toplevel->base->surface->events.commit, &c->commit, commitnotify);
-	LISTEN(&toplevel->base->surface->events.map, &c->map, mapnotify);
-	LISTEN(&toplevel->base->surface->events.unmap, &c->unmap, unmapnotify);
-	LISTEN(&toplevel->events.destroy, &c->destroy, destroynotify);
-	LISTEN(&toplevel->events.request_fullscreen, &c->fullscreen, fullscreennotify);
-	LISTEN(&toplevel->events.request_maximize, &c->maximize, maximizenotify);
-	LISTEN(&toplevel->events.set_title, &c->set_title, updatetitle);
+	LISTEN(&toplevel->base->surface->events.commit, &client->commit, commitnotify);
+	LISTEN(&toplevel->base->surface->events.map, &client->map, mapnotify);
+	LISTEN(&toplevel->base->surface->events.unmap, &client->unmap, unmapnotify);
+	LISTEN(&toplevel->events.destroy, &client->destroy, destroynotify);
+	LISTEN(&toplevel->events.request_fullscreen, &client->fullscreen, fullscreennotify);
+	LISTEN(&toplevel->events.request_maximize, &client->maximize, maximizenotify);
+	LISTEN(&toplevel->events.set_title, &client->set_title, updatetitle);
 }
 
 void
@@ -162,48 +162,48 @@ createpopup(struct wl_listener *listener, void *data)
 static void
 destroydecoration(struct wl_listener *listener, void *data)
 {
-	Client *c = wl_container_of(listener, c, destroy_decoration);
+	Client *client = wl_container_of(listener, client, destroy_decoration);
 
-	wl_list_remove(&c->destroy_decoration.link);
-	wl_list_remove(&c->set_decoration_mode.link);
+	wl_list_remove(&client->destroy_decoration.link);
+	wl_list_remove(&client->set_decoration_mode.link);
 }
 
 static void
 destroynotify(struct wl_listener *listener, void *data)
 {
 	/* Called when the xdg_toplevel is destroyed. */
-	Client *c = wl_container_of(listener, c, destroy);
-	wl_list_remove(&c->destroy.link);
-	wl_list_remove(&c->set_title.link);
-	wl_list_remove(&c->fullscreen.link);
+	Client *client = wl_container_of(listener, client, destroy);
+	wl_list_remove(&client->destroy.link);
+	wl_list_remove(&client->set_title.link);
+	wl_list_remove(&client->fullscreen.link);
 #ifdef XWAYLAND
-	if (c->type != XDGShell) {
-		wl_list_remove(&c->activate.link);
-		wl_list_remove(&c->associate.link);
-		wl_list_remove(&c->configure.link);
-		wl_list_remove(&c->dissociate.link);
-		wl_list_remove(&c->set_hints.link);
+	if (client->type != XDGShell) {
+		wl_list_remove(&client->activate.link);
+		wl_list_remove(&client->associate.link);
+		wl_list_remove(&client->configure.link);
+		wl_list_remove(&client->dissociate.link);
+		wl_list_remove(&client->set_hints.link);
 	} else
 #endif
 	{
-		wl_list_remove(&c->commit.link);
-		wl_list_remove(&c->map.link);
-		wl_list_remove(&c->unmap.link);
-		wl_list_remove(&c->maximize.link);
+		wl_list_remove(&client->commit.link);
+		wl_list_remove(&client->map.link);
+		wl_list_remove(&client->unmap.link);
+		wl_list_remove(&client->maximize.link);
 	}
-	free(c);
+	free(client);
 }
 
 /* We probably should change the name of this: it sounds like it
  * will focus the topmost client of this mon, when actually will
  * only return that client */
 Client *
-focustop(Monitor *m)
+focustop(Monitor *monitor)
 {
-	Client *c;
-	wl_list_for_each(c, &fstack, flink) {
-		if (VISIBLEON(c, m))
-			return c;
+	Client *client;
+	wl_list_for_each(client, &focusorder, focuslink) {
+		if (VISIBLEON(client, monitor))
+			return client;
 	}
 	return NULL;
 }
@@ -211,81 +211,81 @@ focustop(Monitor *m)
 static void
 fullscreennotify(struct wl_listener *listener, void *data)
 {
-	Client *c = wl_container_of(listener, c, fullscreen);
-	setfullscreen(c, client_wants_fullscreen(c));
+	Client *client = wl_container_of(listener, client, fullscreen);
+	setfullscreen(client, client_wants_fullscreen(client));
 }
 
 static void
 mapnotify(struct wl_listener *listener, void *data)
 {
 	/* Called when the surface is mapped, or ready to display on-screen. */
-	Client *p = NULL;
-	Client *w, *c = wl_container_of(listener, c, map);
-	Monitor *m;
-	int i;
+	Client *parent = NULL;
+	Client *other, *client = wl_container_of(listener, client, map);
+	Monitor *monitor;
+	int index;
 
 	struct wlr_ext_foreign_toplevel_handle_v1_state state = {
-		.title = client_get_title(c), .app_id = client_get_appid(c) };
+		.title = client_get_title(client), .app_id = client_get_appid(client) };
 
 	/* Create scene tree for this client and its border */
-	c->scene = client_surface(c)->data = wlr_scene_tree_create(layers[LyrTile]);
+	client->scene = client_surface(client)->data = wlr_scene_tree_create(layers[LyrTile]);
 	/* capturable from the moment it is visible */
-	if ((c->foreign = wlr_ext_foreign_toplevel_handle_v1_create(foreign_list, &state)))
-		c->foreign->data = c;
+	if ((client->foreign = wlr_ext_foreign_toplevel_handle_v1_create(foreign_list, &state)))
+		client->foreign->data = client;
 	/* Enabled later by a call to arrange() */
-	wlr_scene_node_set_enabled(&c->scene->node, client_is_unmanaged(c));
-	c->scene_surface = c->type == XDGShell
-			? wlr_scene_xdg_surface_create(c->scene, c->surface.xdg)
-			: wlr_scene_subsurface_tree_create(c->scene, client_surface(c));
-	c->scene->node.data = c->scene_surface->node.data = c;
+	wlr_scene_node_set_enabled(&client->scene->node, client_is_unmanaged(client));
+	client->scene_surface = client->type == XDGShell
+			? wlr_scene_xdg_surface_create(client->scene, client->surface.xdg)
+			: wlr_scene_subsurface_tree_create(client->scene, client_surface(client));
+	client->scene->node.data = client->scene_surface->node.data = client;
 
-	client_get_geometry(c, &c->geom);
+	client_get_geometry(client, &client->geometry);
 
 	/* Handle unmanaged clients first so we can return prior create borders */
-	if (client_is_unmanaged(c)) {
+	if (client_is_unmanaged(client)) {
 		/* Unmanaged clients always are floating */
-		wlr_scene_node_reparent(&c->scene->node, layers[LyrFloat]);
-		wlr_scene_node_set_position(&c->scene->node, c->geom.x, c->geom.y);
-		client_set_size(c, c->geom.width, c->geom.height);
-		if (client_wants_focus(c)) {
-			focusclient(c, 1);
-			exclusive_focus = c;
+		wlr_scene_node_reparent(&client->scene->node, layers[LyrFloat]);
+		wlr_scene_node_set_position(&client->scene->node, client->geometry.x, client->geometry.y);
+		client_set_size(client, client->geometry.width, client->geometry.height);
+		if (client_wants_focus(client)) {
+			focusclient(client, 1);
+			exclusive_focus = client;
 		}
 		goto unset_fullscreen;
 	}
 
-	for (i = 0; i < 4; i++) {
-		c->border[i] = wlr_scene_rect_create(c->scene, 0, 0,
-				c->isurgent ? urgentcolor : bordercolor);
-		c->border[i]->node.data = c;
+	for (index = 0; index < 4; index++) {
+		client->border[index] = wlr_scene_rect_create(client->scene, 0, 0,
+				client->isurgent ? urgentcolor : bordercolor);
+		client->border[index]->node.data = client;
 	}
 
 	/* Initialize client geometry with room for border */
-	client_set_tiled(c, WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT);
-	c->geom.width += 2 * c->bw;
-	c->geom.height += 2 * c->bw;
+	client_set_tiled(client, WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT);
+	client->geometry.width += 2 * client->borderwidth;
+	client->geometry.height += 2 * client->borderwidth;
 
 	/* Insert this client into client lists. */
-	wl_list_insert(&clients, &c->link);
-	wl_list_insert(&fstack, &c->flink);
+	wl_list_insert(&clients, &client->link);
+	wl_list_insert(&focusorder, &client->focuslink);
 
 	/* Set initial monitor, tags, floating status, and focus:
 	 * we always consider floating, clients that have parent and thus
 	 * we set the same tags and monitor as its parent.
 	 * If there is no parent, apply rules */
-	if ((p = client_get_parent(c))) {
-		c->isfloating = 1;
-		setmon(c, p->mon, p->tags);
+	if ((parent = client_get_parent(client))) {
+		client->isfloating = 1;
+		setmon(client, parent->monitor, parent->tags);
 	} else {
-		applyrules(c);
+		applyrules(client);
 	}
 	printstatus();
 
 unset_fullscreen:
-	m = c->mon ? c->mon : xytomon(c->geom.x, c->geom.y);
-	wl_list_for_each(w, &clients, link) {
-		if (w != c && w != p && w->isfullscreen && m == w->mon && (w->tags & c->tags))
-			setfullscreen(w, 0);
+	monitor = client->monitor ? client->monitor : xytomon(client->geometry.x, client->geometry.y);
+	wl_list_for_each(other, &clients, link) {
+		if (other != client && other != parent && other->isfullscreen && monitor == other->monitor && (other->tags & client->tags))
+			setfullscreen(other, 0);
 	}
 }
 
@@ -300,86 +300,86 @@ maximizenotify(struct wl_listener *listener, void *data)
 	 * capabilities, just schedule a empty configure when the client uses <5
 	 * protocol version
 	 * wlr_xdg_surface_schedule_configure() is used to send an empty reply. */
-	Client *c = wl_container_of(listener, c, maximize);
-	if (c->surface.xdg->initialized
-			&& wl_resource_get_version(c->surface.xdg->toplevel->resource)
+	Client *client = wl_container_of(listener, client, maximize);
+	if (client->surface.xdg->initialized
+			&& wl_resource_get_version(client->surface.xdg->toplevel->resource)
 					< XDG_TOPLEVEL_WM_CAPABILITIES_SINCE_VERSION)
-		wlr_xdg_surface_schedule_configure(c->surface.xdg);
+		wlr_xdg_surface_schedule_configure(client->surface.xdg);
 }
 
 static void
 requestdecorationmode(struct wl_listener *listener, void *data)
 {
-	Client *c = wl_container_of(listener, c, set_decoration_mode);
-	if (c->surface.xdg->initialized)
-		wlr_xdg_toplevel_decoration_v1_set_mode(c->decoration,
+	Client *client = wl_container_of(listener, client, set_decoration_mode);
+	if (client->surface.xdg->initialized)
+		wlr_xdg_toplevel_decoration_v1_set_mode(client->decoration,
 				WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
 }
 
 void
-setfloating(Client *c, int floating)
+setfloating(Client *client, int floating)
 {
-	Client *p = client_get_parent(c);
-	c->isfloating = floating;
+	Client *parent = client_get_parent(client);
+	client->isfloating = floating;
 	/* If in floating layout do not change the client's layer */
-	if (!c->mon || !client_surface(c)->mapped || !c->mon->lt[c->mon->sellt]->arrange)
+	if (!client->monitor || !client_surface(client)->mapped || !client->monitor->layout[client->monitor->selectedlayout]->arrange)
 		return;
-	wlr_scene_node_reparent(&c->scene->node, layers[c->isfullscreen ||
-			(p && p->isfullscreen) ? LyrFS
-			: c->isfloating ? LyrFloat : LyrTile]);
-	arrange(c->mon);
+	wlr_scene_node_reparent(&client->scene->node, layers[client->isfullscreen ||
+			(parent && parent->isfullscreen) ? LyrFS
+			: client->isfloating ? LyrFloat : LyrTile]);
+	arrange(client->monitor);
 	printstatus();
 }
 
 void
-setmon(Client *c, Monitor *m, uint32_t newtags)
+setmon(Client *client, Monitor *monitor, uint32_t newtags)
 {
-	Monitor *oldmon = c->mon;
+	Monitor *oldmonitor = client->monitor;
 
-	if (oldmon == m)
+	if (oldmonitor == monitor)
 		return;
-	c->mon = m;
-	c->prev = c->geom;
+	client->monitor = monitor;
+	client->previous = client->geometry;
 
 	/* Scene graph sends surface leave/enter events on move and resize */
-	if (oldmon)
-		arrange(oldmon);
-	if (m) {
+	if (oldmonitor)
+		arrange(oldmonitor);
+	if (monitor) {
 		/* Make sure window actually overlaps with the monitor */
-		resize(c, c->geom, 0);
-		c->tags = newtags ? newtags : m->tagset[m->seltags]; /* assign tags of target monitor */
-		setfullscreen(c, c->isfullscreen); /* This will call arrange(c->mon) */
-		setfloating(c, c->isfloating);
+		resize(client, client->geometry, 0);
+		client->tags = newtags ? newtags : monitor->tagset[monitor->selectedtags]; /* assign tags of target monitor */
+		setfullscreen(client, client->isfullscreen); /* This will call arrange(client->monitor) */
+		setfloating(client, client->isfloating);
 	}
-	focusclient(focustop(selmon), 1);
+	focusclient(focustop(selectedmonitor), 1);
 }
 
 static void
 unmapnotify(struct wl_listener *listener, void *data)
 {
 	/* Called when the surface is unmapped, and should no longer be shown. */
-	Client *c = wl_container_of(listener, c, unmap);
-	if (c->foreign) {
-		wlr_ext_foreign_toplevel_handle_v1_destroy(c->foreign);
-		c->foreign = NULL;
+	Client *client = wl_container_of(listener, client, unmap);
+	if (client->foreign) {
+		wlr_ext_foreign_toplevel_handle_v1_destroy(client->foreign);
+		client->foreign = NULL;
 	}
-	if (c == grabc) {
+	if (client == grabclient) {
 		cursor_mode = CurNormal;
-		grabc = NULL;
+		grabclient = NULL;
 	}
 
-	if (client_is_unmanaged(c)) {
-		if (c == exclusive_focus) {
+	if (client_is_unmanaged(client)) {
+		if (client == exclusive_focus) {
 			exclusive_focus = NULL;
-			focusclient(focustop(selmon), 1);
+			focusclient(focustop(selectedmonitor), 1);
 		}
 	} else {
-		wl_list_remove(&c->link);
-		setmon(c, NULL, 0);
-		wl_list_remove(&c->flink);
+		wl_list_remove(&client->link);
+		setmon(client, NULL, 0);
+		wl_list_remove(&client->focuslink);
 	}
 
-	wlr_scene_node_destroy(&c->scene->node);
+	wlr_scene_node_destroy(&client->scene->node);
 	printstatus();
 	motionnotify(0, NULL, 0, 0, 0, 0);
 }
@@ -387,13 +387,13 @@ unmapnotify(struct wl_listener *listener, void *data)
 static void
 updatetitle(struct wl_listener *listener, void *data)
 {
-	Client *c = wl_container_of(listener, c, set_title);
+	Client *client = wl_container_of(listener, client, set_title);
 	struct wlr_ext_foreign_toplevel_handle_v1_state state = {
-		.title = client_get_title(c), .app_id = client_get_appid(c) };
+		.title = client_get_title(client), .app_id = client_get_appid(client) };
 
-	if (c->foreign)
-		wlr_ext_foreign_toplevel_handle_v1_update_state(c->foreign, &state);
-	if (c == focustop(c->mon))
+	if (client->foreign)
+		wlr_ext_foreign_toplevel_handle_v1_update_state(client->foreign, &state);
+	if (client == focustop(client->monitor))
 		printstatus();
 }
 
@@ -401,80 +401,80 @@ void
 urgent(struct wl_listener *listener, void *data)
 {
 	struct wlr_xdg_activation_v1_request_activate_event *event = data;
-	Client *c = NULL;
-	toplevel_from_wlr_surface(event->surface, &c, NULL);
-	if (!c || c == focustop(selmon))
+	Client *client = NULL;
+	toplevel_from_wlr_surface(event->surface, &client, NULL);
+	if (!client || client == focustop(selectedmonitor))
 		return;
 
-	c->isurgent = 1;
+	client->isurgent = 1;
 	printstatus();
 
-	if (client_surface(c)->mapped)
-		client_set_border_color(c, urgentcolor);
+	if (client_surface(client)->mapped)
+		client_set_border_color(client, urgentcolor);
 }
 
 void
-focusclient(Client *c, int lift)
+focusclient(Client *client, int lift)
 {
 	struct wlr_surface *old = seat->keyboard_state.focused_surface;
-	int unused_lx, unused_ly, old_client_type;
-	Client *old_c = NULL;
-	LayerSurface *old_l = NULL;
+	int unused_layoutx, unused_layouty, old_client_type;
+	Client *old_client = NULL;
+	LayerSurface *old_layer = NULL;
 
 	if (locked)
 		return;
 
 	/* Raise client in stacking order if requested */
-	if (c && lift)
-		wlr_scene_node_raise_to_top(&c->scene->node);
+	if (client && lift)
+		wlr_scene_node_raise_to_top(&client->scene->node);
 
-	if (c && client_surface(c) == old)
+	if (client && client_surface(client) == old)
 		return;
 
-	if ((old_client_type = toplevel_from_wlr_surface(old, &old_c, &old_l)) == XDGShell) {
-		struct wlr_xdg_popup *popup, *tmp;
-		wl_list_for_each_safe(popup, tmp, &old_c->surface.xdg->popups, link)
+	if ((old_client_type = toplevel_from_wlr_surface(old, &old_client, &old_layer)) == XDGShell) {
+		struct wlr_xdg_popup *popup, *nextpopup;
+		wl_list_for_each_safe(popup, nextpopup, &old_client->surface.xdg->popups, link)
 			wlr_xdg_popup_destroy(popup);
 	}
 
 	/* Put the new client atop the focus stack and select its monitor */
-	if (c && !client_is_unmanaged(c)) {
-		wl_list_remove(&c->flink);
-		wl_list_insert(&fstack, &c->flink);
-		selmon = c->mon;
-		c->isurgent = 0;
+	if (client && !client_is_unmanaged(client)) {
+		wl_list_remove(&client->focuslink);
+		wl_list_insert(&focusorder, &client->focuslink);
+		selectedmonitor = client->monitor;
+		client->isurgent = 0;
 
 		/* Don't change border color if there is an exclusive focus or we are
 		 * handling a drag operation */
 		if (!exclusive_focus && !seat->drag) {
-			client_set_border_color(c, focuscolor);
-			applyopacity(c, 1);
+			client_set_border_color(client, focuscolor);
+			applyopacity(client, 1);
 		}
 	}
 
 	/* Deactivate old client if focus is changing */
-	if (old && (!c || client_surface(c) != old)) {
+	if (old && (!client || client_surface(client) != old)) {
 		/* If an overlay is focused, don't focus or activate the client,
-		 * but only update its position in fstack to render its border with focuscolor
+		 * but only update its position in focusorder to render its border with focuscolor
 		 * and focus it after the overlay is closed. */
 		if (old_client_type == LayerShell && wlr_scene_node_coords(
-					&old_l->scene->node, &unused_lx, &unused_ly)
-				&& old_l->layer_surface->current.layer >= ZWLR_LAYER_SHELL_V1_LAYER_TOP) {
+					&old_layer->scene->node, &unused_layoutx, &unused_layouty)
+				&& old_layer->layer_surface->current.layer >= ZWLR_LAYER_SHELL_V1_LAYER_TOP) {
 			return;
-		} else if (old_c && old_c == exclusive_focus && client_wants_focus(old_c)) {
+		} else if (old_client && old_client == exclusive_focus && client_wants_focus(old_client)) {
 			return;
 		/* Don't deactivate old client if the new one wants focus, as this causes issues with winecfg
 		 * and probably other clients */
-		} else if (old_c && !client_is_unmanaged(old_c) && (!c || !client_wants_focus(c))) {
-			client_set_border_color(old_c, bordercolor);
-			applyopacity(old_c, 0);
+		} else if (old_client && !client_is_unmanaged(old_client) && (!client || !client_wants_focus(client))) {
+			client_set_border_color(old_client, bordercolor);
+			applyopacity(old_client, 0);
 
 			client_activate_surface(old, 0);
 		}
 	}
 	printstatus();
 
-	if (!c) {
+	if (!client) {
 		/* With no client, all we have left is to clear focus */
 		wlr_seat_keyboard_notify_clear_focus(seat);
 		return;
@@ -484,60 +484,60 @@ focusclient(Client *c, int lift)
 	motionnotify(0, NULL, 0, 0, 0, 0);
 
 	/* Have a client, so focus its top-level wlr_surface */
-	client_notify_enter(client_surface(c), wlr_seat_get_keyboard(seat));
+	client_notify_enter(client_surface(client), wlr_seat_get_keyboard(seat));
 
 	/* Activate the new client */
-	client_activate_surface(client_surface(c), 1);
+	client_activate_surface(client_surface(client), 1);
 }
 
 void
-killclient(const Arg *arg)
+killclient(const Arg *argument)
 {
-	Client *sel = focustop(selmon);
-	if (sel)
-		client_send_close(sel);
+	Client *selected = focustop(selectedmonitor);
+	if (selected)
+		client_send_close(selected);
 }
 
 void
-resize(Client *c, struct wlr_box geo, int interact)
+resize(Client *client, struct wlr_box geometry, int interact)
 {
-	struct wlr_box *bbox;
+	struct wlr_box *boundingbox;
 
-	if (!c->mon || !client_surface(c)->mapped)
+	if (!client->monitor || !client_surface(client)->mapped)
 		return;
 
-	bbox = interact ? &sgeom : &c->mon->w;
+	boundingbox = interact ? &screengeometry : &client->monitor->windowarea;
 
-	client_set_bounds(c, geo.width, geo.height);
-	c->geom = geo;
-	applybounds(c, bbox);
+	client_set_bounds(client, geometry.width, geometry.height);
+	client->geometry = geometry;
+	applybounds(client, boundingbox);
 
-	/* anim walks toward geom from rendermon; a drag or a first placement snaps */
-	if (!animate(c) || interact || c->anim.width == 0)
-		c->anim = c->geom;
-	drawgeom(c);
+	/* animation walks toward geometry from rendermon; a drag or a first placement snaps */
+	if (!animate(client) || interact || client->animation.width == 0)
+		client->animation = client->geometry;
+	drawgeom(client);
 }
 
 void
-setfullscreen(Client *c, int fullscreen)
+setfullscreen(Client *client, int fullscreen)
 {
-	c->isfullscreen = fullscreen;
-	if (!c->mon || !client_surface(c)->mapped)
+	client->isfullscreen = fullscreen;
+	if (!client->monitor || !client_surface(client)->mapped)
 		return;
-	c->bw = fullscreen ? 0 : borderpx;
-	client_set_fullscreen(c, fullscreen);
-	wlr_scene_node_reparent(&c->scene->node, layers[c->isfullscreen
-			? LyrFS : c->isfloating ? LyrFloat : LyrTile]);
+	client->borderwidth = fullscreen ? 0 : borderpixels;
+	client_set_fullscreen(client, fullscreen);
+	wlr_scene_node_reparent(&client->scene->node, layers[client->isfullscreen
+			? LyrFS : client->isfloating ? LyrFloat : LyrTile]);
 
 	if (fullscreen) {
-		c->prev = c->geom;
-		resize(c, c->mon->m, 0);
+		client->previous = client->geometry;
+		resize(client, client->monitor->geometry, 0);
 	} else {
 		/* restore previous size instead of arrange for floating windows since
 		 * client positions are set by the user and cannot be recalculated */
-		resize(c, c->prev, 0);
+		resize(client, client->previous, 0);
 	}
-	arrange(c->mon);
+	arrange(client->monitor);
 	printstatus();
 }
 
@@ -545,91 +545,91 @@ setfullscreen(Client *c, int fullscreen)
 static void
 activatex11(struct wl_listener *listener, void *data)
 {
-	Client *c = wl_container_of(listener, c, activate);
+	Client *client = wl_container_of(listener, client, activate);
 
 	/* Only "managed" windows can be activated */
-	if (!client_is_unmanaged(c))
-		wlr_xwayland_surface_activate(c->surface.xwayland, 1);
+	if (!client_is_unmanaged(client))
+		wlr_xwayland_surface_activate(client->surface.xwayland, 1);
 }
 
 static void
 associatex11(struct wl_listener *listener, void *data)
 {
-	Client *c = wl_container_of(listener, c, associate);
+	Client *client = wl_container_of(listener, client, associate);
 
-	LISTEN(&client_surface(c)->events.map, &c->map, mapnotify);
-	LISTEN(&client_surface(c)->events.unmap, &c->unmap, unmapnotify);
+	LISTEN(&client_surface(client)->events.map, &client->map, mapnotify);
+	LISTEN(&client_surface(client)->events.unmap, &client->unmap, unmapnotify);
 }
 
 static void
 configurex11(struct wl_listener *listener, void *data)
 {
-	Client *c = wl_container_of(listener, c, configure);
+	Client *client = wl_container_of(listener, client, configure);
 	struct wlr_xwayland_surface_configure_event *event = data;
-	if (!client_surface(c) || !client_surface(c)->mapped) {
-		wlr_xwayland_surface_configure(c->surface.xwayland,
+	if (!client_surface(client) || !client_surface(client)->mapped) {
+		wlr_xwayland_surface_configure(client->surface.xwayland,
 				event->x, event->y, event->width, event->height);
 		return;
 	}
-	if (client_is_unmanaged(c)) {
-		wlr_scene_node_set_position(&c->scene->node, event->x, event->y);
-		wlr_xwayland_surface_configure(c->surface.xwayland,
+	if (client_is_unmanaged(client)) {
+		wlr_scene_node_set_position(&client->scene->node, event->x, event->y);
+		wlr_xwayland_surface_configure(client->surface.xwayland,
 				event->x, event->y, event->width, event->height);
 		return;
 	}
-	if ((c->isfloating && c != grabc) || !c->mon->lt[c->mon->sellt]->arrange) {
-		resize(c, (struct wlr_box){.x = event->x - c->bw,
-				.y = event->y - c->bw, .width = event->width + c->bw * 2,
-				.height = event->height + c->bw * 2}, 0);
+	if ((client->isfloating && client != grabclient) || !client->monitor->layout[client->monitor->selectedlayout]->arrange) {
+		resize(client, (struct wlr_box){.x = event->x - client->borderwidth,
+				.y = event->y - client->borderwidth, .width = event->width + client->borderwidth * 2,
+				.height = event->height + client->borderwidth * 2}, 0);
 	} else {
-		arrange(c->mon);
+		arrange(client->monitor);
 	}
 }
 
 void
 createnotifyx11(struct wl_listener *listener, void *data)
 {
-	struct wlr_xwayland_surface *xsurface = data;
-	Client *c;
+	struct wlr_xwayland_surface *xwayland_surface = data;
+	Client *client;
 
 	/* Allocate a Client for this surface */
-	c = xsurface->data = ecalloc(1, sizeof(*c));
-	c->surface.xwayland = xsurface;
-	c->type = X11;
-	c->bw = client_is_unmanaged(c) ? 0 : borderpx;
+	client = xwayland_surface->data = ecalloc(1, sizeof(*client));
+	client->surface.xwayland = xwayland_surface;
+	client->type = X11;
+	client->borderwidth = client_is_unmanaged(client) ? 0 : borderpixels;
 
 	/* Listen to the various events it can emit */
-	LISTEN(&xsurface->events.associate, &c->associate, associatex11);
-	LISTEN(&xsurface->events.destroy, &c->destroy, destroynotify);
-	LISTEN(&xsurface->events.dissociate, &c->dissociate, dissociatex11);
-	LISTEN(&xsurface->events.request_activate, &c->activate, activatex11);
-	LISTEN(&xsurface->events.request_configure, &c->configure, configurex11);
-	LISTEN(&xsurface->events.request_fullscreen, &c->fullscreen, fullscreennotify);
-	LISTEN(&xsurface->events.set_hints, &c->set_hints, sethints);
-	LISTEN(&xsurface->events.set_title, &c->set_title, updatetitle);
+	LISTEN(&xwayland_surface->events.associate, &client->associate, associatex11);
+	LISTEN(&xwayland_surface->events.destroy, &client->destroy, destroynotify);
+	LISTEN(&xwayland_surface->events.dissociate, &client->dissociate, dissociatex11);
+	LISTEN(&xwayland_surface->events.request_activate, &client->activate, activatex11);
+	LISTEN(&xwayland_surface->events.request_configure, &client->configure, configurex11);
+	LISTEN(&xwayland_surface->events.request_fullscreen, &client->fullscreen, fullscreennotify);
+	LISTEN(&xwayland_surface->events.set_hints, &client->set_hints, sethints);
+	LISTEN(&xwayland_surface->events.set_title, &client->set_title, updatetitle);
 }
 
 static void
 dissociatex11(struct wl_listener *listener, void *data)
 {
-	Client *c = wl_container_of(listener, c, dissociate);
-	wl_list_remove(&c->map.link);
-	wl_list_remove(&c->unmap.link);
+	Client *client = wl_container_of(listener, client, dissociate);
+	wl_list_remove(&client->map.link);
+	wl_list_remove(&client->unmap.link);
 }
 
 static void
 sethints(struct wl_listener *listener, void *data)
 {
-	Client *c = wl_container_of(listener, c, set_hints);
-	struct wlr_surface *surface = client_surface(c);
-	if (c == focustop(selmon) || !c->surface.xwayland->hints)
+	Client *client = wl_container_of(listener, client, set_hints);
+	struct wlr_surface *surface = client_surface(client);
+	if (client == focustop(selectedmonitor) || !client->surface.xwayland->hints)
 		return;
 
-	c->isurgent = xcb_icccm_wm_hints_get_urgency(c->surface.xwayland->hints);
+	client->isurgent = xcb_icccm_wm_hints_get_urgency(client->surface.xwayland->hints);
 	printstatus();
 
-	if (c->isurgent && surface && surface->mapped)
-		client_set_border_color(c, urgentcolor);
+	if (client->isurgent && surface && surface->mapped)
+		client_set_border_color(client, urgentcolor);
 }
 
 void
@@ -641,7 +641,7 @@ xwaylandready(struct wl_listener *listener, void *data)
 	wlr_xwayland_set_seat(xwayland, seat);
 
 	/* Set the default XWayland cursor to match the rest of dwl. */
-	if ((xcursor = wlr_xcursor_manager_get_xcursor(cursor_mgr, "default", 1)))
+	if ((xcursor = wlr_xcursor_manager_get_xcursor(cursor_manager, "default", 1)))
 		wlr_xwayland_set_cursor(xwayland, wlr_xcursor_image_get_buffer(xcursor->images[0]),
 				xcursor->images[0]->hotspot_x, xcursor->images[0]->hotspot_y);
 }

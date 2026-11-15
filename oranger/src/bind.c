@@ -5,72 +5,72 @@
 
 /* caps and num lock never take part in a bind */
 #define CLEANMASK(mask)         (mask & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2))
-/* a bind runs a named action or a Lua function; the Lua ref sits in arg.i */
+/* a bind runs a named action or a Lua function; the Lua reference sits in argument.integer */
 #define ISLUA(k)  ((k)->action == NULL)
-#define LUAREF(k) ((k)->arg.i)
+#define LUAREF(k) ((k)->argument.integer)
 #define NOMOD 0x80000000u /* a real answer of "no modifiers", not a failure */
 
 /* binds from the Lua config. While empty, keys[] is in charge. */
 Key *luakeys;
-size_t nluakeys;
+size_t luakeycount;
 void **owned;   /* strings and argvs the binds point at */
-size_t nowned;
+size_t ownedcount;
 
 void *
-keep(void *p)
+keep(void *pointer)
 {
-	void **o = realloc(owned, (nowned + 1) * sizeof(*owned));
-	if (!o)
+	void **grown = realloc(owned, (ownedcount + 1) * sizeof(*owned));
+	if (!grown)
 		die("keep:");
-	owned = o;
-	owned[nowned++] = p;
-	return p;
+	owned = grown;
+	owned[ownedcount++] = pointer;
+	return pointer;
 }
 
 void
 bindclear(void)
 {
-	while (nluakeys) {
-		nluakeys--;
-		if (ISLUA(&luakeys[nluakeys]))
-			luadrop(LUAREF(&luakeys[nluakeys]));
+	while (luakeycount) {
+		luakeycount--;
+		if (ISLUA(&luakeys[luakeycount]))
+			luadrop(LUAREF(&luakeys[luakeycount]));
 	}
-	while (nowned)
-		free(owned[--nowned]);
+	while (ownedcount)
+		free(owned[--ownedcount]);
 	free(owned);
 	free(luakeys);
 	owned = NULL;
 	luakeys = NULL;
-	nluakeys = 0;
+	luakeycount = 0;
 }
 
 void
-bindadd(uint32_t mod, xkb_keysym_t sym, const char *action, Arg arg)
+bindadd(uint32_t modifiers, xkb_keysym_t symbol, const char *action, Arg argument)
 {
-	Key *k = realloc(luakeys, (nluakeys + 1) * sizeof(*luakeys));
-	if (!k)
+	Key *key = realloc(luakeys, (luakeycount + 1) * sizeof(*luakeys));
+	if (!key)
 		die("bindadd:");
-	luakeys = k;
-	k = &luakeys[nluakeys++];
-	k->mod = mod;
-	k->keysym = sym;
-	k->action = action;
-	k->arg = arg;
+	luakeys = key;
+	key = &luakeys[luakeycount++];
+	key->modifiers = modifiers;
+	key->symbol = symbol;
+	key->action = action;
+	key->argument = argument;
 }
 
 /* so a later bind on the same key replaces an earlier one */
 void
-bindremove(uint32_t mod, xkb_keysym_t sym)
+bindremove(uint32_t modifiers, xkb_keysym_t symbol)
 {
-	size_t i;
-	for (i = nluakeys; i-- > 0;) {
-		if (luakeys[i].mod != mod || luakeys[i].keysym != sym)
+	size_t index;
+	for (index = luakeycount; index-- > 0;) {
+		if (luakeys[index].modifiers != modifiers || luakeys[index].symbol != symbol)
 			continue;
-		if (ISLUA(&luakeys[i]))
-			luadrop(LUAREF(&luakeys[i]));
-		memmove(&luakeys[i], &luakeys[i + 1],
-				(nluakeys - i - 1) * sizeof(*luakeys));
-		nluakeys--;
+		if (ISLUA(&luakeys[index]))
+			luadrop(LUAREF(&luakeys[index]));
+		memmove(&luakeys[index], &luakeys[index + 1],
+				(luakeycount - index - 1) * sizeof(*luakeys));
+		luakeycount--;
 	}
 }
 
@@ -84,105 +84,105 @@ dropxfocus(void)
 }
 
 int
-keybinding(uint32_t mods, xkb_keysym_t sym)
+keybinding(uint32_t modifiers, xkb_keysym_t symbol)
 {
 	/* an unknown action name behaves as unbound */
-	const Action *a;
-	const Key *k, *first = nluakeys ? luakeys : keys;
-	const Key *last = nluakeys ? luakeys + nluakeys : keys + keycount;
-	for (k = first; k < last; k++) {
-		if (CLEANMASK(mods) != CLEANMASK(k->mod)
-				|| xkb_keysym_to_lower(sym) != xkb_keysym_to_lower(k->keysym))
+	const Action *action;
+	const Key *key, *first = luakeycount ? luakeys : keys;
+	const Key *last = luakeycount ? luakeys + luakeycount : keys + keycount;
+	for (key = first; key < last; key++) {
+		if (CLEANMASK(modifiers) != CLEANMASK(key->modifiers)
+				|| xkb_keysym_to_lower(symbol) != xkb_keysym_to_lower(key->symbol))
 			continue;
 		dropxfocus();
-		if (ISLUA(k)) {
+		if (ISLUA(key)) {
 			/* only a Lua bind has a NULL action */
-			if (k < luakeys || k >= luakeys + nluakeys)
+			if (key < luakeys || key >= luakeys + luakeycount)
 				continue;
-			luacall(LUAREF(k));
+			luacall(LUAREF(key));
 			return 1;
 		}
-		if (!(a = actionbyname(k->action))) {
-			fprintf(stderr, "oranger: no action named '%s'\n", k->action);
+		if (!(action = actionbyname(key->action))) {
+			fprintf(stderr, "oranger: no action named '%s'\n", key->action);
 			return 0;
 		}
-		a->func(&k->arg);
+		action->function(&key->argument);
 		return 1;
 	}
 	return 0;
 }
 
 int
-buttonbinding(uint32_t mods, unsigned int button)
+buttonbinding(uint32_t modifiers, unsigned int button)
 {
-	const Action *a;
-	const Button *b;
-	for (b = buttons; b < buttons + buttoncount; b++) {
-		if (CLEANMASK(mods) != CLEANMASK(b->mod)
-				|| button != b->button || !b->action)
+	const Action *action;
+	const Button *binding;
+	for (binding = buttons; binding < buttons + buttoncount; binding++) {
+		if (CLEANMASK(modifiers) != CLEANMASK(binding->modifiers)
+				|| button != binding->button || !binding->action)
 			continue;
-		if (!(a = actionbyname(b->action))) {
-			fprintf(stderr, "oranger: no action named '%s'\n", b->action);
+		if (!(action = actionbyname(binding->action))) {
+			fprintf(stderr, "oranger: no action named '%s'\n", binding->action);
 			return 0;
 		}
-		a->func(&b->arg);
+		action->function(&binding->argument);
 		return 1;
 	}
 	return 0;
 }
 
 static uint32_t
-modbyname(const char *s)
+modbyname(const char *name)
 {
-	if (!strcasecmp(s, "SUPER") || !strcasecmp(s, "LOGO"))  return WLR_MODIFIER_LOGO;
-	if (!strcasecmp(s, "SHIFT"))                            return WLR_MODIFIER_SHIFT;
-	if (!strcasecmp(s, "CTRL") || !strcasecmp(s, "CONTROL"))return WLR_MODIFIER_CTRL;
-	if (!strcasecmp(s, "ALT") || !strcasecmp(s, "MOD1"))    return WLR_MODIFIER_ALT;
-	if (!strcasecmp(s, "CAPS"))                             return WLR_MODIFIER_CAPS;
-	if (!strcasecmp(s, "MOD2"))                             return WLR_MODIFIER_MOD2;
-	if (!strcasecmp(s, "MOD3"))                             return WLR_MODIFIER_MOD3;
-	if (!strcasecmp(s, "MOD5"))                             return WLR_MODIFIER_MOD5;
+	if (!strcasecmp(name, "SUPER") || !strcasecmp(name, "LOGO"))  return WLR_MODIFIER_LOGO;
+	if (!strcasecmp(name, "SHIFT"))                            return WLR_MODIFIER_SHIFT;
+	if (!strcasecmp(name, "CTRL") || !strcasecmp(name, "CONTROL"))return WLR_MODIFIER_CTRL;
+	if (!strcasecmp(name, "ALT") || !strcasecmp(name, "MOD1"))    return WLR_MODIFIER_ALT;
+	if (!strcasecmp(name, "CAPS"))                             return WLR_MODIFIER_CAPS;
+	if (!strcasecmp(name, "MOD2"))                             return WLR_MODIFIER_MOD2;
+	if (!strcasecmp(name, "MOD3"))                             return WLR_MODIFIER_MOD3;
+	if (!strcasecmp(name, "MOD5"))                             return WLR_MODIFIER_MOD5;
 	/* so "NONE + XF86AudioMute" works */
-	if (!strcasecmp(s, "NONE"))                             return NOMOD;
+	if (!strcasecmp(name, "NONE"))                             return NOMOD;
 	return 0;
 }
 
-/* "SUPER + SHIFT + Q" -> mods and a keysym */
+/* "SUPER + SHIFT + Q" -> modifiers and a keysym */
 int
-parsekey(const char *spec, uint32_t *mod, xkb_keysym_t *sym)
+parsekey(const char *specification, uint32_t *modifiers, xkb_keysym_t *symbol)
 {
-	char buf[256], *tok, *last = NULL;
-	uint32_t m = 0, one;
+	char buffer[256], *token, *last = NULL;
+	uint32_t mask = 0, modifier;
 
-	if (strlen(spec) >= sizeof(buf))
+	if (strlen(specification) >= sizeof(buffer))
 		return 0;
-	strcpy(buf, spec);
+	strcpy(buffer, specification);
 
 	/* every token but the last is a modifier; a misspelled one is an error */
-	for (tok = buf;;) {
-		char *plus = strchr(tok, '+');
-		char *s = tok, *e = plus ? plus : tok + strlen(tok);
+	for (token = buffer;;) {
+		char *plus = strchr(token, '+');
+		char *start = token, *end = plus ? plus : token + strlen(token);
 
-		while (s < e && (*s == ' ' || *s == '\t'))
-			s++;
-		while (e > s && (e[-1] == ' ' || e[-1] == '\t'))
-			e--;
-		if (s == e)
+		while (start < end && (*start == ' ' || *start == '\t'))
+			start++;
+		while (end > start && (end[-1] == ' ' || end[-1] == '\t'))
+			end--;
+		if (start == end)
 			return 0;
-		*e = '\0';
+		*end = '\0';
 		if (last) {
-			if (!(one = modbyname(last)))
+			if (!(modifier = modbyname(last)))
 				return 0;
-			m |= one == NOMOD ? 0 : one;
+			mask |= modifier == NOMOD ? 0 : modifier;
 		}
-		last = s;
+		last = start;
 		if (!plus)
 			break;
-		tok = plus + 1;
+		token = plus + 1;
 	}
-	if (!last || (*sym = xkb_keysym_from_name(last, XKB_KEYSYM_CASE_INSENSITIVE))
+	if (!last || (*symbol = xkb_keysym_from_name(last, XKB_KEYSYM_CASE_INSENSITIVE))
 			== XKB_KEY_NoSymbol)
 		return 0;
-	*mod = m;
+	*modifiers = mask;
 	return 1;
 }

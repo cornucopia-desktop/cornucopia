@@ -12,26 +12,26 @@
                         (hex & 0xFF) / 255.0f }
 #define MODKEY WLR_MODIFIER_LOGO
 #define TAGKEYS(KEY,SKEY,TAG) \
-	{ MODKEY,                    KEY,            "view",            {.ui = 1 << TAG} }, \
-	{ MODKEY|WLR_MODIFIER_CTRL,  KEY,            "toggleview",      {.ui = 1 << TAG} }, \
-	{ MODKEY|WLR_MODIFIER_SHIFT, SKEY,           "tag",             {.ui = 1 << TAG} }, \
-	{ MODKEY|WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT,SKEY,"toggletag", {.ui = 1 << TAG} }
-#define CHVT(n) { WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT,XKB_KEY_XF86Switch_VT_##n, "chvt", {.ui = (n)} }
+	{ MODKEY,                    KEY,            "view",            {.unsignedinteger = 1 << TAG} }, \
+	{ MODKEY|WLR_MODIFIER_CTRL,  KEY,            "toggleview",      {.unsignedinteger = 1 << TAG} }, \
+	{ MODKEY|WLR_MODIFIER_SHIFT, SKEY,           "tag",             {.unsignedinteger = 1 << TAG} }, \
+	{ MODKEY|WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT,SKEY,"toggletag", {.unsignedinteger = 1 << TAG} }
+#define CHVT(n) { WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT,XKB_KEY_XF86Switch_VT_##n, "chvt", {.unsignedinteger = (n)} }
 
 /* appearance */
 int sloppyfocus               = 1;  /* focus follows mouse */
 int bypass_surface_visibility = 0;  /* 1 means idle inhibitors will disable idle tracking even if it's surface isn't visible  */
-unsigned int borderpx         = 1;  /* border pixel of windows */
-int gappx                     = 0;  /* between windows, and at the screen edge */
+unsigned int borderpixels         = 1;  /* border pixel of windows */
+int gappixels                     = 0;  /* between windows, and at the screen edge */
 float rootcolor[]             = COLOR(0x222222ff);
 float bordercolor[]           = COLOR(0x444444ff);
 float focuscolor[]            = COLOR(0x005577ff);
 float urgentcolor[]           = COLOR(0xff0000ff);
 /* This conforms to the xdg-protocol. Set the alpha to zero to restore the old behavior */
-float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You can also use glsl colors */
-int anim_enabled              = 0;    /* off until asked for */
-int anim_divisor              = 6;    /* x += (target - x) / n */
-int anim_snap                 = 2;    /* pixels, or it inches */
+float fullscreen_background[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You can also use glsl colors */
+int animation_enabled              = 0;    /* off until asked for */
+int animation_divisor              = 6;    /* x += (target - x) / n */
+int animation_snap                 = 2;    /* pixels, or it inches */
 float active_opacity          = 1.0f;
 float inactive_opacity        = 1.0f;  /* 1.0 means no fading */
 
@@ -57,12 +57,12 @@ const size_t layoutcount = LENGTH(layouts);
 /* (x=-1, y=-1) is reserved as an "autoconfigure" monitor position indicator
  * WARNING: negative values other than (-1, -1) cause problems with Xwayland clients due to
  * https://gitlab.freedesktop.org/xorg/xserver/-/issues/899 */
-const MonitorRule monrules[] = {
-	/* name        mfact  nmaster scale layout       rotate/reflect                x    y */
+const MonitorRule monitorrules[] = {
+	/* name        masterfactor, mastercount, scale, layout, transform (rotate/reflect), x, y */
 	{ NULL,       0.55f, 1,      1,    &layouts[0], WL_OUTPUT_TRANSFORM_NORMAL,   -1,  -1 },
 	/* default monitor rule: can be changed but cannot be eliminated; at least one monitor rule must exist */
 };
-const size_t monitorrulecount = LENGTH(monrules);
+const size_t monitorrulecount = LENGTH(monitorrules);
 
 /* keyboard */
 struct xkb_rule_names xkb_rules = {
@@ -84,39 +84,39 @@ enum libinput_config_scroll_method scroll_method = LIBINPUT_CONFIG_SCROLL_2FG;
 /* two fingers is a right click anywhere on the pad */
 enum libinput_config_click_method click_method = LIBINPUT_CONFIG_CLICK_METHOD_CLICKFINGER;
 uint32_t send_events_mode = LIBINPUT_CONFIG_SEND_EVENTS_ENABLED;
-enum libinput_config_accel_profile accel_profile = LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE;
-double accel_speed = 0.0;
+enum libinput_config_accel_profile acceleration_profile = LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE;
+double acceleration_speed = 0.0;
 enum libinput_config_tap_button_map button_map = LIBINPUT_CONFIG_TAP_MAP_LRM;
 
-static const char *termcmd[] = { "foot", NULL };
-static const char *menucmd[] = { "wmenu-run", NULL };
+static const char *terminalcommand[] = { "foot", NULL };
+static const char *menucommand[] = { "wmenu-run", NULL };
 
 const Key keys[] = {
 	/* Note that Shift changes certain key codes: 2 -> at, etc. */
 	/* modifier                  key                  action              argument */
-	{ MODKEY,                    XKB_KEY_p,           "spawn",            {.v = menucmd} },
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_Return,      "spawn",            {.v = termcmd} },
-	{ MODKEY,                    XKB_KEY_j,           "focusstack",       {.i = +1} },
-	{ MODKEY,                    XKB_KEY_k,           "focusstack",       {.i = -1} },
-	{ MODKEY,                    XKB_KEY_i,           "incnmaster",       {.i = +1} },
-	{ MODKEY,                    XKB_KEY_d,           "incnmaster",       {.i = -1} },
-	{ MODKEY,                    XKB_KEY_h,           "setmfact",         {.f = -0.05f} },
-	{ MODKEY,                    XKB_KEY_l,           "setmfact",         {.f = +0.05f} },
+	{ MODKEY,                    XKB_KEY_p,           "spawn",            {.pointer = menucommand} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_Return,      "spawn",            {.pointer = terminalcommand} },
+	{ MODKEY,                    XKB_KEY_j,           "focusstack",       {.integer = +1} },
+	{ MODKEY,                    XKB_KEY_k,           "focusstack",       {.integer = -1} },
+	{ MODKEY,                    XKB_KEY_i,           "incnmaster",       {.integer = +1} },
+	{ MODKEY,                    XKB_KEY_d,           "incnmaster",       {.integer = -1} },
+	{ MODKEY,                    XKB_KEY_h,           "setmfact",         {.fraction = -0.05f} },
+	{ MODKEY,                    XKB_KEY_l,           "setmfact",         {.fraction = +0.05f} },
 	{ MODKEY,                    XKB_KEY_Return,      "zoom",             {0} },
 	{ MODKEY,                    XKB_KEY_Tab,         "view",             {0} },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_c,           "killclient",       {0} },
-	{ MODKEY,                    XKB_KEY_t,           "setlayout",        {.v = &layouts[0]} },
-	{ MODKEY,                    XKB_KEY_f,           "setlayout",        {.v = &layouts[1]} },
-	{ MODKEY,                    XKB_KEY_m,           "setlayout",        {.v = &layouts[2]} },
+	{ MODKEY,                    XKB_KEY_t,           "setlayout",        {.pointer = &layouts[0]} },
+	{ MODKEY,                    XKB_KEY_f,           "setlayout",        {.pointer = &layouts[1]} },
+	{ MODKEY,                    XKB_KEY_m,           "setlayout",        {.pointer = &layouts[2]} },
 	{ MODKEY,                    XKB_KEY_space,       "setlayout",        {0} },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_space,       "togglefloating",   {0} },
 	{ MODKEY,                    XKB_KEY_e,           "togglefullscreen", {0} },
-	{ MODKEY,                    XKB_KEY_0,           "view",             {.ui = ~0} },
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_parenright,  "tag",              {.ui = ~0} },
-	{ MODKEY,                    XKB_KEY_comma,       "focusmon",         {.i = WLR_DIRECTION_LEFT} },
-	{ MODKEY,                    XKB_KEY_period,      "focusmon",         {.i = WLR_DIRECTION_RIGHT} },
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_less,        "tagmon",           {.i = WLR_DIRECTION_LEFT} },
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_greater,     "tagmon",           {.i = WLR_DIRECTION_RIGHT} },
+	{ MODKEY,                    XKB_KEY_0,           "view",             {.unsignedinteger = ~0} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_parenright,  "tag",              {.unsignedinteger = ~0} },
+	{ MODKEY,                    XKB_KEY_comma,       "focusmon",         {.integer = WLR_DIRECTION_LEFT} },
+	{ MODKEY,                    XKB_KEY_period,      "focusmon",         {.integer = WLR_DIRECTION_RIGHT} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_less,        "tagmon",           {.integer = WLR_DIRECTION_LEFT} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_greater,     "tagmon",           {.integer = WLR_DIRECTION_RIGHT} },
 	TAGKEYS(          XKB_KEY_1, XKB_KEY_exclam,                        0),
 	TAGKEYS(          XKB_KEY_2, XKB_KEY_at,                            1),
 	TAGKEYS(          XKB_KEY_3, XKB_KEY_numbersign,                    2),
@@ -139,8 +139,8 @@ const Key keys[] = {
 const size_t keycount = LENGTH(keys);
 
 const Button buttons[] = {
-	{ MODKEY, BTN_LEFT,   "moveresize",     {.ui = CurMove} },
+	{ MODKEY, BTN_LEFT,   "moveresize",     {.unsignedinteger = CurMove} },
 	{ MODKEY, BTN_MIDDLE, "togglefloating", {0} },
-	{ MODKEY, BTN_RIGHT,  "moveresize",     {.ui = CurResize} },
+	{ MODKEY, BTN_RIGHT,  "moveresize",     {.unsignedinteger = CurResize} },
 };
 const size_t buttoncount = LENGTH(buttons);

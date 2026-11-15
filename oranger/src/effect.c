@@ -5,93 +5,93 @@
 /* opaque is never faded. If translucent is non-empty, only it is. */
 Patterns opaque, translucent;
 
-/* draws c->anim; the client is still sized to c->geom, so it renders once
+/* draws client->animation; the client is still sized to client->geometry, so it renders once
  * per change, not once per frame */
 void
-drawgeom(Client *c)
+drawgeom(Client *client)
 {
-	struct wlr_box g = c->anim, clip;
+	struct wlr_box box = client->animation, clip;
 
-	wlr_scene_node_set_position(&c->scene->node, g.x, g.y);
-	wlr_scene_node_set_position(&c->scene_surface->node, c->bw, c->bw);
-	wlr_scene_rect_set_size(c->border[0], g.width, c->bw);
-	wlr_scene_rect_set_size(c->border[1], g.width, c->bw);
-	wlr_scene_rect_set_size(c->border[2], c->bw, g.height - 2 * c->bw);
-	wlr_scene_rect_set_size(c->border[3], c->bw, g.height - 2 * c->bw);
-	wlr_scene_node_set_position(&c->border[1]->node, 0, g.height - c->bw);
-	wlr_scene_node_set_position(&c->border[2]->node, 0, c->bw);
-	wlr_scene_node_set_position(&c->border[3]->node, g.width - c->bw, c->bw);
+	wlr_scene_node_set_position(&client->scene->node, box.x, box.y);
+	wlr_scene_node_set_position(&client->scene_surface->node, client->borderwidth, client->borderwidth);
+	wlr_scene_rect_set_size(client->border[0], box.width, client->borderwidth);
+	wlr_scene_rect_set_size(client->border[1], box.width, client->borderwidth);
+	wlr_scene_rect_set_size(client->border[2], client->borderwidth, box.height - 2 * client->borderwidth);
+	wlr_scene_rect_set_size(client->border[3], client->borderwidth, box.height - 2 * client->borderwidth);
+	wlr_scene_node_set_position(&client->border[1]->node, 0, box.height - client->borderwidth);
+	wlr_scene_node_set_position(&client->border[2]->node, 0, client->borderwidth);
+	wlr_scene_node_set_position(&client->border[3]->node, box.width - client->borderwidth, client->borderwidth);
 
 	/* this is a no-op if size hasn't changed */
-	c->resize = client_set_size(c, c->geom.width - 2 * c->bw,
-			c->geom.height - 2 * c->bw);
-	client_get_clip(c, &clip);
-	clip.width = g.width - c->bw;
-	clip.height = g.height - c->bw;
-	wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, &clip);
+	client->resize = client_set_size(client, client->geometry.width - 2 * client->borderwidth,
+			client->geometry.height - 2 * client->borderwidth);
+	client_get_clip(client, &clip);
+	clip.width = box.width - client->borderwidth;
+	clip.height = box.height - client->borderwidth;
+	wlr_scene_subsurface_tree_set_clip(&client->scene_surface->node, &clip);
 }
 
 /* x += (target - x) / divisor, stepped from rendermon */
 int
-animate(Client *c)
+animate(Client *client)
 {
-	return anim_enabled && !c->isfullscreen;
+	return animation_enabled && !client->isfullscreen;
 }
 
 static int
 step(int now, int target)
 {
-	int d = target - now;
+	int distance = target - now;
 
-	if (d > -anim_snap && d < anim_snap)
+	if (distance > -animation_snap && distance < animation_snap)
 		return target;
 	/* Round away from zero, or the last pixel never arrives. */
-	return now + (d > 0 ? (d + anim_divisor - 1) : (d - anim_divisor + 1)) / anim_divisor;
+	return now + (distance > 0 ? (distance + animation_divisor - 1) : (distance - animation_divisor + 1)) / animation_divisor;
 }
 
 int
-animstep(Monitor *m)
+animstep(Monitor *monitor)
 {
-	Client *c;
+	Client *client;
 	int moving = 0;
 
-	if (!anim_enabled)
+	if (!animation_enabled)
 		return 0;
-	wl_list_for_each(c, &clients, link) {
-		if (c->mon != m || !client_surface(c)->mapped)
+	wl_list_for_each(client, &clients, link) {
+		if (client->monitor != monitor || !client_surface(client)->mapped)
 			continue;
-		if (c->anim.x == c->geom.x && c->anim.y == c->geom.y
-				&& c->anim.width == c->geom.width
-				&& c->anim.height == c->geom.height)
+		if (client->animation.x == client->geometry.x && client->animation.y == client->geometry.y
+				&& client->animation.width == client->geometry.width
+				&& client->animation.height == client->geometry.height)
 			continue;
-		c->anim.x = step(c->anim.x, c->geom.x);
-		c->anim.y = step(c->anim.y, c->geom.y);
-		c->anim.width = step(c->anim.width, c->geom.width);
-		c->anim.height = step(c->anim.height, c->geom.height);
-		drawgeom(c);
+		client->animation.x = step(client->animation.x, client->geometry.x);
+		client->animation.y = step(client->animation.y, client->geometry.y);
+		client->animation.width = step(client->animation.width, client->geometry.width);
+		client->animation.height = step(client->animation.height, client->geometry.height);
+		drawgeom(client);
 		moving = 1;
 	}
 	return moving;
 }
 
 void
-patclear(Patterns *p)
+patclear(Patterns *patterns)
 {
-	while (p->n)
-		regfree(&p->re[--p->n]);
-	free(p->re);
-	p->re = NULL;
+	while (patterns->count)
+		regfree(&patterns->expressions[--patterns->count]);
+	free(patterns->expressions);
+	patterns->expressions = NULL;
 }
 
 static int
-patmatch(const Patterns *p, Client *c)
+patmatch(const Patterns *patterns, Client *client)
 {
-	const char *appid = client_get_appid(c), *title = client_get_title(c);
-	size_t i;
+	const char *appid = client_get_appid(client), *title = client_get_title(client);
+	size_t index;
 
-	for (i = 0; i < p->n; i++) {
-		if ((appid && regexec(&p->re[i], appid, 0, NULL, 0) == 0)
-				|| (title && regexec(&p->re[i], title, 0, NULL, 0) == 0))
+	for (index = 0; index < patterns->count; index++) {
+		if ((appid && regexec(&patterns->expressions[index], appid, 0, NULL, 0) == 0)
+				|| (title && regexec(&patterns->expressions[index], title, 0, NULL, 0) == 0))
 			return 1;
 	}
 	return 0;
@@ -99,38 +99,38 @@ patmatch(const Patterns *p, Client *c)
 
 /* 1.0 means leave it alone, which is also what happens with no config. */
 static float
-clientopacity(Client *c, int focused)
+clientopacity(Client *client, int focused)
 {
 	/* the lists decide who fades at all, focus only how much */
-	if (patmatch(&opaque, c))
+	if (patmatch(&opaque, client))
 		return 1.0f;
-	if (translucent.n && !patmatch(&translucent, c))
+	if (translucent.count && !patmatch(&translucent, client))
 		return 1.0f;
 	return focused ? active_opacity : inactive_opacity;
 }
 
 static void
-setbufferopacity(struct wlr_scene_buffer *buf, int sx, int sy, void *data)
+setbufferopacity(struct wlr_scene_buffer *buffer, int surfacex, int surfacey, void *data)
 {
-	float o = *(float *)data;
+	float opacity = *(float *)data;
 	pixman_region32_t none;
 
-	wlr_scene_buffer_set_opacity(buf, o);
+	wlr_scene_buffer_set_opacity(buffer, opacity);
 
 	/* an opaque region is blitted, not blended, so opacity would be ignored.
 	 * The scene rebuilds it every commit, so this lasts one frame. */
-	if (o < 1.0f) {
+	if (opacity < 1.0f) {
 		pixman_region32_init(&none);
-		wlr_scene_buffer_set_opaque_region(buf, &none);
+		wlr_scene_buffer_set_opaque_region(buffer, &none);
 		pixman_region32_fini(&none);
 	}
 }
 
 void
-applyopacity(Client *c, int focused)
+applyopacity(Client *client, int focused)
 {
-	float o = clientopacity(c, focused);
-	if (c->scene_surface)
-		wlr_scene_node_for_each_buffer(&c->scene_surface->node,
-				setbufferopacity, &o);
+	float opacity = clientopacity(client, focused);
+	if (client->scene_surface)
+		wlr_scene_node_for_each_buffer(&client->scene_surface->node,
+				setbufferopacity, &opacity);
 }

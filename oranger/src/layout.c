@@ -9,299 +9,299 @@
 /* fixed, because a monitor holds a const Layout * into it */
 Layout lualayouts[MAXLUALAYOUTS];
 char lualayoutnames[MAXLUALAYOUTS][32];
-int lualayoutrefs[MAXLUALAYOUTS];
-int nlualayouts;
+int lualayoutreferences[MAXLUALAYOUTS];
+int lualayoutcount;
 int inlayout;
 
 void
-arrange(Monitor *m)
+arrange(Monitor *monitor)
 {
-	Client *c;
+	Client *client;
 
-	if (!m->wlr_output->enabled)
+	if (!monitor->wlr_output->enabled)
 		return;
 
-	wl_list_for_each(c, &clients, link) {
-		if (c->mon == m) {
-			wlr_scene_node_set_enabled(&c->scene->node, VISIBLEON(c, m));
-			client_set_suspended(c, !VISIBLEON(c, m));
+	wl_list_for_each(client, &clients, link) {
+		if (client->monitor == monitor) {
+			wlr_scene_node_set_enabled(&client->scene->node, VISIBLEON(client, monitor));
+			client_set_suspended(client, !VISIBLEON(client, monitor));
 		}
 	}
 
-	wlr_scene_node_set_enabled(&m->fullscreen_bg->node,
-			(c = focustop(m)) && c->isfullscreen);
+	wlr_scene_node_set_enabled(&monitor->fullscreen_background->node,
+			(client = focustop(monitor)) && client->isfullscreen);
 
-	strncpy(m->ltsymbol, m->lt[m->sellt]->symbol, LENGTH(m->ltsymbol));
+	strncpy(monitor->layoutsymbol, monitor->layout[monitor->selectedlayout]->symbol, LENGTH(monitor->layoutsymbol));
 
 	/* We move all clients (except fullscreen and unmanaged) to LyrTile while
 	 * in floating layout to avoid "real" floating clients be always on top */
-	wl_list_for_each(c, &clients, link) {
-		if (c->mon != m || c->scene->node.parent == layers[LyrFS])
+	wl_list_for_each(client, &clients, link) {
+		if (client->monitor != monitor || client->scene->node.parent == layers[LyrFS])
 			continue;
 
-		wlr_scene_node_reparent(&c->scene->node,
-				(!m->lt[m->sellt]->arrange && c->isfloating)
+		wlr_scene_node_reparent(&client->scene->node,
+				(!monitor->layout[monitor->selectedlayout]->arrange && client->isfloating)
 						? layers[LyrTile]
-						: (m->lt[m->sellt]->arrange && c->isfloating)
+						: (monitor->layout[monitor->selectedlayout]->arrange && client->isfloating)
 								? layers[LyrFloat]
-								: c->scene->node.parent);
+								: client->scene->node.parent);
 	}
 
-	if (m->lt[m->sellt]->arrange)
-		m->lt[m->sellt]->arrange(m);
+	if (monitor->layout[monitor->selectedlayout]->arrange)
+		monitor->layout[monitor->selectedlayout]->arrange(monitor);
 	motionnotify(0, NULL, 0, 0, 0, 0);
 	checkidleinhibitor(NULL);
 }
 
 void
-focusstack(const Arg *arg)
+focusstack(const Arg *argument)
 {
-	/* Focus the next or previous client (in tiling order) on selmon */
-	Client *c, *sel = focustop(selmon);
-	if (!sel || (sel->isfullscreen && !client_has_children(sel)))
+	/* Focus the next or previous client (in tiling order) on selectedmonitor */
+	Client *client, *selected = focustop(selectedmonitor);
+	if (!selected || (selected->isfullscreen && !client_has_children(selected)))
 		return;
-	if (arg->i > 0) {
-		wl_list_for_each(c, &sel->link, link) {
-			if (&c->link == &clients)
+	if (argument->integer > 0) {
+		wl_list_for_each(client, &selected->link, link) {
+			if (&client->link == &clients)
 				continue; /* wrap past the sentinel node */
-			if (VISIBLEON(c, selmon))
+			if (VISIBLEON(client, selectedmonitor))
 				break; /* found it */
 		}
 	} else {
-		wl_list_for_each_reverse(c, &sel->link, link) {
-			if (&c->link == &clients)
+		wl_list_for_each_reverse(client, &selected->link, link) {
+			if (&client->link == &clients)
 				continue; /* wrap past the sentinel node */
-			if (VISIBLEON(c, selmon))
+			if (VISIBLEON(client, selectedmonitor))
 				break; /* found it */
 		}
 	}
-	/* If only one client is visible on selmon, then c == sel */
-	focusclient(c, 1);
+	/* If only one client is visible on selectedmonitor, then client == selected */
+	focusclient(client, 1);
 }
 
 void
-incnmaster(const Arg *arg)
+incnmaster(const Arg *argument)
 {
-	if (!arg || !selmon)
+	if (!argument || !selectedmonitor)
 		return;
-	selmon->nmaster = MAX(selmon->nmaster + arg->i, 0);
-	arrange(selmon);
+	selectedmonitor->mastercount = MAX(selectedmonitor->mastercount + argument->integer, 0);
+	arrange(selectedmonitor);
 }
 
 /* half a gap off each side; applied to the area and again to each window,
- * so window-to-window and window-to-edge both come to gappx */
+ * so window-to-window and window-to-edge both come to gappixels */
 static struct wlr_box
-gapped(struct wlr_box b)
+gapped(struct wlr_box box)
 {
-	int half = gappx / 2;
+	int half = gappixels / 2;
 
-	b.x += half;
-	b.y += half;
-	b.width = MAX(1, b.width - gappx);
-	b.height = MAX(1, b.height - gappx);
-	return b;
+	box.x += half;
+	box.y += half;
+	box.width = MAX(1, box.width - gappixels);
+	box.height = MAX(1, box.height - gappixels);
+	return box;
 }
 
 void
-monocle(Monitor *m)
+monocle(Monitor *monitor)
 {
-	Client *c;
-	int n = 0;
+	Client *client;
+	int count = 0;
 
-	wl_list_for_each(c, &clients, link) {
-		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)
+	wl_list_for_each(client, &clients, link) {
+		if (!VISIBLEON(client, monitor) || client->isfloating || client->isfullscreen)
 			continue;
-		resize(c, gapped(gapped(m->w)), 0);
-		n++;
+		resize(client, gapped(gapped(monitor->windowarea)), 0);
+		count++;
 	}
-	if (n)
-		snprintf(m->ltsymbol, LENGTH(m->ltsymbol), "[%d]", n);
-	if ((c = focustop(m)))
-		wlr_scene_node_raise_to_top(&c->scene->node);
+	if (count)
+		snprintf(monitor->layoutsymbol, LENGTH(monitor->layoutsymbol), "[%d]", count);
+	if ((client = focustop(monitor)))
+		wlr_scene_node_raise_to_top(&client->scene->node);
 }
 
 void
-setlayout(const Arg *arg)
+setlayout(const Arg *argument)
 {
-	Client *c;
+	Client *client;
 
-	if (!selmon)
+	if (!selectedmonitor)
 		return;
-	if (!arg || !arg->v || arg->v != selmon->lt[selmon->sellt])
-		selmon->sellt ^= 1;
-	if (arg && arg->v)
-		selmon->lt[selmon->sellt] = (Layout *)arg->v;
-	strncpy(selmon->ltsymbol, selmon->lt[selmon->sellt]->symbol, LENGTH(selmon->ltsymbol));
+	if (!argument || !argument->pointer || argument->pointer != selectedmonitor->layout[selectedmonitor->selectedlayout])
+		selectedmonitor->selectedlayout ^= 1;
+	if (argument && argument->pointer)
+		selectedmonitor->layout[selectedmonitor->selectedlayout] = (Layout *)argument->pointer;
+	strncpy(selectedmonitor->layoutsymbol, selectedmonitor->layout[selectedmonitor->selectedlayout]->symbol, LENGTH(selectedmonitor->layoutsymbol));
 	/* a tiling layout re-tiles what the user floated, not what a rule did */
-	if (selmon->lt[selmon->sellt]->arrange) {
-		wl_list_for_each(c, &clients, link)
-			if (c->mon == selmon && c->isfloating && !c->rulefloat)
-				setfloating(c, 0);
+	if (selectedmonitor->layout[selectedmonitor->selectedlayout]->arrange) {
+		wl_list_for_each(client, &clients, link)
+			if (client->monitor == selectedmonitor && client->isfloating && !client->rulefloat)
+				setfloating(client, 0);
 	}
-	arrange(selmon);
+	arrange(selectedmonitor);
 	printstatus();
 }
 
-/* arg > 1.0 will set mfact absolutely */
+/* argument > 1.0 will set masterfactor absolutely */
 void
-setmfact(const Arg *arg)
+setmfact(const Arg *argument)
 {
-	float f;
+	float factor;
 
-	if (!arg || !selmon || !selmon->lt[selmon->sellt]->arrange)
+	if (!argument || !selectedmonitor || !selectedmonitor->layout[selectedmonitor->selectedlayout]->arrange)
 		return;
-	f = arg->f < 1.0f ? arg->f + selmon->mfact : arg->f - 1.0f;
-	if (f < 0.1 || f > 0.9)
+	factor = argument->fraction < 1.0f ? argument->fraction + selectedmonitor->masterfactor : argument->fraction - 1.0f;
+	if (factor < 0.1 || factor > 0.9)
 		return;
-	selmon->mfact = f;
-	arrange(selmon);
+	selectedmonitor->masterfactor = factor;
+	arrange(selectedmonitor);
 }
 
 void
-tile(Monitor *m)
+tile(Monitor *monitor)
 {
-	unsigned int mw, my, ty;
-	int i, n = 0;
-	Client *c;
-	/* running totals use the ungapped box, not c->geom */
-	struct wlr_box wa = gapped(m->w);
+	unsigned int masterwidth, masteroffset, stackoffset;
+	int index, count = 0;
+	Client *client;
+	/* running totals use the ungapped box, not client->geometry */
+	struct wlr_box windowarea = gapped(monitor->windowarea);
 
-	wl_list_for_each(c, &clients, link)
-		if (VISIBLEON(c, m) && !c->isfloating && !c->isfullscreen)
-			n++;
-	if (n == 0)
+	wl_list_for_each(client, &clients, link)
+		if (VISIBLEON(client, monitor) && !client->isfloating && !client->isfullscreen)
+			count++;
+	if (count == 0)
 		return;
 
-	if (n > m->nmaster)
-		mw = m->nmaster ? (int)roundf(wa.width * m->mfact) : 0;
+	if (count > monitor->mastercount)
+		masterwidth = monitor->mastercount ? (int)roundf(windowarea.width * monitor->masterfactor) : 0;
 	else
-		mw = wa.width;
-	i = my = ty = 0;
-	wl_list_for_each(c, &clients, link) {
-		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)
+		masterwidth = windowarea.width;
+	index = masteroffset = stackoffset = 0;
+	wl_list_for_each(client, &clients, link) {
+		if (!VISIBLEON(client, monitor) || client->isfloating || client->isfullscreen)
 			continue;
-		if (i < m->nmaster) {
-			struct wlr_box b = {.x = wa.x, .y = wa.y + my, .width = mw,
-				.height = (wa.height - my) / (MIN(n, m->nmaster) - i)};
-			resize(c, gapped(b), 0);
-			my += b.height;
+		if (index < monitor->mastercount) {
+			struct wlr_box box = {.x = windowarea.x, .y = windowarea.y + masteroffset, .width = masterwidth,
+				.height = (windowarea.height - masteroffset) / (MIN(count, monitor->mastercount) - index)};
+			resize(client, gapped(box), 0);
+			masteroffset += box.height;
 		} else {
-			struct wlr_box b = {.x = wa.x + mw, .y = wa.y + ty,
-				.width = wa.width - mw, .height = (wa.height - ty) / (n - i)};
-			resize(c, gapped(b), 0);
-			ty += b.height;
+			struct wlr_box box = {.x = windowarea.x + masterwidth, .y = windowarea.y + stackoffset,
+				.width = windowarea.width - masterwidth, .height = (windowarea.height - stackoffset) / (count - index)};
+			resize(client, gapped(box), 0);
+			stackoffset += box.height;
 		}
-		i++;
+		index++;
 	}
 }
 
 void
-togglefloating(const Arg *arg)
+togglefloating(const Arg *argument)
 {
-	Client *sel = focustop(selmon);
+	Client *selected = focustop(selectedmonitor);
 	/* return if fullscreen */
-	if (sel && !sel->isfullscreen)
-		setfloating(sel, !sel->isfloating);
+	if (selected && !selected->isfullscreen)
+		setfloating(selected, !selected->isfloating);
 }
 
 void
-togglefullscreen(const Arg *arg)
+togglefullscreen(const Arg *argument)
 {
-	Client *sel = focustop(selmon);
-	if (sel)
-		setfullscreen(sel, !sel->isfullscreen);
+	Client *selected = focustop(selectedmonitor);
+	if (selected)
+		setfullscreen(selected, !selected->isfullscreen);
 }
 
 void
-zoom(const Arg *arg)
+zoom(const Arg *argument)
 {
-	Client *c, *sel = focustop(selmon);
+	Client *client, *selected = focustop(selectedmonitor);
 
-	if (!sel || !selmon || !selmon->lt[selmon->sellt]->arrange || sel->isfloating)
+	if (!selected || !selectedmonitor || !selectedmonitor->layout[selectedmonitor->selectedlayout]->arrange || selected->isfloating)
 		return;
 
-	/* Search for the first tiled window that is not sel, marking sel as
+	/* Search for the first tiled window that is not selected, marking selected as
 	 * NULL if we pass it along the way */
-	wl_list_for_each(c, &clients, link) {
-		if (VISIBLEON(c, selmon) && !c->isfloating) {
-			if (c != sel)
+	wl_list_for_each(client, &clients, link) {
+		if (VISIBLEON(client, selectedmonitor) && !client->isfloating) {
+			if (client != selected)
 				break;
-			sel = NULL;
+			selected = NULL;
 		}
 	}
 
 	/* Return if no other tiled window was found */
-	if (&c->link == &clients)
+	if (&client->link == &clients)
 		return;
 
-	/* If we passed sel, move c to the front; otherwise, move sel to the
+	/* If we passed selected, move client to the front; otherwise, move selected to the
 	 * front */
-	if (!sel)
-		sel = c;
-	wl_list_remove(&sel->link);
-	wl_list_insert(&clients, &sel->link);
+	if (!selected)
+		selected = client;
+	wl_list_remove(&selected->link);
+	wl_list_insert(&clients, &selected->link);
 
-	focusclient(sel, 1);
-	arrange(selmon);
+	focusclient(selected, 1);
+	arrange(selectedmonitor);
 }
 
 /* stops a layout that never returns; that layout falls back to tile */
 static void
-luawatchdog(lua_State *S, lua_Debug *ar)
+luawatchdog(lua_State *stack, lua_Debug *debug)
 {
-	lua_sethook(S, NULL, 0, 0);
-	luaL_error(S, "layout ran for %d steps without finishing", LUASTEPS);
+	lua_sethook(stack, NULL, 0, 0);
+	luaL_error(stack, "layout ran for %d steps without finishing", LUASTEPS);
 }
 
 void
-luaarrange(Monitor *m)
+luaarrange(Monitor *monitor)
 {
-	const Layout *lt = m->lt[m->sellt];
-	Client *c;
-	int idx = (int)(lt - lualayouts), n = 0;
+	const Layout *layout = monitor->layout[monitor->selectedlayout];
+	Client *client;
+	int index = (int)(layout - lualayouts), count = 0;
 
-	if (idx < 0 || idx >= nlualayouts || !L)
+	if (index < 0 || index >= lualayoutcount || !lua)
 		return;
-	if (lualayoutrefs[idx] == LUA_NOREF) {
-		tile(m);   /* the config went away under us */
+	if (lualayoutreferences[index] == LUA_NOREF) {
+		tile(monitor);   /* the config went away under us */
 		return;
 	}
 
-	lua_rawgeti(L, LUA_REGISTRYINDEX, lualayoutrefs[idx]);
-	lua_newtable(L);                                  /* ctx */
-	pushmonitor(L, m);           lua_setfield(L, -2, "monitor");
-	pushclient(L, focustop(m));  lua_setfield(L, -2, "focused");
-	lua_pushinteger(L, m->w.x);       lua_setfield(L, -2, "x");
-	lua_pushinteger(L, m->w.y);       lua_setfield(L, -2, "y");
-	lua_pushinteger(L, m->w.width);   lua_setfield(L, -2, "width");
-	lua_pushinteger(L, m->w.height);  lua_setfield(L, -2, "height");
-	lua_pushinteger(L, m->nmaster);   lua_setfield(L, -2, "nmaster");
-	lua_pushnumber(L, m->mfact);      lua_setfield(L, -2, "mfact");
+	lua_rawgeti(lua, LUA_REGISTRYINDEX, lualayoutreferences[index]);
+	lua_newtable(lua);                                  /* ctx */
+	pushmonitor(lua, monitor);                         lua_setfield(lua, -2, "monitor");
+	pushclient(lua, focustop(monitor));                lua_setfield(lua, -2, "focused");
+	lua_pushinteger(lua, monitor->windowarea.x);       lua_setfield(lua, -2, "x");
+	lua_pushinteger(lua, monitor->windowarea.y);       lua_setfield(lua, -2, "y");
+	lua_pushinteger(lua, monitor->windowarea.width);   lua_setfield(lua, -2, "width");
+	lua_pushinteger(lua, monitor->windowarea.height);  lua_setfield(lua, -2, "height");
+	lua_pushinteger(lua, monitor->mastercount);        lua_setfield(lua, -2, "nmaster");
+	lua_pushnumber(lua, monitor->masterfactor);        lua_setfield(lua, -2, "mfact");
 
 	/* Exactly what tile() iterates: visible, tiled, not fullscreen. */
-	lua_newtable(L);
-	wl_list_for_each(c, &clients, link) {
-		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)
+	lua_newtable(lua);
+	wl_list_for_each(client, &clients, link) {
+		if (!VISIBLEON(client, monitor) || client->isfloating || client->isfullscreen)
 			continue;
-		pushclient(L, c);
-		lua_rawseti(L, -2, ++n);
+		pushclient(lua, client);
+		lua_rawseti(lua, -2, ++count);
 	}
-	lua_setfield(L, -2, "clients");
+	lua_setfield(lua, -2, "clients");
 
-	lua_sethook(L, luawatchdog, LUA_MASKCOUNT, LUASTEPS);
+	lua_sethook(lua, luawatchdog, LUA_MASKCOUNT, LUASTEPS);
 	inlayout = 1;
-	if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
+	if (lua_pcall(lua, 1, 0, 0) != LUA_OK) {
 		inlayout = 0;
-		lua_sethook(L, NULL, 0, 0);
-		fprintf(stderr, "oranger: layout '%s': %s\n", lualayoutnames[idx],
-				lua_tostring(L, -1));
-		lua_pop(L, 1);
+		lua_sethook(lua, NULL, 0, 0);
+		fprintf(stderr, "oranger: layout '%s': %s\n", lualayoutnames[index],
+				lua_tostring(lua, -1));
+		lua_pop(lua, 1);
 		/* stop calling it, or it fills the log every frame */
-		luadrop(lualayoutrefs[idx]);
-		lualayoutrefs[idx] = LUA_NOREF;
-		tile(m);
+		luadrop(lualayoutreferences[index]);
+		lualayoutreferences[index] = LUA_NOREF;
+		tile(monitor);
 		return;
 	}
 	inlayout = 0;
-	lua_sethook(L, NULL, 0, 0);
+	lua_sethook(lua, NULL, 0, 0);
 }

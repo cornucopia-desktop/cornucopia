@@ -7,73 +7,73 @@
 
 /* Leave these functions first; they're used in the others */
 static inline int
-client_is_x11(Client *c)
+client_is_x11(Client *client)
 {
 #ifdef XWAYLAND
-	return c->type == X11;
+	return client->type == X11;
 #endif
 	return 0;
 }
 
 static inline struct wlr_surface *
-client_surface(Client *c)
+client_surface(Client *client)
 {
 #ifdef XWAYLAND
-	if (client_is_x11(c))
-		return c->surface.xwayland->surface;
+	if (client_is_x11(client))
+		return client->surface.xwayland->surface;
 #endif
-	return c->surface.xdg->surface;
+	return client->surface.xdg->surface;
 }
 
 static inline int
-toplevel_from_wlr_surface(struct wlr_surface *s, Client **pc, LayerSurface **pl)
+toplevel_from_wlr_surface(struct wlr_surface *surface, Client **foundclient, LayerSurface **foundlayer)
 {
-	struct wlr_xdg_surface *xdg_surface, *tmp_xdg_surface;
+	struct wlr_xdg_surface *xdg_surface, *parent_xdg_surface;
 	struct wlr_surface *root_surface;
 	struct wlr_layer_surface_v1 *layer_surface;
-	Client *c = NULL;
-	LayerSurface *l = NULL;
+	Client *client = NULL;
+	LayerSurface *layer = NULL;
 	int type = -1;
 #ifdef XWAYLAND
-	struct wlr_xwayland_surface *xsurface;
+	struct wlr_xwayland_surface *xwayland_surface;
 #endif
 
-	if (!s)
+	if (!surface)
 		return -1;
-	root_surface = wlr_surface_get_root_surface(s);
+	root_surface = wlr_surface_get_root_surface(surface);
 
 #ifdef XWAYLAND
-	if ((xsurface = wlr_xwayland_surface_try_from_wlr_surface(root_surface))) {
-		c = xsurface->data;
-		type = c->type;
+	if ((xwayland_surface = wlr_xwayland_surface_try_from_wlr_surface(root_surface))) {
+		client = xwayland_surface->data;
+		type = client->type;
 		goto end;
 	}
 #endif
 
 	if ((layer_surface = wlr_layer_surface_v1_try_from_wlr_surface(root_surface))) {
-		l = layer_surface->data;
+		layer = layer_surface->data;
 		type = LayerShell;
 		goto end;
 	}
 
 	xdg_surface = wlr_xdg_surface_try_from_wlr_surface(root_surface);
 	while (xdg_surface) {
-		tmp_xdg_surface = NULL;
+		parent_xdg_surface = NULL;
 		switch (xdg_surface->role) {
 		case WLR_XDG_SURFACE_ROLE_POPUP:
 			if (!xdg_surface->popup || !xdg_surface->popup->parent)
 				return -1;
 
-			tmp_xdg_surface = wlr_xdg_surface_try_from_wlr_surface(xdg_surface->popup->parent);
+			parent_xdg_surface = wlr_xdg_surface_try_from_wlr_surface(xdg_surface->popup->parent);
 
-			if (!tmp_xdg_surface)
-				return toplevel_from_wlr_surface(xdg_surface->popup->parent, pc, pl);
+			if (!parent_xdg_surface)
+				return toplevel_from_wlr_surface(xdg_surface->popup->parent, foundclient, foundlayer);
 
-			xdg_surface = tmp_xdg_surface;
+			xdg_surface = parent_xdg_surface;
 			break;
 		case WLR_XDG_SURFACE_ROLE_TOPLEVEL:
-			c = xdg_surface->data;
-			type = c->type;
+			client = xdg_surface->data;
+			type = client->type;
 			goto end;
 		case WLR_XDG_SURFACE_ROLE_NONE:
 			return -1;
@@ -81,137 +81,137 @@ toplevel_from_wlr_surface(struct wlr_surface *s, Client **pc, LayerSurface **pl)
 	}
 
 end:
-	if (pl)
-		*pl = l;
-	if (pc)
-		*pc = c;
+	if (foundlayer)
+		*foundlayer = layer;
+	if (foundclient)
+		*foundclient = client;
 	return type;
 }
 
 /* The others */
 static inline void
-client_activate_surface(struct wlr_surface *s, int activated)
+client_activate_surface(struct wlr_surface *surface, int activated)
 {
 	struct wlr_xdg_toplevel *toplevel;
 #ifdef XWAYLAND
-	struct wlr_xwayland_surface *xsurface;
-	if ((xsurface = wlr_xwayland_surface_try_from_wlr_surface(s))) {
-		wlr_xwayland_surface_activate(xsurface, activated);
+	struct wlr_xwayland_surface *xwayland_surface;
+	if ((xwayland_surface = wlr_xwayland_surface_try_from_wlr_surface(surface))) {
+		wlr_xwayland_surface_activate(xwayland_surface, activated);
 		return;
 	}
 #endif
-	if ((toplevel = wlr_xdg_toplevel_try_from_wlr_surface(s)))
+	if ((toplevel = wlr_xdg_toplevel_try_from_wlr_surface(surface)))
 		wlr_xdg_toplevel_set_activated(toplevel, activated);
 }
 
 static inline uint32_t
-client_set_bounds(Client *c, int32_t width, int32_t height)
+client_set_bounds(Client *client, int32_t width, int32_t height)
 {
 #ifdef XWAYLAND
-	if (client_is_x11(c))
+	if (client_is_x11(client))
 		return 0;
 #endif
-	if (wl_resource_get_version(c->surface.xdg->toplevel->resource) >=
+	if (wl_resource_get_version(client->surface.xdg->toplevel->resource) >=
 			XDG_TOPLEVEL_CONFIGURE_BOUNDS_SINCE_VERSION && width >= 0 && height >= 0
-			&& (c->bounds.width != width || c->bounds.height != height)) {
-		c->bounds.width = width;
-		c->bounds.height = height;
-		return wlr_xdg_toplevel_set_bounds(c->surface.xdg->toplevel, width, height);
+			&& (client->bounds.width != width || client->bounds.height != height)) {
+		client->bounds.width = width;
+		client->bounds.height = height;
+		return wlr_xdg_toplevel_set_bounds(client->surface.xdg->toplevel, width, height);
 	}
 	return 0;
 }
 
 static inline const char *
-client_get_appid(Client *c)
+client_get_appid(Client *client)
 {
 #ifdef XWAYLAND
-	if (client_is_x11(c))
-		return c->surface.xwayland->class ? c->surface.xwayland->class : "broken";
+	if (client_is_x11(client))
+		return client->surface.xwayland->class ? client->surface.xwayland->class : "broken";
 #endif
-	return c->surface.xdg->toplevel->app_id ? c->surface.xdg->toplevel->app_id : "broken";
+	return client->surface.xdg->toplevel->app_id ? client->surface.xdg->toplevel->app_id : "broken";
 }
 
 static inline void
-client_get_clip(Client *c, struct wlr_box *clip)
+client_get_clip(Client *client, struct wlr_box *clip)
 {
 	*clip = (struct wlr_box){
 		.x = 0,
 		.y = 0,
-		.width = c->geom.width - c->bw,
-		.height = c->geom.height - c->bw,
+		.width = client->geometry.width - client->borderwidth,
+		.height = client->geometry.height - client->borderwidth,
 	};
 
 #ifdef XWAYLAND
-	if (client_is_x11(c))
+	if (client_is_x11(client))
 		return;
 #endif
 
-	clip->x = c->surface.xdg->geometry.x;
-	clip->y = c->surface.xdg->geometry.y;
+	clip->x = client->surface.xdg->geometry.x;
+	clip->y = client->surface.xdg->geometry.y;
 }
 
 static inline void
-client_get_geometry(Client *c, struct wlr_box *geom)
+client_get_geometry(Client *client, struct wlr_box *geometry)
 {
 #ifdef XWAYLAND
-	if (client_is_x11(c)) {
-		geom->x = c->surface.xwayland->x;
-		geom->y = c->surface.xwayland->y;
-		geom->width = c->surface.xwayland->width;
-		geom->height = c->surface.xwayland->height;
+	if (client_is_x11(client)) {
+		geometry->x = client->surface.xwayland->x;
+		geometry->y = client->surface.xwayland->y;
+		geometry->width = client->surface.xwayland->width;
+		geometry->height = client->surface.xwayland->height;
 		return;
 	}
 #endif
-	*geom = c->surface.xdg->geometry;
+	*geometry = client->surface.xdg->geometry;
 }
 
 static inline Client *
-client_get_parent(Client *c)
+client_get_parent(Client *client)
 {
-	Client *p = NULL;
+	Client *parent = NULL;
 #ifdef XWAYLAND
-	if (client_is_x11(c)) {
-		if (c->surface.xwayland->parent)
-			toplevel_from_wlr_surface(c->surface.xwayland->parent->surface, &p, NULL);
-		return p;
+	if (client_is_x11(client)) {
+		if (client->surface.xwayland->parent)
+			toplevel_from_wlr_surface(client->surface.xwayland->parent->surface, &parent, NULL);
+		return parent;
 	}
 #endif
-	if (c->surface.xdg->toplevel->parent)
-		toplevel_from_wlr_surface(c->surface.xdg->toplevel->parent->base->surface, &p, NULL);
-	return p;
+	if (client->surface.xdg->toplevel->parent)
+		toplevel_from_wlr_surface(client->surface.xdg->toplevel->parent->base->surface, &parent, NULL);
+	return parent;
 }
 
 static inline int
-client_has_children(Client *c)
+client_has_children(Client *client)
 {
 #ifdef XWAYLAND
-	if (client_is_x11(c))
-		return !wl_list_empty(&c->surface.xwayland->children);
+	if (client_is_x11(client))
+		return !wl_list_empty(&client->surface.xwayland->children);
 #endif
 	/* surface.xdg->link is never empty because it always contains at least the
 	 * surface itself. */
-	return wl_list_length(&c->surface.xdg->link) > 1;
+	return wl_list_length(&client->surface.xdg->link) > 1;
 }
 
 static inline const char *
-client_get_title(Client *c)
+client_get_title(Client *client)
 {
 #ifdef XWAYLAND
-	if (client_is_x11(c))
-		return c->surface.xwayland->title ? c->surface.xwayland->title : "broken";
+	if (client_is_x11(client))
+		return client->surface.xwayland->title ? client->surface.xwayland->title : "broken";
 #endif
-	return c->surface.xdg->toplevel->title ? c->surface.xdg->toplevel->title : "broken";
+	return client->surface.xdg->toplevel->title ? client->surface.xdg->toplevel->title : "broken";
 }
 
 static inline int
-client_is_float_type(Client *c)
+client_is_float_type(Client *client)
 {
 	struct wlr_xdg_toplevel *toplevel;
 	struct wlr_xdg_toplevel_state state;
 
 #ifdef XWAYLAND
-	if (client_is_x11(c)) {
-		struct wlr_xwayland_surface *surface = c->surface.xwayland;
+	if (client_is_x11(client)) {
+		struct wlr_xwayland_surface *surface = client->surface.xwayland;
 		xcb_size_hints_t *size_hints = surface->size_hints;
 		if (surface->modal)
 			return 1;
@@ -229,7 +229,7 @@ client_is_float_type(Client *c)
 	}
 #endif
 
-	toplevel = c->surface.xdg->toplevel;
+	toplevel = client->surface.xdg->toplevel;
 	state = toplevel->current;
 	return toplevel->parent || (state.min_width != 0 && state.min_height != 0
 		&& (state.min_width == state.max_width
@@ -237,41 +237,41 @@ client_is_float_type(Client *c)
 }
 
 static inline int
-client_is_rendered_on_mon(Client *c, Monitor *m)
+client_is_rendered_on_mon(Client *client, Monitor *monitor)
 {
 	/* This is needed for when you don't want to check formal assignment,
 	 * but rather actual displaying of the pixels.
 	 * Usually VISIBLEON suffices and is also faster. */
-	struct wlr_surface_output *s;
-	int unused_lx, unused_ly;
-	if (!wlr_scene_node_coords(&c->scene->node, &unused_lx, &unused_ly))
+	struct wlr_surface_output *surface_output;
+	int unused_layoutx, unused_layouty;
+	if (!wlr_scene_node_coords(&client->scene->node, &unused_layoutx, &unused_layouty))
 		return 0;
-	wl_list_for_each(s, &client_surface(c)->current_outputs, link)
-		if (s->output == m->wlr_output)
+	wl_list_for_each(surface_output, &client_surface(client)->current_outputs, link)
+		if (surface_output->output == monitor->wlr_output)
 			return 1;
 	return 0;
 }
 
 static inline int
-client_is_stopped(Client *c)
+client_is_stopped(Client *client)
 {
-	int pid;
-	siginfo_t in = {0};
+	int process;
+	siginfo_t information = {0};
 #ifdef XWAYLAND
-	if (client_is_x11(c))
+	if (client_is_x11(client))
 		return 0;
 #endif
 
-	wl_client_get_credentials(c->surface.xdg->client->client, &pid, NULL, NULL);
-	if (waitid(P_PID, pid, &in, WNOHANG|WCONTINUED|WSTOPPED|WNOWAIT) < 0) {
+	wl_client_get_credentials(client->surface.xdg->client->client, &process, NULL, NULL);
+	if (waitid(P_PID, process, &information, WNOHANG|WCONTINUED|WSTOPPED|WNOWAIT) < 0) {
 		/* This process is not our child process, while is very unlikely that
 		 * it is stopped, in order to do not skip frames, assume that it is. */
 		if (errno == ECHILD)
 			return 1;
-	} else if (in.si_pid) {
-		if (in.si_code == CLD_STOPPED || in.si_code == CLD_TRAPPED)
+	} else if (information.si_pid) {
+		if (information.si_code == CLD_STOPPED || information.si_code == CLD_TRAPPED)
 			return 1;
-		if (in.si_code == CLD_CONTINUED)
+		if (information.si_code == CLD_CONTINUED)
 			return 0;
 	}
 
@@ -279,126 +279,126 @@ client_is_stopped(Client *c)
 }
 
 static inline int
-client_is_unmanaged(Client *c)
+client_is_unmanaged(Client *client)
 {
 #ifdef XWAYLAND
-	if (client_is_x11(c))
-		return c->surface.xwayland->override_redirect;
+	if (client_is_x11(client))
+		return client->surface.xwayland->override_redirect;
 #endif
 	return 0;
 }
 
 static inline void
-client_notify_enter(struct wlr_surface *s, struct wlr_keyboard *kb)
+client_notify_enter(struct wlr_surface *surface, struct wlr_keyboard *keyboard)
 {
-	if (kb)
-		wlr_seat_keyboard_notify_enter(seat, s, kb->keycodes,
-				kb->num_keycodes, &kb->modifiers);
+	if (keyboard)
+		wlr_seat_keyboard_notify_enter(seat, surface, keyboard->keycodes,
+				keyboard->num_keycodes, &keyboard->modifiers);
 	else
-		wlr_seat_keyboard_notify_enter(seat, s, NULL, 0, NULL);
+		wlr_seat_keyboard_notify_enter(seat, surface, NULL, 0, NULL);
 }
 
 static inline void
-client_send_close(Client *c)
+client_send_close(Client *client)
 {
 #ifdef XWAYLAND
-	if (client_is_x11(c)) {
-		wlr_xwayland_surface_close(c->surface.xwayland);
+	if (client_is_x11(client)) {
+		wlr_xwayland_surface_close(client->surface.xwayland);
 		return;
 	}
 #endif
-	wlr_xdg_toplevel_send_close(c->surface.xdg->toplevel);
+	wlr_xdg_toplevel_send_close(client->surface.xdg->toplevel);
 }
 
 static inline void
-client_set_border_color(Client *c, const float color[static 4])
+client_set_border_color(Client *client, const float color[static 4])
 {
-	int i;
-	for (i = 0; i < 4; i++)
-		wlr_scene_rect_set_color(c->border[i], color);
+	int index;
+	for (index = 0; index < 4; index++)
+		wlr_scene_rect_set_color(client->border[index], color);
 }
 
 static inline void
-client_set_fullscreen(Client *c, int fullscreen)
+client_set_fullscreen(Client *client, int fullscreen)
 {
 #ifdef XWAYLAND
-	if (client_is_x11(c)) {
-		wlr_xwayland_surface_set_fullscreen(c->surface.xwayland, fullscreen);
+	if (client_is_x11(client)) {
+		wlr_xwayland_surface_set_fullscreen(client->surface.xwayland, fullscreen);
 		return;
 	}
 #endif
-	wlr_xdg_toplevel_set_fullscreen(c->surface.xdg->toplevel, fullscreen);
+	wlr_xdg_toplevel_set_fullscreen(client->surface.xdg->toplevel, fullscreen);
 }
 
 static inline void
-client_set_scale(struct wlr_surface *s, float scale)
+client_set_scale(struct wlr_surface *surface, float scale)
 {
-	wlr_fractional_scale_v1_notify_scale(s, scale);
-	wlr_surface_set_preferred_buffer_scale(s, (int32_t)ceilf(scale));
+	wlr_fractional_scale_v1_notify_scale(surface, scale);
+	wlr_surface_set_preferred_buffer_scale(surface, (int32_t)ceilf(scale));
 }
 
 static inline uint32_t
-client_set_size(Client *c, uint32_t width, uint32_t height)
+client_set_size(Client *client, uint32_t width, uint32_t height)
 {
 #ifdef XWAYLAND
-	if (client_is_x11(c)) {
-		wlr_xwayland_surface_configure(c->surface.xwayland,
-				c->geom.x + c->bw, c->geom.y + c->bw, width, height);
+	if (client_is_x11(client)) {
+		wlr_xwayland_surface_configure(client->surface.xwayland,
+				client->geometry.x + client->borderwidth, client->geometry.y + client->borderwidth, width, height);
 		return 0;
 	}
 #endif
-	if ((int32_t)width == c->surface.xdg->toplevel->current.width
-			&& (int32_t)height == c->surface.xdg->toplevel->current.height)
+	if ((int32_t)width == client->surface.xdg->toplevel->current.width
+			&& (int32_t)height == client->surface.xdg->toplevel->current.height)
 		return 0;
-	return wlr_xdg_toplevel_set_size(c->surface.xdg->toplevel, (int32_t)width, (int32_t)height);
+	return wlr_xdg_toplevel_set_size(client->surface.xdg->toplevel, (int32_t)width, (int32_t)height);
 }
 
 static inline void
-client_set_tiled(Client *c, uint32_t edges)
+client_set_tiled(Client *client, uint32_t edges)
 {
 #ifdef XWAYLAND
-	if (client_is_x11(c)) {
-		wlr_xwayland_surface_set_maximized(c->surface.xwayland,
+	if (client_is_x11(client)) {
+		wlr_xwayland_surface_set_maximized(client->surface.xwayland,
 				edges != WLR_EDGE_NONE, edges != WLR_EDGE_NONE);
 		return;
   }
 #endif
-	if (wl_resource_get_version(c->surface.xdg->toplevel->resource)
+	if (wl_resource_get_version(client->surface.xdg->toplevel->resource)
 			>= XDG_TOPLEVEL_STATE_TILED_RIGHT_SINCE_VERSION) {
-		wlr_xdg_toplevel_set_tiled(c->surface.xdg->toplevel, edges);
+		wlr_xdg_toplevel_set_tiled(client->surface.xdg->toplevel, edges);
 	} else {
-		wlr_xdg_toplevel_set_maximized(c->surface.xdg->toplevel, edges != WLR_EDGE_NONE);
+		wlr_xdg_toplevel_set_maximized(client->surface.xdg->toplevel, edges != WLR_EDGE_NONE);
 	}
 }
 
 static inline void
-client_set_suspended(Client *c, int suspended)
+client_set_suspended(Client *client, int suspended)
 {
 #ifdef XWAYLAND
-	if (client_is_x11(c))
+	if (client_is_x11(client))
 		return;
 #endif
 
-	wlr_xdg_toplevel_set_suspended(c->surface.xdg->toplevel, suspended);
+	wlr_xdg_toplevel_set_suspended(client->surface.xdg->toplevel, suspended);
 }
 
 static inline int
-client_wants_focus(Client *c)
+client_wants_focus(Client *client)
 {
 #ifdef XWAYLAND
-	return client_is_unmanaged(c)
-		&& wlr_xwayland_surface_override_redirect_wants_focus(c->surface.xwayland)
-		&& wlr_xwayland_surface_icccm_input_model(c->surface.xwayland) != WLR_ICCCM_INPUT_MODEL_NONE;
+	return client_is_unmanaged(client)
+		&& wlr_xwayland_surface_override_redirect_wants_focus(client->surface.xwayland)
+		&& wlr_xwayland_surface_icccm_input_model(client->surface.xwayland) != WLR_ICCCM_INPUT_MODEL_NONE;
 #endif
 	return 0;
 }
 
 static inline int
-client_wants_fullscreen(Client *c)
+client_wants_fullscreen(Client *client)
 {
 #ifdef XWAYLAND
-	if (client_is_x11(c))
-		return c->surface.xwayland->fullscreen;
+	if (client_is_x11(client))
+		return client->surface.xwayland->fullscreen;
 #endif
-	return c->surface.xdg->toplevel->requested.fullscreen;
+	return client->surface.xdg->toplevel->requested.fullscreen;
 }

@@ -17,862 +17,862 @@
 
 /* an action with its argument already coerced */
 typedef struct {
-	const Action *a;
-	Arg arg;
+	const Action *action;
+	Arg argument;
 } Dispatch;
 
-lua_State *L;
+lua_State *lua;
 
-static int basemods = LUA_NOREF;  /* package.loaded as luaL_openlibs left it */
+static int basemodules = LUA_NOREF;  /* package.loaded as luaL_openlibs left it */
 
 void
-luacall(int ref)
+luacall(int reference)
 {
-	if (!L || ref == LUA_NOREF)
+	if (!lua || reference == LUA_NOREF)
 		return;
-	lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
-	if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
-		fprintf(stderr, "oranger: %s\n", lua_tostring(L, -1));
-		lua_pop(L, 1);
+	lua_rawgeti(lua, LUA_REGISTRYINDEX, reference);
+	if (lua_pcall(lua, 0, 0, 0) != LUA_OK) {
+		fprintf(stderr, "oranger: %s\n", lua_tostring(lua, -1));
+		lua_pop(lua, 1);
 	}
 }
 
 void
-luadrop(int ref)
+luadrop(int reference)
 {
-	if (L && ref != LUA_NOREF)
-		luaL_unref(L, LUA_REGISTRYINDEX, ref);
+	if (lua && reference != LUA_NOREF)
+		luaL_unref(lua, LUA_REGISTRYINDEX, reference);
 }
 
 /* a Lua window is a pointer, checked against the list on every access so a
  * stale one errors instead of reading freed memory */
 static Client *
-checkclient(lua_State *S, int idx)
+checkclient(lua_State *stack, int index)
 {
-	Client **p = luaL_checkudata(S, idx, CLIENT_MT), *c;
+	Client **handle = luaL_checkudata(stack, index, CLIENT_MT), *client;
 
-	wl_list_for_each(c, &clients, link)
-		if (c == *p)
-			return c;
-	luaL_error(S, "that window is gone");
+	wl_list_for_each(client, &clients, link)
+		if (client == *handle)
+			return client;
+	luaL_error(stack, "that window is gone");
 	return NULL;
 }
 
 void
-pushclient(lua_State *S, Client *c)
+pushclient(lua_State *stack, Client *client)
 {
-	Client **p;
+	Client **handle;
 
-	if (!c) {
-		lua_pushnil(S);
+	if (!client) {
+		lua_pushnil(stack);
 		return;
 	}
-	p = lua_newuserdatauv(S, sizeof(*p), 0);
-	*p = c;
-	luaL_setmetatable(S, CLIENT_MT);
+	handle = lua_newuserdatauv(stack, sizeof(*handle), 0);
+	*handle = client;
+	luaL_setmetatable(stack, CLIENT_MT);
 }
 
 static int
-l_client_focus(lua_State *S)
+l_client_focus(lua_State *stack)
 {
-	Client *c = checkclient(S, 1);
-	if (c->mon)
-		selmon = c->mon;
-	focusclient(c, 1);
+	Client *client = checkclient(stack, 1);
+	if (client->monitor)
+		selectedmonitor = client->monitor;
+	focusclient(client, 1);
 	return 0;
 }
 
 static int
-l_client_kill(lua_State *S)
+l_client_kill(lua_State *stack)
 {
-	client_send_close(checkclient(S, 1));
+	client_send_close(checkclient(stack, 1));
 	return 0;
 }
 
 /* one resize for a whole rectangle, not four */
 static int
-l_client_place(lua_State *S)
+l_client_place(lua_State *stack)
 {
-	Client *c = checkclient(S, 1);
-	struct wlr_box g;
+	Client *client = checkclient(stack, 1);
+	struct wlr_box box;
 
-	g.x = (int)luaL_checkinteger(S, 2);
-	g.y = (int)luaL_checkinteger(S, 3);
-	g.width = (int)luaL_checkinteger(S, 4);
-	g.height = (int)luaL_checkinteger(S, 5);
-	resize(c, g, 0);
+	box.x = (int)luaL_checkinteger(stack, 2);
+	box.y = (int)luaL_checkinteger(stack, 3);
+	box.width = (int)luaL_checkinteger(stack, 4);
+	box.height = (int)luaL_checkinteger(stack, 5);
+	resize(client, box, 0);
 	return 0;
 }
 
 /* off until the next arrange */
 static int
-l_client_hide(lua_State *S)
+l_client_hide(lua_State *stack)
 {
-	Client *c = checkclient(S, 1);
+	Client *client = checkclient(stack, 1);
 
-	wlr_scene_node_set_enabled(&c->scene->node, 0);
-	client_set_suspended(c, 1);
+	wlr_scene_node_set_enabled(&client->scene->node, 0);
+	client_set_suspended(client, 1);
 	return 0;
 }
 
 static int
-l_client_raise(lua_State *S)
+l_client_raise(lua_State *stack)
 {
-	wlr_scene_node_raise_to_top(&checkclient(S, 1)->scene->node);
+	wlr_scene_node_raise_to_top(&checkclient(stack, 1)->scene->node);
 	return 0;
 }
 
 /* every push makes a new handle, so compare what they point at */
 static int
-l_handle_eq(lua_State *S)
+l_handle_eq(lua_State *stack)
 {
-	void **a = lua_touserdata(S, 1), **b = lua_touserdata(S, 2);
-	int same = lua_getmetatable(S, 1) && lua_getmetatable(S, 2)
-			&& lua_rawequal(S, -1, -2);
+	void **first = lua_touserdata(stack, 1), **second = lua_touserdata(stack, 2);
+	int same = lua_getmetatable(stack, 1) && lua_getmetatable(stack, 2)
+			&& lua_rawequal(stack, -1, -2);
 
-	lua_pushboolean(S, same && *a == *b);
+	lua_pushboolean(stack, same && *first == *second);
 	return 1;
 }
 
 static int
-l_client_tostring(lua_State *S)
+l_client_tostring(lua_State *stack)
 {
-	Client *c = checkclient(S, 1);
-	lua_pushfstring(S, "window(%s: %s)", client_get_appid(c), client_get_title(c));
+	Client *client = checkclient(stack, 1);
+	lua_pushfstring(stack, "window(%s: %s)", client_get_appid(client), client_get_title(client));
 	return 1;
 }
 
 static int
-l_client_index(lua_State *S)
+l_client_index(lua_State *stack)
 {
-	Client *c = checkclient(S, 1);
-	const char *k = luaL_checkstring(S, 2);
+	Client *client = checkclient(stack, 1);
+	const char *key = luaL_checkstring(stack, 2);
 
 	/* the ext-foreign-toplevel id */
-	if (!strcmp(k, "id"))         lua_pushstring(S, c->foreign ? c->foreign->identifier : NULL);
-	else if (!strcmp(k, "appid")) lua_pushstring(S, client_get_appid(c));
-	else if (!strcmp(k, "title")) lua_pushstring(S, client_get_title(c));
-	else if (!strcmp(k, "tags"))  lua_pushinteger(S, c->tags);
-	else if (!strcmp(k, "floating"))   lua_pushboolean(S, c->isfloating);
-	else if (!strcmp(k, "fullscreen")) lua_pushboolean(S, c->isfullscreen);
-	else if (!strcmp(k, "urgent"))     lua_pushboolean(S, c->isurgent);
-	else if (!strcmp(k, "x"))      lua_pushinteger(S, c->geom.x);
-	else if (!strcmp(k, "y"))      lua_pushinteger(S, c->geom.y);
-	else if (!strcmp(k, "width"))  lua_pushinteger(S, c->geom.width);
-	else if (!strcmp(k, "height")) lua_pushinteger(S, c->geom.height);
-	else if (!strcmp(k, "focused")) lua_pushboolean(S, c == focustop(selmon));
-	else if (!strcmp(k, "visible")) lua_pushboolean(S, VISIBLEON(c, c->mon));
-	else if (!strcmp(k, "monitor"))
-		lua_pushstring(S, c->mon ? c->mon->wlr_output->name : NULL);
-	else if (!strcmp(k, "borderpx")) lua_pushinteger(S, c->bw);
-	else if (!strcmp(k, "focus")) lua_pushcfunction(S, l_client_focus);
-	else if (!strcmp(k, "kill"))  lua_pushcfunction(S, l_client_kill);
-	else if (!strcmp(k, "place")) lua_pushcfunction(S, l_client_place);
-	else if (!strcmp(k, "hide"))  lua_pushcfunction(S, l_client_hide);
-	else if (!strcmp(k, "raise")) lua_pushcfunction(S, l_client_raise);
-	else lua_pushnil(S);
+	if (!strcmp(key, "id"))         lua_pushstring(stack, client->foreign ? client->foreign->identifier : NULL);
+	else if (!strcmp(key, "appid")) lua_pushstring(stack, client_get_appid(client));
+	else if (!strcmp(key, "title")) lua_pushstring(stack, client_get_title(client));
+	else if (!strcmp(key, "tags"))  lua_pushinteger(stack, client->tags);
+	else if (!strcmp(key, "floating"))   lua_pushboolean(stack, client->isfloating);
+	else if (!strcmp(key, "fullscreen")) lua_pushboolean(stack, client->isfullscreen);
+	else if (!strcmp(key, "urgent"))     lua_pushboolean(stack, client->isurgent);
+	else if (!strcmp(key, "x"))      lua_pushinteger(stack, client->geometry.x);
+	else if (!strcmp(key, "y"))      lua_pushinteger(stack, client->geometry.y);
+	else if (!strcmp(key, "width"))  lua_pushinteger(stack, client->geometry.width);
+	else if (!strcmp(key, "height")) lua_pushinteger(stack, client->geometry.height);
+	else if (!strcmp(key, "focused")) lua_pushboolean(stack, client == focustop(selectedmonitor));
+	else if (!strcmp(key, "visible")) lua_pushboolean(stack, VISIBLEON(client, client->monitor));
+	else if (!strcmp(key, "monitor"))
+		lua_pushstring(stack, client->monitor ? client->monitor->wlr_output->name : NULL);
+	else if (!strcmp(key, "borderpx")) lua_pushinteger(stack, client->borderwidth);
+	else if (!strcmp(key, "focus")) lua_pushcfunction(stack, l_client_focus);
+	else if (!strcmp(key, "kill"))  lua_pushcfunction(stack, l_client_kill);
+	else if (!strcmp(key, "place")) lua_pushcfunction(stack, l_client_place);
+	else if (!strcmp(key, "hide"))  lua_pushcfunction(stack, l_client_hide);
+	else if (!strcmp(key, "raise")) lua_pushcfunction(stack, l_client_raise);
+	else lua_pushnil(stack);
 	return 1;
 }
 
 static int
-l_client_newindex(lua_State *S)
+l_client_newindex(lua_State *stack)
 {
-	Client *c = checkclient(S, 1);
-	const char *k = luaL_checkstring(S, 2);
-	struct wlr_box g = c->geom;
+	Client *client = checkclient(stack, 1);
+	const char *key = luaL_checkstring(stack, 2);
+	struct wlr_box box = client->geometry;
 
-	if (!strcmp(k, "tags")) {
-		c->tags = (uint32_t)luaL_checkinteger(S, 3);
-		focusclient(focustop(selmon), 1);
-		arrange(c->mon);
+	if (!strcmp(key, "tags")) {
+		client->tags = (uint32_t)luaL_checkinteger(stack, 3);
+		focusclient(focustop(selectedmonitor), 1);
+		arrange(client->monitor);
 		printstatus();
 		return 0;
 	}
-	if (!strcmp(k, "floating")) {
-		setfloating(c, lua_toboolean(S, 3));
+	if (!strcmp(key, "floating")) {
+		setfloating(client, lua_toboolean(stack, 3));
 		return 0;
 	}
-	if (!strcmp(k, "fullscreen")) {
-		setfullscreen(c, lua_toboolean(S, 3));
+	if (!strcmp(key, "fullscreen")) {
+		setfullscreen(client, lua_toboolean(stack, 3));
 		return 0;
 	}
-	if (!strcmp(k, "borderpx")) {
-		c->bw = (unsigned int)luaL_checkinteger(S, 3);
-		resize(c, c->geom, 0);
+	if (!strcmp(key, "borderpx")) {
+		client->borderwidth = (unsigned int)luaL_checkinteger(stack, 3);
+		resize(client, client->geometry, 0);
 		return 0;
 	}
-	if (!strcmp(k, "bordercolor")) {
-		float col[4];
-		tocolor(S, 3, col);
-		client_set_border_color(c, col);
+	if (!strcmp(key, "bordercolor")) {
+		float color[4];
+		tocolor(stack, 3, color);
+		client_set_border_color(client, color);
 		return 0;
 	}
 	/* geometry only holds while the window floats */
-	if (!strcmp(k, "x"))           g.x = (int)luaL_checkinteger(S, 3);
-	else if (!strcmp(k, "y"))      g.y = (int)luaL_checkinteger(S, 3);
-	else if (!strcmp(k, "width"))  g.width = (int)luaL_checkinteger(S, 3);
-	else if (!strcmp(k, "height")) g.height = (int)luaL_checkinteger(S, 3);
-	else return luaL_error(S, "a window has no '%s' to set", k);
+	if (!strcmp(key, "x"))           box.x = (int)luaL_checkinteger(stack, 3);
+	else if (!strcmp(key, "y"))      box.y = (int)luaL_checkinteger(stack, 3);
+	else if (!strcmp(key, "width"))  box.width = (int)luaL_checkinteger(stack, 3);
+	else if (!strcmp(key, "height")) box.height = (int)luaL_checkinteger(stack, 3);
+	else return luaL_error(stack, "a window has no '%s' to set", key);
 
-	resize(c, g, 1);
+	resize(client, box, 1);
 	return 0;
 }
 
 static int
-l_focused(lua_State *S)
+l_focused(lua_State *stack)
 {
-	pushclient(S, focustop(selmon));
+	pushclient(stack, focustop(selectedmonitor));
 	return 1;
 }
 
 /* every window, in tiling order */
 static int
-l_clients(lua_State *S)
+l_clients(lua_State *stack)
 {
-	Client *c;
-	int n = 0;
+	Client *client;
+	int count = 0;
 
-	lua_newtable(S);
-	wl_list_for_each(c, &clients, link) {
-		pushclient(S, c);
-		lua_rawseti(S, -2, ++n);
+	lua_newtable(stack);
+	wl_list_for_each(client, &clients, link) {
+		pushclient(stack, client);
+		lua_rawseti(stack, -2, ++count);
 	}
 	return 1;
 }
 
 /* a handle, not a snapshot, so nmaster and mfact can be set outright */
 static Monitor *
-checkmonitor(lua_State *S, int idx)
+checkmonitor(lua_State *stack, int index)
 {
-	Monitor **p = luaL_checkudata(S, idx, MONITOR_MT), *m;
+	Monitor **handle = luaL_checkudata(stack, index, MONITOR_MT), *monitor;
 
-	wl_list_for_each(m, &mons, link)
-		if (m == *p)
-			return m;
-	luaL_error(S, "that monitor is gone");
+	wl_list_for_each(monitor, &monitors, link)
+		if (monitor == *handle)
+			return monitor;
+	luaL_error(stack, "that monitor is gone");
 	return NULL;
 }
 
 void
-pushmonitor(lua_State *S, Monitor *m)
+pushmonitor(lua_State *stack, Monitor *monitor)
 {
-	Monitor **p;
+	Monitor **handle;
 
-	if (!m) {
-		lua_pushnil(S);
+	if (!monitor) {
+		lua_pushnil(stack);
 		return;
 	}
-	p = lua_newuserdatauv(S, sizeof(*p), 0);
-	*p = m;
-	luaL_setmetatable(S, MONITOR_MT);
+	handle = lua_newuserdatauv(stack, sizeof(*handle), 0);
+	*handle = monitor;
+	luaL_setmetatable(stack, MONITOR_MT);
 }
 
 static int
-l_monitor_index(lua_State *S)
+l_monitor_index(lua_State *stack)
 {
-	Monitor *m = checkmonitor(S, 1);
-	const char *k = luaL_checkstring(S, 2);
+	Monitor *monitor = checkmonitor(stack, 1);
+	const char *key = luaL_checkstring(stack, 2);
 
-	if (!strcmp(k, "name"))         lua_pushstring(S, m->wlr_output->name);
-	else if (!strcmp(k, "tags"))    lua_pushinteger(S, m->tagset[m->seltags]);
-	else if (!strcmp(k, "layout"))  lua_pushstring(S, m->lt[m->sellt]->name);
-	else if (!strcmp(k, "nmaster")) lua_pushinteger(S, m->nmaster);
-	else if (!strcmp(k, "mfact"))   lua_pushnumber(S, m->mfact);
-	else if (!strcmp(k, "focused")) lua_pushboolean(S, m == selmon);
-	else if (!strcmp(k, "x"))       lua_pushinteger(S, m->m.x);
-	else if (!strcmp(k, "y"))       lua_pushinteger(S, m->m.y);
-	else if (!strcmp(k, "width"))   lua_pushinteger(S, m->m.width);
-	else if (!strcmp(k, "height"))  lua_pushinteger(S, m->m.height);
+	if (!strcmp(key, "name"))         lua_pushstring(stack, monitor->wlr_output->name);
+	else if (!strcmp(key, "tags"))    lua_pushinteger(stack, monitor->tagset[monitor->selectedtags]);
+	else if (!strcmp(key, "layout"))  lua_pushstring(stack, monitor->layout[monitor->selectedlayout]->name);
+	else if (!strcmp(key, "nmaster")) lua_pushinteger(stack, monitor->mastercount);
+	else if (!strcmp(key, "mfact"))   lua_pushnumber(stack, monitor->masterfactor);
+	else if (!strcmp(key, "focused")) lua_pushboolean(stack, monitor == selectedmonitor);
+	else if (!strcmp(key, "x"))       lua_pushinteger(stack, monitor->geometry.x);
+	else if (!strcmp(key, "y"))       lua_pushinteger(stack, monitor->geometry.y);
+	else if (!strcmp(key, "width"))   lua_pushinteger(stack, monitor->geometry.width);
+	else if (!strcmp(key, "height"))  lua_pushinteger(stack, monitor->geometry.height);
 	/* the window area: the monitor minus layer-shell struts */
-	else if (!strcmp(k, "wx"))      lua_pushinteger(S, m->w.x);
-	else if (!strcmp(k, "wy"))      lua_pushinteger(S, m->w.y);
-	else if (!strcmp(k, "wwidth"))  lua_pushinteger(S, m->w.width);
-	else if (!strcmp(k, "wheight")) lua_pushinteger(S, m->w.height);
-	else lua_pushnil(S);
+	else if (!strcmp(key, "wx"))      lua_pushinteger(stack, monitor->windowarea.x);
+	else if (!strcmp(key, "wy"))      lua_pushinteger(stack, monitor->windowarea.y);
+	else if (!strcmp(key, "wwidth"))  lua_pushinteger(stack, monitor->windowarea.width);
+	else if (!strcmp(key, "wheight")) lua_pushinteger(stack, monitor->windowarea.height);
+	else lua_pushnil(stack);
 	return 1;
 }
 
 static int
-l_monitor_newindex(lua_State *S)
+l_monitor_newindex(lua_State *stack)
 {
-	Monitor *m = checkmonitor(S, 1);
-	const char *k = luaL_checkstring(S, 2);
+	Monitor *monitor = checkmonitor(stack, 1);
+	const char *key = luaL_checkstring(stack, 2);
 
-	if (!strcmp(k, "nmaster")) {
-		m->nmaster = MAX(0, (int)luaL_checkinteger(S, 3));
-	} else if (!strcmp(k, "mfact")) {
-		float f = (float)luaL_checknumber(S, 3);
-		m->mfact = f < 0.05f ? 0.05f : f > 0.95f ? 0.95f : f;
+	if (!strcmp(key, "nmaster")) {
+		monitor->mastercount = MAX(0, (int)luaL_checkinteger(stack, 3));
+	} else if (!strcmp(key, "mfact")) {
+		float factor = (float)luaL_checknumber(stack, 3);
+		monitor->masterfactor = factor < 0.05f ? 0.05f : factor > 0.95f ? 0.95f : factor;
 	} else {
-		return luaL_error(S, "a monitor has no '%s' to set", k);
+		return luaL_error(stack, "a monitor has no '%s' to set", key);
 	}
-	arrange(m);
+	arrange(monitor);
 	printstatus();
 	return 0;
 }
 
 static int
-l_monitor_tostring(lua_State *S)
+l_monitor_tostring(lua_State *stack)
 {
-	lua_pushfstring(S, "monitor(%s)", checkmonitor(S, 1)->wlr_output->name);
+	lua_pushfstring(stack, "monitor(%s)", checkmonitor(stack, 1)->wlr_output->name);
 	return 1;
 }
 
 static int
-l_monitor(lua_State *S)
+l_monitor(lua_State *stack)
 {
-	pushmonitor(S, selmon);
+	pushmonitor(stack, selectedmonitor);
 	return 1;
 }
 
 static int
-l_monitors(lua_State *S)
+l_monitors(lua_State *stack)
 {
-	Monitor *m;
-	int n = 0;
+	Monitor *monitor;
+	int count = 0;
 
-	lua_newtable(S);
-	wl_list_for_each(m, &mons, link) {
-		pushmonitor(S, m);
-		lua_rawseti(S, -2, ++n);
+	lua_newtable(stack);
+	wl_list_for_each(monitor, &monitors, link) {
+		pushmonitor(stack, monitor);
+		lua_rawseti(stack, -2, ++count);
 	}
 	return 1;
 }
 
 static int
-l_arrange(lua_State *S)
+l_arrange(lua_State *stack)
 {
-	Monitor *m = lua_isnoneornil(S, 1) ? selmon : checkmonitor(S, 1);
+	Monitor *monitor = lua_isnoneornil(stack, 1) ? selectedmonitor : checkmonitor(stack, 1);
 
 	if (inlayout)
-		return luaL_error(S, "a layout cannot arrange");
-	if (m)
-		arrange(m);
+		return luaL_error(stack, "a layout cannot arrange");
+	if (monitor)
+		arrange(monitor);
 	return 0;
 }
 
 static int
-l_layouts(lua_State *S)
+l_layouts(lua_State *stack)
 {
-	const Layout *l;
-	int n = 0, i;
+	const Layout *layout;
+	int count = 0, index;
 
-	lua_newtable(S);
-	for (l = layouts; l < layouts + layoutcount; l++) {
-		lua_pushstring(S, l->name);
-		lua_rawseti(S, -2, ++n);
+	lua_newtable(stack);
+	for (layout = layouts; layout < layouts + layoutcount; layout++) {
+		lua_pushstring(stack, layout->name);
+		lua_rawseti(stack, -2, ++count);
 	}
-	for (i = 0; i < nlualayouts; i++) {
-		lua_pushstring(S, lualayoutnames[i]);
-		lua_rawseti(S, -2, ++n);
+	for (index = 0; index < lualayoutcount; index++) {
+		lua_pushstring(stack, lualayoutnames[index]);
+		lua_rawseti(stack, -2, ++count);
 	}
 	return 1;
 }
 
 static int
-l_monitor_rule(lua_State *S)
+l_monitor_rule(lua_State *stack)
 {
-	const char *name = lua_isnoneornil(S, 1) ? "" : luaL_checkstring(S, 1);
+	const char *name = lua_isnoneornil(stack, 1) ? "" : luaL_checkstring(stack, 1);
 	MonRule *grown;
 
-	luaL_checktype(S, 2, LUA_TTABLE);
-	if (strlen(name) >= sizeof(mrules->name))
-		return luaL_error(S, "monitor name '%s' is too long", name);
-	if (!(grown = realloc(mrules, (nmrules + 1) * sizeof(*mrules))))
+	luaL_checktype(stack, 2, LUA_TTABLE);
+	if (strlen(name) >= sizeof(luamonitorrules->name))
+		return luaL_error(stack, "monitor name '%s' is too long", name);
+	if (!(grown = realloc(luamonitorrules, (luamonitorrulecount + 1) * sizeof(*luamonitorrules))))
 		die("monitor_rule:");
-	mrules = grown;
-	strcpy(mrules[nmrules].name, name);
-	lua_pushvalue(S, 2);
-	mrules[nmrules].ref = luaL_ref(S, LUA_REGISTRYINDEX);
-	nmrules++;
+	luamonitorrules = grown;
+	strcpy(luamonitorrules[luamonitorrulecount].name, name);
+	lua_pushvalue(stack, 2);
+	luamonitorrules[luamonitorrulecount].reference = luaL_ref(stack, LUA_REGISTRYINDEX);
+	luamonitorrulecount++;
 	return 0;
 }
 
 static int
-l_env(lua_State *S)
+l_env(lua_State *stack)
 {
-	setenv(luaL_checkstring(S, 1), luaL_checkstring(S, 2), 1);
+	setenv(luaL_checkstring(stack, 1), luaL_checkstring(stack, 2), 1);
 	return 0;
 }
 
 static int
-l_window_rule(lua_State *S)
+l_window_rule(lua_State *stack)
 {
-	WindowRule *r, *grown;
-	const char *pat;
+	WindowRule *rule, *grown;
+	const char *pattern;
 
-	luaL_checktype(S, 1, LUA_TTABLE);
-	luaL_checktype(S, 2, LUA_TTABLE);
-	if (!(grown = realloc(wrules, (nwrules + 1) * sizeof(*wrules))))
+	luaL_checktype(stack, 1, LUA_TTABLE);
+	luaL_checktype(stack, 2, LUA_TTABLE);
+	if (!(grown = realloc(luawindowrules, (luawindowrulecount + 1) * sizeof(*luawindowrules))))
 		die("window_rule:");
-	wrules = grown;
-	r = &wrules[nwrules];
-	memset(r, 0, sizeof(*r));
+	luawindowrules = grown;
+	rule = &luawindowrules[luawindowrulecount];
+	memset(rule, 0, sizeof(*rule));
 
-	lua_pushvalue(S, 1);
-	if (field(S, "class")) {
-		pat = luaL_checkstring(S, -1);
-		if (regcomp(&r->id, pat, REG_EXTENDED | REG_NOSUB))
-			return luaL_error(S, "bad class pattern '%s'", pat);
-		r->hasid = 1;
-		lua_pop(S, 1);
+	lua_pushvalue(stack, 1);
+	if (field(stack, "class")) {
+		pattern = luaL_checkstring(stack, -1);
+		if (regcomp(&rule->id, pattern, REG_EXTENDED | REG_NOSUB))
+			return luaL_error(stack, "bad class pattern '%s'", pattern);
+		rule->hasid = 1;
+		lua_pop(stack, 1);
 	}
-	if (field(S, "title")) {
-		pat = luaL_checkstring(S, -1);
-		if (regcomp(&r->title, pat, REG_EXTENDED | REG_NOSUB)) {
-			if (r->hasid)
-				regfree(&r->id);
-			return luaL_error(S, "bad title pattern '%s'", pat);
+	if (field(stack, "title")) {
+		pattern = luaL_checkstring(stack, -1);
+		if (regcomp(&rule->title, pattern, REG_EXTENDED | REG_NOSUB)) {
+			if (rule->hasid)
+				regfree(&rule->id);
+			return luaL_error(stack, "bad title pattern '%s'", pattern);
 		}
-		r->hastitle = 1;
-		lua_pop(S, 1);
+		rule->hastitle = 1;
+		lua_pop(stack, 1);
 	}
-	lua_pop(S, 1);
-	if (!r->hasid && !r->hastitle) {
-		return luaL_error(S, "a window rule needs a class or a title to match");
+	lua_pop(stack, 1);
+	if (!rule->hasid && !rule->hastitle) {
+		return luaL_error(stack, "a window rule needs a class or a title to match");
 	}
 
-	lua_pushvalue(S, 2);
-	r->ref = luaL_ref(S, LUA_REGISTRYINDEX);
-	nwrules++;
+	lua_pushvalue(stack, 2);
+	rule->reference = luaL_ref(stack, LUA_REGISTRYINDEX);
+	luawindowrulecount++;
 	return 0;
 }
 
 static int
-l_layout(lua_State *S)
+l_layout(lua_State *stack)
 {
-	const char *name = luaL_checkstring(S, 1);
-	int i;
+	const char *name = luaL_checkstring(stack, 1);
+	int index;
 
-	luaL_checktype(S, 2, LUA_TFUNCTION);
-	for (i = 0; i < nlualayouts; i++)
-		if (!strcmp(lualayoutnames[i], name))
+	luaL_checktype(stack, 2, LUA_TFUNCTION);
+	for (index = 0; index < lualayoutcount; index++)
+		if (!strcmp(lualayoutnames[index], name))
 			break;
-	if (i == nlualayouts) {
-		const Layout *l;
-		for (l = layouts; l < layouts + layoutcount; l++)
-			if (!strcmp(l->name, name))
-				return luaL_error(S, "'%s' is a built-in layout", name);
-		if (nlualayouts == MAXLUALAYOUTS)
-			return luaL_error(S, "no room for more layouts");
+	if (index == lualayoutcount) {
+		const Layout *layout;
+		for (layout = layouts; layout < layouts + layoutcount; layout++)
+			if (!strcmp(layout->name, name))
+				return luaL_error(stack, "'%s' is a built-in layout", name);
+		if (lualayoutcount == MAXLUALAYOUTS)
+			return luaL_error(stack, "no room for more layouts");
 		if (strlen(name) >= sizeof(lualayoutnames[0]))
-			return luaL_error(S, "layout name '%s' is too long", name);
-		strcpy(lualayoutnames[i], name);
-		lualayouts[i].name = lualayoutnames[i];
-		lualayouts[i].symbol = lualayoutnames[i];
-		lualayouts[i].arrange = luaarrange;
-		nlualayouts++;
+			return luaL_error(stack, "layout name '%s' is too long", name);
+		strcpy(lualayoutnames[index], name);
+		lualayouts[index].name = lualayoutnames[index];
+		lualayouts[index].symbol = lualayoutnames[index];
+		lualayouts[index].arrange = luaarrange;
+		lualayoutcount++;
 	} else {
-		luadrop(lualayoutrefs[i]);
+		luadrop(lualayoutreferences[index]);
 	}
-	lua_pushvalue(S, 2);
-	lualayoutrefs[i] = luaL_ref(S, LUA_REGISTRYINDEX);
+	lua_pushvalue(stack, 2);
+	lualayoutreferences[index] = luaL_ref(stack, LUA_REGISTRYINDEX);
 	return 0;
 }
 
 /* turn one Lua value into the Arg the action expects */
 static int
-coerce(lua_State *S, const Action *a, int idx, Arg *arg)
+coerce(lua_State *stack, const Action *action, int index, Arg *argument)
 {
-	const Layout *l;
-	const char **argv;
-	int n, i;
+	const Layout *layout;
+	const char **arguments;
+	int count, entry;
 
-	switch (a->kind) {
+	switch (action->kind) {
 	case ARG_NONE:
-		*arg = (Arg){0};
+		*argument = (Arg){0};
 		return 1;
 	case ARG_I:
-		arg->i = (int)luaL_checkinteger(S, idx);
+		argument->integer = (int)luaL_checkinteger(stack, index);
 		return 1;
 	case ARG_UI:
-		arg->ui = (uint32_t)luaL_checkinteger(S, idx);
+		argument->unsignedinteger = (uint32_t)luaL_checkinteger(stack, index);
 		return 1;
 	case ARG_TAG:
 		/* counted from 1; 0 is all tags, negative the previous set */
-		n = (int)luaL_checkinteger(S, idx);
-		arg->ui = n < 0 ? 0 : n == 0 ? ~0u : (uint32_t)1 << (n - 1);
+		count = (int)luaL_checkinteger(stack, index);
+		argument->unsignedinteger = count < 0 ? 0 : count == 0 ? ~0u : (uint32_t)1 << (count - 1);
 		return 1;
 	case ARG_F:
-		arg->f = (float)luaL_checknumber(S, idx);
+		argument->fraction = (float)luaL_checknumber(stack, index);
 		return 1;
 	case ARG_LAYOUT:
-		if (lua_isnoneornil(S, idx)) {
-			*arg = (Arg){0};   /* no layout means toggle */
+		if (lua_isnoneornil(stack, index)) {
+			*argument = (Arg){0};   /* no layout means toggle */
 			return 1;
 		}
 		{
-			const char *want = luaL_checkstring(S, idx);
-			for (l = layouts; l < layouts + layoutcount; l++) {
-				if (!strcmp(l->name, want)) {
-					arg->v = l;
+			const char *want = luaL_checkstring(stack, index);
+			for (layout = layouts; layout < layouts + layoutcount; layout++) {
+				if (!strcmp(layout->name, want)) {
+					argument->pointer = layout;
 					return 1;
 				}
 			}
-			for (i = 0; i < nlualayouts; i++) {
-				if (!strcmp(lualayoutnames[i], want)) {
-					arg->v = &lualayouts[i];
+			for (entry = 0; entry < lualayoutcount; entry++) {
+				if (!strcmp(lualayoutnames[entry], want)) {
+					argument->pointer = &lualayouts[entry];
 					return 1;
 				}
 			}
 		}
-		return luaL_error(S, "no layout named '%s'", lua_tostring(S, idx));
+		return luaL_error(stack, "no layout named '%s'", lua_tostring(stack, index));
 	case ARG_CMD:
 		/* a string goes through a shell; a table is a literal argv */
-		if (lua_istable(S, idx)) {
-			n = (int)lua_rawlen(S, idx);
-			argv = keep(calloc(n + 1, sizeof(*argv)));
-			for (i = 0; i < n; i++) {
-				lua_rawgeti(S, idx, i + 1);
-				argv[i] = keep(strdup(luaL_checkstring(S, -1)));
-				lua_pop(S, 1);
+		if (lua_istable(stack, index)) {
+			count = (int)lua_rawlen(stack, index);
+			arguments = keep(calloc(count + 1, sizeof(*arguments)));
+			for (entry = 0; entry < count; entry++) {
+				lua_rawgeti(stack, index, entry + 1);
+				arguments[entry] = keep(strdup(luaL_checkstring(stack, -1)));
+				lua_pop(stack, 1);
 			}
 		} else {
-			argv = keep(calloc(4, sizeof(*argv)));
-			argv[0] = "/bin/sh";
-			argv[1] = "-c";
-			argv[2] = keep(strdup(luaL_checkstring(S, idx)));
+			arguments = keep(calloc(4, sizeof(*arguments)));
+			arguments[0] = "/bin/sh";
+			arguments[1] = "-c";
+			arguments[2] = keep(strdup(luaL_checkstring(stack, index)));
 		}
-		arg->v = argv;
+		argument->pointer = arguments;
 		return 1;
 	}
-	return luaL_error(S, "unknown argument kind");
+	return luaL_error(stack, "unknown argument kind");
 }
 
 /* calling a dispatcher runs it, so a Lua bind can chain several */
 static int
-l_dispatch_call(lua_State *S)
+l_dispatch_call(lua_State *stack)
 {
-	Dispatch *d = luaL_checkudata(S, 1, DISPATCH_MT);
-	d->a->func(&d->arg);
+	Dispatch *dispatch = luaL_checkudata(stack, 1, DISPATCH_MT);
+	dispatch->action->function(&dispatch->argument);
 	return 0;
 }
 
 static int
-l_dispatch(lua_State *S)
+l_dispatch(lua_State *stack)
 {
-	const Action *a = lua_touserdata(S, lua_upvalueindex(1));
-	Dispatch *d;
-	Arg arg;
+	const Action *action = lua_touserdata(stack, lua_upvalueindex(1));
+	Dispatch *dispatch;
+	Arg argument;
 
 	/* coerce first: the new userdata would land at index 1 */
-	coerce(S, a, 1, &arg);
-	d = lua_newuserdatauv(S, sizeof(*d), 0);
-	d->a = a;
-	d->arg = arg;
-	luaL_setmetatable(S, DISPATCH_MT);
+	coerce(stack, action, 1, &argument);
+	dispatch = lua_newuserdatauv(stack, sizeof(*dispatch), 0);
+	dispatch->action = action;
+	dispatch->argument = argument;
+	luaL_setmetatable(stack, DISPATCH_MT);
 	return 1;
 }
 
 /* "#rrggbb", "#rrggbbaa", or an integer 0xRRGGBBAA */
 int
-tocolor(lua_State *S, int idx, float out[4])
+tocolor(lua_State *stack, int index, float out[4])
 {
-	unsigned long v;
-	const char *h;
+	unsigned long value;
+	const char *text;
 	char *end;
-	size_t n;
+	size_t length;
 
-	if (lua_isnumber(S, idx)) {
-		v = (unsigned long)lua_tointeger(S, idx);
-		n = 8;
+	if (lua_isnumber(stack, index)) {
+		value = (unsigned long)lua_tointeger(stack, index);
+		length = 8;
 	} else {
-		h = luaL_checkstring(S, idx);
-		if (*h == '#')
-			h++;
-		n = strlen(h);
-		if (n != 6 && n != 8)
-			return luaL_error(S, "color '%s' is not #rrggbb or #rrggbbaa", h);
-		v = strtoul(h, &end, 16);
+		text = luaL_checkstring(stack, index);
+		if (*text == '#')
+			text++;
+		length = strlen(text);
+		if (length != 6 && length != 8)
+			return luaL_error(stack, "color '%s' is not #rrggbb or #rrggbbaa", text);
+		value = strtoul(text, &end, 16);
 		if (*end)
-			return luaL_error(S, "color '%s' is not hex", h);
-		if (n == 6)
-			v = (v << 8) | 0xff;
+			return luaL_error(stack, "color '%s' is not hex", text);
+		if (length == 6)
+			value = (value << 8) | 0xff;
 	}
-	out[0] = ((v >> 24) & 0xff) / 255.0f;
-	out[1] = ((v >> 16) & 0xff) / 255.0f;
-	out[2] = ((v >> 8) & 0xff) / 255.0f;
-	out[3] = (v & 0xff) / 255.0f;
+	out[0] = ((value >> 24) & 0xff) / 255.0f;
+	out[1] = ((value >> 16) & 0xff) / 255.0f;
+	out[2] = ((value >> 8) & 0xff) / 255.0f;
+	out[3] = (value & 0xff) / 255.0f;
 	return 1;
 }
 
 /* push one field of the table on top of the stack, if it is there */
 int
-field(lua_State *S, const char *k)
+field(lua_State *stack, const char *key)
 {
-	if (lua_getfield(S, -1, k) == LUA_TNIL) {
-		lua_pop(S, 1);
+	if (lua_getfield(stack, -1, key) == LUA_TNIL) {
+		lua_pop(stack, 1);
 		return 0;
 	}
 	return 1;
 }
 
 static void
-getbool(lua_State *S, const char *k, int *out)
+getbool(lua_State *stack, const char *key, int *out)
 {
-	if (field(S, k)) {
-		*out = lua_toboolean(S, -1);
-		lua_pop(S, 1);
+	if (field(stack, key)) {
+		*out = lua_toboolean(stack, -1);
+		lua_pop(stack, 1);
 	}
 }
 
 static void
-getint(lua_State *S, const char *k, int *out)
+getint(lua_State *stack, const char *key, int *out)
 {
-	if (field(S, k)) {
-		*out = (int)luaL_checkinteger(S, -1);
-		lua_pop(S, 1);
+	if (field(stack, key)) {
+		*out = (int)luaL_checkinteger(stack, -1);
+		lua_pop(stack, 1);
 	}
 }
 
 static void
-getcolor(lua_State *S, const char *k, float out[4])
+getcolor(lua_State *stack, const char *key, float out[4])
 {
-	if (field(S, k)) {
-		tocolor(S, -1, out);
-		lua_pop(S, 1);
+	if (field(stack, key)) {
+		tocolor(stack, -1, out);
+		lua_pop(stack, 1);
 	}
 }
 
 /* a libinput enum, read as a word */
 static void
-getenum(lua_State *S, const char *k, const char *names[], const int vals[], void *out)
+getenum(lua_State *stack, const char *key, const char *names[], const int values[], void *out)
 {
-	const char *v;
-	int i;
+	const char *word;
+	int index;
 
-	if (!field(S, k))
+	if (!field(stack, key))
 		return;
-	v = luaL_checkstring(S, -1);
-	for (i = 0; names[i]; i++) {
-		if (!strcmp(names[i], v)) {
-			*(int *)out = vals[i];
-			lua_pop(S, 1);
+	word = luaL_checkstring(stack, -1);
+	for (index = 0; names[index]; index++) {
+		if (!strcmp(names[index], word)) {
+			*(int *)out = values[index];
+			lua_pop(stack, 1);
 			return;
 		}
 	}
-	luaL_error(S, "'%s' is not a valid %s", v, k);
+	luaL_error(stack, "'%s' is not a valid %s", word, key);
 }
 
 /* extended regexes on app-id or title; a bad one is skipped, not fatal */
 static void
-patload(lua_State *S, const char *key, Patterns *p)
+patload(lua_State *stack, const char *key, Patterns *patterns)
 {
-	const char *src;
+	const char *pattern;
 	regex_t *grown;
-	int n, i;
+	int count, index;
 
-	patclear(p);
-	if (!field(S, key))
+	patclear(patterns);
+	if (!field(stack, key))
 		return;
-	luaL_checktype(S, -1, LUA_TTABLE);
-	n = (int)lua_rawlen(S, -1);
-	if (n && !(p->re = calloc(n, sizeof(*p->re))))
+	luaL_checktype(stack, -1, LUA_TTABLE);
+	count = (int)lua_rawlen(stack, -1);
+	if (count && !(patterns->expressions = calloc(count, sizeof(*patterns->expressions))))
 		die("patload:");
-	for (i = 0; i < n; i++) {
-		lua_rawgeti(S, -1, i + 1);
-		src = luaL_checkstring(S, -1);
-		if (regcomp(&p->re[p->n], src, REG_EXTENDED | REG_NOSUB) == 0)
-			p->n++;
+	for (index = 0; index < count; index++) {
+		lua_rawgeti(stack, -1, index + 1);
+		pattern = luaL_checkstring(stack, -1);
+		if (regcomp(&patterns->expressions[patterns->count], pattern, REG_EXTENDED | REG_NOSUB) == 0)
+			patterns->count++;
 		else
-			fprintf(stderr, "oranger: %s: bad pattern '%s', skipped\n", key, src);
-		lua_pop(S, 1);
+			fprintf(stderr, "oranger: %s: bad pattern '%s', skipped\n", key, pattern);
+		lua_pop(stack, 1);
 	}
-	lua_pop(S, 1);
-	grown = realloc(p->re, (p->n ? p->n : 1) * sizeof(*p->re));
+	lua_pop(stack, 1);
+	grown = realloc(patterns->expressions, (patterns->count ? patterns->count : 1) * sizeof(*patterns->expressions));
 	if (grown)
-		p->re = grown;
+		patterns->expressions = grown;
 }
 
 static void
 applypointers(void)
 {
-	size_t i;
-	for (i = 0; i < npointers; i++)
-		createpointer(pointers[i]);
+	size_t index;
+	for (index = 0; index < pointercount; index++)
+		createpointer(pointers[index]);
 }
 
 /* a reload re-applies colors, border width and opacity to every client */
 static void
 applyclients(void)
 {
-	Client *c, *sel = focustop(selmon);
-	Monitor *m;
+	Client *client, *selected = focustop(selectedmonitor);
+	Monitor *monitor;
 
-	wl_list_for_each(c, &clients, link) {
+	wl_list_for_each(client, &clients, link) {
 		/* fullscreen and unmanaged clients have no border */
-		if (!client_is_unmanaged(c) && !c->isfullscreen)
-			c->bw = borderpx;
-		drawgeom(c);
-		client_set_border_color(c, c == sel ? focuscolor
-				: c->isurgent ? urgentcolor : bordercolor);
-		applyopacity(c, c == sel);
+		if (!client_is_unmanaged(client) && !client->isfullscreen)
+			client->borderwidth = borderpixels;
+		drawgeom(client);
+		client_set_border_color(client, client == selected ? focuscolor
+				: client->isurgent ? urgentcolor : bordercolor);
+		applyopacity(client, client == selected);
 	}
-	wl_list_for_each(m, &mons, link)
-		arrange(m);
-	if (root_bg)
-		wlr_scene_rect_set_color(root_bg, rootcolor);
+	wl_list_for_each(monitor, &monitors, link)
+		arrange(monitor);
+	if (root_background)
+		wlr_scene_rect_set_color(root_background, rootcolor);
 }
 
 static void
-getxkb(lua_State *S, const char *k, const char **into)
+getxkb(lua_State *stack, const char *key, const char **into)
 {
-	if (field(S, k)) {
-		*into = keep(strdup(luaL_checkstring(S, -1)));
-		lua_pop(S, 1);
+	if (field(stack, key)) {
+		*into = keep(strdup(luaL_checkstring(stack, -1)));
+		lua_pop(stack, 1);
 	}
 }
 
 static void
 applykeymap(void)
 {
-	struct xkb_context *ctx;
-	struct xkb_keymap *km;
+	struct xkb_context *context;
+	struct xkb_keymap *keymap;
 
-	if (!kb_group)
+	if (!keyboard_group)
 		return;
-	if (!(ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS)))
+	if (!(context = xkb_context_new(XKB_CONTEXT_NO_FLAGS)))
 		return;
-	if ((km = xkb_keymap_new_from_names(ctx, &xkb_rules, XKB_KEYMAP_COMPILE_NO_FLAGS))) {
-		wlr_keyboard_set_keymap(&kb_group->wlr_group->keyboard, km);
-		xkb_keymap_unref(km);
+	if ((keymap = xkb_keymap_new_from_names(context, &xkb_rules, XKB_KEYMAP_COMPILE_NO_FLAGS))) {
+		wlr_keyboard_set_keymap(&keyboard_group->wlr_group->keyboard, keymap);
+		xkb_keymap_unref(keymap);
 	} else {
 		fprintf(stderr, "oranger: bad xkb rules, keeping the old keymap\n");
 	}
-	xkb_context_unref(ctx);
-	wlr_keyboard_set_repeat_info(&kb_group->wlr_group->keyboard,
+	xkb_context_unref(context);
+	wlr_keyboard_set_repeat_info(&keyboard_group->wlr_group->keyboard,
 			repeat_rate, repeat_delay);
 }
 
 static int
-l_config(lua_State *S)
+l_config(lua_State *stack)
 {
 	static const char *scrollnames[] = {"none", "two_finger", "edge", "on_button_down", NULL};
-	static const int scrollvals[] = {LIBINPUT_CONFIG_SCROLL_NO_SCROLL,
+	static const int scrollvalues[] = {LIBINPUT_CONFIG_SCROLL_NO_SCROLL,
 			LIBINPUT_CONFIG_SCROLL_2FG, LIBINPUT_CONFIG_SCROLL_EDGE,
 			LIBINPUT_CONFIG_SCROLL_ON_BUTTON_DOWN};
 	static const char *clicknames[] = {"none", "button_areas", "clickfinger", NULL};
-	static const int clickvals[] = {LIBINPUT_CONFIG_CLICK_METHOD_NONE,
+	static const int clickvalues[] = {LIBINPUT_CONFIG_CLICK_METHOD_NONE,
 			LIBINPUT_CONFIG_CLICK_METHOD_BUTTON_AREAS,
 			LIBINPUT_CONFIG_CLICK_METHOD_CLICKFINGER};
-	static const char *accelnames[] = {"flat", "adaptive", NULL};
-	static const int accelvals[] = {LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT,
+	static const char *accelerationnames[] = {"flat", "adaptive", NULL};
+	static const int accelerationvalues[] = {LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT,
 			LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE};
 	static const char *mapnames[] = {"lrm", "lmr", NULL};
-	static const int mapvals[] = {LIBINPUT_CONFIG_TAP_MAP_LRM, LIBINPUT_CONFIG_TAP_MAP_LMR};
-	int n;
+	static const int mapvalues[] = {LIBINPUT_CONFIG_TAP_MAP_LRM, LIBINPUT_CONFIG_TAP_MAP_LMR};
+	int count;
 
-	luaL_checktype(S, 1, LUA_TTABLE);
+	luaL_checktype(stack, 1, LUA_TTABLE);
 
-	if (field(S, "general")) {
-		n = (int)borderpx;
-		getint(S, "border_size", &n);
-		borderpx = n < 0 ? 0 : (unsigned int)n;
-		getint(S, "gaps", &gappx);
-		if (gappx < 0)
-			gappx = 0;
-		lua_pop(S, 1);
+	if (field(stack, "general")) {
+		count = (int)borderpixels;
+		getint(stack, "border_size", &count);
+		borderpixels = count < 0 ? 0 : (unsigned int)count;
+		getint(stack, "gaps", &gappixels);
+		if (gappixels < 0)
+			gappixels = 0;
+		lua_pop(stack, 1);
 	}
-	if (field(S, "animation")) {
-		getbool(S, "enabled", &anim_enabled);
-		getint(S, "divisor", &anim_divisor);
-		getint(S, "snap", &anim_snap);
-		if (anim_divisor < 1)
-			anim_divisor = 1;
-		if (anim_snap < 1)
-			anim_snap = 1;
-		lua_pop(S, 1);
+	if (field(stack, "animation")) {
+		getbool(stack, "enabled", &animation_enabled);
+		getint(stack, "divisor", &animation_divisor);
+		getint(stack, "snap", &animation_snap);
+		if (animation_divisor < 1)
+			animation_divisor = 1;
+		if (animation_snap < 1)
+			animation_snap = 1;
+		lua_pop(stack, 1);
 	}
-	if (field(S, "decoration")) {
-		if (field(S, "active_opacity")) {
-			active_opacity = (float)luaL_checknumber(S, -1);
-			lua_pop(S, 1);
+	if (field(stack, "decoration")) {
+		if (field(stack, "active_opacity")) {
+			active_opacity = (float)luaL_checknumber(stack, -1);
+			lua_pop(stack, 1);
 		}
-		if (field(S, "inactive_opacity")) {
-			inactive_opacity = (float)luaL_checknumber(S, -1);
-			lua_pop(S, 1);
+		if (field(stack, "inactive_opacity")) {
+			inactive_opacity = (float)luaL_checknumber(stack, -1);
+			lua_pop(stack, 1);
 		}
-		patload(S, "opaque", &opaque);
-		patload(S, "translucent", &translucent);
-		lua_pop(S, 1);
+		patload(stack, "opaque", &opaque);
+		patload(stack, "translucent", &translucent);
+		lua_pop(stack, 1);
 	}
-	if (field(S, "colors")) {
-		getcolor(S, "focus", focuscolor);
-		getcolor(S, "border", bordercolor);
-		getcolor(S, "urgent", urgentcolor);
-		getcolor(S, "root", rootcolor);
-		lua_pop(S, 1);
+	if (field(stack, "colors")) {
+		getcolor(stack, "focus", focuscolor);
+		getcolor(stack, "border", bordercolor);
+		getcolor(stack, "urgent", urgentcolor);
+		getcolor(stack, "root", rootcolor);
+		lua_pop(stack, 1);
 	}
-	if (field(S, "input")) {
-		getint(S, "repeat_rate", &repeat_rate);
-		getint(S, "repeat_delay", &repeat_delay);
-		getbool(S, "follow_mouse", &sloppyfocus);
-		getxkb(S, "kb_layout", &xkb_rules.layout);
-		getxkb(S, "kb_variant", &xkb_rules.variant);
-		getxkb(S, "kb_model", &xkb_rules.model);
-		getxkb(S, "kb_options", &xkb_rules.options);
-		if (field(S, "touchpad")) {
-			getbool(S, "tap", &tap_to_click);
-			getbool(S, "tap_and_drag", &tap_and_drag);
-			getbool(S, "drag_lock", &drag_lock);
-			getbool(S, "natural_scroll", &natural_scrolling);
-			getbool(S, "dwt", &disable_while_typing);
-			getbool(S, "left_handed", &left_handed);
-			getbool(S, "middle_emulation", &middle_button_emulation);
-			getenum(S, "scroll_method", scrollnames, scrollvals, &scroll_method);
-			getenum(S, "click_method", clicknames, clickvals, &click_method);
-			getenum(S, "accel_profile", accelnames, accelvals, &accel_profile);
-			getenum(S, "tap_button_map", mapnames, mapvals, &button_map);
-			if (field(S, "accel_speed")) {
-				accel_speed = luaL_checknumber(S, -1);
-				lua_pop(S, 1);
+	if (field(stack, "input")) {
+		getint(stack, "repeat_rate", &repeat_rate);
+		getint(stack, "repeat_delay", &repeat_delay);
+		getbool(stack, "follow_mouse", &sloppyfocus);
+		getxkb(stack, "kb_layout", &xkb_rules.layout);
+		getxkb(stack, "kb_variant", &xkb_rules.variant);
+		getxkb(stack, "kb_model", &xkb_rules.model);
+		getxkb(stack, "kb_options", &xkb_rules.options);
+		if (field(stack, "touchpad")) {
+			getbool(stack, "tap", &tap_to_click);
+			getbool(stack, "tap_and_drag", &tap_and_drag);
+			getbool(stack, "drag_lock", &drag_lock);
+			getbool(stack, "natural_scroll", &natural_scrolling);
+			getbool(stack, "dwt", &disable_while_typing);
+			getbool(stack, "left_handed", &left_handed);
+			getbool(stack, "middle_emulation", &middle_button_emulation);
+			getenum(stack, "scroll_method", scrollnames, scrollvalues, &scroll_method);
+			getenum(stack, "click_method", clicknames, clickvalues, &click_method);
+			getenum(stack, "accel_profile", accelerationnames, accelerationvalues, &acceleration_profile);
+			getenum(stack, "tap_button_map", mapnames, mapvalues, &button_map);
+			if (field(stack, "accel_speed")) {
+				acceleration_speed = luaL_checknumber(stack, -1);
+				lua_pop(stack, 1);
 			}
-			lua_pop(S, 1);
+			lua_pop(stack, 1);
 		}
-		lua_pop(S, 1);
+		lua_pop(stack, 1);
 	}
 	return 0;
 }
 
 static int
-l_bind(lua_State *S)
+l_bind(lua_State *stack)
 {
-	const char *spec = luaL_checkstring(S, 1);
-	Dispatch *d;
-	uint32_t mod;
-	xkb_keysym_t sym;
-	int at, ref;
+	const char *specification = luaL_checkstring(stack, 1);
+	Dispatch *dispatch;
+	uint32_t modifiers;
+	xkb_keysym_t symbol;
+	int at, reference;
 
 	/* the description at 2 may be left out, so the dispatcher or function
 	 * is at 2 or 3 */
-	at = (lua_isfunction(S, 2) || luaL_testudata(S, 2, DISPATCH_MT)) ? 2 : 3;
+	at = (lua_isfunction(stack, 2) || luaL_testudata(stack, 2, DISPATCH_MT)) ? 2 : 3;
 
-	if (!parsekey(spec, &mod, &sym))
-		return luaL_error(S, "cannot parse key '%s'", spec);
+	if (!parsekey(specification, &modifiers, &symbol))
+		return luaL_error(stack, "cannot parse key '%s'", specification);
 
-	if (lua_isfunction(S, at)) {
-		lua_pushvalue(S, at);
-		ref = luaL_ref(S, LUA_REGISTRYINDEX);
-		bindremove(mod, sym);
-		bindadd(mod, sym, NULL, (Arg){.i = ref});
+	if (lua_isfunction(stack, at)) {
+		lua_pushvalue(stack, at);
+		reference = luaL_ref(stack, LUA_REGISTRYINDEX);
+		bindremove(modifiers, symbol);
+		bindadd(modifiers, symbol, NULL, (Arg){.integer = reference});
 		return 0;
 	}
-	d = luaL_checkudata(S, at, DISPATCH_MT);
-	bindremove(mod, sym);
-	bindadd(mod, sym, d->a->name, d->arg);
+	dispatch = luaL_checkudata(stack, at, DISPATCH_MT);
+	bindremove(modifiers, symbol);
+	bindadd(modifiers, symbol, dispatch->action->name, dispatch->argument);
 	return 0;
 }
 
 static int
-l_unbind(lua_State *S)
+l_unbind(lua_State *stack)
 {
-	const char *spec = luaL_checkstring(S, 1);
-	uint32_t mod;
-	xkb_keysym_t sym;
+	const char *specification = luaL_checkstring(stack, 1);
+	uint32_t modifiers;
+	xkb_keysym_t symbol;
 
-	if (!parsekey(spec, &mod, &sym))
-		return luaL_error(S, "cannot parse key '%s'", spec);
-	bindremove(mod, sym);
+	if (!parsekey(specification, &modifiers, &symbol))
+		return luaL_error(stack, "cannot parse key '%s'", specification);
+	bindremove(modifiers, symbol);
 	return 0;
 }
 
@@ -882,21 +882,21 @@ basemodssnap(void)
 {
 	int snap, loaded;
 
-	lua_newtable(L);
-	snap = lua_gettop(L);
-	lua_getglobal(L, "package");
-	lua_getfield(L, -1, "loaded");
-	loaded = lua_gettop(L);
+	lua_newtable(lua);
+	snap = lua_gettop(lua);
+	lua_getglobal(lua, "package");
+	lua_getfield(lua, -1, "loaded");
+	loaded = lua_gettop(lua);
 
-	lua_pushnil(L);
-	while (lua_next(L, loaded)) {
-		lua_pop(L, 1);            /* the module; its name stays for lua_next */
-		lua_pushvalue(L, -1);
-		lua_pushboolean(L, 1);
-		lua_rawset(L, snap);
+	lua_pushnil(lua);
+	while (lua_next(lua, loaded)) {
+		lua_pop(lua, 1);            /* the module; its name stays for lua_next */
+		lua_pushvalue(lua, -1);
+		lua_pushboolean(lua, 1);
+		lua_rawset(lua, snap);
 	}
-	lua_settop(L, snap);
-	basemods = luaL_ref(L, LUA_REGISTRYINDEX);
+	lua_settop(lua, snap);
+	basemodules = luaL_ref(lua, LUA_REGISTRYINDEX);
 }
 
 /* the Lua state outlives a reload, so a require()d file such as a theme
@@ -906,173 +906,173 @@ usermodsclear(void)
 {
 	int base, loaded;
 
-	if (!L || basemods == LUA_NOREF)
+	if (!lua || basemodules == LUA_NOREF)
 		return;
 
-	lua_rawgeti(L, LUA_REGISTRYINDEX, basemods);
-	base = lua_gettop(L);
-	lua_getglobal(L, "package");
-	lua_getfield(L, -1, "loaded");
-	loaded = lua_gettop(L);
+	lua_rawgeti(lua, LUA_REGISTRYINDEX, basemodules);
+	base = lua_gettop(lua);
+	lua_getglobal(lua, "package");
+	lua_getfield(lua, -1, "loaded");
+	loaded = lua_gettop(lua);
 
-	lua_pushnil(L);
-	while (lua_next(L, loaded)) {
-		lua_pop(L, 1);
-		lua_pushvalue(L, -1);
-		lua_rawget(L, base);
-		if (lua_isnil(L, -1)) {
-			lua_pop(L, 1);
-			lua_pushvalue(L, -1);
-			lua_pushnil(L);
-			lua_rawset(L, loaded);
+	lua_pushnil(lua);
+	while (lua_next(lua, loaded)) {
+		lua_pop(lua, 1);
+		lua_pushvalue(lua, -1);
+		lua_rawget(lua, base);
+		if (lua_isnil(lua, -1)) {
+			lua_pop(lua, 1);
+			lua_pushvalue(lua, -1);
+			lua_pushnil(lua);
+			lua_rawset(lua, loaded);
 		} else {
-			lua_pop(L, 1);
+			lua_pop(lua, 1);
 		}
 	}
-	lua_settop(L, base - 1);
+	lua_settop(lua, base - 1);
 }
 
 /* $XDG_CONFIG_HOME, or ~/.config; a relative value counts as unset */
 static const char *
 confighome(void)
 {
-	static char dir[512];
+	static char directory[512];
 	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
 
 	if (xdg && *xdg == '/')
 		return xdg;
-	snprintf(dir, sizeof(dir), "%s/.config", home ? home : "/root");
-	return dir;
+	snprintf(directory, sizeof(directory), "%s/.config", home ? home : "/root");
+	return directory;
 }
 
 static void
 scriptopen(void)
 {
-	const Action *a;
+	const Action *action;
 	char path[512];
 
-	L = luaL_newstate();
-	luaL_openlibs(L);
+	lua = luaL_newstate();
+	luaL_openlibs(lua);
 	basemodssnap();
-	luaL_newmetatable(L, DISPATCH_MT);
-	lua_pushcfunction(L, l_dispatch_call);
-	lua_setfield(L, -2, "__call");
-	lua_pop(L, 1);
+	luaL_newmetatable(lua, DISPATCH_MT);
+	lua_pushcfunction(lua, l_dispatch_call);
+	lua_setfield(lua, -2, "__call");
+	lua_pop(lua, 1);
 
-	luaL_newmetatable(L, MONITOR_MT);
-	lua_pushcfunction(L, l_monitor_index);    lua_setfield(L, -2, "__index");
-	lua_pushcfunction(L, l_monitor_newindex); lua_setfield(L, -2, "__newindex");
-	lua_pushcfunction(L, l_monitor_tostring); lua_setfield(L, -2, "__tostring");
-	lua_pushcfunction(L, l_handle_eq);        lua_setfield(L, -2, "__eq");
-	lua_pop(L, 1);
+	luaL_newmetatable(lua, MONITOR_MT);
+	lua_pushcfunction(lua, l_monitor_index);    lua_setfield(lua, -2, "__index");
+	lua_pushcfunction(lua, l_monitor_newindex); lua_setfield(lua, -2, "__newindex");
+	lua_pushcfunction(lua, l_monitor_tostring); lua_setfield(lua, -2, "__tostring");
+	lua_pushcfunction(lua, l_handle_eq);        lua_setfield(lua, -2, "__eq");
+	lua_pop(lua, 1);
 
-	luaL_newmetatable(L, CLIENT_MT);
-	lua_pushcfunction(L, l_client_index);    lua_setfield(L, -2, "__index");
-	lua_pushcfunction(L, l_client_newindex); lua_setfield(L, -2, "__newindex");
-	lua_pushcfunction(L, l_client_tostring); lua_setfield(L, -2, "__tostring");
-	lua_pushcfunction(L, l_handle_eq);       lua_setfield(L, -2, "__eq");
-	lua_pop(L, 1);
+	luaL_newmetatable(lua, CLIENT_MT);
+	lua_pushcfunction(lua, l_client_index);    lua_setfield(lua, -2, "__index");
+	lua_pushcfunction(lua, l_client_newindex); lua_setfield(lua, -2, "__newindex");
+	lua_pushcfunction(lua, l_client_tostring); lua_setfield(lua, -2, "__tostring");
+	lua_pushcfunction(lua, l_handle_eq);       lua_setfield(lua, -2, "__eq");
+	lua_pop(lua, 1);
 
 	/* the user's directory, then the shipped one */
 	snprintf(path, sizeof(path), "%s/oranger/?.lua;" SYSCONF "/?.lua",
 			confighome());
-	lua_getglobal(L, "package");
-	lua_pushstring(L, path);
-	lua_setfield(L, -2, "path");
-	lua_pop(L, 1);
+	lua_getglobal(lua, "package");
+	lua_pushstring(lua, path);
+	lua_setfield(lua, -2, "path");
+	lua_pop(lua, 1);
 
-	lua_newtable(L);                            /* oranger */
-	lua_pushcfunction(L, l_bind);
-	lua_setfield(L, -2, "bind");
-	lua_pushcfunction(L, l_unbind);
-	lua_setfield(L, -2, "unbind");
-	lua_pushcfunction(L, l_config);
-	lua_setfield(L, -2, "config");
-	lua_pushcfunction(L, l_focused);
-	lua_setfield(L, -2, "focused");
-	lua_pushcfunction(L, l_clients);
-	lua_setfield(L, -2, "clients");
-	lua_pushcfunction(L, l_monitor);
-	lua_setfield(L, -2, "monitor");
-	lua_pushcfunction(L, l_monitors);
-	lua_setfield(L, -2, "monitors");
-	lua_pushcfunction(L, l_layouts);
-	lua_setfield(L, -2, "layouts");
-	lua_pushcfunction(L, l_layout);
-	lua_setfield(L, -2, "layout");
-	lua_pushcfunction(L, l_arrange);
-	lua_setfield(L, -2, "arrange");
-	lua_pushcfunction(L, l_window_rule);
-	lua_setfield(L, -2, "window_rule");
-	lua_pushcfunction(L, l_monitor_rule);
-	lua_setfield(L, -2, "monitor_rule");
-	lua_pushcfunction(L, l_env);
-	lua_setfield(L, -2, "env");
+	lua_newtable(lua);                            /* oranger */
+	lua_pushcfunction(lua, l_bind);
+	lua_setfield(lua, -2, "bind");
+	lua_pushcfunction(lua, l_unbind);
+	lua_setfield(lua, -2, "unbind");
+	lua_pushcfunction(lua, l_config);
+	lua_setfield(lua, -2, "config");
+	lua_pushcfunction(lua, l_focused);
+	lua_setfield(lua, -2, "focused");
+	lua_pushcfunction(lua, l_clients);
+	lua_setfield(lua, -2, "clients");
+	lua_pushcfunction(lua, l_monitor);
+	lua_setfield(lua, -2, "monitor");
+	lua_pushcfunction(lua, l_monitors);
+	lua_setfield(lua, -2, "monitors");
+	lua_pushcfunction(lua, l_layouts);
+	lua_setfield(lua, -2, "layouts");
+	lua_pushcfunction(lua, l_layout);
+	lua_setfield(lua, -2, "layout");
+	lua_pushcfunction(lua, l_arrange);
+	lua_setfield(lua, -2, "arrange");
+	lua_pushcfunction(lua, l_window_rule);
+	lua_setfield(lua, -2, "window_rule");
+	lua_pushcfunction(lua, l_monitor_rule);
+	lua_setfield(lua, -2, "monitor_rule");
+	lua_pushcfunction(lua, l_env);
+	lua_setfield(lua, -2, "env");
 
-	lua_newtable(L);                            /* oranger.dsp */
-	for (a = actions; a < actions + actioncount; a++) {
-		lua_pushlightuserdata(L, (void *)a);
-		lua_pushcclosure(L, l_dispatch, 1);
-		lua_setfield(L, -2, a->name);
+	lua_newtable(lua);                            /* oranger.dsp */
+	for (action = actions; action < actions + actioncount; action++) {
+		lua_pushlightuserdata(lua, (void *)action);
+		lua_pushcclosure(lua, l_dispatch, 1);
+		lua_setfield(lua, -2, action->name);
 	}
-	lua_setfield(L, -2, "dsp");
-	lua_setglobal(L, "oranger");
+	lua_setfield(lua, -2, "dsp");
+	lua_setglobal(lua, "oranger");
 }
 
 /* loads into a fresh bind set and swaps it in only if the whole file ran */
 static void
 scriptload(void)
 {
-	const char *cfg = getenv("ORANGER_CONFIG");
+	const char *configfile = getenv("ORANGER_CONFIG");
 	char path[512];
 	Key *oldkeys = luakeys;
-	size_t oldn = nluakeys, oldnowned = nowned;
+	size_t oldcount = luakeycount, oldownedcount = ownedcount;
 	void **oldowned = owned;
 
-	if (!cfg) {
+	if (!configfile) {
 		snprintf(path, sizeof(path), "%s/oranger/oranger.lua", confighome());
-		cfg = path;
+		configfile = path;
 	}
-	if (access(cfg, R_OK) != 0) {
+	if (access(configfile, R_OK) != 0) {
 		if (access(SYSCONFIG, R_OK) != 0) {
 			fprintf(stderr, "oranger: no config at %s or %s, using defaults\n",
-					cfg, SYSCONFIG);
+					configfile, SYSCONFIG);
 			return;
 		}
-		fprintf(stderr, "oranger: no config at %s\n", cfg);
-		cfg = SYSCONFIG;
+		fprintf(stderr, "oranger: no config at %s\n", configfile);
+		configfile = SYSCONFIG;
 	}
 
 	luakeys = NULL;
-	nluakeys = 0;
+	luakeycount = 0;
 	owned = NULL;
-	nowned = 0;
+	ownedcount = 0;
 
 	usermodsclear();
 
-	if (luaL_dofile(L, cfg) != LUA_OK) {
-		fprintf(stderr, "oranger: %s\n", lua_tostring(L, -1));
-		lua_pop(L, 1);
+	if (luaL_dofile(lua, configfile) != LUA_OK) {
+		fprintf(stderr, "oranger: %s\n", lua_tostring(lua, -1));
+		lua_pop(lua, 1);
 		bindclear();     /* whatever this attempt managed to build */
 		wrulesclear();
 		mrulesclear();
 		luakeys = oldkeys;
-		nluakeys = oldn;
+		luakeycount = oldcount;
 		owned = oldowned;
-		nowned = oldnowned;
+		ownedcount = oldownedcount;
 		fprintf(stderr, "oranger: config not loaded, keeping %s\n",
-				oldn ? "the previous binds" : "defaults");
+				oldcount ? "the previous binds" : "defaults");
 		return;
 	}
 
-	while (oldn)
-		if (!oldkeys[--oldn].action)
-			luadrop(oldkeys[oldn].arg.i);
-	while (oldnowned)
-		free(oldowned[--oldnowned]);
+	while (oldcount)
+		if (!oldkeys[--oldcount].action)
+			luadrop(oldkeys[oldcount].argument.integer);
+	while (oldownedcount)
+		free(oldowned[--oldownedcount]);
 	free(oldowned);
 	free(oldkeys);
-	fprintf(stderr, "oranger: %s, %zu binds\n", cfg, nluakeys);
+	fprintf(stderr, "oranger: %s, %zu binds\n", configfile, luakeycount);
 	/* push the new settings onto what is already live */
 	applyclients();
 	applypointers();
@@ -1080,7 +1080,7 @@ scriptload(void)
 }
 
 void
-reload(const Arg *arg)
+reload(const Arg *argument)
 {
 	scriptload();
 }
@@ -1099,9 +1099,9 @@ scriptcleanup(void)
 	mrulesclear();
 	patclear(&opaque);
 	patclear(&translucent);
-	if (L)
-		lua_close(L);
-	L = NULL;
-	basemods = LUA_NOREF;
+	if (lua)
+		lua_close(lua);
+	lua = NULL;
+	basemodules = LUA_NOREF;
 	bindclear();
 }

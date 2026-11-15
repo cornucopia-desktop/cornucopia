@@ -1,0 +1,6 @@
+# Design docs, notes and the roadmap. Local, not shipped.
+docs/
+ws.md
+
+# Filled by download-deps.sh.
+vendor/

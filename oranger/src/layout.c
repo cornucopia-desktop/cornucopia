@@ -139,7 +139,7 @@ setlayout(const Arg *argument)
 				setfloating(client, 0);
 	}
 	arrange(selectedmonitor);
-	printstatus();
+	wire_publish();
 }
 
 /* argument > 1.0 will set masterfactor absolutely */
@@ -155,6 +155,22 @@ setmfact(const Arg *argument)
 		return;
 	selectedmonitor->masterfactor = factor;
 	arrange(selectedmonitor);
+}
+
+/* (hole layout-order :tags (oranger) :sev gap) counts dwl's client list; a Lua layout's order is not kept yet */
+int
+layout_position(Client *client)
+{
+	Client *other;
+	int position = 1;
+
+	wl_list_for_each(other, &clients, link) {
+		if (other == client)
+			return position;
+		if (other->monitor == client->monitor && other->tags & client->tags)
+			position++;
+	}
+	return 0;
 }
 
 void

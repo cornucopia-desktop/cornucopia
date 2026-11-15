@@ -130,6 +130,7 @@ static struct wl_listener xwayland_ready = {.notify = xwaylandready};
 static void
 cleanup(void)
 {
+	wire_cleanup();
 	cleanuplisteners();
 #ifdef XWAYLAND
 	wlr_xwayland_destroy(xwayland);
@@ -230,44 +231,6 @@ handlesig(int signalnumber)
 		quit(NULL);
 }
 
-void
-printstatus(void)
-{
-	Monitor *monitor = NULL;
-	Client *client;
-	uint32_t occupiedtags, urgenttags, selectedtags;
-
-	wl_list_for_each(monitor, &monitors, link) {
-		occupiedtags = urgenttags = 0;
-		wl_list_for_each(client, &clients, link) {
-			if (client->monitor != monitor)
-				continue;
-			occupiedtags |= client->tags;
-			if (client->isurgent)
-				urgenttags |= client->tags;
-		}
-		if ((client = focustop(monitor))) {
-			printf("%s title %s\n", monitor->wlr_output->name, client_get_title(client));
-			printf("%s appid %s\n", monitor->wlr_output->name, client_get_appid(client));
-			printf("%s fullscreen %d\n", monitor->wlr_output->name, client->isfullscreen);
-			printf("%s floating %d\n", monitor->wlr_output->name, client->isfloating);
-			selectedtags = client->tags;
-		} else {
-			printf("%s title \n", monitor->wlr_output->name);
-			printf("%s appid \n", monitor->wlr_output->name);
-			printf("%s fullscreen \n", monitor->wlr_output->name);
-			printf("%s floating \n", monitor->wlr_output->name);
-			selectedtags = 0;
-		}
-
-		printf("%s selmon %u\n", monitor->wlr_output->name, monitor == selectedmonitor);
-		printf("%s tags %"PRIu32" %"PRIu32" %"PRIu32" %"PRIu32"\n",
-			monitor->wlr_output->name, occupiedtags, monitor->tagset[monitor->selectedtags], selectedtags, urgenttags);
-		printf("%s layout %s\n", monitor->wlr_output->name, monitor->layoutsymbol);
-	}
-	fflush(stdout);
-}
-
 static void
 run(char *startup_command)
 {
@@ -276,6 +239,7 @@ run(char *startup_command)
 	if (!socket)
 		die("startup: display_add_socket_auto");
 	setenv("WAYLAND_DISPLAY", socket, 1);
+	wire_setup(socket);
 
 	/* Start the backend. This will enumerate outputs and inputs, become the DRM
 	 * master, etc */
@@ -284,32 +248,14 @@ run(char *startup_command)
 
 	/* Now that the socket exists and the backend is started, run the startup command */
 	if (startup_command) {
-		int descriptors[2];
-		if (pipe(descriptors) < 0)
-			die("startup: pipe:");
 		if ((child_process = fork()) < 0)
 			die("startup: fork:");
 		if (child_process == 0) {
 			setsid();
-			dup2(descriptors[0], STDIN_FILENO);
-			close(descriptors[0]);
-			close(descriptors[1]);
 			execl("/bin/sh", "/bin/sh", "-c", startup_command, NULL);
 			die("startup: execl:");
 		}
-		dup2(descriptors[1], STDOUT_FILENO);
-		close(descriptors[1]);
-		close(descriptors[0]);
 	}
-
-	/* Mark stdout as non-blocking to avoid the startup script
-	 * causing dwl to freeze when a user neither closes stdin
-	 * nor consumes standard input in his startup script */
-
-	if (fd_set_nonblock(STDOUT_FILENO) < 0)
-		close(STDOUT_FILENO);
-
-	printstatus();
 
 	/* At this point the outputs are initialized, choose initial selectedmonitor based on
 	 * cursor position, and set default cursor image */

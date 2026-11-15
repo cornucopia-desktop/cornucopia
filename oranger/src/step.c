@@ -83,7 +83,7 @@ tag(const Arg *argument)
 	selected->tags = argument->unsignedinteger & TAGMASK;
 	focusclient(focustop(selectedmonitor), 1);
 	arrange(selectedmonitor);
-	printstatus();
+	wire_publish();
 }
 
 static void
@@ -105,7 +105,7 @@ toggletag(const Arg *argument)
 	selected->tags = newtags;
 	focusclient(focustop(selectedmonitor), 1);
 	arrange(selectedmonitor);
-	printstatus();
+	wire_publish();
 }
 
 static void
@@ -118,7 +118,7 @@ toggleview(const Arg *argument)
 	selectedmonitor->tagset[selectedmonitor->selectedtags] = newtagset;
 	focusclient(focustop(selectedmonitor), 1);
 	arrange(selectedmonitor);
-	printstatus();
+	wire_publish();
 }
 
 static void
@@ -131,7 +131,7 @@ view(const Arg *argument)
 		selectedmonitor->tagset[selectedmonitor->selectedtags] = argument->unsignedinteger & TAGMASK;
 	focusclient(focustop(selectedmonitor), 1);
 	arrange(selectedmonitor);
-	printstatus();
+	wire_publish();
 }
 
 const Action *
@@ -142,4 +142,12 @@ actionbyname(const char *name)
 		if (!strcmp(action->name, name))
 			return action;
 	return NULL;
+}
+
+/* (hole step-table :tags (oranger) :sev gap) every WM_LINE answers badcmd until the builtins exist */
+int
+step_run(const char *step, Record *answer, const char **message)
+{
+	*message = "builtins are not built yet";
+	return StepBadCommand;
 }

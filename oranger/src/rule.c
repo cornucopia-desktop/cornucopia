@@ -145,6 +145,6 @@ wrulesapply(Client *client)
 	if (moved && client->monitor) {
 		client->rulefloat = client->isfloating;
 		arrange(client->monitor);
-		printstatus();
+		wire_publish();
 	}
 }

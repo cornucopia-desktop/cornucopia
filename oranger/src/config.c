@@ -185,7 +185,7 @@ l_client_newindex(lua_State *stack)
 		client->tags = (uint32_t)luaL_checkinteger(stack, 3);
 		focusclient(focustop(selectedmonitor), 1);
 		arrange(client->monitor);
-		printstatus();
+		wire_publish();
 		return 0;
 	}
 	if (!strcmp(key, "floating")) {
@@ -307,7 +307,7 @@ l_monitor_newindex(lua_State *stack)
 		return luaL_error(stack, "a monitor has no '%s' to set", key);
 	}
 	arrange(monitor);
-	printstatus();
+	wire_publish();
 	return 0;
 }
 

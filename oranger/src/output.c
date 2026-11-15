@@ -65,7 +65,7 @@ closemon(Monitor *monitor)
 			setmon(client, selectedmonitor, client->tags);
 	}
 	focusclient(focustop(selectedmonitor), 1);
-	printstatus();
+	wire_publish();
 }
 
 void
@@ -130,7 +130,7 @@ createmon(struct wl_listener *listener, void *data)
 	wlr_output_state_finish(&state);
 
 	wl_list_insert(&monitors, &monitor->link);
-	printstatus();
+	wire_publish();
 
 	/* The xdg-protocol specifies:
 	 *

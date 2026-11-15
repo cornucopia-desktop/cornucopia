@@ -43,10 +43,12 @@
 #define LISTEN(E, L, H)         wl_signal_add((E), ((L)->notify = (H), (L)))
 #define LISTEN_STATIC(E, H)     do { struct wl_listener *_l = ecalloc(1, sizeof(*_l)); _l->notify = (H); wl_signal_add((E), _l); } while (0)
 #define MAXLUALAYOUTS           16
+#define KIPPLINE                1024 /* kipp's line limit, newline included */
 
 /* enums */
 enum { CurNormal, CurPressed, CurMove, CurResize }; /* cursor */
 enum { XDGShell, LayerShell, X11 }; /* client types */
+enum { StepDone, StepBadCommand, StepBadArgument }; /* step_run */
 enum { LyrBg, LyrBottom, LyrTile, LyrFloat, LyrTop, LyrFS, LyrOverlay, LyrBlock, NUM_LAYERS }; /* scene layers */
 
 typedef union {
@@ -98,6 +100,7 @@ typedef struct {
 	struct wl_listener configure;
 	struct wl_listener set_hints;
 #endif
+	unsigned int identifier; /* the wire's window id, never reused */
 	unsigned int borderwidth;
 	uint32_t tags;
 	int isfloating, isurgent, isfullscreen;
@@ -226,6 +229,14 @@ typedef struct {
 	size_t count;
 } Patterns;
 
+/* one kipp line being built */
+typedef struct {
+	char text[KIPPLINE];
+	size_t length;
+	size_t keylength; /* kind and subject */
+	int truncated;
+} Record;
+
 /* defaults.c */
 extern int sloppyfocus;
 extern int bypass_surface_visibility;
@@ -299,7 +310,6 @@ extern Monitor *selectedmonitor;
 #ifdef XWAYLAND
 extern struct wlr_xwayland *xwayland;
 #endif
-void printstatus(void);
 
 /* output.c */
 void createmon(struct wl_listener *listener, void *data);
@@ -376,6 +386,7 @@ extern int inlayout;
 void arrange(Monitor *monitor);
 void focusstack(const Arg *argument);
 void incnmaster(const Arg *argument);
+int layout_position(Client *client);
 void luaarrange(Monitor *monitor);
 void monocle(Monitor *monitor);
 void setlayout(const Arg *argument);
@@ -408,6 +419,7 @@ extern const Action actions[];
 extern const size_t actioncount;
 const Action *actionbyname(const char *name);
 void quit(const Arg *argument);
+int step_run(const char *step, Record *answer, const char **message);
 
 /* bind.c */
 extern Key *luakeys;
@@ -434,3 +446,13 @@ void reload(const Arg *argument);
 void scriptcleanup(void);
 void scriptsetup(void);
 int tocolor(lua_State *stack, int index, float out[4]);
+
+/* wire.c */
+void record_begin(Record *record, const char *kind);
+void record_number(Record *record, const char *key, long value);
+void record_subject(Record *record, const char *subject);
+void record_text(Record *record, const char *key, const char *value);
+void wire_cleanup(void);
+void wire_publish(void);
+void wire_send(Record *record);
+void wire_setup(const char *socketname);

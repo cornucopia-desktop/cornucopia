@@ -1,62 +1,31 @@
-/*
- * The Lua config.
- *
- * Shaped after Hyprland's `hl.*` (D14), because that shape is proven and
- * already familiar on this machine. The global is `oranger`:
- *
- *   oranger.bind("SUPER + Return", "Terminal", oranger.dsp.spawn("foot"))
- *   oranger.bind("SUPER + J", "Focus next",    oranger.dsp.focusstack(1))
- *   oranger.unbind("SUPER + P")
- *
- * A dispatcher is a value, not a call (D15). oranger.dsp.<name>(arg) coerces the
- * argument by the kind bind.h records and hands back a bound Arg, so the same
- * object can be given to a bind, to a rule, or later to the command channel.
- *
- * Nothing here can leave the session without keys. A missing file, a syntax
- * error or a config that binds nothing all leave config.h's keys[] in charge,
- * which is what D14 means by keeping it as the fallback.
- *
- * require() stays, unlike in wweft's sandbox, because D14's layering is built
- * on it: our defaults load first and the user's file overrides them.
- */
-
-#include <regex.h>
-#include <strings.h>
-
+/* See LICENSE file for copyright and license details. */
+#include <unistd.h>
 #include <lauxlib.h>
-#include <lua.h>
 #include <lualib.h>
+
+#include "oranger.h"
+#include "client.h"
 
 #define CLIENT_MT   "oranger.client"
 #define MONITOR_MT  "oranger.monitor"
 #define DISPATCH_MT "oranger.dispatch"
-/* Where the shipped oranger.lua lands. The Makefile passes it, derived from
- * PREFIX, so a build into /usr/local does not read /usr. */
+/* where the shipped oranger.lua lands; the Makefile passes it from PREFIX */
 #ifndef SYSCONF
 #define SYSCONF     "/usr/local/share/oranger"
 #endif
 #define SYSCONFIG   SYSCONF "/oranger.lua"
 
+/* an action with its argument already coerced */
 typedef struct {
 	const Action *a;
 	Arg arg;
 } Dispatch;
 
-static lua_State *L;
+lua_State *L;
+
 static int basemods = LUA_NOREF;  /* package.loaded as luaL_openlibs left it */
 
-#define MAXLUALAYOUTS 16
-#define LUASTEPS      2000000  /* generous for geometry, fatal for a loop */
-
-static Layout lualayouts[MAXLUALAYOUTS];
-static char lualayoutnames[MAXLUALAYOUTS][32];
-static int lualayoutrefs[MAXLUALAYOUTS];
-static int nlualayouts;
-static int inlayout;
-
-/* ---------------------------------------------------------------- callback */
-
-static void
+void
 luacall(int ref)
 {
 	if (!L || ref == LUA_NOREF)
@@ -68,24 +37,15 @@ luacall(int ref)
 	}
 }
 
-static void
+void
 luadrop(int ref)
 {
 	if (L && ref != LUA_NOREF)
 		luaL_unref(L, LUA_REGISTRYINDEX, ref);
 }
 
-static int tocolor(lua_State *S, int idx, float out[4]);
-static int field(lua_State *S, const char *k);
-
-/* ---------------------------------------------------------------- windows */
-
-/*
- * A window handed to Lua is a pointer plus a check. Clients die whenever a
- * program exits, and a script holding a stale one would otherwise read freed
- * memory, so every access walks the list first. It is O(n) on a list that is
- * never long, at human rate, which is the trade dwl already makes everywhere.
- */
+/* a Lua window is a pointer, checked against the list on every access so a
+ * stale one errors instead of reading freed memory */
 static Client *
 checkclient(lua_State *S, int idx)
 {
@@ -98,7 +58,7 @@ checkclient(lua_State *S, int idx)
 	return NULL;
 }
 
-static void
+void
 pushclient(lua_State *S, Client *c)
 {
 	Client **p;
@@ -129,8 +89,7 @@ l_client_kill(lua_State *S)
 	return 0;
 }
 
-/* One resize for a whole rectangle. Setting x, y, width and height one at a
- * time is four of them, which a layout doing this per window would feel. */
+/* one resize for a whole rectangle, not four */
 static int
 l_client_place(lua_State *S)
 {
@@ -145,7 +104,7 @@ l_client_place(lua_State *S)
 	return 0;
 }
 
-/* Off until the next arrange, which shows what the tags show. */
+/* off until the next arrange */
 static int
 l_client_hide(lua_State *S)
 {
@@ -163,7 +122,7 @@ l_client_raise(lua_State *S)
 	return 0;
 }
 
-/* Every push makes a new handle, so equal means the same window or monitor. */
+/* every push makes a new handle, so compare what they point at */
 static int
 l_handle_eq(lua_State *S)
 {
@@ -189,7 +148,7 @@ l_client_index(lua_State *S)
 	Client *c = checkclient(S, 1);
 	const char *k = luaL_checkstring(S, 2);
 
-	/* The ext-foreign-toplevel id, the same one the status names. */
+	/* the ext-foreign-toplevel id */
 	if (!strcmp(k, "id"))         lua_pushstring(S, c->foreign ? c->foreign->identifier : NULL);
 	else if (!strcmp(k, "appid")) lua_pushstring(S, client_get_appid(c));
 	else if (!strcmp(k, "title")) lua_pushstring(S, client_get_title(c));
@@ -248,8 +207,7 @@ l_client_newindex(lua_State *S)
 		client_set_border_color(c, col);
 		return 0;
 	}
-	/* Geometry only means anything while the window is floating, which is
-	 * the same rule dwl's own resize() follows. */
+	/* geometry only holds while the window floats */
 	if (!strcmp(k, "x"))           g.x = (int)luaL_checkinteger(S, 3);
 	else if (!strcmp(k, "y"))      g.y = (int)luaL_checkinteger(S, 3);
 	else if (!strcmp(k, "width"))  g.width = (int)luaL_checkinteger(S, 3);
@@ -260,8 +218,6 @@ l_client_newindex(lua_State *S)
 	return 0;
 }
 
-/* ------------------------------------------------------------------ state */
-
 static int
 l_focused(lua_State *S)
 {
@@ -269,7 +225,7 @@ l_focused(lua_State *S)
 	return 1;
 }
 
-/* Every window, in dwl's own tiling order. */
+/* every window, in tiling order */
 static int
 l_clients(lua_State *S)
 {
@@ -284,11 +240,7 @@ l_clients(lua_State *S)
 	return 1;
 }
 
-/*
- * A monitor is a handle, not a snapshot, because nmaster and mfact have to be
- * settable. dwl only offers incnmaster and setmfact, which are deltas, and
- * "make this exactly 3" cannot be written with a delta.
- */
+/* a handle, not a snapshot, so nmaster and mfact can be set outright */
 static Monitor *
 checkmonitor(lua_State *S, int idx)
 {
@@ -301,7 +253,7 @@ checkmonitor(lua_State *S, int idx)
 	return NULL;
 }
 
-static void
+void
 pushmonitor(lua_State *S, Monitor *m)
 {
 	Monitor **p;
@@ -331,7 +283,7 @@ l_monitor_index(lua_State *S)
 	else if (!strcmp(k, "y"))       lua_pushinteger(S, m->m.y);
 	else if (!strcmp(k, "width"))   lua_pushinteger(S, m->m.width);
 	else if (!strcmp(k, "height"))  lua_pushinteger(S, m->m.height);
-	/* The window area, which is the monitor minus any layer-shell strut. */
+	/* the window area: the monitor minus layer-shell struts */
 	else if (!strcmp(k, "wx"))      lua_pushinteger(S, m->w.x);
 	else if (!strcmp(k, "wy"))      lua_pushinteger(S, m->w.y);
 	else if (!strcmp(k, "wwidth"))  lua_pushinteger(S, m->w.width);
@@ -399,7 +351,6 @@ l_arrange(lua_State *S)
 	return 0;
 }
 
-/* The layouts this build has, so a script can cycle them without a list. */
 static int
 l_layouts(lua_State *S)
 {
@@ -407,7 +358,7 @@ l_layouts(lua_State *S)
 	int n = 0, i;
 
 	lua_newtable(S);
-	for (l = layouts; l < END(layouts); l++) {
+	for (l = layouts; l < layouts + layoutcount; l++) {
 		lua_pushstring(S, l->name);
 		lua_rawseti(S, -2, ++n);
 	}
@@ -416,32 +367,6 @@ l_layouts(lua_State *S)
 		lua_rawseti(S, -2, ++n);
 	}
 	return 1;
-}
-
-/* ---------------------------------------------------------- monitor rules */
-
-/*
- * oranger.monitor_rule("eDP-1", { scale = 1.5, layout = "tile", x = 0, y = 0 })
- *
- * Replaces config.h's monrules[]. Name matching is a substring, as dwl does
- * it, and a nil name is the fallback every monitor falls through to. Applied
- * in createmon, so a rule reaches a screen plugged in later as well.
- */
-typedef struct {
-	char name[64];   /* empty means every monitor */
-	int ref;
-} MonRule;
-
-static MonRule *mrules;
-static size_t nmrules;
-
-static void
-mrulesclear(void)
-{
-	while (nmrules)
-		luadrop(mrules[--nmrules].ref);
-	free(mrules);
-	mrules = NULL;
 }
 
 static int
@@ -463,80 +388,11 @@ l_monitor_rule(lua_State *S)
 	return 0;
 }
 
-/* Returns the scale to set, or 0 for "leave it alone". */
-static float
-mrulesapply(Monitor *m, const char *name)
-{
-	float scale = 0;
-	size_t i;
-
-	for (i = 0; i < nmrules; i++) {
-		if (mrules[i].name[0] && !strstr(name, mrules[i].name))
-			continue;
-		lua_rawgeti(L, LUA_REGISTRYINDEX, mrules[i].ref);
-		if (field(L, "mfact"))   { m->mfact = (float)lua_tonumber(L, -1); lua_pop(L, 1); }
-		if (field(L, "nmaster")) { m->nmaster = (int)lua_tointeger(L, -1); lua_pop(L, 1); }
-		if (field(L, "x"))       { m->m.x = (int)lua_tointeger(L, -1); lua_pop(L, 1); }
-		if (field(L, "y"))       { m->m.y = (int)lua_tointeger(L, -1); lua_pop(L, 1); }
-		if (field(L, "scale"))   { scale = (float)lua_tonumber(L, -1); lua_pop(L, 1); }
-		if (field(L, "layout")) {
-			const char *want = lua_tostring(L, -1);
-			const Layout *l;
-			int j;
-			for (l = layouts; l < END(layouts); l++)
-				if (!strcmp(l->name, want))
-					m->lt[0] = l;
-			for (j = 0; j < nlualayouts; j++)
-				if (!strcmp(lualayoutnames[j], want))
-					m->lt[0] = &lualayouts[j];
-			lua_pop(L, 1);
-		}
-		lua_pop(L, 1);
-	}
-	return scale;
-}
-
 static int
 l_env(lua_State *S)
 {
 	setenv(luaL_checkstring(S, 1), luaL_checkstring(S, 2), 1);
 	return 0;
-}
-
-/* ------------------------------------------------------------------ rules */
-
-/*
- * oranger.window_rule({ class = "^steam$", title = "^Steam$" }, { tile = true })
- *
- * Replaces dwl's static rules[] array. Matching is the same regex machinery
- * the opacity lists use, on app-id and title separately rather than either,
- * so a rule can name both and mean both. Applied in applyrules, which runs
- * once when a window maps.
- *
- * Properties: tags, floating, tile, opacity, borderpx, bordercolor, monitor.
- */
-typedef struct {
-	regex_t id, title;
-	int hasid, hastitle;
-	int ref;            /* the property table */
-} WindowRule;
-
-static WindowRule *wrules;
-static size_t nwrules;
-
-static void
-wrulesclear(void)
-{
-	while (nwrules) {
-		nwrules--;
-		if (wrules[nwrules].hasid)
-			regfree(&wrules[nwrules].id);
-		if (wrules[nwrules].hastitle)
-			regfree(&wrules[nwrules].title);
-		luadrop(wrules[nwrules].ref);
-	}
-	free(wrules);
-	wrules = NULL;
 }
 
 static int
@@ -582,200 +438,6 @@ l_window_rule(lua_State *S)
 	return 0;
 }
 
-/*
- * Called from the end of applyrules, after setmon, and that order matters.
- * setmon calls setfullscreen, which does `c->bw = fullscreen ? 0 : borderpx`
- * unconditionally, and it assigns c->tags itself. Running the rules before it
- * meant every borderpx and every tags a rule set was silently stamped over.
- */
-static void
-wrulesapply(Client *c)
-{
-	const char *appid = client_get_appid(c), *title = client_get_title(c);
-	size_t i;
-	int v, moved = 0;
-
-	for (i = 0; i < nwrules; i++) {
-		WindowRule *r = &wrules[i];
-		if (r->hasid && (!appid || regexec(&r->id, appid, 0, NULL, 0)))
-			continue;
-		if (r->hastitle && (!title || regexec(&r->title, title, 0, NULL, 0)))
-			continue;
-
-		lua_rawgeti(L, LUA_REGISTRYINDEX, r->ref);
-		if (field(L, "tags")) {
-			v = (int)lua_tointeger(L, -1);
-			c->tags = v <= 0 ? c->tags : (uint32_t)1 << (v - 1);
-			moved = 1;
-			lua_pop(L, 1);
-		}
-		/* Both spellings, because "tile = true" and "floating = false" are
-		 * the same wish and people reach for whichever fits the sentence. */
-		if (field(L, "floating")) {
-			setfloating(c, lua_toboolean(L, -1));
-			lua_pop(L, 1);
-		}
-		if (field(L, "tile")) {
-			setfloating(c, !lua_toboolean(L, -1));
-			lua_pop(L, 1);
-		}
-		if (field(L, "borderpx")) {
-			c->bw = (unsigned int)lua_tointeger(L, -1);
-			moved = 1;
-			lua_pop(L, 1);
-		}
-		if (field(L, "bordercolor")) {
-			float col[4];
-			tocolor(L, -1, col);
-			client_set_border_color(c, col);
-			lua_pop(L, 1);
-		}
-		lua_pop(L, 1);
-	}
-	if (moved && c->mon) {
-		c->rulefloat = c->isfloating;
-		arrange(c->mon);
-		printstatus();
-	}
-}
-
-/* -------------------------------------------------------------- animation */
-
-/*
- * One curve (D16): x += (target - x) / divisor, snapping once it is inside a
- * couple of pixels or it inches forever on integers. Stepped in rendermon,
- * which dwl already runs per output at refresh rate, so this adds no loop.
- *
- * Only the box a window is drawn in moves. The surface is told its target size
- * once, so a client renders on the change and not on every frame of it.
- */
-static int
-animate(Client *c)
-{
-	return anim_enabled && !c->isfullscreen;
-}
-
-static int
-step(int now, int target)
-{
-	int d = target - now;
-
-	if (d > -anim_snap && d < anim_snap)
-		return target;
-	/* Round away from zero, or the last pixel never arrives. */
-	return now + (d > 0 ? (d + anim_divisor - 1) : (d - anim_divisor + 1)) / anim_divisor;
-}
-
-static int
-animstep(Monitor *m)
-{
-	Client *c;
-	int moving = 0;
-
-	if (!anim_enabled)
-		return 0;
-	wl_list_for_each(c, &clients, link) {
-		if (c->mon != m || !client_surface(c)->mapped)
-			continue;
-		if (c->anim.x == c->geom.x && c->anim.y == c->geom.y
-				&& c->anim.width == c->geom.width
-				&& c->anim.height == c->geom.height)
-			continue;
-		c->anim.x = step(c->anim.x, c->geom.x);
-		c->anim.y = step(c->anim.y, c->geom.y);
-		c->anim.width = step(c->anim.width, c->geom.width);
-		c->anim.height = step(c->anim.height, c->geom.height);
-		drawgeom(c);
-		moving = 1;
-	}
-	return moving;
-}
-
-/* ---------------------------------------------------------------- layouts */
-
-/*
- * A layout in Lua (D12).
- *
- *   oranger.layout("dwindle", function(ctx)
- *     for i, c in ipairs(ctx.clients) do c:place(...) end
- *   end)
- *
- * arrange() calls the layout once and the loop over windows is inside it, so
- * this is one Lua call per arrange, not one per window. During an interactive
- * drag that is once a frame, and a pure Lua function returning a few
- * rectangles is microseconds.
- *
- * The hazard was never throughput, it is a script that never returns: the
- * event loop is single threaded, so `while true do end` in a layout would
- * freeze the whole desktop with no way out. The instruction-count hook below
- * is the answer. It stops a runaway, says which layout did it, and that
- * layout falls back to tile until the config is fixed.
- *
- * Entries live in a fixed array because a monitor holds a `const Layout *`.
- * Rebuilding the list on reload would leave those pointers dangling, so the
- * addresses stay put and only the Lua reference behind them is replaced.
- */
-static void
-luawatchdog(lua_State *S, lua_Debug *ar)
-{
-	lua_sethook(S, NULL, 0, 0);
-	luaL_error(S, "layout ran for %d steps without finishing", LUASTEPS);
-}
-
-static void
-luaarrange(Monitor *m)
-{
-	const Layout *lt = m->lt[m->sellt];
-	Client *c;
-	int idx = (int)(lt - lualayouts), n = 0;
-
-	if (idx < 0 || idx >= nlualayouts || !L)
-		return;
-	if (lualayoutrefs[idx] == LUA_NOREF) {
-		tile(m);   /* the config went away under us */
-		return;
-	}
-
-	lua_rawgeti(L, LUA_REGISTRYINDEX, lualayoutrefs[idx]);
-	lua_newtable(L);                                  /* ctx */
-	pushmonitor(L, m);           lua_setfield(L, -2, "monitor");
-	pushclient(L, focustop(m));  lua_setfield(L, -2, "focused");
-	lua_pushinteger(L, m->w.x);       lua_setfield(L, -2, "x");
-	lua_pushinteger(L, m->w.y);       lua_setfield(L, -2, "y");
-	lua_pushinteger(L, m->w.width);   lua_setfield(L, -2, "width");
-	lua_pushinteger(L, m->w.height);  lua_setfield(L, -2, "height");
-	lua_pushinteger(L, m->nmaster);   lua_setfield(L, -2, "nmaster");
-	lua_pushnumber(L, m->mfact);      lua_setfield(L, -2, "mfact");
-
-	/* Exactly what tile() iterates: visible, tiled, not fullscreen. */
-	lua_newtable(L);
-	wl_list_for_each(c, &clients, link) {
-		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)
-			continue;
-		pushclient(L, c);
-		lua_rawseti(L, -2, ++n);
-	}
-	lua_setfield(L, -2, "clients");
-
-	lua_sethook(L, luawatchdog, LUA_MASKCOUNT, LUASTEPS);
-	inlayout = 1;
-	if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
-		inlayout = 0;
-		lua_sethook(L, NULL, 0, 0);
-		fprintf(stderr, "oranger: layout '%s': %s\n", lualayoutnames[idx],
-				lua_tostring(L, -1));
-		lua_pop(L, 1);
-		/* Stop calling it. A layout that throws every frame would fill the
-		 * log faster than anyone can read it. */
-		luadrop(lualayoutrefs[idx]);
-		lualayoutrefs[idx] = LUA_NOREF;
-		tile(m);
-		return;
-	}
-	inlayout = 0;
-	lua_sethook(L, NULL, 0, 0);
-}
-
 static int
 l_layout(lua_State *S)
 {
@@ -788,7 +450,7 @@ l_layout(lua_State *S)
 			break;
 	if (i == nlualayouts) {
 		const Layout *l;
-		for (l = layouts; l < END(layouts); l++)
+		for (l = layouts; l < layouts + layoutcount; l++)
 			if (!strcmp(l->name, name))
 				return luaL_error(S, "'%s' is a built-in layout", name);
 		if (nlualayouts == MAXLUALAYOUTS)
@@ -808,75 +470,7 @@ l_layout(lua_State *S)
 	return 0;
 }
 
-/* ------------------------------------------------------------------ keys */
-
-#define NOMOD 0x80000000u /* a real answer of "no modifiers", not a failure */
-
-static uint32_t
-modbyname(const char *s)
-{
-	if (!strcasecmp(s, "SUPER") || !strcasecmp(s, "LOGO"))  return WLR_MODIFIER_LOGO;
-	if (!strcasecmp(s, "SHIFT"))                            return WLR_MODIFIER_SHIFT;
-	if (!strcasecmp(s, "CTRL") || !strcasecmp(s, "CONTROL"))return WLR_MODIFIER_CTRL;
-	if (!strcasecmp(s, "ALT") || !strcasecmp(s, "MOD1"))    return WLR_MODIFIER_ALT;
-	if (!strcasecmp(s, "CAPS"))                             return WLR_MODIFIER_CAPS;
-	if (!strcasecmp(s, "MOD2"))                             return WLR_MODIFIER_MOD2;
-	if (!strcasecmp(s, "MOD3"))                             return WLR_MODIFIER_MOD3;
-	if (!strcasecmp(s, "MOD5"))                             return WLR_MODIFIER_MOD5;
-	/* A media key has no modifier and people still write one. "XF86AudioMute"
-	 * alone works; this is so "NONE + XF86AudioMute" does too. */
-	if (!strcasecmp(s, "NONE"))                             return NOMOD;
-	return 0;
-}
-
-/*
- * "SUPER + SHIFT + Q" -> mods and a keysym. The last token is the key and
- * everything before it is a modifier, so a stray name is an error rather than
- * a bind that never fires.
- */
-static int
-parsekey(const char *spec, uint32_t *mod, xkb_keysym_t *sym)
-{
-	char buf[256], *tok, *last = NULL;
-	uint32_t m = 0, one;
-
-	if (strlen(spec) >= sizeof(buf))
-		return 0;
-	strcpy(buf, spec);
-
-	/* Every token but the last is a modifier, so a misspelled one is an
-	 * error rather than a bind that quietly never fires. */
-	for (tok = buf;;) {
-		char *plus = strchr(tok, '+');
-		char *s = tok, *e = plus ? plus : tok + strlen(tok);
-
-		while (s < e && (*s == ' ' || *s == '\t'))
-			s++;
-		while (e > s && (e[-1] == ' ' || e[-1] == '\t'))
-			e--;
-		if (s == e)
-			return 0;
-		*e = '\0';
-		if (last) {
-			if (!(one = modbyname(last)))
-				return 0;
-			m |= one == NOMOD ? 0 : one;
-		}
-		last = s;
-		if (!plus)
-			break;
-		tok = plus + 1;
-	}
-	if (!last || (*sym = xkb_keysym_from_name(last, XKB_KEYSYM_CASE_INSENSITIVE))
-			== XKB_KEY_NoSymbol)
-		return 0;
-	*mod = m;
-	return 1;
-}
-
-/* ----------------------------------------------------------- dispatchers */
-
-/* Turn one Lua value into the Arg the action expects. */
+/* turn one Lua value into the Arg the action expects */
 static int
 coerce(lua_State *S, const Action *a, int idx, Arg *arg)
 {
@@ -895,9 +489,7 @@ coerce(lua_State *S, const Action *a, int idx, Arg *arg)
 		arg->ui = (uint32_t)luaL_checkinteger(S, idx);
 		return 1;
 	case ARG_TAG:
-		/* A person counts workspaces from 1. 0 means all of them, and a
-		 * negative number means the ones that were up before, which is
-		 * what dwl's own empty argument does. */
+		/* counted from 1; 0 is all tags, negative the previous set */
 		n = (int)luaL_checkinteger(S, idx);
 		arg->ui = n < 0 ? 0 : n == 0 ? ~0u : (uint32_t)1 << (n - 1);
 		return 1;
@@ -906,12 +498,12 @@ coerce(lua_State *S, const Action *a, int idx, Arg *arg)
 		return 1;
 	case ARG_LAYOUT:
 		if (lua_isnoneornil(S, idx)) {
-			*arg = (Arg){0};   /* no layout means toggle, as dwl has it */
+			*arg = (Arg){0};   /* no layout means toggle */
 			return 1;
 		}
 		{
 			const char *want = luaL_checkstring(S, idx);
-			for (l = layouts; l < END(layouts); l++) {
+			for (l = layouts; l < layouts + layoutcount; l++) {
 				if (!strcmp(l->name, want)) {
 					arg->v = l;
 					return 1;
@@ -926,8 +518,7 @@ coerce(lua_State *S, const Action *a, int idx, Arg *arg)
 		}
 		return luaL_error(S, "no layout named '%s'", lua_tostring(S, idx));
 	case ARG_CMD:
-		/* A string goes through a shell, the way Hyprland's exec_cmd does,
-		 * so a bind can carry a pipe. A table is a literal argv. */
+		/* a string goes through a shell; a table is a literal argv */
 		if (lua_istable(S, idx)) {
 			n = (int)lua_rawlen(S, idx);
 			argv = keep(calloc(n + 1, sizeof(*argv)));
@@ -948,16 +539,7 @@ coerce(lua_State *S, const Action *a, int idx, Arg *arg)
 	return luaL_error(S, "unknown argument kind");
 }
 
-/*
- * A dispatcher stays data so a bind, a rule and the command channel can all
- * hold the same object (D15). Calling one runs it, which is what lets a script
- * compose two of them into one bind:
- *
- *   oranger.bind("ALT + 1", "follow", function()
- *     oranger.dsp.tag(1)()
- *     oranger.dsp.view(1)()
- *   end)
- */
+/* calling a dispatcher runs it, so a Lua bind can chain several */
 static int
 l_dispatch_call(lua_State *S)
 {
@@ -973,9 +555,7 @@ l_dispatch(lua_State *S)
 	Dispatch *d;
 	Arg arg;
 
-	/* Coerce before allocating. lua_newuserdatauv pushes, so doing it first
-	 * puts the new value at index 1 and a zero-argument dispatcher then
-	 * reads itself as its own argument. */
+	/* coerce first: the new userdata would land at index 1 */
 	coerce(S, a, 1, &arg);
 	d = lua_newuserdatauv(S, sizeof(*d), 0);
 	d->a = a;
@@ -984,15 +564,8 @@ l_dispatch(lua_State *S)
 	return 1;
 }
 
-/* ----------------------------------------------------------------- config */
-
-/*
- * Colors are "#rrggbb" or "#rrggbbaa". D19's theme file is Omarchy shaped and
- * writes hex strings, so that is the form that has to read well. An integer is
- * accepted too and is 0xRRGGBBAA, matching dwl's COLOR() macro rather than
- * wweft's 0xAARRGGBB.
- */
-static int
+/* "#rrggbb", "#rrggbbaa", or an integer 0xRRGGBBAA */
+int
 tocolor(lua_State *S, int idx, float out[4])
 {
 	unsigned long v;
@@ -1023,8 +596,8 @@ tocolor(lua_State *S, int idx, float out[4])
 	return 1;
 }
 
-/* Read one field out of the table on top of the stack, if it is there. */
-static int
+/* push one field of the table on top of the stack, if it is there */
+int
 field(lua_State *S, const char *k)
 {
 	if (lua_getfield(S, -1, k) == LUA_TNIL) {
@@ -1061,7 +634,7 @@ getcolor(lua_State *S, const char *k, float out[4])
 	}
 }
 
-/* A libinput enum reads as a word, because nobody should type the constant. */
+/* a libinput enum, read as a word */
 static void
 getenum(lua_State *S, const char *k, const char *names[], const int vals[], void *out)
 {
@@ -1081,36 +654,7 @@ getenum(lua_State *S, const char *k, const char *names[], const int vals[], void
 	luaL_error(S, "'%s' is not a valid %s", v, k);
 }
 
-/*
- * Which windows get inactive_opacity.
- *
- * Two lists, both POSIX extended regexes matched against app-id and then
- * title, so the anchored form you already write in a Hyprland config keeps
- * working: "^mpv$", "^Brave".
- *
- *   opaque       never faded, whatever else is set
- *   translucent  if this list is non-empty, nothing outside it is faded
- *
- * opaque wins, so a window in both stays solid. The popup that reads a
- * window's app-id and hands you the string to paste is shell work, later.
- */
-typedef struct {
-	regex_t *re;
-	size_t n;
-} Patterns;
-
-static Patterns opaque, translucent;
-
-static void
-patclear(Patterns *p)
-{
-	while (p->n)
-		regfree(&p->re[--p->n]);
-	free(p->re);
-	p->re = NULL;
-}
-
-/* A bad pattern is skipped with a message. One typo should not blank a list. */
+/* extended regexes on app-id or title; a bad one is skipped, not fatal */
 static void
 patload(lua_State *S, const char *key, Patterns *p)
 {
@@ -1140,62 +684,6 @@ patload(lua_State *S, const char *key, Patterns *p)
 		p->re = grown;
 }
 
-static int
-patmatch(const Patterns *p, Client *c)
-{
-	const char *appid = client_get_appid(c), *title = client_get_title(c);
-	size_t i;
-
-	for (i = 0; i < p->n; i++) {
-		if ((appid && regexec(&p->re[i], appid, 0, NULL, 0) == 0)
-				|| (title && regexec(&p->re[i], title, 0, NULL, 0) == 0))
-			return 1;
-	}
-	return 0;
-}
-
-/* 1.0 means leave it alone, which is also what happens with no config. */
-static float
-clientopacity(Client *c, int focused)
-{
-	/* The lists say who fades at all. Whether it is focused says how much,
-	 * and asking that first meant a focused window faded however it was
-	 * listed. */
-	if (patmatch(&opaque, c))
-		return 1.0f;
-	if (translucent.n && !patmatch(&translucent, c))
-		return 1.0f;
-	return focused ? active_opacity : inactive_opacity;
-}
-
-static void
-setbufferopacity(struct wlr_scene_buffer *buf, int sx, int sy, void *data)
-{
-	float o = *(float *)data;
-	pixman_region32_t none;
-
-	wlr_scene_buffer_set_opacity(buf, o);
-
-	/* A surface that says it is opaque is blitted rather than blended, and
-	 * the opacity above is then never looked at. The region is rebuilt from
-	 * the surface on every commit, which is where this runs from, so saying
-	 * it holds nothing is a statement about this frame only. */
-	if (o < 1.0f) {
-		pixman_region32_init(&none);
-		wlr_scene_buffer_set_opaque_region(buf, &none);
-		pixman_region32_fini(&none);
-	}
-}
-
-static void
-applyopacity(Client *c, int focused)
-{
-	float o = clientopacity(c, focused);
-	if (c->scene_surface)
-		wlr_scene_node_for_each_buffer(&c->scene_surface->node,
-				setbufferopacity, &o);
-}
-
 static void
 applypointers(void)
 {
@@ -1204,7 +692,7 @@ applypointers(void)
 		createpointer(pointers[i]);
 }
 
-/* Colors and border width are on every client, so a reload walks them. */
+/* a reload re-applies colors, border width and opacity to every client */
 static void
 applyclients(void)
 {
@@ -1212,10 +700,7 @@ applyclients(void)
 	Monitor *m;
 
 	wl_list_for_each(c, &clients, link) {
-		/* The border width lands on a client when it maps, so a reload used
-		 * to reach new windows only. drawgeom() is where c->bw becomes four
-		 * rectangles, and the window area depends on it, hence the arrange
-		 * below. Fullscreen and unmanaged clients have no border by rule. */
+		/* fullscreen and unmanaged clients have no border */
 		if (!client_is_unmanaged(c) && !c->isfullscreen)
 			c->bw = borderpx;
 		drawgeom(c);
@@ -1229,9 +714,6 @@ applyclients(void)
 		wlr_scene_rect_set_color(root_bg, rootcolor);
 }
 
-/* the xkb_rule_names fields are all one shape, so they share one
- * reader. Without kb_layout a machine installed with a German keymap still
- * typed a US layout under Wayland, because nothing but xkb_rules decides it. */
 static void
 getxkb(lua_State *S, const char *k, const char **into)
 {
@@ -1241,7 +723,6 @@ getxkb(lua_State *S, const char *k, const char **into)
 	}
 }
 
-/* The keymap is one object on one group, so swapping it is swapping it. */
 static void
 applykeymap(void)
 {
@@ -1353,8 +834,6 @@ l_config(lua_State *S)
 	return 0;
 }
 
-/* ------------------------------------------------------------------ binds */
-
 static int
 l_bind(lua_State *S)
 {
@@ -1364,9 +843,8 @@ l_bind(lua_State *S)
 	xkb_keysym_t sym;
 	int at, ref;
 
-	/* The description sits at 2 the way Omarchy puts it, and may be nil, so
-	 * the payload is at 2 or 3. It is either a dispatcher or a plain Lua
-	 * function; a function is what lets a bind do more than one thing. */
+	/* the description at 2 may be left out, so the dispatcher or function
+	 * is at 2 or 3 */
 	at = (lua_isfunction(S, 2) || luaL_testudata(S, 2, DISPATCH_MT)) ? 2 : 3;
 
 	if (!parsekey(spec, &mod, &sym))
@@ -1398,10 +876,7 @@ l_unbind(lua_State *S)
 	return 0;
 }
 
-/* ------------------------------------------------------------------ setup */
-
-/* The standard library is whatever luaL_openlibs left in package.loaded.
- * Anything that turns up there later was require()d by the config. */
+/* anything added to package.loaded after this was require()d by the config */
 static void
 basemodssnap(void)
 {
@@ -1424,16 +899,8 @@ basemodssnap(void)
 	basemods = luaL_ref(L, LUA_REGISTRYINDEX);
 }
 
-/* Forget what the config require()d last time.
- *
- * reload() is scriptload() and not scriptopen(), so the Lua state outlives a
- * reload and package.loaded with it. Without this, the config runs again but
- * every require() in it answers out of that table, so a file it reads that
- * way -- colors.lua, which a theme change rewrites -- stays the copy read on
- * the first load and no later theme is ever seen.
- *
- * Setting an existing field to nil during a traversal is allowed; adding one
- * is not, and nothing here adds. */
+/* the Lua state outlives a reload, so a require()d file such as a theme
+ * would otherwise never be read again */
 static void
 usermodsclear(void)
 {
@@ -1465,10 +932,7 @@ usermodsclear(void)
 	lua_settop(L, base - 1);
 }
 
-/*
- * $XDG_CONFIG_HOME, or the fallback the basedir spec names. The spec says a
- * relative value is to be read as unset, so it is checked rather than trusted.
- */
+/* $XDG_CONFIG_HOME, or ~/.config; a relative value counts as unset */
 static const char *
 confighome(void)
 {
@@ -1509,9 +973,7 @@ scriptopen(void)
 	lua_pushcfunction(L, l_handle_eq);       lua_setfield(L, -2, "__eq");
 	lua_pop(L, 1);
 
-	/* Ours first, so a user file can require() the defaults it overrides.
-	 * The same directory scriptload() reads the config from, or a file
-	 * beside oranger.lua is not on the path that loads oranger.lua. */
+	/* the user's directory, then the shipped one */
 	snprintf(path, sizeof(path), "%s/oranger/?.lua;" SYSCONF "/?.lua",
 			confighome());
 	lua_getglobal(L, "package");
@@ -1548,7 +1010,7 @@ scriptopen(void)
 	lua_setfield(L, -2, "env");
 
 	lua_newtable(L);                            /* oranger.dsp */
-	for (a = actions; a < END(actions); a++) {
+	for (a = actions; a < actions + actioncount; a++) {
 		lua_pushlightuserdata(L, (void *)a);
 		lua_pushcclosure(L, l_dispatch, 1);
 		lua_setfield(L, -2, a->name);
@@ -1557,15 +1019,7 @@ scriptopen(void)
 	lua_setglobal(L, "oranger");
 }
 
-/*
- * Load the config. Anything that goes wrong leaves the previous binds alone,
- * so a bad reload costs you the edit rather than the session.
- */
-/*
- * Load into a fresh set and swap it in only if the whole file ran. A typo on
- * line 40 used to leave the first 39 lines applied and the rest missing, which
- * is worse than either outcome.
- */
+/* loads into a fresh bind set and swaps it in only if the whole file ran */
 static void
 scriptload(void)
 {
@@ -1580,11 +1034,8 @@ scriptload(void)
 		cfg = path;
 	}
 	if (access(cfg, R_OK) != 0) {
-		/* The shipped file is the default, not config.h. config.h is what
-		 * is left when oranger is run from its build tree with nothing
-		 * installed, and it holds the same binds. */
 		if (access(SYSCONFIG, R_OK) != 0) {
-			fprintf(stderr, "oranger: no config at %s or %s, using config.h\n",
+			fprintf(stderr, "oranger: no config at %s or %s, using defaults\n",
 					cfg, SYSCONFIG);
 			return;
 		}
@@ -1610,11 +1061,10 @@ scriptload(void)
 		owned = oldowned;
 		nowned = oldnowned;
 		fprintf(stderr, "oranger: config not loaded, keeping %s\n",
-				oldn ? "the previous binds" : "config.h");
+				oldn ? "the previous binds" : "defaults");
 		return;
 	}
 
-	/* It ran, so the old set is what gets thrown away. */
 	while (oldn)
 		if (!oldkeys[--oldn].action)
 			luadrop(oldkeys[oldn].arg.i);
@@ -1623,8 +1073,7 @@ scriptload(void)
 	free(oldowned);
 	free(oldkeys);
 	fprintf(stderr, "oranger: %s, %zu binds\n", cfg, nluakeys);
-	/* Everything the config touched is already live somewhere, so push it
-	 * out rather than making the user log back in. */
+	/* push the new settings onto what is already live */
 	applyclients();
 	applypointers();
 	applykeymap();
@@ -1636,14 +1085,14 @@ reload(const Arg *arg)
 	scriptload();
 }
 
-static void
+void
 scriptsetup(void)
 {
 	scriptopen();
 	scriptload();
 }
 
-static void
+void
 scriptcleanup(void)
 {
 	wrulesclear();

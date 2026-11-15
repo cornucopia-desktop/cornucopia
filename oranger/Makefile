@@ -1,5 +1,6 @@
 .POSIX:
 .SUFFIXES:
+.SUFFIXES: .c .o
 
 include config.mk
 
@@ -25,14 +26,17 @@ GEN = wayland-gen/cursor-shape-v1-protocol.h \
 	wayland-gen/wlr-output-power-management-unstable-v1-protocol.h \
 	wayland-gen/xdg-shell-protocol.h
 
+SRC = src/main.c src/output.c src/layer.c src/lock.c src/input.c src/client.c \
+	src/layout.c src/effect.c src/rule.c src/step.c src/bind.c src/config.c \
+	src/defaults.c src/util.c
+OBJ = $(SRC:.c=.o)
+
 all: oranger
-oranger: dwl.o util.o
-	$(CC) dwl.o util.o $(DWLCFLAGS) $(LDFLAGS) $(LDLIBS) -o $@
-dwl.o: src/dwl.c src/client.h src/config.h src/policy.h src/bind.h \
-		src/script.h config.mk $(GEN)
-	$(CC) $(CPPFLAGS) $(DWLCFLAGS) -o $@ -c src/dwl.c
-util.o: src/util.c src/util.h
-	$(CC) $(CPPFLAGS) $(DWLCFLAGS) -o $@ -c src/util.c
+oranger: $(OBJ)
+	$(CC) $(OBJ) $(DWLCFLAGS) $(LDFLAGS) $(LDLIBS) -o $@
+$(OBJ): src/oranger.h src/client.h src/util.h config.mk $(GEN)
+.c.o:
+	$(CC) $(CPPFLAGS) $(DWLCFLAGS) -o $@ -c $<
 
 # wayland-scanner is a tool which generates C headers and rigging for Wayland
 # protocols, which are specified in XML. wlroots requires you to rig these up
@@ -61,10 +65,8 @@ wayland-gen/xdg-shell-protocol.h:
 	$(WAYLAND_SCANNER) server-header \
 		$(WAYLAND_PROTOCOLS)/stable/xdg-shell/xdg-shell.xml $@
 
-src/config.h:
-	cp src/config.def.h $@
 clean:
-	rm -f oranger *.o
+	rm -f oranger src/*.o
 	rm -rf wayland-gen
 
 dist: clean

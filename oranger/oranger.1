@@ -39,11 +39,14 @@ When stopping, it sends
 .Dv SIGTERM
 to the child process group and waits for it to exit.
 .Pp
-Users are encouraged to customize
+Users customize
 .Nm
-by editing the sources, in particular
-.Pa config.h .
-The default key bindings are as follows:
+in
+.Pa $XDG_CONFIG_HOME/oranger/oranger.lua .
+When no config loads, the compiled-in defaults in
+.Pa src/defaults.c
+apply.
+Their key bindings are as follows:
 .Bl -tag -width 20n -offset indent -compact
 .It Mod-[1-9]
 Show only all windows with a tag.

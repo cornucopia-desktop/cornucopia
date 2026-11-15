@@ -82,7 +82,7 @@ bind_table(size_t *count)
 	return luakeycount ? luakeys : keys;
 }
 
-/* A lone :builtin runs here; no ':', $o_ or chain outside quotes is a launch;
+/* A lone :builtin runs here; no ':', $pl_ or chain outside quotes is a launch;
  * the rest is a line for plumer. A doubt is a line: a misread launch blocks plumer. */
 int
 bind_kind(const char *value)
@@ -98,7 +98,7 @@ bind_kind(const char *value)
 		}
 		if (*character == '"' || *character == '\'')
 			quote = *character;
-		else if (*character == '|' || (*character == '&' && character[1] == '&') || !strncmp(character, "$o_", 3))
+		else if (*character == '|' || (*character == '&' && character[1] == '&') || !strncmp(character, "$pl_", 4))
 			return BindLine;
 		else if (*character == ':')
 			colons++;

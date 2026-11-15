@@ -11,10 +11,31 @@ def app(answer):
     return next((field[4:] for field in answer or [] if field.startswith("app=")), None)
 
 
-wm = headless.Oranger(sys.argv[1])
+LAYOUTS = """
+oranger.layout("byname", function(ctx)
+  local windows = {}
+  for _, window in ipairs(ctx.windows) do windows[#windows + 1] = window end
+  table.sort(windows, function(left, right) return left.app < right.app end)
+  local placed = {}
+  for _, window in ipairs(windows) do
+    placed[#placed + 1] = { id = window.id, x = ctx.area.x, y = ctx.area.y, width = 100, height = 100 }
+  end
+  return placed
+end)
+oranger.layout("broken", function(ctx) return { { id = ctx.windows[1].id, x = -5, y = 0, width = 1, height = 1 } } end)
+"""
+
+wm = headless.Oranger(sys.argv[1], config=LAYOUTS)
 try:
     for name in ("a", "b", "c"):
         wm.window(name)
+    wm.step(":layout byname")
+    check([app(wm.step(f":where #{position}")[0]) for position in (1, 2, 3)] == ["a", "b", "c"],
+          "a Lua layout's returned order is the # order")
+    answer, _ = wm.step(":layout broken")
+    check(answer and answer[0] == "wm_done" and app(wm.step(":where #1")[0]) == "a",
+          "a broken layout falls back to tile and keeps the order")
+    wm.step(":layout tile")
     order = [app(wm.step(f":where #{position}")[0]) for position in (1, 2, 3)]
     check(sorted(order) == ["a", "b", "c"], "#1 to #3 name the three windows")
 

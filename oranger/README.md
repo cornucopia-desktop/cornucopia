@@ -9,7 +9,7 @@ animation, screen capture and input defaults.
 
 wlroots 0.20, wayland, xkbcommon, libinput, pixman, Lua 5.4, and xcb for XWayland.
 
-    make
+    make            # builds build/oranger
     make install
 
 `make XWAYLAND= XLIBS=` builds without XWayland.

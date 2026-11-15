@@ -1,11 +1,12 @@
 .POSIX:
-.SUFFIXES:
-.SUFFIXES: .c .o
 
 include config.mk
 
+# everything the build makes
+BUILD = build
+
 # flags for compiling
-DWLCPPFLAGS = -Isrc -Iwayland-gen -DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L \
+DWLCPPFLAGS = -Isrc -I$(BUILD)/wayland-gen -DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L \
 	-DVERSION=\"$(VERSION)\" -DSYSCONF=\"$(DATADIR)/oranger\" $(XWAYLAND)
 DWLDEVCFLAGS = -g -Wpedantic -Wall -Wextra -Wdeclaration-after-statement \
 	-Wno-unused-parameter -Wshadow -Wunused-macros -Werror=strict-prototypes \
@@ -20,22 +21,21 @@ DWLCFLAGS = `$(PKG_CONFIG) --cflags $(PKGS)` $(WLR_INCS) $(DWLCPPFLAGS) $(DWLDEV
 LDLIBS    = `$(PKG_CONFIG) --libs $(PKGS)` $(WLR_LIBS) -lm $(LIBS)
 
 # wayland-scanner output. Generated, gitignored, never edited.
-GEN = wayland-gen/cursor-shape-v1-protocol.h \
-	wayland-gen/pointer-constraints-unstable-v1-protocol.h \
-	wayland-gen/wlr-layer-shell-unstable-v1-protocol.h \
-	wayland-gen/wlr-output-power-management-unstable-v1-protocol.h \
-	wayland-gen/xdg-shell-protocol.h
+GEN = $(BUILD)/wayland-gen/cursor-shape-v1-protocol.h \
+	$(BUILD)/wayland-gen/pointer-constraints-unstable-v1-protocol.h \
+	$(BUILD)/wayland-gen/wlr-layer-shell-unstable-v1-protocol.h \
+	$(BUILD)/wayland-gen/wlr-output-power-management-unstable-v1-protocol.h \
+	$(BUILD)/wayland-gen/xdg-shell-protocol.h
 
 SRC = src/main.c src/output.c src/layer.c src/lock.c src/input.c src/client.c \
 	src/layout.c src/effect.c src/rule.c src/step.c src/bind.c src/config.c \
 	src/address.c src/wire.c src/defaults.c src/util.c
-OBJ = $(SRC:.c=.o)
+OBJ = $(SRC:src/%.c=$(BUILD)/%.o)
 
-all: oranger
-oranger: $(OBJ)
+all: $(BUILD)/oranger
+$(BUILD)/oranger: $(OBJ)
 	$(CC) $(OBJ) $(DWLCFLAGS) $(LDFLAGS) $(LDLIBS) -o $@
-$(OBJ): src/oranger.h src/client.h src/util.h config.mk $(GEN)
-.c.o:
+$(BUILD)/%.o: src/%.c src/oranger.h src/client.h src/util.h config.mk $(GEN)
 	$(CC) $(CPPFLAGS) $(DWLCFLAGS) -o $@ -c $<
 
 # wayland-scanner is a tool which generates C headers and rigging for Wayland
@@ -44,24 +44,24 @@ $(OBJ): src/oranger.h src/client.h src/util.h config.mk $(GEN)
 WAYLAND_SCANNER   = `$(PKG_CONFIG) --variable=wayland_scanner wayland-scanner`
 WAYLAND_PROTOCOLS = `$(PKG_CONFIG) --variable=pkgdatadir wayland-protocols`
 
-wayland-gen/cursor-shape-v1-protocol.h:
-	mkdir -p wayland-gen
+$(BUILD)/wayland-gen/cursor-shape-v1-protocol.h:
+	mkdir -p $(BUILD)/wayland-gen
 	$(WAYLAND_SCANNER) enum-header \
 		$(WAYLAND_PROTOCOLS)/staging/cursor-shape/cursor-shape-v1.xml $@
-wayland-gen/pointer-constraints-unstable-v1-protocol.h:
-	mkdir -p wayland-gen
+$(BUILD)/wayland-gen/pointer-constraints-unstable-v1-protocol.h:
+	mkdir -p $(BUILD)/wayland-gen
 	$(WAYLAND_SCANNER) enum-header \
 		$(WAYLAND_PROTOCOLS)/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml $@
-wayland-gen/wlr-layer-shell-unstable-v1-protocol.h:
-	mkdir -p wayland-gen
+$(BUILD)/wayland-gen/wlr-layer-shell-unstable-v1-protocol.h:
+	mkdir -p $(BUILD)/wayland-gen
 	$(WAYLAND_SCANNER) enum-header \
 		protocols/wlr-layer-shell-unstable-v1.xml $@
-wayland-gen/wlr-output-power-management-unstable-v1-protocol.h:
-	mkdir -p wayland-gen
+$(BUILD)/wayland-gen/wlr-output-power-management-unstable-v1-protocol.h:
+	mkdir -p $(BUILD)/wayland-gen
 	$(WAYLAND_SCANNER) server-header \
 		protocols/wlr-output-power-management-unstable-v1.xml $@
-wayland-gen/xdg-shell-protocol.h:
-	mkdir -p wayland-gen
+$(BUILD)/wayland-gen/xdg-shell-protocol.h:
+	mkdir -p $(BUILD)/wayland-gen
 	$(WAYLAND_SCANNER) server-header \
 		$(WAYLAND_PROTOCOLS)/stable/xdg-shell/xdg-shell.xml $@
 
@@ -76,10 +76,10 @@ dist: clean
 	tar -caf oranger-$(VERSION).tar.gz oranger-$(VERSION)
 	rm -rf oranger-$(VERSION)
 
-install: oranger
+install: $(BUILD)/oranger
 	mkdir -p $(DESTDIR)$(PREFIX)/bin
 	rm -f $(DESTDIR)$(PREFIX)/bin/oranger
-	cp -f oranger $(DESTDIR)$(PREFIX)/bin
+	cp -f $(BUILD)/oranger $(DESTDIR)$(PREFIX)/bin
 	chmod 755 $(DESTDIR)$(PREFIX)/bin/oranger
 	mkdir -p $(DESTDIR)$(MANDIR)/man1
 	cp -f oranger.1 $(DESTDIR)$(MANDIR)/man1

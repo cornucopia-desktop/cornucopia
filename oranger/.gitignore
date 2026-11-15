@@ -1,6 +1,2 @@
-oranger
-*.o
+build/
 .ccls-cache
-
-# wayland-scanner output.
-wayland-gen/

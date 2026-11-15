@@ -31,14 +31,14 @@ address_resolve(const char *text, Location *location, const char **message)
 	Monitor *monitor = selectedmonitor;
 	Client *focused;
 	const char *scan = text;
-	int workspace, position, value, relative, count;
+	int workspace, position, value, relative, count, slot;
 
 	*message = "bad address";
 	if (!monitor) {
 		*message = "no monitor";
 		return StepBadArgument;
 	}
-	focused = focustop(monitor);
+	focused = focusmain(monitor);
 	workspace = workspace_number(monitor->tagset[monitor->selectedtags]);
 	position = focused ? layout_position(focused) : 1;
 
@@ -46,9 +46,11 @@ address_resolve(const char *text, Location *location, const char **message)
 		return StepBadArgument;
 	if (*scan == '@') {
 		scan++;
-		if (!strcmp(scan, "left") || !strcmp(scan, "right") || !strcmp(scan, "bottom")) {
-			/* (hole slots :tags (oranger) :sev gap) @left, @right and @bottom answer badarg */
-			*message = "slots are not built yet";
+		if ((slot = slot_named(scan))) {
+			*location = (Location){.client = slot_window(slot), .monitor = monitor};
+			if (location->client)
+				return StepDone;
+			*message = "no window in that slot";
 			return StepBadArgument;
 		}
 		if (!address_number(&scan, &value, &relative))

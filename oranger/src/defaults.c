@@ -82,6 +82,9 @@ enum libinput_config_accel_profile acceleration_profile = LIBINPUT_CONFIG_ACCEL_
 double acceleration_speed = 0.0;
 enum libinput_config_tap_button_map button_map = LIBINPUT_CONFIG_TAP_MAP_LRM;
 
+float slotaspect = 4.0f / 3.0f;
+float bottomheight = 0.3f;
+
 /* when no Lua config loads: enough to open a terminal, fix it and reload. VT switches are built in. */
 const Key keys[] = {
 	{ MODKEY,                    XKB_KEY_Return, "foot",    "Terminal" },

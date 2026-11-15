@@ -12,6 +12,13 @@ int lualayoutreferences[MAXLUALAYOUTS];
 int lualayoutcount;
 int inlayout;
 
+/* what a layout places: visible, tiled, not fullscreen, not in a slot */
+static int
+tiled(Client *client, Monitor *monitor)
+{
+	return VISIBLEON(client, monitor) && !client->isfloating && !client->isfullscreen && !client->slot;
+}
+
 void
 arrange(Monitor *monitor)
 {
@@ -46,6 +53,7 @@ arrange(Monitor *monitor)
 								: client->scene->node.parent);
 	}
 
+	slot_arrange(monitor);
 	if (monitor->layout[monitor->selectedlayout]->arrange)
 		monitor->layout[monitor->selectedlayout]->arrange(monitor);
 	motionnotify(0, NULL, 0, 0, 0, 0);
@@ -75,9 +83,9 @@ monocle(Monitor *monitor)
 	int count = 0;
 
 	wl_list_for_each(client, &clients, link) {
-		if (!VISIBLEON(client, monitor) || client->isfloating || client->isfullscreen)
+		if (!tiled(client, monitor))
 			continue;
-		resize(client, gapped(gapped(monitor->windowarea)), 0);
+		resize(client, gapped(gapped(monitor->mainarea)), 0);
 		count++;
 	}
 	if (count)
@@ -120,7 +128,7 @@ workspace_number(uint32_t tags)
 static int
 inorder(Client *client, Monitor *monitor, int workspace)
 {
-	return client->monitor == monitor && client->tags & 1u << (workspace - 1);
+	return client->monitor == monitor && !client->slot && client->tags & 1u << (workspace - 1);
 }
 
 int
@@ -167,30 +175,30 @@ tile(Monitor *monitor)
 	int index, count = 0;
 	Client *client;
 	/* running totals use the ungapped box, not client->geometry */
-	struct wlr_box windowarea = gapped(monitor->windowarea);
+	struct wlr_box area = gapped(monitor->mainarea);
 
 	wl_list_for_each(client, &clients, link)
-		if (VISIBLEON(client, monitor) && !client->isfloating && !client->isfullscreen)
+		if (tiled(client, monitor))
 			count++;
 	if (count == 0)
 		return;
 
 	if (count > monitor->mastercount)
-		masterwidth = monitor->mastercount ? (int)roundf(windowarea.width * monitor->masterfactor) : 0;
+		masterwidth = monitor->mastercount ? (int)roundf(area.width * monitor->masterfactor) : 0;
 	else
-		masterwidth = windowarea.width;
+		masterwidth = area.width;
 	index = masteroffset = stackoffset = 0;
 	wl_list_for_each(client, &clients, link) {
-		if (!VISIBLEON(client, monitor) || client->isfloating || client->isfullscreen)
+		if (!tiled(client, monitor))
 			continue;
 		if (index < monitor->mastercount) {
-			struct wlr_box box = {.x = windowarea.x, .y = windowarea.y + masteroffset, .width = masterwidth,
-				.height = (windowarea.height - masteroffset) / (MIN(count, monitor->mastercount) - index)};
+			struct wlr_box box = {.x = area.x, .y = area.y + masteroffset, .width = masterwidth,
+				.height = (area.height - masteroffset) / (MIN(count, monitor->mastercount) - index)};
 			resize(client, gapped(box), 0);
 			masteroffset += box.height;
 		} else {
-			struct wlr_box box = {.x = windowarea.x + masterwidth, .y = windowarea.y + stackoffset,
-				.width = windowarea.width - masterwidth, .height = (windowarea.height - stackoffset) / (count - index)};
+			struct wlr_box box = {.x = area.x + masterwidth, .y = area.y + stackoffset,
+				.width = area.width - masterwidth, .height = (area.height - stackoffset) / (count - index)};
 			resize(client, gapped(box), 0);
 			stackoffset += box.height;
 		}
@@ -311,7 +319,7 @@ luaarrange(Monitor *monitor)
 	}
 	/* what tile() places: visible, tiled, not fullscreen */
 	wl_list_for_each(client, &clients, link)
-		count += VISIBLEON(client, monitor) && !client->isfloating && !client->isfullscreen;
+		count += tiled(client, monitor);
 	if (!count)
 		return;
 	windows = ecalloc(count, sizeof *windows);
@@ -320,10 +328,10 @@ luaarrange(Monitor *monitor)
 	lua_rawgeti(lua, LUA_REGISTRYINDEX, lualayoutreferences[index]);
 	lua_newtable(lua);                                    /* ctx */
 	lua_createtable(lua, 0, 4);
-	lua_pushinteger(lua, monitor->windowarea.x);         lua_setfield(lua, -2, "x");
-	lua_pushinteger(lua, monitor->windowarea.y);         lua_setfield(lua, -2, "y");
-	lua_pushinteger(lua, monitor->windowarea.width);     lua_setfield(lua, -2, "width");
-	lua_pushinteger(lua, monitor->windowarea.height);    lua_setfield(lua, -2, "height");
+	lua_pushinteger(lua, monitor->mainarea.x);         lua_setfield(lua, -2, "x");
+	lua_pushinteger(lua, monitor->mainarea.y);         lua_setfield(lua, -2, "y");
+	lua_pushinteger(lua, monitor->mainarea.width);     lua_setfield(lua, -2, "width");
+	lua_pushinteger(lua, monitor->mainarea.height);    lua_setfield(lua, -2, "height");
 	lua_setfield(lua, -2, "area");
 	lua_pushstring(lua, monitor->wlr_output->name);      lua_setfield(lua, -2, "monitor");
 	lua_pushinteger(lua, monitor->mastercount);          lua_setfield(lua, -2, "nmaster");
@@ -332,7 +340,7 @@ luaarrange(Monitor *monitor)
 	lua_createtable(lua, count, 0);
 	count = 0;
 	wl_list_for_each(client, &clients, link) {
-		if (!VISIBLEON(client, monitor) || client->isfloating || client->isfullscreen)
+		if (!tiled(client, monitor))
 			continue;
 		if (!anchor)
 			anchor = client->link.prev;

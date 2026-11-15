@@ -29,7 +29,7 @@ GEN = $(BUILD)/wayland-gen/cursor-shape-v1-protocol.h \
 
 SRC = src/main.c src/output.c src/layer.c src/lock.c src/input.c src/client.c \
 	src/layout.c src/effect.c src/rule.c src/step.c src/bind.c src/config.c \
-	src/address.c src/wire.c src/defaults.c src/util.c
+	src/address.c src/slot.c src/wire.c src/defaults.c src/util.c
 OBJ = $(SRC:src/%.c=$(BUILD)/%.o)
 
 all: $(BUILD)/oranger

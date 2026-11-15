@@ -13,6 +13,8 @@ local mod = "SUPER"
 
 oranger.config({
   general    = { border_size = 1, gaps = 0 },
+  -- with the sides out, main keeps this shape and they split the rest; bottom lies over main
+  slots      = { aspect = "4:3", bottom = 0.3 },
   colors     = {
     focus  = "#005577",
     border = "#444444",
@@ -36,6 +38,10 @@ oranger.config({
 })
 
 require("tabs")
+
+oranger.slot("left",   { app = "sc2st" })
+oranger.slot("right",  { app = "sc2fm-side" })
+oranger.slot("bottom", { app = "plumer" })
 
 oranger.bind(mod .. " + Return",       "Terminal",      "foot")
 oranger.bind(mod .. " + P",            "Run",           "wmenu-run")
@@ -61,6 +67,9 @@ oranger.bind(mod .. " + G",            "Tabs",          ":layout tabs")
 oranger.bind(mod .. " + space",        "Last layout",   ":layout")
 oranger.bind(mod .. " + SHIFT + space", "Float window", ":float #")
 oranger.bind(mod .. " + E",            "Fullscreen",    ":full #")
+oranger.bind(mod .. " + S",            "Side slots",    ":toggle left")
+oranger.bind(mod .. " + grave",        "Drawer",        ":show bottom")
+oranger.bind(mod .. " + SHIFT + grave", "Hide drawer",  ":toggle bottom")
 
 oranger.bind(mod .. " + comma",          "Monitor left",  ":monitor -1")
 oranger.bind(mod .. " + period",         "Monitor right", ":monitor +1")

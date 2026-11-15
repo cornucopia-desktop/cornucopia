@@ -302,14 +302,13 @@ publish_monitor(Monitor *monitor)
 	record_tags(&record, "urgent", urgenttags);
 	fact_publish(&record);
 
-	/* (hole slots :tags (oranger) :sev gap) no slots yet, so main is the focused window */
 	record_begin(&record, "focus");
 	record_subject(&record, name);
 	record_number(&record, "win", window_identifier(focustop(monitor)));
 	fact_publish(&record);
 	record_begin(&record, "main");
 	record_subject(&record, name);
-	record_number(&record, "win", window_identifier(focustop(monitor)));
+	record_number(&record, "win", window_identifier(focusmain(monitor)));
 	fact_publish(&record);
 
 	record_begin(&record, "layout");
@@ -328,16 +327,34 @@ publish_window(Client *client)
 	record_begin(&record, "win");
 	record_subject(&record, identifier);
 	record_text(&record, "mon", client->monitor->wlr_output->name);
-	record_number(&record, "ws", workspace_number(client->tags));
-	record_number(&record, "pos", layout_position(client));
+	record_number(&record, "ws", client->slot ? 0 : workspace_number(client->tags));
+	if (!client->slot)
+		record_number(&record, "pos", layout_position(client));
 	record_text(&record, "app", client_get_appid(client));
 	record_number(&record, "pid", client_get_pid(client));
 	record_number(&record, "float", client->isfloating);
 	record_number(&record, "full", client->isfullscreen);
 	record_number(&record, "urgent", client->isurgent);
-	record_text(&record, "slot", "");
+	record_text(&record, "slot", slotnames[client->slot]);
 	record_text(&record, "title", client_get_title(client));
 	fact_publish(&record);
+}
+
+static void
+publish_slots(void)
+{
+	Record record;
+	int slot;
+
+	for (slot = SlotLeft; slot < SLOTCOUNT; slot++) {
+		if (!*slot_app(slot))
+			continue;
+		record_begin(&record, "slot");
+		record_subject(&record, slotnames[slot]);
+		record_number(&record, "shown", slot_shown(slot));
+		record_number(&record, "win", window_identifier(slot_window(slot)));
+		fact_publish(&record);
+	}
 }
 
 static const char *const kindnames[] = { "builtin", "run", "line" };
@@ -401,6 +418,7 @@ wire_publish(void)
 	wl_list_for_each(client, &clients, link)
 		if (client->monitor)
 			publish_window(client);
+	publish_slots();
 	publish_binds();
 	fact_sweep();
 }

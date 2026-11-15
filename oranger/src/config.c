@@ -651,6 +651,24 @@ l_config(lua_State *stack)
 			gappixels = 0;
 		lua_pop(stack, 1);
 	}
+	if (field(stack, "slots")) {
+		float width, height;
+		if (field(stack, "aspect")) { /* "4:3", or a number */
+			if (lua_type(stack, -1) == LUA_TSTRING
+					&& sscanf(lua_tostring(stack, -1), "%f:%f", &width, &height) == 2 && height > 0)
+				slotaspect = width / height;
+			else
+				slotaspect = (float)luaL_checknumber(stack, -1);
+			lua_pop(stack, 1);
+		}
+		if (field(stack, "bottom")) {
+			bottomheight = (float)luaL_checknumber(stack, -1);
+			lua_pop(stack, 1);
+		}
+		if (slotaspect <= 0 || bottomheight <= 0 || bottomheight > 1)
+			return luaL_error(stack, "slots: aspect must be above 0, bottom between 0 and 1");
+		lua_pop(stack, 1);
+	}
 	if (field(stack, "animation")) {
 		getbool(stack, "enabled", &animation_enabled);
 		getint(stack, "divisor", &animation_divisor);
@@ -737,6 +755,22 @@ luabuiltin_find(const char *name)
 		if (!strcmp(luabuiltinnames[index], name))
 			return index;
 	return -1;
+}
+
+/* oranger.slot("left", { app = "sc2st" }): the first window of that app fills the slot */
+static int
+l_slot(lua_State *stack)
+{
+	const char *name = luaL_checkstring(stack, 1);
+	int slot = slot_named(name);
+
+	luaL_checktype(stack, 2, LUA_TTABLE);
+	if (!slot)
+		return luaL_error(stack, "slots are left, right and bottom, not '%s'", name);
+	lua_getfield(stack, 2, "app");
+	slot_configure(slot, luaL_checkstring(stack, -1));
+	lua_pop(stack, 1);
+	return 0;
 }
 
 /* oranger.builtin(name, function(words) ... end); a C builtin cannot be replaced */
@@ -919,6 +953,8 @@ scriptopen(void)
 	lua_setfield(lua, -2, "unbind");
 	lua_pushcfunction(lua, l_builtin);
 	lua_setfield(lua, -2, "builtin");
+	lua_pushcfunction(lua, l_slot);
+	lua_setfield(lua, -2, "slot");
 	lua_pushcfunction(lua, l_config);
 	lua_setfield(lua, -2, "config");
 	lua_pushcfunction(lua, l_focused);

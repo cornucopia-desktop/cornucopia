@@ -51,6 +51,7 @@ enum { CurNormal, CurPressed, CurMove, CurResize }; /* cursor */
 enum { XDGShell, LayerShell, X11 }; /* client types */
 enum { StepDone, StepBadCommand, StepBadArgument }; /* step_run */
 enum { BindBuiltin, BindRun, BindLine }; /* bind_kind */
+enum { SlotNone, SlotLeft, SlotRight, SlotBottom, SLOTCOUNT };
 enum { LyrBg, LyrBottom, LyrTile, LyrFloat, LyrTop, LyrFS, LyrOverlay, LyrBlock, NUM_LAYERS }; /* scene layers */
 
 typedef union {
@@ -103,6 +104,7 @@ typedef struct {
 	struct wl_listener set_hints;
 #endif
 	unsigned int identifier; /* the wire's window id, never reused */
+	int slot; /* SlotNone, or the slot that claimed it */
 	unsigned int borderwidth;
 	uint32_t tags;
 	int isfloating, isurgent, isfullscreen;
@@ -167,6 +169,7 @@ struct Monitor {
 	struct wlr_session_lock_surface_v1 *lock_surface;
 	struct wlr_box geometry; /* monitor area, layout-relative */
 	struct wlr_box windowarea; /* window area, layout-relative */
+	struct wlr_box mainarea; /* the window area less the shown side slots: what a layout fills */
 	struct wl_list layers[4]; /* LayerSurface.link */
 	const Layout *layout[2];
 	unsigned int selectedtags;
@@ -234,7 +237,7 @@ typedef struct {
 /* where an address points: a workspace on a monitor, and a window in its # order */
 typedef struct {
 	Monitor *monitor;
-	int workspace; /* 1 to TAGCOUNT */
+	int workspace; /* 1 to TAGCOUNT, or 0 for a slot */
 	int position;  /* 1 on; may be past the end, where a moved window goes last */
 	Client *client; /* the window there, or the last one past the end; NULL on an empty workspace */
 } Location;
@@ -277,6 +280,8 @@ extern uint32_t send_events_mode;
 extern enum libinput_config_accel_profile acceleration_profile;
 extern double acceleration_speed;
 extern enum libinput_config_tap_button_map button_map;
+extern float slotaspect;   /* the main area's shape with the side slots out */
+extern float bottomheight; /* the bottom slot's share of the main area's height */
 extern const Key keys[];
 extern const size_t keycount;
 extern const Button buttons[];
@@ -394,6 +399,19 @@ void setlayout(const Arg *argument);
 void tile(Monitor *monitor);
 void togglefloating(const Arg *argument);
 int workspace_number(uint32_t tags);
+
+/* slot.c */
+extern const char *const slotnames[SLOTCOUNT];
+Client *focusmain(Monitor *monitor);
+void slot_arrange(Monitor *monitor);
+const char *slot_app(int slot);
+int slot_claim(Client *client);
+void slot_configure(int slot, const char *app);
+int slot_named(const char *name);
+void slot_release(Client *client);
+int slot_shown(int slot);
+void slot_toggle(int slot, int shown);
+Client *slot_window(int slot);
 
 /* address.c */
 int address_resolve(const char *text, Location *location, const char **message);

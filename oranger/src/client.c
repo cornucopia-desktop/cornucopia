@@ -282,6 +282,7 @@ mapnotify(struct wl_listener *listener, void *data)
 	} else {
 		applyrules(client);
 	}
+	slot_claim(client);
 	wire_publish();
 
 unset_fullscreen:
@@ -366,6 +367,7 @@ unmapnotify(struct wl_listener *listener, void *data)
 		wlr_ext_foreign_toplevel_handle_v1_destroy(client->foreign);
 		client->foreign = NULL;
 	}
+	slot_release(client);
 	if (client == grabclient) {
 		cursor_mode = CurNormal;
 		grabclient = NULL;

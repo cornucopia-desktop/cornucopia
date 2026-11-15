@@ -70,7 +70,12 @@ builtin_focus(Step *step)
 		return StepBadArgument;
 	if ((status = address_resolve(step->words[0], &location, &step->message)) != StepDone)
 		return status;
-	workspace_show(location.monitor, location.workspace);
+	if (location.client && location.client->slot && !slot_shown(location.client->slot)) {
+		step->message = "that slot is hidden; :show it";
+		return StepBadArgument;
+	}
+	if (location.workspace)
+		workspace_show(location.monitor, location.workspace);
 	if (location.client)
 		focusclient(location.client, 1);
 	return StepDone;
@@ -89,6 +94,10 @@ builtin_move(Step *step)
 	if ((status = window_at(step, step->words[0], &client)) != StepDone
 			|| (status = address_resolve(step->words[1], &destination, &step->message)) != StepDone)
 		return status;
+	if (client->slot || !destination.workspace) {
+		step->message = "slots claim their windows by app id";
+		return StepBadArgument;
+	}
 
 	wl_list_remove(&client->link);
 	client->tags = 1u << (destination.workspace - 1);
@@ -269,12 +278,42 @@ builtin_where(Step *step)
 	return status;
 }
 
-/* (hole slots :tags (oranger) :sev gap) :toggle and :show answer badarg */
+/* :toggle and :show; left and right go together */
 static int
-builtin_slot(Step *step)
+slot_argument(Step *step, const char *verb)
 {
-	step->message = "slots are not built yet";
-	return StepBadArgument;
+	static char usage[48];
+	int slot;
+
+	if (step->count == 1 && (slot = slot_named(step->words[0])))
+		return slot;
+	snprintf(usage, sizeof usage, "usage: :%s left|right|bottom", verb);
+	step->message = usage;
+	return SlotNone;
+}
+
+static int
+builtin_toggle(Step *step)
+{
+	int slot = slot_argument(step, "toggle");
+
+	if (!slot)
+		return StepBadArgument;
+	slot_toggle(slot, !slot_shown(slot));
+	return StepDone;
+}
+
+static int
+builtin_show(Step *step)
+{
+	int slot = slot_argument(step, "show");
+
+	if (!slot)
+		return StepBadArgument;
+	slot_toggle(slot, 1);
+	if (slot_window(slot))
+		focusclient(slot_window(slot), 1);
+	return StepDone;
 }
 
 static int
@@ -321,8 +360,8 @@ static const Builtin builtins[] = {
 	{ "float",   builtin_float },
 	{ "full",    builtin_full },
 	{ "layout",  builtin_layout },
-	{ "toggle",  builtin_slot },
-	{ "show",    builtin_slot },
+	{ "toggle",  builtin_toggle },
+	{ "show",    builtin_show },
 	{ "mfact",   builtin_mfact },
 	{ "nmaster", builtin_nmaster },
 	{ "monitor", builtin_monitor },

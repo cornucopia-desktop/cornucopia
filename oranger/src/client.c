@@ -493,13 +493,6 @@ focusclient(Client *client, int lift)
 	client_activate_surface(client_surface(client), 1);
 }
 
-void
-killclient(const Arg *argument)
-{
-	Client *selected = focustop(selectedmonitor);
-	if (selected)
-		client_send_close(selected);
-}
 
 void
 resize(Client *client, struct wlr_box geometry, int interact)

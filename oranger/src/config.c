@@ -8,40 +8,47 @@
 
 #define CLIENT_MT   "oranger.client"
 #define MONITOR_MT  "oranger.monitor"
-#define DISPATCH_MT "oranger.dispatch"
+#define LUASTEPS    2000000 /* generous for real work, fatal for a loop */
+#define MAXLUABUILTINS 64
 /* where the shipped oranger.lua lands; the Makefile passes it from PREFIX */
 #ifndef SYSCONF
 #define SYSCONF     "/usr/local/share/oranger"
 #endif
 #define SYSCONFIG   SYSCONF "/oranger.lua"
 
-/* an action with its argument already coerced */
-typedef struct {
-	const Action *action;
-	Arg argument;
-} Dispatch;
-
 lua_State *lua;
 
-static int basemodules = LUA_NOREF;  /* package.loaded as luaL_openlibs left it */
+/* oranger.builtin(): a later definition of a name replaces the earlier one */
+static char luabuiltinnames[MAXLUABUILTINS][32];
+static int luabuiltinreferences[MAXLUABUILTINS];
+static int luabuiltincount;
 
-void
-luacall(int reference)
-{
-	if (!lua || reference == LUA_NOREF)
-		return;
-	lua_rawgeti(lua, LUA_REGISTRYINDEX, reference);
-	if (lua_pcall(lua, 0, 0, 0) != LUA_OK) {
-		fprintf(stderr, "oranger: %s\n", lua_tostring(lua, -1));
-		lua_pop(lua, 1);
-	}
-}
+static int basemodules = LUA_NOREF;  /* package.loaded as luaL_openlibs left it */
 
 void
 luadrop(int reference)
 {
 	if (lua && reference != LUA_NOREF)
 		luaL_unref(lua, LUA_REGISTRYINDEX, reference);
+}
+
+static void
+luawatchdog(lua_State *stack, lua_Debug *debug)
+{
+	lua_sethook(stack, NULL, 0, 0);
+	luaL_error(stack, "ran for %d steps without finishing", LUASTEPS);
+}
+
+/* lua_pcall that a runaway loop cannot hang */
+int
+luarun(int argumentcount, int resultcount)
+{
+	int status;
+
+	lua_sethook(lua, luawatchdog, LUA_MASKCOUNT, LUASTEPS);
+	status = lua_pcall(lua, argumentcount, resultcount, 0);
+	lua_sethook(lua, NULL, 0, 0);
+	return status;
 }
 
 /* a Lua window is a pointer, checked against the list on every access so a
@@ -470,100 +477,6 @@ l_layout(lua_State *stack)
 	return 0;
 }
 
-/* turn one Lua value into the Arg the action expects */
-static int
-coerce(lua_State *stack, const Action *action, int index, Arg *argument)
-{
-	const Layout *layout;
-	const char **arguments;
-	int count, entry;
-
-	switch (action->kind) {
-	case ARG_NONE:
-		*argument = (Arg){0};
-		return 1;
-	case ARG_I:
-		argument->integer = (int)luaL_checkinteger(stack, index);
-		return 1;
-	case ARG_UI:
-		argument->unsignedinteger = (uint32_t)luaL_checkinteger(stack, index);
-		return 1;
-	case ARG_TAG:
-		/* counted from 1; 0 is all tags, negative the previous set */
-		count = (int)luaL_checkinteger(stack, index);
-		argument->unsignedinteger = count < 0 ? 0 : count == 0 ? ~0u : (uint32_t)1 << (count - 1);
-		return 1;
-	case ARG_F:
-		argument->fraction = (float)luaL_checknumber(stack, index);
-		return 1;
-	case ARG_LAYOUT:
-		if (lua_isnoneornil(stack, index)) {
-			*argument = (Arg){0};   /* no layout means toggle */
-			return 1;
-		}
-		{
-			const char *want = luaL_checkstring(stack, index);
-			for (layout = layouts; layout < layouts + layoutcount; layout++) {
-				if (!strcmp(layout->name, want)) {
-					argument->pointer = layout;
-					return 1;
-				}
-			}
-			for (entry = 0; entry < lualayoutcount; entry++) {
-				if (!strcmp(lualayoutnames[entry], want)) {
-					argument->pointer = &lualayouts[entry];
-					return 1;
-				}
-			}
-		}
-		return luaL_error(stack, "no layout named '%s'", lua_tostring(stack, index));
-	case ARG_CMD:
-		/* a string goes through a shell; a table is a literal argv */
-		if (lua_istable(stack, index)) {
-			count = (int)lua_rawlen(stack, index);
-			arguments = keep(calloc(count + 1, sizeof(*arguments)));
-			for (entry = 0; entry < count; entry++) {
-				lua_rawgeti(stack, index, entry + 1);
-				arguments[entry] = keep(strdup(luaL_checkstring(stack, -1)));
-				lua_pop(stack, 1);
-			}
-		} else {
-			arguments = keep(calloc(4, sizeof(*arguments)));
-			arguments[0] = "/bin/sh";
-			arguments[1] = "-c";
-			arguments[2] = keep(strdup(luaL_checkstring(stack, index)));
-		}
-		argument->pointer = arguments;
-		return 1;
-	}
-	return luaL_error(stack, "unknown argument kind");
-}
-
-/* calling a dispatcher runs it, so a Lua bind can chain several */
-static int
-l_dispatch_call(lua_State *stack)
-{
-	Dispatch *dispatch = luaL_checkudata(stack, 1, DISPATCH_MT);
-	dispatch->action->function(&dispatch->argument);
-	return 0;
-}
-
-static int
-l_dispatch(lua_State *stack)
-{
-	const Action *action = lua_touserdata(stack, lua_upvalueindex(1));
-	Dispatch *dispatch;
-	Arg argument;
-
-	/* coerce first: the new userdata would land at index 1 */
-	coerce(stack, action, 1, &argument);
-	dispatch = lua_newuserdatauv(stack, sizeof(*dispatch), 0);
-	dispatch->action = action;
-	dispatch->argument = argument;
-	luaL_setmetatable(stack, DISPATCH_MT);
-	return 1;
-}
-
 /* "#rrggbb", "#rrggbbaa", or an integer 0xRRGGBBAA */
 int
 tocolor(lua_State *stack, int index, float out[4])
@@ -834,33 +747,92 @@ l_config(lua_State *stack)
 	return 0;
 }
 
+/* oranger.bind(spec, description, value); the description may be left out */
 static int
 l_bind(lua_State *stack)
 {
 	const char *specification = luaL_checkstring(stack, 1);
-	Dispatch *dispatch;
+	const char *description = lua_gettop(stack) >= 3 ? luaL_checkstring(stack, 2) : "";
+	const char *value = luaL_checkstring(stack, lua_gettop(stack) >= 3 ? 3 : 2);
 	uint32_t modifiers;
 	xkb_keysym_t symbol;
-	int at, reference;
-
-	/* the description at 2 may be left out, so the dispatcher or function
-	 * is at 2 or 3 */
-	at = (lua_isfunction(stack, 2) || luaL_testudata(stack, 2, DISPATCH_MT)) ? 2 : 3;
 
 	if (!parsekey(specification, &modifiers, &symbol))
 		return luaL_error(stack, "cannot parse key '%s'", specification);
-
-	if (lua_isfunction(stack, at)) {
-		lua_pushvalue(stack, at);
-		reference = luaL_ref(stack, LUA_REGISTRYINDEX);
-		bindremove(modifiers, symbol);
-		bindadd(modifiers, symbol, NULL, (Arg){.integer = reference});
-		return 0;
-	}
-	dispatch = luaL_checkudata(stack, at, DISPATCH_MT);
 	bindremove(modifiers, symbol);
-	bindadd(modifiers, symbol, dispatch->action->name, dispatch->argument);
+	bindadd(modifiers, symbol, value, description);
 	return 0;
+}
+
+int
+luabuiltin_find(const char *name)
+{
+	int index;
+	for (index = 0; index < luabuiltincount; index++)
+		if (!strcmp(luabuiltinnames[index], name))
+			return index;
+	return -1;
+}
+
+/* oranger.builtin(name, function(words) ... end); a C builtin cannot be replaced */
+static int
+l_builtin(lua_State *stack)
+{
+	const char *name = luaL_checkstring(stack, 1);
+	int index = luabuiltin_find(name);
+
+	luaL_checktype(stack, 2, LUA_TFUNCTION);
+	if (step_builtin(name))
+		return luaL_error(stack, "':%s' is a built-in step", name);
+	if (index < 0) {
+		if (luabuiltincount == MAXLUABUILTINS)
+			return luaL_error(stack, "no room for more builtins");
+		if (strlen(name) >= sizeof luabuiltinnames[0] || strcspn(name, " \t") != strlen(name))
+			return luaL_error(stack, "'%s' is not a builtin name", name);
+		index = luabuiltincount++;
+		strcpy(luabuiltinnames[index], name);
+	} else {
+		luadrop(luabuiltinreferences[index]);
+	}
+	lua_pushvalue(stack, 2);
+	luabuiltinreferences[index] = luaL_ref(stack, LUA_REGISTRYINDEX);
+	return 0;
+}
+
+/* Returns -1 when there is no such builtin. A returned table becomes wm_done's attributes. */
+int
+luabuiltin_run(const char *name, Step *step)
+{
+	static char message[256];
+	int index = luabuiltin_find(name), word;
+
+	if (index < 0 || !lua)
+		return -1;
+	lua_rawgeti(lua, LUA_REGISTRYINDEX, luabuiltinreferences[index]);
+	lua_createtable(lua, step->count, 0);
+	for (word = 0; word < step->count; word++) {
+		lua_pushstring(lua, step->words[word]);
+		lua_rawseti(lua, -2, word + 1);
+	}
+	if (luarun(1, 1) != LUA_OK) {
+		snprintf(message, sizeof message, ":%s: %s", name, lua_tostring(lua, -1));
+		lua_pop(lua, 1);
+		step->message = message;
+		return StepBadArgument;
+	}
+	if (lua_istable(lua, -1)) {
+		lua_pushnil(lua);
+		while (lua_next(lua, -2)) {
+			const char *key = lua_type(lua, -2) == LUA_TSTRING ? lua_tostring(lua, -2) : "";
+			if (*key && strspn(key, "abcdefghijklmnopqrstuvwxyz0123456789_") == strlen(key))
+				record_text(step->answer, key, luaL_tolstring(lua, -1, NULL));
+			else
+				fprintf(stderr, "oranger: :%s: answer key is not a word, dropped\n", name);
+			lua_pop(lua, 2); /* the string and the value */
+		}
+	}
+	lua_pop(lua, 1);
+	return StepDone;
 }
 
 static int
@@ -948,17 +920,11 @@ confighome(void)
 static void
 scriptopen(void)
 {
-	const Action *action;
 	char path[512];
 
 	lua = luaL_newstate();
 	luaL_openlibs(lua);
 	basemodssnap();
-	luaL_newmetatable(lua, DISPATCH_MT);
-	lua_pushcfunction(lua, l_dispatch_call);
-	lua_setfield(lua, -2, "__call");
-	lua_pop(lua, 1);
-
 	luaL_newmetatable(lua, MONITOR_MT);
 	lua_pushcfunction(lua, l_monitor_index);    lua_setfield(lua, -2, "__index");
 	lua_pushcfunction(lua, l_monitor_newindex); lua_setfield(lua, -2, "__newindex");
@@ -986,6 +952,8 @@ scriptopen(void)
 	lua_setfield(lua, -2, "bind");
 	lua_pushcfunction(lua, l_unbind);
 	lua_setfield(lua, -2, "unbind");
+	lua_pushcfunction(lua, l_builtin);
+	lua_setfield(lua, -2, "builtin");
 	lua_pushcfunction(lua, l_config);
 	lua_setfield(lua, -2, "config");
 	lua_pushcfunction(lua, l_focused);
@@ -1008,14 +976,6 @@ scriptopen(void)
 	lua_setfield(lua, -2, "monitor_rule");
 	lua_pushcfunction(lua, l_env);
 	lua_setfield(lua, -2, "env");
-
-	lua_newtable(lua);                            /* oranger.dsp */
-	for (action = actions; action < actions + actioncount; action++) {
-		lua_pushlightuserdata(lua, (void *)action);
-		lua_pushcclosure(lua, l_dispatch, 1);
-		lua_setfield(lua, -2, action->name);
-	}
-	lua_setfield(lua, -2, "dsp");
 	lua_setglobal(lua, "oranger");
 }
 
@@ -1065,9 +1025,6 @@ scriptload(void)
 		return;
 	}
 
-	while (oldcount)
-		if (!oldkeys[--oldcount].action)
-			luadrop(oldkeys[oldcount].argument.integer);
 	while (oldownedcount)
 		free(oldowned[--oldownedcount]);
 	free(oldowned);
@@ -1103,5 +1060,6 @@ scriptcleanup(void)
 		lua_close(lua);
 	lua = NULL;
 	basemodules = LUA_NOREF;
+	luabuiltincount = 0;
 	bindclear();
 }

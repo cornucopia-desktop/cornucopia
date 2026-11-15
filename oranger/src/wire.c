@@ -264,12 +264,6 @@ record_tags(Record *record, const char *key, uint32_t tags)
 	record_text(record, key, text);
 }
 
-static int
-workspace_number(uint32_t tags)
-{
-	return tags ? __builtin_ctz(tags) + 1 : 0;
-}
-
 static unsigned int
 window_identifier(Client *client)
 {
@@ -346,6 +340,42 @@ publish_window(Client *client)
 	fact_publish(&record);
 }
 
+static const char *const kindnames[] = { "builtin", "run", "line" };
+
+static void
+publish_binds(void)
+{
+	char specification[128];
+	const Key *key, *table;
+	size_t count;
+	Record record;
+
+	table = bind_table(&count);
+	for (key = table; key < table + count; key++) {
+		bind_specification(key, specification, sizeof specification);
+		record_begin(&record, "bind");
+		record_subject(&record, specification);
+		record_text(&record, "desc", key->description);
+		record_text(&record, "kind", kindnames[bind_kind(key->value)]);
+		fact_publish(&record);
+	}
+}
+
+/* run= and line= are last and run to the end of the line, for fig-session. */
+void
+wire_key(const Key *key, int kind)
+{
+	char specification[128];
+	Record record;
+
+	bind_specification(key, specification, sizeof specification);
+	record_begin(&record, "key");
+	record_subject(&record, specification);
+	record_text(&record, "event", "1");
+	record_text(&record, kind == BindRun ? "run" : "line", key->value);
+	wire_send(&record);
+}
+
 /* Publishes the whole picture; the fact table sends only what changed, and drops what ended. */
 void
 wire_publish(void)
@@ -371,7 +401,7 @@ wire_publish(void)
 	wl_list_for_each(client, &clients, link)
 		if (client->monitor)
 			publish_window(client);
-	/* (hole bind-facts :tags (oranger) :sev gap) no bind facts until a bind carries a description and a kind */
+	publish_binds();
 	fact_sweep();
 }
 

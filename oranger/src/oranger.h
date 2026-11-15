@@ -44,11 +44,13 @@
 #define LISTEN_STATIC(E, H)     do { struct wl_listener *_l = ecalloc(1, sizeof(*_l)); _l->notify = (H); wl_signal_add((E), _l); } while (0)
 #define MAXLUALAYOUTS           16
 #define KIPPLINE                1024 /* kipp's line limit, newline included */
+#define STEPWORDS               8
 
 /* enums */
 enum { CurNormal, CurPressed, CurMove, CurResize }; /* cursor */
 enum { XDGShell, LayerShell, X11 }; /* client types */
 enum { StepDone, StepBadCommand, StepBadArgument }; /* step_run */
+enum { BindBuiltin, BindRun, BindLine }; /* bind_kind */
 enum { LyrBg, LyrBottom, LyrTile, LyrFloat, LyrTop, LyrFS, LyrOverlay, LyrBlock, NUM_LAYERS }; /* scene layers */
 
 typedef union {
@@ -61,7 +63,7 @@ typedef union {
 typedef struct {
 	unsigned int modifiers;
 	unsigned int button;
-	const char *action;
+	void (*function)(const Arg *);
 	const Arg argument;
 } Button;
 
@@ -113,8 +115,8 @@ typedef struct {
 typedef struct {
 	uint32_t modifiers;
 	xkb_keysym_t symbol;
-	const char *action;
-	Arg argument; /* not const, the Lua config builds these at runtime */
+	const char *value;       /* a builtin step, a launch or a line; see bind_kind */
+	const char *description;
 } Key;
 
 typedef struct {
@@ -195,22 +197,6 @@ typedef struct {
 	int monitor;
 } Rule;
 
-typedef enum {
-	ARG_NONE,
-	ARG_I,       /* argument->integer,         a signed step */
-	ARG_UI,      /* argument->unsignedinteger, a vt number or a cursor mode */
-	ARG_TAG,     /* argument->unsignedinteger, a tag bitmask. Lua says 1, not 1 << 0 */
-	ARG_F,       /* argument->fraction,        a fraction */
-	ARG_LAYOUT,  /* argument->pointer,         const Layout * */
-	ARG_CMD,     /* argument->pointer,         char *const *, an argv */
-} ArgKind;
-
-typedef struct {
-	const char *name;
-	void (*function)(const Arg *);
-	ArgKind kind;
-} Action;
-
 /* oranger.window_rule(): regexes on app-id and title, and a property table */
 typedef struct {
 	regex_t id, title;
@@ -236,6 +222,22 @@ typedef struct {
 	size_t keylength; /* kind and subject */
 	int truncated;
 } Record;
+
+/* one step being run: its words after the verb, and its answer */
+typedef struct {
+	char *words[STEPWORDS];
+	int count;
+	Record *answer;      /* wm_done so far; a builtin adds its attributes */
+	const char *message; /* why it failed */
+} Step;
+
+/* where an address points: a workspace on a monitor, and a window in its # order */
+typedef struct {
+	Monitor *monitor;
+	int workspace; /* 1 to TAGCOUNT */
+	int position;  /* 1 on; may be past the end, where a moved window goes last */
+	Client *client; /* the window there, or the last one past the end; NULL on an empty workspace */
+} Location;
 
 /* defaults.c */
 extern int sloppyfocus;
@@ -366,7 +368,6 @@ void createnotify(struct wl_listener *listener, void *data);
 void createpopup(struct wl_listener *listener, void *data);
 void focusclient(Client *client, int lift);
 Client *focustop(Monitor *monitor);
-void killclient(const Arg *argument);
 void resize(Client *client, struct wlr_box geometry, int interact);
 void setfloating(Client *client, int floating);
 void setfullscreen(Client *client, int fullscreen);
@@ -384,17 +385,18 @@ extern int lualayoutreferences[MAXLUALAYOUTS];
 extern int lualayoutcount;
 extern int inlayout;
 void arrange(Monitor *monitor);
-void focusstack(const Arg *argument);
-void incnmaster(const Arg *argument);
+int layout_count(Monitor *monitor, int workspace);
 int layout_position(Client *client);
+Client *layout_window(Monitor *monitor, int workspace, int position);
 void luaarrange(Monitor *monitor);
 void monocle(Monitor *monitor);
 void setlayout(const Arg *argument);
-void setmfact(const Arg *argument);
 void tile(Monitor *monitor);
 void togglefloating(const Arg *argument);
-void togglefullscreen(const Arg *argument);
-void zoom(const Arg *argument);
+int workspace_number(uint32_t tags);
+
+/* address.c */
+int address_resolve(const char *text, Location *location, const char **message);
 
 /* effect.c */
 extern Patterns opaque, translucent;
@@ -415,18 +417,20 @@ void mrulesclear(void);
 void wrulesclear(void);
 
 /* step.c */
-extern const Action actions[];
-extern const size_t actioncount;
-const Action *actionbyname(const char *name);
 void quit(const Arg *argument);
+int step_builtin(const char *name);
+int step_known(const char *step);
 int step_run(const char *step, Record *answer, const char **message);
 
 /* bind.c */
 extern Key *luakeys;
 extern size_t luakeycount;
-extern void **owned;
+extern void **owned; /* strings the binds and the keymap point at */
 extern size_t ownedcount;
-void bindadd(uint32_t modifiers, xkb_keysym_t symbol, const char *action, Arg argument);
+void bindadd(uint32_t modifiers, xkb_keysym_t symbol, const char *value, const char *description);
+int bind_kind(const char *value);
+void bind_specification(const Key *key, char *buffer, size_t size);
+const Key *bind_table(size_t *count);
 void bindclear(void);
 void bindremove(uint32_t modifiers, xkb_keysym_t symbol);
 int buttonbinding(uint32_t modifiers, unsigned int button);
@@ -438,8 +442,10 @@ int parsekey(const char *specification, uint32_t *modifiers, xkb_keysym_t *symbo
 /* config.c */
 extern lua_State *lua;
 int field(lua_State *stack, const char *key);
-void luacall(int reference);
+int luabuiltin_find(const char *name);
+int luabuiltin_run(const char *name, Step *step);
 void luadrop(int reference);
+int luarun(int argumentcount, int resultcount);
 void pushclient(lua_State *stack, Client *client);
 void pushmonitor(lua_State *stack, Monitor *monitor);
 void reload(const Arg *argument);
@@ -453,6 +459,7 @@ void record_number(Record *record, const char *key, long value);
 void record_subject(Record *record, const char *subject);
 void record_text(Record *record, const char *key, const char *value);
 void wire_cleanup(void);
+void wire_key(const Key *key, int kind);
 void wire_publish(void);
 void wire_send(Record *record);
 void wire_setup(const char *socketname);

@@ -4,7 +4,6 @@
 #include "oranger.h"
 #include "client.h"
 
-#define LUASTEPS 2000000 /* generous for geometry, fatal for a loop */
 
 /* fixed, because a monitor holds a const Layout * into it */
 Layout lualayouts[MAXLUALAYOUTS];
@@ -53,40 +52,7 @@ arrange(Monitor *monitor)
 	checkidleinhibitor(NULL);
 }
 
-void
-focusstack(const Arg *argument)
-{
-	/* Focus the next or previous client (in tiling order) on selectedmonitor */
-	Client *client, *selected = focustop(selectedmonitor);
-	if (!selected || (selected->isfullscreen && !client_has_children(selected)))
-		return;
-	if (argument->integer > 0) {
-		wl_list_for_each(client, &selected->link, link) {
-			if (&client->link == &clients)
-				continue; /* wrap past the sentinel node */
-			if (VISIBLEON(client, selectedmonitor))
-				break; /* found it */
-		}
-	} else {
-		wl_list_for_each_reverse(client, &selected->link, link) {
-			if (&client->link == &clients)
-				continue; /* wrap past the sentinel node */
-			if (VISIBLEON(client, selectedmonitor))
-				break; /* found it */
-		}
-	}
-	/* If only one client is visible on selectedmonitor, then client == selected */
-	focusclient(client, 1);
-}
 
-void
-incnmaster(const Arg *argument)
-{
-	if (!argument || !selectedmonitor)
-		return;
-	selectedmonitor->mastercount = MAX(selectedmonitor->mastercount + argument->integer, 0);
-	arrange(selectedmonitor);
-}
 
 /* half a gap off each side; applied to the area and again to each window,
  * so window-to-window and window-to-edge both come to gappixels */
@@ -143,34 +109,55 @@ setlayout(const Arg *argument)
 }
 
 /* argument > 1.0 will set masterfactor absolutely */
-void
-setmfact(const Arg *argument)
-{
-	float factor;
 
-	if (!argument || !selectedmonitor || !selectedmonitor->layout[selectedmonitor->selectedlayout]->arrange)
-		return;
-	factor = argument->fraction < 1.0f ? argument->fraction + selectedmonitor->masterfactor : argument->fraction - 1.0f;
-	if (factor < 0.1 || factor > 0.9)
-		return;
-	selectedmonitor->masterfactor = factor;
-	arrange(selectedmonitor);
+int
+workspace_number(uint32_t tags)
+{
+	return tags ? __builtin_ctz(tags) + 1 : 0;
 }
 
-/* (hole layout-order :tags (oranger) :sev gap) counts dwl's client list; a Lua layout's order is not kept yet */
+/* (hole layout-order :tags (oranger) :sev gap) the # order is dwl's client list; a Lua layout's order is not kept yet */
+static int
+inorder(Client *client, Monitor *monitor, int workspace)
+{
+	return client->monitor == monitor && client->tags & 1u << (workspace - 1);
+}
+
+int
+layout_count(Monitor *monitor, int workspace)
+{
+	Client *client;
+	int count = 0;
+
+	wl_list_for_each(client, &clients, link)
+		count += inorder(client, monitor, workspace);
+	return count;
+}
+
 int
 layout_position(Client *client)
 {
 	Client *other;
-	int position = 1;
+	int workspace = workspace_number(client->tags), position = 0;
 
 	wl_list_for_each(other, &clients, link) {
+		position += inorder(other, client->monitor, workspace);
 		if (other == client)
 			return position;
-		if (other->monitor == client->monitor && other->tags & client->tags)
-			position++;
 	}
 	return 0;
+}
+
+/* NULL past the end */
+Client *
+layout_window(Monitor *monitor, int workspace, int position)
+{
+	Client *client;
+
+	wl_list_for_each(client, &clients, link)
+		if (inorder(client, monitor, workspace) && --position == 0)
+			return client;
+	return NULL;
 }
 
 void
@@ -220,54 +207,9 @@ togglefloating(const Arg *argument)
 		setfloating(selected, !selected->isfloating);
 }
 
-void
-togglefullscreen(const Arg *argument)
-{
-	Client *selected = focustop(selectedmonitor);
-	if (selected)
-		setfullscreen(selected, !selected->isfullscreen);
-}
 
-void
-zoom(const Arg *argument)
-{
-	Client *client, *selected = focustop(selectedmonitor);
-
-	if (!selected || !selectedmonitor || !selectedmonitor->layout[selectedmonitor->selectedlayout]->arrange || selected->isfloating)
-		return;
-
-	/* Search for the first tiled window that is not selected, marking selected as
-	 * NULL if we pass it along the way */
-	wl_list_for_each(client, &clients, link) {
-		if (VISIBLEON(client, selectedmonitor) && !client->isfloating) {
-			if (client != selected)
-				break;
-			selected = NULL;
-		}
-	}
-
-	/* Return if no other tiled window was found */
-	if (&client->link == &clients)
-		return;
-
-	/* If we passed selected, move client to the front; otherwise, move selected to the
-	 * front */
-	if (!selected)
-		selected = client;
-	wl_list_remove(&selected->link);
-	wl_list_insert(&clients, &selected->link);
-
-	focusclient(selected, 1);
-	arrange(selectedmonitor);
-}
 
 /* stops a layout that never returns; that layout falls back to tile */
-static void
-luawatchdog(lua_State *stack, lua_Debug *debug)
-{
-	lua_sethook(stack, NULL, 0, 0);
-	luaL_error(stack, "layout ran for %d steps without finishing", LUASTEPS);
-}
 
 void
 luaarrange(Monitor *monitor)
@@ -304,11 +246,9 @@ luaarrange(Monitor *monitor)
 	}
 	lua_setfield(lua, -2, "clients");
 
-	lua_sethook(lua, luawatchdog, LUA_MASKCOUNT, LUASTEPS);
 	inlayout = 1;
-	if (lua_pcall(lua, 1, 0, 0) != LUA_OK) {
+	if (luarun(1, 0) != LUA_OK) {
 		inlayout = 0;
-		lua_sethook(lua, NULL, 0, 0);
 		fprintf(stderr, "oranger: layout '%s': %s\n", lualayoutnames[index],
 				lua_tostring(lua, -1));
 		lua_pop(lua, 1);
@@ -319,5 +259,4 @@ luaarrange(Monitor *monitor)
 		return;
 	}
 	inlayout = 0;
-	lua_sethook(lua, NULL, 0, 0);
 }

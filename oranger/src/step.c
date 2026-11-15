@@ -1,60 +1,8 @@
 /* See LICENSE file for copyright and license details. */
-#include <unistd.h>
 #include <wlr/backend/session.h>
 
 #include "oranger.h"
 #include "client.h"
-
-static void chvt(const Arg *argument);
-static void focusmon(const Arg *argument);
-static void spawn(const Arg *argument);
-static void tag(const Arg *argument);
-static void tagmon(const Arg *argument);
-static void toggletag(const Arg *argument);
-static void toggleview(const Arg *argument);
-static void view(const Arg *argument);
-
-/* by name, so keys[], Lua binds and dispatchers reach the same functions */
-const Action actions[] = {
-	{ "reload",           reload,           ARG_NONE   },
-	{ "chvt",             chvt,             ARG_UI     },
-	{ "focusmon",         focusmon,         ARG_I      },
-	{ "focusstack",       focusstack,       ARG_I      },
-	{ "incnmaster",       incnmaster,       ARG_I      },
-	{ "killclient",       killclient,       ARG_NONE   },
-	{ "moveresize",       moveresize,       ARG_UI     },
-	{ "quit",             quit,             ARG_NONE   },
-	{ "setlayout",        setlayout,        ARG_LAYOUT },
-	{ "setmfact",         setmfact,         ARG_F      },
-	{ "spawn",            spawn,            ARG_CMD    },
-	{ "tag",              tag,              ARG_TAG     },
-	{ "tagmon",           tagmon,           ARG_I      },
-	{ "togglefloating",   togglefloating,   ARG_NONE   },
-	{ "togglefullscreen", togglefullscreen, ARG_NONE   },
-	{ "toggletag",        toggletag,        ARG_TAG     },
-	{ "toggleview",       toggleview,       ARG_TAG     },
-	{ "view",             view,             ARG_TAG     },
-	{ "zoom",             zoom,             ARG_NONE   },
-};
-const size_t actioncount = LENGTH(actions);
-
-static void
-chvt(const Arg *argument)
-{
-	wlr_session_change_vt(session, argument->unsignedinteger);
-}
-
-static void
-focusmon(const Arg *argument)
-{
-	int index = 0, monitorcount = wl_list_length(&monitors);
-	if (monitorcount) {
-		do /* don't switch to disabled monitors */
-			selectedmonitor = dirtomon(argument->integer);
-		while (!selectedmonitor->wlr_output->enabled && index++ < monitorcount);
-	}
-	focusclient(focustop(selectedmonitor), 1);
-}
 
 void
 quit(const Arg *argument)
@@ -62,92 +10,391 @@ quit(const Arg *argument)
 	wl_display_terminate(display);
 }
 
-static void
-spawn(const Arg *argument)
+typedef struct {
+	const char *name;
+	int (*run)(Step *step);
+} Builtin;
+
+static int
+wrongcount(Step *step, int count, const char *usage)
 {
-	if (fork() == 0) {
-		dup2(STDERR_FILENO, STDOUT_FILENO);
-		setsid();
-		execvp(((char **)argument->pointer)[0], (char **)argument->pointer);
-		die("oranger: execvp %s failed:", ((char **)argument->pointer)[0]);
+	if (step->count == count)
+		return 0;
+	step->message = usage;
+	return 1;
+}
+
+static int
+window_at(Step *step, const char *address, Client **client)
+{
+	Location location;
+	int status = address_resolve(address, &location, &step->message);
+
+	if (status != StepDone)
+		return status;
+	if (!location.client) {
+		step->message = "no window there";
+		return StepBadArgument;
 	}
+	*client = location.client;
+	return StepDone;
+}
+
+/* "+N" and "-N" are relative, a bare number is absolute */
+static int
+signed_word(const char *word)
+{
+	return *word == '+' || *word == '-';
 }
 
 static void
-tag(const Arg *argument)
+workspace_show(Monitor *monitor, int workspace)
 {
-	Client *selected = focustop(selectedmonitor);
-	if (!selected || (argument->unsignedinteger & TAGMASK) == 0)
+	uint32_t tags = 1u << (workspace - 1);
+
+	if (monitor->tagset[monitor->selectedtags] == tags)
 		return;
+	monitor->selectedtags ^= 1;
+	monitor->tagset[monitor->selectedtags] = tags;
+	focusclient(focustop(monitor), 1);
+	arrange(monitor);
+}
 
-	selected->tags = argument->unsignedinteger & TAGMASK;
+static int
+builtin_focus(Step *step)
+{
+	Location location;
+	int status;
+
+	if (wrongcount(step, 1, "usage: :focus <address>"))
+		return StepBadArgument;
+	if ((status = address_resolve(step->words[0], &location, &step->message)) != StepDone)
+		return status;
+	workspace_show(location.monitor, location.workspace);
+	if (location.client)
+		focusclient(location.client, 1);
+	return StepDone;
+}
+
+/* Inserts the window at the destination's position; the rest move down one. */
+static int
+builtin_move(Step *step)
+{
+	Location destination;
+	Client *client, *next;
+	int status, count;
+
+	if (wrongcount(step, 2, "usage: :move <address> <address>"))
+		return StepBadArgument;
+	if ((status = window_at(step, step->words[0], &client)) != StepDone
+			|| (status = address_resolve(step->words[1], &destination, &step->message)) != StepDone)
+		return status;
+
+	wl_list_remove(&client->link);
+	client->tags = 1u << (destination.workspace - 1);
+	if ((next = layout_window(destination.monitor, destination.workspace, destination.position)))
+		wl_list_insert(next->link.prev, &client->link);
+	else if ((count = layout_count(destination.monitor, destination.workspace)))
+		wl_list_insert(&layout_window(destination.monitor, destination.workspace, count)->link,
+				&client->link);
+	else
+		wl_list_insert(&clients, &client->link);
 	focusclient(focustop(selectedmonitor), 1);
+	arrange(destination.monitor);
+	return StepDone;
+}
+
+static int
+builtin_close(Step *step)
+{
+	Client *client;
+	int status;
+
+	if (wrongcount(step, 1, "usage: :close <address>"))
+		return StepBadArgument;
+	if ((status = window_at(step, step->words[0], &client)) == StepDone)
+		client_send_close(client);
+	return status;
+}
+
+static int
+builtin_float(Step *step)
+{
+	Client *client;
+	int status;
+
+	if (wrongcount(step, 1, "usage: :float <address>"))
+		return StepBadArgument;
+	if ((status = window_at(step, step->words[0], &client)) == StepDone && !client->isfullscreen)
+		setfloating(client, !client->isfloating);
+	return status;
+}
+
+static int
+builtin_full(Step *step)
+{
+	Client *client;
+	int status;
+
+	if (wrongcount(step, 1, "usage: :full <address>"))
+		return StepBadArgument;
+	if ((status = window_at(step, step->words[0], &client)) == StepDone)
+		setfullscreen(client, !client->isfullscreen);
+	return status;
+}
+
+/* With no name it goes back to the last layout. */
+static int
+builtin_layout(Step *step)
+{
+	const Layout *layout;
+	int index;
+
+	if (step->count > 1) {
+		step->message = "usage: :layout [<name>]";
+		return StepBadArgument;
+	}
+	if (!step->count) {
+		setlayout(NULL);
+		return StepDone;
+	}
+	for (layout = layouts; layout < layouts + layoutcount; layout++)
+		if (!strcmp(layout->name, step->words[0])) {
+			setlayout(&(Arg){.pointer = layout});
+			return StepDone;
+		}
+	for (index = 0; index < lualayoutcount; index++)
+		if (!strcmp(lualayoutnames[index], step->words[0])) {
+			setlayout(&(Arg){.pointer = &lualayouts[index]});
+			return StepDone;
+		}
+	step->message = "no layout by that name";
+	return StepBadArgument;
+}
+
+static int
+builtin_mfact(Step *step)
+{
+	char *end;
+	float factor;
+
+	if (wrongcount(step, 1, "usage: :mfact <fraction>, +<fraction> or -<fraction>"))
+		return StepBadArgument;
+	if (!selectedmonitor) {
+		step->message = "no monitor";
+		return StepBadArgument;
+	}
+	factor = strtof(step->words[0], &end);
+	if (end == step->words[0] || *end) {
+		step->message = "not a number";
+		return StepBadArgument;
+	}
+	if (signed_word(step->words[0]))
+		factor += selectedmonitor->masterfactor;
+	if (factor < 0.1f || factor > 0.9f) {
+		step->message = "mfact stays between 0.1 and 0.9";
+		return StepBadArgument;
+	}
+	selectedmonitor->masterfactor = factor;
 	arrange(selectedmonitor);
-	wire_publish();
+	return StepDone;
 }
 
-static void
-tagmon(const Arg *argument)
+static int
+builtin_nmaster(Step *step)
 {
-	Client *selected = focustop(selectedmonitor);
-	if (selected)
-		setmon(selected, dirtomon(argument->integer), 0);
+	char *end;
+	long count;
+
+	if (wrongcount(step, 1, "usage: :nmaster <count>, +<count> or -<count>"))
+		return StepBadArgument;
+	if (!selectedmonitor) {
+		step->message = "no monitor";
+		return StepBadArgument;
+	}
+	count = strtol(step->words[0], &end, 10);
+	if (end == step->words[0] || *end) {
+		step->message = "not a number";
+		return StepBadArgument;
+	}
+	if (signed_word(step->words[0]))
+		count += selectedmonitor->mastercount;
+	selectedmonitor->mastercount = MAX(count, 0);
+	arrange(selectedmonitor);
+	return StepDone;
 }
 
-static void
-toggletag(const Arg *argument)
+/* Without an address it focuses the next monitor; with one, it sends that window there. */
+static int
+builtin_monitor(Step *step)
 {
-	uint32_t newtags;
-	Client *selected = focustop(selectedmonitor);
-	if (!selected || !(newtags = selected->tags ^ (argument->unsignedinteger & TAGMASK)))
-		return;
+	enum wlr_direction direction;
+	Client *client;
+	int index = 0, status, monitorcount = wl_list_length(&monitors);
 
-	selected->tags = newtags;
+	if (step->count < 1 || step->count > 2
+			|| (strcmp(step->words[0], "+1") && strcmp(step->words[0], "-1"))) {
+		step->message = "usage: :monitor +1|-1 [<address>]";
+		return StepBadArgument;
+	}
+	if (!selectedmonitor) {
+		step->message = "no monitor";
+		return StepBadArgument;
+	}
+	direction = *step->words[0] == '+' ? WLR_DIRECTION_RIGHT : WLR_DIRECTION_LEFT;
+	if (step->count == 2) {
+		if ((status = window_at(step, step->words[1], &client)) == StepDone)
+			setmon(client, dirtomon(direction), 0);
+		return status;
+	}
+	do /* skip disabled monitors */
+		selectedmonitor = dirtomon(direction);
+	while (!selectedmonitor->wlr_output->enabled && index++ < monitorcount);
 	focusclient(focustop(selectedmonitor), 1);
-	arrange(selectedmonitor);
-	wire_publish();
+	return StepDone;
 }
 
-static void
-toggleview(const Arg *argument)
+static int
+builtin_where(Step *step)
 {
-	uint32_t newtagset;
-	if (!(newtagset = selectedmonitor ? selectedmonitor->tagset[selectedmonitor->selectedtags] ^ (argument->unsignedinteger & TAGMASK) : 0))
-		return;
+	Client *client;
+	int status;
 
-	selectedmonitor->tagset[selectedmonitor->selectedtags] = newtagset;
-	focusclient(focustop(selectedmonitor), 1);
-	arrange(selectedmonitor);
-	wire_publish();
+	if (wrongcount(step, 1, "usage: :where <address>"))
+		return StepBadArgument;
+	if ((status = window_at(step, step->words[0], &client)) == StepDone) {
+		record_number(step->answer, "pid", client_get_pid(client));
+		record_text(step->answer, "app", client_get_appid(client));
+	}
+	return status;
 }
 
-static void
-view(const Arg *argument)
+/* (hole slots :tags (oranger) :sev gap) :toggle and :show answer badarg */
+static int
+builtin_slot(Step *step)
 {
-	if (!selectedmonitor || (argument->unsignedinteger & TAGMASK) == selectedmonitor->tagset[selectedmonitor->selectedtags])
-		return;
-	selectedmonitor->selectedtags ^= 1; /* toggle selected tagset */
-	if (argument->unsignedinteger & TAGMASK)
-		selectedmonitor->tagset[selectedmonitor->selectedtags] = argument->unsignedinteger & TAGMASK;
-	focusclient(focustop(selectedmonitor), 1);
-	arrange(selectedmonitor);
-	wire_publish();
+	step->message = "slots are not built yet";
+	return StepBadArgument;
 }
 
-const Action *
-actionbyname(const char *name)
+static int
+builtin_reload(Step *step)
 {
-	const Action *action;
-	for (action = actions; action < END(actions); action++)
-		if (!strcmp(action->name, name))
-			return action;
+	if (wrongcount(step, 0, "usage: :reload"))
+		return StepBadArgument;
+	reload(NULL);
+	return StepDone;
+}
+
+static int
+builtin_quit(Step *step)
+{
+	if (wrongcount(step, 0, "usage: :quit"))
+		return StepBadArgument;
+	quit(NULL);
+	return StepDone;
+}
+
+static int
+builtin_chvt(Step *step)
+{
+	long terminal;
+
+	if (wrongcount(step, 1, "usage: :chvt <1 to 12>"))
+		return StepBadArgument;
+	if ((terminal = strtol(step->words[0], NULL, 10)) < 1 || terminal > 12) {
+		step->message = "usage: :chvt <1 to 12>";
+		return StepBadArgument;
+	}
+	if (!session) {
+		step->message = "no session to switch, oranger is nested";
+		return StepBadArgument;
+	}
+	wlr_session_change_vt(session, (unsigned int)terminal);
+	return StepDone;
+}
+
+static const Builtin builtins[] = {
+	{ "focus",   builtin_focus },
+	{ "move",    builtin_move },
+	{ "close",   builtin_close },
+	{ "float",   builtin_float },
+	{ "full",    builtin_full },
+	{ "layout",  builtin_layout },
+	{ "toggle",  builtin_slot },
+	{ "show",    builtin_slot },
+	{ "mfact",   builtin_mfact },
+	{ "nmaster", builtin_nmaster },
+	{ "monitor", builtin_monitor },
+	{ "where",   builtin_where },
+	{ "reload",  builtin_reload },
+	{ "quit",    builtin_quit },
+	{ "chvt",    builtin_chvt },
+};
+
+static const Builtin *
+builtin_named(const char *name)
+{
+	const Builtin *builtin;
+	for (builtin = builtins; builtin < END(builtins); builtin++)
+		if (!strcmp(builtin->name, name))
+			return builtin;
 	return NULL;
 }
 
-/* (hole step-table :tags (oranger) :sev gap) every WM_LINE answers badcmd until the builtins exist */
 int
-step_run(const char *step, Record *answer, const char **message)
+step_builtin(const char *name)
 {
-	*message = "builtins are not built yet";
-	return StepBadCommand;
+	return builtin_named(name) != NULL;
+}
+
+/* Is the first word of this text a :verb that oranger runs itself? */
+int
+step_known(const char *text)
+{
+	char verb[32];
+	size_t length = strcspn(text, " \t");
+
+	if (*text != ':' || length < 2 || length >= sizeof verb)
+		return 0;
+	memcpy(verb, text + 1, length - 1);
+	verb[length - 1] = '\0';
+	return builtin_named(verb) || luabuiltin_find(verb) >= 0;
+}
+
+int
+step_run(const char *text, Record *answer, const char **message)
+{
+	char buffer[KIPPLINE], *save, *verb, *word;
+	static char unknown[64];
+	Step step = {.answer = answer};
+	const Builtin *builtin;
+	int status;
+
+	snprintf(buffer, sizeof buffer, "%s", text);
+	verb = strtok_r(buffer, " \t", &save);
+	if (!verb || *verb != ':' || !verb[1]) {
+		*message = "a step is a :builtin and its words";
+		return StepBadArgument;
+	}
+	verb++;
+	while ((word = strtok_r(NULL, " \t", &save))) {
+		if (step.count == STEPWORDS) {
+			*message = "too many words";
+			return StepBadArgument;
+		}
+		step.words[step.count++] = word;
+	}
+
+	if ((builtin = builtin_named(verb)))
+		status = builtin->run(&step);
+	else if ((status = luabuiltin_run(verb, &step)) < 0) {
+		snprintf(unknown, sizeof unknown, "unknown builtin :%s", verb);
+		*message = unknown;
+		return StepBadCommand;
+	}
+	*message = step.message;
+	if (status == StepDone)
+		wire_publish(); /* the facts change before wm_done reaches a reader */
+	return status;
 }

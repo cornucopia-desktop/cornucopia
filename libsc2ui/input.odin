@@ -40,7 +40,8 @@ input_feed :: proc(input: ^Input, ctx: ^mu.Context, screen: ^sc2.Screen) {
         pressed, held := false, false
         for entry in KEY_SCANCODES {
             if entry.key == key {
-                pressed |= transition_pressed(&input.key_transitions[entry.scancode], screen.key_transitions[entry.scancode])
+                went_down, _ := transitions(&input.key_transitions[entry.scancode], screen.key_transitions[entry.scancode])
+                pressed |= went_down
                 held |= screen.key_transitions[entry.scancode] % 2 == 1
             }
         }
@@ -51,12 +52,18 @@ input_feed :: proc(input: ^Input, ctx: ^mu.Context, screen: ^sc2.Screen) {
             mu.input_key_up(ctx, key)
         }
     }
+    // microui counts a release as a click, so only a real release goes in, in the order it happened.
     for button, index in MOUSE_BUTTONS {
         now := screen.mouse_transitions[index]
-        if transition_pressed(&input.mouse_transitions[index], now) {
+        pressed, released := transitions(&input.mouse_transitions[index], now)
+        held := now % 2 == 1
+        if released && held {
+            mu.input_mouse_up(ctx, column, row, button)
+        }
+        if pressed {
             mu.input_mouse_down(ctx, column, row, button)
         }
-        if now % 2 == 0 {
+        if released && !held {
             mu.input_mouse_up(ctx, column, row, button)
         }
     }
@@ -68,11 +75,12 @@ input_feed :: proc(input: ^Input, ctx: ^mu.Context, screen: ^sc2.Screen) {
     }
 }
 
-// True when the key went down since the last tick, even if it is up again.
-transition_pressed :: proc(seen: ^u8, now: u8) -> bool {
+// Whether the key or button went down, and went up, since the last tick; both for a quick click.
+transitions :: proc(seen: ^u8, now: u8) -> (pressed, released: bool) {
     changes := now - seen^
     seen^ = now
-    return changes >= 2 || (changes == 1 && now % 2 == 1)
+    held := now % 2 == 1
+    return changes >= 2 || (changes == 1 && held), changes >= 2 || (changes == 1 && !held)
 }
 
 text_key :: proc(ctx: ^mu.Context, codepoint: rune) {

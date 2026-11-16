@@ -30,7 +30,10 @@ class Plumer:
         deadline = time.time() + seconds
         while text not in self.output and time.time() < deadline:
             if select.select([self.terminal], [], [], 0.1)[0]:
-                written = os.read(self.terminal, 65536).decode(errors="replace")
+                try:
+                    written = os.read(self.terminal, 65536).decode(errors="replace")
+                except OSError:
+                    break  # plumer is gone
                 self.output += written
                 self.transcript += written
         found = text in self.output
@@ -105,6 +108,17 @@ try:
 
     plumer.type("seq 100000 | :focus # | wc -l\r")
     check(plumer.wait_for("100000"), "a feed bigger than a pipe buffer crosses a WM step")
+
+    oranger.process.send_signal(signal.SIGSTOP)
+    plumer.type(":focus # && sleep 0.5 && echo raced-$((4*4))\r")
+    time.sleep(0.3)
+    os.kill(plumer.process, signal.SIGSTOP)
+    oranger.process.send_signal(signal.SIGCONT)
+    time.sleep(0.3)
+    plumer.type("echo after-$((5*5))\r")
+    os.kill(plumer.process, signal.SIGCONT)
+    check(plumer.wait_for("raced-16") and plumer.wait_for("after-25"),
+          "typing that arrives with an answer waits for the job that answer starts")
 
     plumer.type("echo $pl_dir\r")
     check(plumer.wait_for("fields unbuilt"), "a $pl_ field reports that fields are unbuilt")

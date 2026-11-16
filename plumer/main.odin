@@ -38,7 +38,8 @@ loop_once :: proc() {
     if watched[1].revents != {} {
         manager_input()
     }
-    if watched[0].revents != {} {
+    // An answer above may have started a job, which owns the tty from then on.
+    if watched[0].revents != {} && job.handle < 0 {
         line_input()
     }
     if manager.socket < 0 && time.since(manager.attempted) >= manager.backoff {

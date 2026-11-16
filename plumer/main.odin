@@ -45,6 +45,7 @@ loop_once :: proc() {
     if manager.socket < 0 && time.since(manager.attempted) >= manager.backoff {
         manager_connect()
     }
+    free_all(context.temp_allocator)
 }
 
 // A typed line or a bind's line waits its turn behind the chain.

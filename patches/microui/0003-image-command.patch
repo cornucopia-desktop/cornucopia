@@ -1,0 +1,40 @@
+diff -ru a/microui.odin b/microui.odin
+--- a/microui.odin
++++ b/microui.odin
+@@ -145,6 +145,7 @@
+ 	^Command_Icon,
+ 	^Command_Layer,
+ 	^Command_Layer_End,
++	^Command_Image,
+ }
+ Command :: struct { 
+ 	variant: Command_Variant,
+@@ -179,6 +180,12 @@
+ Command_Layer_End :: struct {
+ 	using command: Command,
+ }
++/* pixels the renderer keeps under id; its layer clips it */
++Command_Image :: struct {
++	using command: Command,
++	rect: Rect,
++	id:   u32,
++}
+ Command_Icon :: struct { 
+ 	using command: Command, 
+ 	rect:  Rect, 
+@@ -733,6 +740,15 @@
+ 	}
+ }
+ 
++draw_image :: proc(ctx: ^Context, rect: Rect, id: u32) {
++	if check_clip(ctx, rect) == .ALL {
++		return
++	}
++	cmd := push_command(ctx, Command_Image)
++	cmd.rect = rect
++	cmd.id = id
++}
++
+ /*============================================================================
+ ** layout
+ **============================================================================*/

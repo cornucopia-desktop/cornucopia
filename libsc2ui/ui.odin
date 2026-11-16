@@ -14,6 +14,15 @@ App :: struct {
     fields: ^fields.Fields,  // nil when the memfd could not be made
 }
 
+// The lib's own state. microui's callbacks get only ctx, and find the rest from it.
+State :: struct {
+    ctx:     mu.Context,
+    app:     ^App,
+    input:   Input,
+    picture: Picture,
+    images:  Images,
+}
+
 // (hole ui-inbox :tags (ui fields) :sev gap) inbox lines are not taken; nothing feeds a cl chain.
 // (hole ui-clipboard :tags ui :sev gap) microui's copy and paste reach no clipboard; sc2's is async.
 // Returns the exit code.
@@ -23,8 +32,11 @@ run :: proc(app: ^App) -> int {
         return 1
     }
     copy(screen.app_id[:len(screen.app_id) - 1], app.app_id)  // before the first tick, for window rules
-    ctx := new(mu.Context)
+    state := new(State)
+    state.app = app
+    ctx := &state.ctx
     mu.init(ctx)
+    ctx.draw_frame = draw_frame
     ctx.text_width = text_width
     ctx.text_height = text_height
     ctx.style.size = {10, 1}
@@ -38,10 +50,9 @@ run :: proc(app: ^App) -> int {
     ctx.style.scroll_steps = 8  // eighths, which sc2 scrolls smoothly
     app.ctx, app.screen, app.fields = ctx, screen, fields.fields_open()
 
-    input: Input
-    picture: Picture
     for sc2.tick(screen) != 0 {
-        input_feed(&input, ctx, screen, &picture)
+        input_feed(&state.input, ctx, screen, &state.picture)
+        images_begin(&state.images, screen)
         colors_from_palette(ctx, screen)
         mu.begin(ctx)
         window := mu.Rect{0, 0, i32(screen.columns), i32(screen.rows)}
@@ -51,7 +62,7 @@ run :: proc(app: ^App) -> int {
             mu.end_window(ctx)
         }
         mu.end(ctx)
-        render(&picture, ctx, screen)
+        render(&state.picture, ctx, screen, &state.images)
         free_all(context.temp_allocator)
     }
     sc2.close(screen)

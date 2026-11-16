@@ -5,17 +5,25 @@ import mu "../vendor/microui"
 import uni "../vendor/uni"
 import "sc2"
 
-// One sc2 cell node before it becomes cells: the window, or one microui container body. A body
-// scrolled part of a cell shows one more row or column, which the host moves by the eighths.
+// The window, or one microui container body. It becomes an empty frame node that places, clips
+// and scrolls it, then its images, then its cells on top. A body scrolled part of a cell shows
+// one more row or column, which the host moves by the eighths.
 Layer :: struct {
-    shown:         mu.Rect,  // screen cells the node shows
+    shown:         mu.Rect,  // screen cells the frame shows
     eighths:       mu.Vec2,  // the part of the scroll the layout could not show in whole cells
     parent:        int,      // index in Picture.layers; -1 for the window
+    frame:         int,      // its frame node, once committed; node 0 for the window
+    images:        [dynamic]Placed,
     columns, rows: int,      // the grid: shown plus the partly scrolled row or column
     glyphs:        []rune,   // the grid's slices are temporary and end with the tick
     foregrounds:   []u32,
     backgrounds:   []u32,
     wide:          []bool,
+}
+
+Placed :: struct {
+    rect:  mu.Rect,  // screen cells
+    image: Image,
 }
 
 // The last frame's layers, kept for the next tick's mouse.
@@ -45,7 +53,7 @@ text_height :: proc(font: mu.Font) -> i32 {
     return 1
 }
 
-render :: proc(picture: ^Picture, ctx: ^mu.Context, screen: ^sc2.Screen) {
+render :: proc(picture: ^Picture, ctx: ^mu.Context, screen: ^sc2.Screen, images: ^Images) {
     clear(&picture.layers)
     open := make([dynamic]int, context.temp_allocator)  // the layers being drawn into, innermost last
     append(&open, layer_open(picture, {0, 0, i32(screen.columns), i32(screen.rows)}, {}, -1))
@@ -60,8 +68,11 @@ render :: proc(picture: ^Picture, ctx: ^mu.Context, screen: ^sc2.Screen) {
             pop(&open)
         case ^mu.Command_Clip:
             clip = variant.rect
+        case ^mu.Command_Image:
+            append(&layer.images, Placed{variant.rect, images.drawn[variant.id]})
+            fill(layer, variant.rect, 0, true)
         case ^mu.Command_Rect:
-            fill(layer, rect_intersect(variant.rect, clip), color_word(variant.color))
+            fill(layer, rect_intersect(variant.rect, clip), color_word(variant.color), false)
         case ^mu.Command_Text:
             write(layer, variant.pos, variant.str, color_word(variant.color), clip)
         case ^mu.Command_Icon:
@@ -80,6 +91,7 @@ layer_open :: proc(picture: ^Picture, shown: mu.Rect, eighths: mu.Vec2, parent: 
     count := columns * rows
     layer := Layer {
         shown = shown, eighths = eighths, parent = parent, columns = columns, rows = rows,
+        images = make([dynamic]Placed, context.temp_allocator),
         glyphs = make([]rune, count, context.temp_allocator),
         foregrounds = make([]u32, count, context.temp_allocator),
         backgrounds = make([]u32, count, context.temp_allocator),
@@ -98,9 +110,10 @@ grid_rect :: proc(layer: ^Layer, rect: mu.Rect) -> mu.Rect {
     return rect_intersect(moved, {0, 0, i32(layer.columns), i32(layer.rows)})
 }
 
-// A rect covers what was under it; one with alpha 0 changes nothing.
-fill :: proc(layer: ^Layer, rect: mu.Rect, color: u32) {
-    if color & 0xff == 0 {
+// A rect covers what was under it; one with alpha 0 changes nothing, unless it clears the cells
+// over an image so the image shows.
+fill :: proc(layer: ^Layer, rect: mu.Rect, color: u32, clearing: bool) {
+    if color & 0xff == 0 && !clearing {
         return
     }
     area := grid_rect(layer, rect)
@@ -141,14 +154,42 @@ write :: proc(layer: ^Layer, position: mu.Vec2, text: string, color: u32, clip: 
     }
 }
 
-// Node 0 is an empty root; layer n is node n + 1, placed in its parent's grid.
+// Node 0 is the window and the window layer's frame. Each layer after it takes a frame node in
+// its parent's frame, then its images, then its cells, so cells draw over the images under them.
 cells_commit :: proc(picture: ^Picture, screen: ^sc2.Screen) {
     clear(&picture.styles)
     screen.nodes = {}
     screen.nodes[0] = {kind = sc2.NODE_EMPTY, columns = screen.columns, rows = screen.rows,
                        content_width = screen.columns, content_height = screen.rows}
-    storage := 0
-    for &layer, index in picture.layers[:min(len(picture.layers), len(screen.nodes) - 1)] {
+    next, storage := 1, 0
+    for &layer in picture.layers {
+        if layer.parent < 0 {
+            layer.frame = 0
+        } else {
+            parent := &picture.layers[layer.parent]
+            if !node_place(screen, &next, {
+                kind = sc2.NODE_EMPTY, parent = u8(parent.frame),
+                column = i16(layer.shown.x - parent.shown.x), row = i16(layer.shown.y - parent.shown.y),
+                columns = u16(layer.shown.w), rows = u16(layer.shown.h),
+                content_width = u16(layer.shown.w), content_height = u16(layer.shown.h),
+                scroll_column = u8(layer.eighths.x), scroll_row = u8(layer.eighths.y),
+            }) {
+                return
+            }
+            layer.frame = next - 1
+        }
+        for placed in layer.images {
+            image := placed.image
+            if !node_place(screen, &next, {
+                kind = sc2.NODE_PIXELS, parent = u8(layer.frame), storage_offset = u32(image.offset),
+                sequence = image.sequence,
+                column = i16(placed.rect.x - layer.shown.x), row = i16(placed.rect.y - layer.shown.y),
+                columns = u16(placed.rect.w), rows = u16(placed.rect.h),
+                content_width = u16(image.width), content_height = u16(image.height),
+            }) {
+                return
+            }
+        }
         for glyph, cell in layer.glyphs {
             pair := [2]u32{layer.foregrounds[cell], layer.backgrounds[cell]}
             style, known := picture.styles[pair]
@@ -159,16 +200,25 @@ cells_commit :: proc(picture: ^Picture, screen: ^sc2.Screen) {
             }
             screen.cells[storage + cell] = sc2.cell(glyph, style, layer.wide[cell])
         }
-        origin := layer.parent < 0 ? mu.Vec2{} : mu.Vec2{picture.layers[layer.parent].shown.x, picture.layers[layer.parent].shown.y}
-        screen.nodes[index + 1] = {
-            kind = sc2.NODE_CELLS, parent = u8(layer.parent + 1), storage_offset = u32(storage),
-            column = i16(layer.shown.x - origin.x), row = i16(layer.shown.y - origin.y),
-            columns = u16(layer.shown.w), rows = u16(layer.shown.h),
+        if !node_place(screen, &next, {
+            kind = sc2.NODE_CELLS, parent = u8(layer.frame), storage_offset = u32(storage),
+            columns = u16(layer.columns), rows = u16(layer.rows),
             content_width = u16(layer.columns), content_height = u16(layer.rows),
-            scroll_column = u8(layer.eighths.x), scroll_row = u8(layer.eighths.y),
+        }) {
+            return
         }
         storage += len(layer.glyphs)
     }
+}
+
+// False once sc2's nodes run out; what is left is not drawn.
+node_place :: proc(screen: ^sc2.Screen, next: ^int, node: sc2.Node) -> bool {
+    if next^ >= len(screen.nodes) {
+        return false
+    }
+    screen.nodes[next^] = node
+    next^ += 1
+    return true
 }
 
 rect_intersect :: proc(first, second: mu.Rect) -> mu.Rect {

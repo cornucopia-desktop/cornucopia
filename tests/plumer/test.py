@@ -148,6 +148,9 @@ try:
           "a field piped into :send reaches the next window with its feed")
     plumer.type(":send #+1 'a && b'\r")
     check(got(receiver, "a && b"), "a quoted chain goes to the app whole")
+    plumer.type("printf '<%s>' #+1$pl_dir $pl_sel\r")
+    check(plumer.wait_for("</tmp/receiver><one><two words>"),
+          "a shell word that starts with an address is a field, not a comment")
     plumer.type(":send # to-#+1$pl_dir\r")
     check(got(sender, "to-/tmp/receiver"), "a field with an address reads that window's")
     plumer.type("echo $pl_nothing\r")

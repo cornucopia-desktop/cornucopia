@@ -1,4 +1,3 @@
 #!/bin/sh
-# (hole plumer-service :tags (session plumer) :sev gap :needs (plumer-loop plumer-lock)) down until plumer builds.
 exec 2>&1
 exec foot --app-id=plumer plumer

@@ -8,8 +8,8 @@ cd "$(dirname "$0")"
 pins='
 sc2      https://github.com/ItsNotPaths/sc2      794427ea911d51e04c579ebf681d280d195cd8bc
 kippsrv  https://github.com/ItsNotPaths/kippsrv  dccf0d702d317c99c9de5b6a4de44d384d9c3eb8
-cl       https://github.com/ItsNotPaths/oket     74710a880f0b9f944625a1120173672187b28b2c  src/cl
-uni      https://github.com/ItsNotPaths/oket     74710a880f0b9f944625a1120173672187b28b2c  src/uni
+cl       https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/cl
+uni      https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/uni
 kipp     https://github.com/ItsNotPaths/kipp     b636b21b3779e036c8da20335e93b7cc9f885d7f
 '
 

@@ -48,6 +48,7 @@ manager_show_drawer :: proc() {
 
 manager_input :: proc() {
     if !kipp.receive(&manager.client) {
+        kipp.disconnect(&manager.client)
         manager_lost()
         return
     }
@@ -81,19 +82,19 @@ manager_line :: proc(line: string) {
         }
     case "slot":
         if message.subject == "bottom" {
-            manager.drawer_shown = kipp.attribute(message, "shown") == "1"
+            manager.drawer_shown = kipp.attribute(message.attributes, "shown") == "1"
         }
     case "wm_done", "error":
-        if manager.reference == "" || kipp.attribute(message, "ref") != manager.reference {
+        if manager.reference == "" || kipp.attribute(message.attributes, "ref") != manager.reference {
             return
         }
         delete(manager.reference)
         manager.reference = ""
         switch {
         case message.kind == "error":
-            step_answered(1, fmt.tprintf("plumer: %s", kipp.attribute(message, "msg")))
+            step_answered(1, fmt.tprintf("plumer: %s", kipp.attribute(message.attributes, "msg")))
         case lookup_waiting():
-            lookup_answered(kipp.attribute(message, "pid"))
+            lookup_answered(kipp.attribute(message.attributes, "pid"))
         case:
             step_answered(0)
         }

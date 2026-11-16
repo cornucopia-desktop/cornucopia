@@ -71,12 +71,11 @@ send :: proc(client: ^Client, line: string) -> bool {
     return true
 }
 
-// Reads what the socket holds. False when the connection is gone, and the client is closed.
+// Reads what the socket holds. False when the connection is gone; disconnect then.
 receive :: proc(client: ^Client) -> bool {
     chunk: [4096]u8
     count := posix.read(client.socket, &chunk[0], len(chunk))
     if count <= 0 {
-        disconnect(client)
         return false
     }
     append(&client.received, ..chunk[:count])
@@ -117,8 +116,8 @@ parse :: proc(line: string) -> (message: Message) {
     return
 }
 
-attribute :: proc(message: Message, key: string) -> string {
-    rest := message.attributes
+attribute :: proc(attributes, key: string) -> string {
+    rest := attributes
     for field in strings.split_iterator(&rest, "\t") {
         name, equals, value := strings.partition(field, "=")
         if equals != "" && name == key {

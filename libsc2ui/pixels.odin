@@ -6,8 +6,15 @@ import "sc2"
 
 // Images drawn by the lib at one image pixel per screen pixel, using sc2's cell_width and
 // cell_height. Each takes one node, under its layer's cells.
-// (hole ui-glyph-image :tags ui :sev gap) no freetype; nothing renders a glyph to pixels.
-// (hole ui-button :tags ui :sev gap :needs (ui-glyph-image)) no square button with a glyph label.
+
+foreign import glyph_library "build/libsc2ui.a"
+
+@(default_calling_convention = "c")
+foreign glyph_library {
+    sc2ui_glyph :: proc(path: cstring, codepoint: u32, width, height: i32, coverage: [^]u8) -> bool ---
+}
+
+FONT :: "/usr/share/fonts/TTF/DejaVuSansMono.ttf"  // sc2's default; the theme will choose
 
 PIXEL_BUDGET :: 256 * 1024 * 1024  // bytes of sc2's pixel area handed out before the cache starts over
 
@@ -19,8 +26,10 @@ Box :: struct {
 // What an image shows, at its size in pixels; equal keys share one image.
 Image_Key :: struct {
     box:           Box,
+    glyph:         rune,  // 0 for none; drawn as large as fits inside the border
+    ink:           u32,   // the glyph's RGBA
     width, height: int,
-    line:          int,  // border width in pixels
+    line:          int,   // border width in pixels
 }
 
 Image :: struct {
@@ -48,14 +57,14 @@ images_begin :: proc(images: ^Images, screen: ^sc2.Screen) {
     }
 }
 
-// Draws box over rect's cells this frame.
-box :: proc(state: ^State, rect: mu.Rect, look: Box) {
+// Draws box over rect's cells this frame, with glyph on it in ink.
+box :: proc(state: ^State, rect: mu.Rect, look: Box, glyph: rune = 0, ink: u32 = 0) {
     screen, images := state.app.screen, &state.images
     if screen.cell_width == 0 || rect.w <= 0 || rect.h <= 0 {
         return
     }
     key := Image_Key {
-        box = look,
+        box = look, glyph = glyph, ink = ink,
         width = int(rect.w) * int(screen.cell_width),
         height = int(rect.h) * int(screen.cell_height),
         line = max(1, int(screen.cell_height) / 20),
@@ -69,7 +78,11 @@ box :: proc(state: ^State, rect: mu.Rect, look: Box) {
         images.sequence += 1
         image = {offset = images.used, width = key.width, height = key.height, sequence = images.sequence}
         images.used += size
-        box_paint(([^]u32)(&screen.pixels[image.offset])[:key.width * key.height], key)
+        pixels := ([^]u32)(&screen.pixels[image.offset])[:key.width * key.height]
+        box_paint(pixels, key)
+        if glyph != 0 {
+            glyph_paint(pixels, key)
+        }
         images.stored[key] = image
     }
     append(&images.drawn, image)
@@ -89,6 +102,46 @@ box_paint :: proc(pixels: []u32, key: Image_Key) {
     }
 }
 
+// The glyph inside the border with a border's width of space around it, blended in by coverage.
+glyph_paint :: proc(pixels: []u32, key: Image_Key) {
+    margin := key.line * 2
+    width, height := key.width - margin * 2, key.height - margin * 2
+    if width <= 0 || height <= 0 {
+        return
+    }
+    coverage := make([]u8, width * height, context.temp_allocator)
+    if !sc2ui_glyph(FONT, u32(key.glyph), i32(width), i32(height), raw_data(coverage)) {
+        return
+    }
+    for row in 0 ..< height {
+        for column in 0 ..< width {
+            amount := int(coverage[row * width + column])
+            target := &pixels[(row + margin) * key.width + column + margin]
+            target^ = pixel(mix(pixel(target^), key.ink, amount, 255))
+        }
+    }
+}
+
+// A square button, 2 cells wide and 1 tall in a row laid out for it, its label one glyph drawn
+// larger than text. Clicks and shades follow microui's own button.
+glyph_button :: proc(app: ^App, glyph: rune) -> (result: mu.Result_Set) {
+    ctx := app.ctx
+    id := mu.get_id(ctx, uintptr(glyph))
+    rect := mu.layout_next(ctx)
+    mu.update_control(ctx, id, rect)
+    if ctx.mouse_pressed_bits == {.LEFT} && ctx.focus_id == id {
+        result += {.SUBMIT}
+    }
+    colorid := ctx.focus_id == id ? mu.Color_Type.BUTTON_FOCUS : ctx.hover_id == id ? .BUTTON_HOVER : .BUTTON
+    box(container_of(ctx, State, "ctx"), rect, button_look(ctx, colorid), glyph, color_word(ctx.style.colors[.TEXT]))
+    return
+}
+
+button_look :: proc(ctx: ^mu.Context, colorid: mu.Color_Type) -> Box {
+    color, text := color_word(ctx.style.colors[colorid]), color_word(ctx.style.colors[.TEXT])
+    return {top = mix(color, text, 1, 4), bottom = color, border = mix(color, text, 1, 2)}
+}
+
 // microui draws every control's background here: buttons and inputs become boxes. Highlights and
 // borders lean toward the text color, which stands out from the background in any theme; inputs
 // lean toward the window color at the top, so they look sunken.
@@ -99,7 +152,7 @@ draw_frame :: proc(ctx: ^mu.Context, rect: mu.Rect, colorid: mu.Color_Type) {
     window := color_word(ctx.style.colors[.WINDOW_BG])
     #partial switch colorid {
     case .BUTTON, .BUTTON_HOVER, .BUTTON_FOCUS:
-        box(state, rect, {top = mix(color, text, 1, 4), bottom = color, border = mix(color, text, 1, 2)})
+        box(state, rect, button_look(ctx, colorid))
     case .BASE, .BASE_HOVER, .BASE_FOCUS:
         box(state, rect, {top = mix(color, window, 1, 2), bottom = color, border = mix(color, text, 1, 3)})
     case:

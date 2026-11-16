@@ -4,5 +4,6 @@ Shared UI library for fig apps. microui (vendored, `patches/microui/` for our ch
 widgets with one cell as its unit; the lib turns its commands into sc2 cells, feeds it sc2's
 input, and draws in pixels what cells cannot. Apps embed `ui.App` and call `ui.run`.
 
+    libsc2ui/build.sh  # after vendor/sc2/build.sh, whose FreeType it links
     odin build libsc2ui/demo -out:libsc2ui/build/demo
     vendor/sc2/build/sc2host libsc2ui/build/demo

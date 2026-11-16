@@ -11,6 +11,7 @@ sc2      https://github.com/ItsNotPaths/sc2      837f69355f2eae1175670458419115d
 kippsrv  https://github.com/ItsNotPaths/kippsrv  dccf0d702d317c99c9de5b6a4de44d384d9c3eb8
 cl       https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/cl
 uni      https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/uni
+toml     https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/toml
 kipp     https://github.com/ItsNotPaths/kipp     b636b21b3779e036c8da20335e93b7cc9f885d7f
 microui  https://github.com/odin-lang/Odin       84bc3fc2100b0f7880a3af37f71bccdcda41c6f9  vendor/microui
 '

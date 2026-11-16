@@ -1,0 +1,32 @@
+diff -ru a/microui.odin b/microui.odin
+--- a/microui.odin
++++ b/microui.odin
+@@ -200,7 +200,7 @@
+ 	font:           Font,
+ 	size:           Vec2,
+ 	padding:        i32,
+-	spacing:        i32,
++	spacing:        Vec2, /* between columns, between rows */
+ 	indent:         i32,
+ 	title_height:   i32,
+ 	footer_height:  i32,
+@@ -269,7 +269,7 @@
+ 
+ default_style := Style{
+ 	font = nil, size = { 68, 10 },
+-	padding = 5, spacing = 4, indent = 24,
++	padding = 5, spacing = {4, 4}, indent = 24,
+ 	title_height = 24, footer_height = 20,
+ 	scrollbar_size = 12, thumb_size = 8,
+ 	colors = {
+@@ -816,8 +816,8 @@
+ 	}
+ 
+ 	/* update position */
+-	layout.position.x += res.w + style.spacing
+-	layout.next_row = max(layout.next_row, res.y + res.h + style.spacing)
++	layout.position.x += res.w + style.spacing.x
++	layout.next_row = max(layout.next_row, res.y + res.h + style.spacing.y)
+ 
+ 	/* apply body offset */
+ 	res.x += layout.body.x

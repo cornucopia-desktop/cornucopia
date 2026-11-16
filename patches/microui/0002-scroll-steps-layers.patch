@@ -1,0 +1,118 @@
+diff -ru a/microui.odin b/microui.odin
+--- a/microui.odin
++++ b/microui.odin
+@@ -143,6 +143,8 @@
+ 	^Command_Rect,
+ 	^Command_Text,
+ 	^Command_Icon,
++	^Command_Layer,
++	^Command_Layer_End,
+ }
+ Command :: struct { 
+ 	variant: Command_Variant,
+@@ -168,6 +170,15 @@
+ 	color: Color, 
+ 	str:   string, /* + string data (VLA) */ 
+ }
++/* a container body opens a layer; scroll is the part of its scroll the layout could not show */
++Command_Layer :: struct {
++	using command: Command,
++	rect:   Rect,
++	scroll: Vec2,
++}
++Command_Layer_End :: struct {
++	using command: Command,
++}
+ Command_Icon :: struct { 
+ 	using command: Command, 
+ 	rect:  Rect, 
+@@ -206,6 +217,7 @@
+ 	footer_height:  i32,
+ 	scrollbar_size: i32,
+ 	thumb_size:     i32,
++	scroll_steps:   i32, /* scroll positions per unit; 1 scrolls by whole units */
+ 	colors:         [Color_Type]Color,
+ }
+ 
+@@ -271,7 +283,7 @@
+ 	font = nil, size = { 68, 10 },
+ 	padding = 5, spacing = {4, 4}, indent = 24,
+ 	title_height = 24, footer_height = 20,
+-	scrollbar_size = 12, thumb_size = 8,
++	scrollbar_size = 12, thumb_size = 8, scroll_steps = 1,
+ 	colors = {
+ 		.TEXT         = {230, 230, 230, 255},
+ 		.SELECTION_BG = {90,  90,  90,  255},
+@@ -1327,16 +1339,16 @@
+ 		/* handle input */
+ 		update_control(ctx, id, transmute(Rect) base)
+ 		if ctx.focus_id == id && .LEFT in ctx.mouse_down_bits {
+-			cnt.scroll[i] += ctx.mouse_delta[i] * cs[i] / base.size[i]
++			cnt.scroll[i] += ctx.mouse_delta[i] * cs[i] * ctx.style.scroll_steps / base.size[i]
+ 		}
+ 		/* clamp scroll to limits */
+-		cnt.scroll[i] = clamp(cnt.scroll[i], 0, maxscroll)
++		cnt.scroll[i] = clamp(cnt.scroll[i], 0, maxscroll * ctx.style.scroll_steps)
+ 
+ 		/* draw base and thumb */
+ 		ctx.draw_frame(ctx, transmute(Rect) base, .SCROLL_BASE)
+ 		thumb := base
+ 		thumb.size[i] = max(ctx.style.thumb_size, base.size[i] * b.size[i] / cs[i])
+-		thumb.pos[i] += cnt.scroll[i] * (base.size[i] - thumb.size[i]) / maxscroll
++		thumb.pos[i] += cnt.scroll[i] * (base.size[i] - thumb.size[i]) / (maxscroll * ctx.style.scroll_steps)
+ 		ctx.draw_frame(ctx, transmute(Rect) thumb, .SCROLL_THUMB)
+ 
+ 		/* set this as the scroll_target (will get scrolled on mousewheel) */
+@@ -1372,8 +1384,21 @@
+ 	if .NO_SCROLL not_in opt {
+ 		scrollbars(ctx, cnt, &body)
+ 	}
+-	push_layout(ctx, expand_rect(body, -ctx.style.padding), cnt.scroll)
++	steps := ctx.style.scroll_steps
++	push_layout(ctx, expand_rect(body, -ctx.style.padding), cnt.scroll / steps)
+ 	cnt.body = body
++	layer := push_command(ctx, Command_Layer)
++	layer.rect = body
++	layer.scroll = cnt.scroll % steps
++}
++
++/* a partly scrolled row or column shows past the body, so it is drawn too */
++@private
++body_clip :: proc(ctx: ^Context, cnt: ^Container) -> Rect {
++	clip := cnt.body
++	if cnt.scroll.x % ctx.style.scroll_steps != 0 { clip.w += 1 }
++	if cnt.scroll.y % ctx.style.scroll_steps != 0 { clip.h += 1 }
++	return clip
+ }
+ 
+ @private 
+@@ -1399,6 +1424,7 @@
+ 	/* push tail 'goto' jump command and set head 'skip' command. the final steps
+ 	** on initing these are done in end() */
+ 	cnt := get_current_container(ctx)
++	push_command(ctx, Command_Layer_End)
+ 	cnt.tail = push_jump(ctx, nil)
+ 	cnt.head.variant.(^Command_Jump).dst = &ctx.command_list.items[ctx.command_list.idx]
+ 	/* pop base clip rect and container */
+@@ -1488,7 +1514,7 @@
+ 		cnt.open = false
+ 	}
+ 
+-	push_clip_rect(ctx, cnt.body)
++	push_clip_rect(ctx, body_clip(ctx, cnt))
+ 	return true
+ }
+ 
+@@ -1553,10 +1579,11 @@
+ 	}
+ 	push(&ctx.container_stack, cnt)
+ 	push_container_body(ctx, cnt, cnt.rect, opt)
+-	push_clip_rect(ctx, cnt.body)
++	push_clip_rect(ctx, body_clip(ctx, cnt))
+ }
+ 
+ end_panel :: proc(ctx: ^Context) {
++	push_command(ctx, Command_Layer_End)
+ 	pop_clip_rect(ctx)
+ 	pop_container(ctx)
+ }

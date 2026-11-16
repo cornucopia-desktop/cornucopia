@@ -29,18 +29,19 @@ run :: proc(app: ^App) -> int {
     ctx.text_height = text_height
     ctx.style.size = {10, 1}
     ctx.style.padding = 0
-    ctx.style.spacing = 1
+    ctx.style.spacing = {1, 0}
     ctx.style.indent = 2
     ctx.style.title_height = 1
     ctx.style.footer_height = 1
     ctx.style.scrollbar_size = 1
     ctx.style.thumb_size = 1
+    ctx.style.scroll_steps = 8  // eighths, which sc2 scrolls smoothly
     app.ctx, app.screen, app.fields = ctx, screen, fields.fields_open()
 
     input: Input
-    grid: Grid
+    picture: Picture
     for sc2.tick(screen) != 0 {
-        input_feed(&input, ctx, screen)
+        input_feed(&input, ctx, screen, &picture)
         colors_from_palette(ctx, screen)
         mu.begin(ctx)
         window := mu.Rect{0, 0, i32(screen.columns), i32(screen.rows)}
@@ -50,7 +51,7 @@ run :: proc(app: ^App) -> int {
             mu.end_window(ctx)
         }
         mu.end(ctx)
-        render(&grid, ctx, screen)
+        render(&picture, ctx, screen)
         free_all(context.temp_allocator)
     }
     sc2.close(screen)

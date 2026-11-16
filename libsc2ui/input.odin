@@ -30,10 +30,20 @@ TEXT_KEYS := [?]struct {
 
 MOUSE_BUTTONS := [3]mu.Mouse{sc2.MOUSE_LEFT = .LEFT, sc2.MOUSE_RIGHT = .RIGHT, sc2.MOUSE_MIDDLE = .MIDDLE}
 
-input_feed :: proc(input: ^Input, ctx: ^mu.Context, screen: ^sc2.Screen) {
+// The mouse goes in as the cell drawn under it: a layer scrolled by eighths shows its cells that
+// much higher and further left, and so do the layers inside it.
+input_feed :: proc(input: ^Input, ctx: ^mu.Context, screen: ^sc2.Screen, picture: ^Picture) {
     column, row := i32(-1), i32(-1)
     if screen.mouse_node != sc2.MOUSE_OUTSIDE {
-        column, row = i32(screen.mouse_column) >> 3, i32(screen.mouse_row) >> 3  // eighths to cells
+        eighths := mu.Vec2{i32(screen.mouse_column), i32(screen.mouse_row)}
+        cell := eighths / 8
+        for layer in picture.layers {
+            if cell.x >= layer.shown.x && cell.x < layer.shown.x + layer.shown.w &&
+               cell.y >= layer.shown.y && cell.y < layer.shown.y + layer.shown.h {
+                eighths += layer.eighths
+            }
+        }
+        column, row = eighths.x >> 3, eighths.y >> 3
     }
     mu.input_mouse_move(ctx, column, row)
     for key in mu.Key {
@@ -67,7 +77,7 @@ input_feed :: proc(input: ^Input, ctx: ^mu.Context, screen: ^sc2.Screen) {
             mu.input_mouse_up(ctx, column, row, button)
         }
     }
-    mu.input_scroll(ctx, 0, (screen.wheel_total >> 3) - (input.wheel_total >> 3))  // eighths of a row to rows
+    mu.input_scroll(ctx, 0, screen.wheel_total - input.wheel_total)  // eighths, microui's scroll steps
     input.wheel_total = screen.wheel_total
     for ; input.text_read_index != screen.text_write_index; input.text_read_index += 1 {
         codepoint := rune(screen.text[input.text_read_index % sc2.TEXT_CAPACITY])

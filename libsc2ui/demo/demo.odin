@@ -14,6 +14,8 @@ Demo :: struct {
     checked:   bool,
     level:     mu.Real,
     pressed:   rune,
+    lines:     ui.List,
+    opened:    int,
     typed:     [128]u8,
     typed_length: int,
 }
@@ -75,11 +77,16 @@ frame :: proc(app: ^ui.App) {
         mu.label(ctx, "日本語のテキスト: wide cells")
         mu.text(ctx, "microui wraps long text by words, measured in cells, so this sentence should break cleanly at the window's right edge.")
     }
-    mu.layout_row(ctx, {-1}, -1)
-    mu.begin_panel(ctx, "lines")
-    mu.layout_row(ctx, {-1})
-    for line in 1 ..= 200 {
-        mu.label(ctx, fmt.tprintf("line %d  The quick brown fox jumps over the lazy dog", line))
+    selected := 0
+    for chosen in demo.lines.selected {
+        selected += chosen ? 1 : 0
     }
-    mu.end_panel(ctx)
+    mu.layout_row(ctx, {-1})
+    mu.label(ctx, fmt.tprintf("row %d, %d selected, opened %d", demo.lines.cursor + 1, selected, demo.opened))
+    mu.layout_row(ctx, {-1}, -1)
+    if .SUBMIT in ui.list(app, &demo.lines, 1000, proc(app: ^ui.App, index: int) -> string {
+        return fmt.tprintf("line %d  The quick brown fox jumps over the lazy dog", index + 1)
+    }) {
+        demo.opened = demo.lines.cursor + 1
+    }
 }

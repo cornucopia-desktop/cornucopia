@@ -89,15 +89,19 @@ box_paint :: proc(pixels: []u32, key: Image_Key) {
     }
 }
 
-// microui draws every control's background here: buttons and inputs become boxes.
+// microui draws every control's background here: buttons and inputs become boxes. Highlights and
+// borders lean toward the text color, which stands out from the background in any theme; inputs
+// lean toward the window color at the top, so they look sunken.
 draw_frame :: proc(ctx: ^mu.Context, rect: mu.Rect, colorid: mu.Color_Type) {
     state := container_of(ctx, State, "ctx")
     color := color_word(ctx.style.colors[colorid])
+    text := color_word(ctx.style.colors[.TEXT])
+    window := color_word(ctx.style.colors[.WINDOW_BG])
     #partial switch colorid {
     case .BUTTON, .BUTTON_HOVER, .BUTTON_FOCUS:
-        box(state, rect, {top = mix(color, 0xffffffff, 1, 6), bottom = color, border = mix(color, 0x000000ff, 1, 2)})
+        box(state, rect, {top = mix(color, text, 1, 4), bottom = color, border = mix(color, text, 1, 2)})
     case .BASE, .BASE_HOVER, .BASE_FOCUS:
-        box(state, rect, {top = mix(color, 0x000000ff, 1, 4), bottom = color, border = mix(color, 0x000000ff, 1, 2)})
+        box(state, rect, {top = mix(color, window, 1, 2), bottom = color, border = mix(color, text, 1, 3)})
     case:
         mu.draw_rect(ctx, rect, ctx.style.colors[colorid])
     }

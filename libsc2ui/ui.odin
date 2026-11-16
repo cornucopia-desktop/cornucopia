@@ -21,6 +21,7 @@ State :: struct {
     input:   Input,
     picture: Picture,
     images:  Images,
+    theme:   Theme,
 }
 
 // (hole ui-inbox :tags (ui fields) :sev gap) inbox lines are not taken; nothing feeds a cl chain.
@@ -49,11 +50,13 @@ run :: proc(app: ^App) -> int {
     ctx.style.thumb_size = 1
     ctx.style.scroll_steps = 8  // eighths, which sc2 scrolls smoothly
     app.ctx, app.screen, app.fields = ctx, screen, fields.fields_open()
+    theme_open(&state.theme, app.app_id)
 
     for sc2.tick(screen) != 0 {
         input_feed(&state.input, ctx, screen, &state.picture)
         images_begin(&state.images, screen)
-        colors_from_palette(ctx, screen)
+        theme_take(&state.theme)
+        colors_from_scopes(ctx, state.theme.themed ? state.theme.scopes : palette_scopes(screen))
         mu.begin(ctx)
         window := mu.Rect{0, 0, i32(screen.columns), i32(screen.rows)}
         mu.get_container(ctx, "main").rect = window

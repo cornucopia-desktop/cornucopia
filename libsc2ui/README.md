@@ -7,3 +7,6 @@ input, and draws in pixels what cells cannot. Apps embed `ui.App` and call `ui.r
     libsc2ui/build.sh  # after vendor/sc2/build.sh, whose FreeType it links
     odin build libsc2ui/demo -out:libsc2ui/build/demo
     vendor/sc2/build/sc2host libsc2ui/build/demo
+
+Each app reads `$XDG_CONFIG_HOME/<app_id>/theme.toml`, one helix theme file, and reloads it when
+it changes; without one the colors follow sc2host's palette.

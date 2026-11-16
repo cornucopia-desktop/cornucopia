@@ -10,6 +10,7 @@ App :: struct {
     app_id:   string,
     frame:    proc(app: ^App),  // the app's widgets, inside the full window; runs each tick
     commands: []Command,        // what its `:` line and plumer's :send can run
+    font:     string,           // the font file glyph images use; empty for sc2's default
     ctx:      ^mu.Context,
     screen:   ^sc2.Screen,
     fields:   ^fields.Fields,   // nil when the memfd could not be made
@@ -56,7 +57,7 @@ run :: proc(app: ^App) -> int {
     for sc2.tick(screen) != 0 {
         input_feed(&state.input, ctx, screen, &state.picture)
         clipboard_feed(state)
-        images_begin(&state.images, screen)
+        images_begin(&state.images, app)
         theme_take(&state.theme)
         inbox_take(app)
         colors_from_scopes(ctx, state.theme.themed ? state.theme.scopes : palette_scopes(screen))

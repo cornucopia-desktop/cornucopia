@@ -1,8 +1,8 @@
 package ui
 
 import "core:math/bits"
+import "core:strings"
 import mu "../vendor/microui"
-import "sc2"
 
 // Images drawn by the lib at one image pixel per screen pixel, using sc2's cell_width and
 // cell_height. Each takes one node, under its layer's cells.
@@ -14,7 +14,7 @@ foreign glyph_library {
     sc2ui_glyph :: proc(path: cstring, codepoint: u32, width, height: i32, coverage: [^]u8) -> bool ---
 }
 
-FONT :: "/usr/share/fonts/TTF/DejaVuSansMono.ttf"  // sc2's default; the theme will choose
+FONT :: "/usr/share/fonts/TTF/DejaVuSansMono.ttf"  // sc2's default, when the app names none
 
 PIXEL_BUDGET :: 256 * 1024 * 1024  // bytes of sc2's pixel area handed out before the cache starts over
 
@@ -43,17 +43,21 @@ Images :: struct {
     used:        int,
     sequence:    u32,
     cell:        [2]u16,          // the cell size the stored images were drawn for
+    font:        string,          // and the glyph font
     drawn:       [dynamic]Image,  // this frame's, by the id in each image command
 }
 
-// Starts a frame; a new cell size or a full pixel area starts the cache over.
-images_begin :: proc(images: ^Images, screen: ^sc2.Screen) {
+// Starts a frame; a new cell size, a new font or a full pixel area starts the cache over.
+images_begin :: proc(images: ^Images, app: ^App) {
     clear(&images.drawn)
-    cell := [2]u16{screen.cell_width, screen.cell_height}
-    if cell != images.cell || images.used > PIXEL_BUDGET / 2 {
+    cell := [2]u16{app.screen.cell_width, app.screen.cell_height}
+    font := app.font != "" ? app.font : FONT
+    if cell != images.cell || font != images.font || images.used > PIXEL_BUDGET / 2 {
         clear(&images.stored)
         images.used = 0
         images.cell = cell
+        delete(images.font)
+        images.font = strings.clone(font)
     }
 }
 
@@ -81,7 +85,7 @@ box :: proc(state: ^State, rect: mu.Rect, look: Box, glyph: rune = 0, ink: u32 =
         pixels := ([^]u32)(&screen.pixels[image.offset])[:key.width * key.height]
         box_paint(pixels, key)
         if glyph != 0 {
-            glyph_paint(pixels, key)
+            glyph_paint(pixels, key, images.font)
         }
         images.stored[key] = image
     }
@@ -103,14 +107,14 @@ box_paint :: proc(pixels: []u32, key: Image_Key) {
 }
 
 // The glyph inside the border with a border's width of space around it, blended in by coverage.
-glyph_paint :: proc(pixels: []u32, key: Image_Key) {
+glyph_paint :: proc(pixels: []u32, key: Image_Key, font: string) {
     margin := key.line * 2
     width, height := key.width - margin * 2, key.height - margin * 2
     if width <= 0 || height <= 0 {
         return
     }
     coverage := make([]u8, width * height, context.temp_allocator)
-    if !sc2ui_glyph(FONT, u32(key.glyph), i32(width), i32(height), raw_data(coverage)) {
+    if !sc2ui_glyph(strings.clone_to_cstring(font, context.temp_allocator), u32(key.glyph), i32(width), i32(height), raw_data(coverage)) {
         return
     }
     for row in 0 ..< height {

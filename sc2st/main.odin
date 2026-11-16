@@ -14,7 +14,7 @@ import ui "../libsc2ui"
 import mu "../vendor/microui"
 
 WORKSPACES :: 9
-MARK :: "  ◀"
+INDENT :: 2  // cells a window row sits in from its workspace
 
 Status :: struct {
     using app: ui.App,
@@ -59,7 +59,8 @@ frame :: proc(app: ^ui.App) {
 system_rows :: proc(status: ^Status) {
 }
 
-// The focused monitor's workspaces, all of them, each with its windows in `#` order.
+// The focused monitor's workspaces, all of them, each with its windows in `#` order beneath it.
+// The selected workspace and the focused window are lit.
 workspace_rows :: proc(status: ^Status) {
     ctx := status.ctx
     facts := &status.facts
@@ -69,15 +70,18 @@ workspace_rows :: proc(status: ^Status) {
     windows := monitor_windows(facts, monitor)
     for workspace in 1 ..= WORKSPACES {
         mu.push_id(ctx, uintptr(workspace))
-        if row(ctx, fmt.tprintf("@%d%s", workspace, workspace == selected ? MARK : "")) {
+        mu.layout_row(ctx, {-1})
+        if .SUBMIT in ui.text_button(status, fmt.tprintf("@%d", workspace), workspace == selected) {
             source_step(&status.source, fmt.tprintf(":focus @%d", workspace))
         }
         for window in windows {
             if window.workspace != workspace {
                 continue
             }
-            text := fmt.tprintf("  #%d %s  %s%s", window.position, window.app, window.title, window.focused ? MARK : "")
-            if row(ctx, text) {
+            mu.layout_row(ctx, {INDENT, -1})
+            mu.layout_next(ctx)
+            name := window.title != "" ? window.title : window.app
+            if .SUBMIT in ui.text_button(status, fmt.tprintf("#%d %s", window.position, name), window.focused) {
                 source_step(&status.source, fmt.tprintf(":focus @%d#%d", workspace, window.position))
             }
         }
@@ -117,11 +121,6 @@ monitor_windows :: proc(facts: ^Facts, monitor: string) -> []Window {
 number :: proc(text: string) -> int {
     value, _ := strconv.parse_int(text)
     return value
-}
-
-// A line of text that clicks.
-row :: proc(ctx: ^mu.Context, text: string) -> bool {
-    return .SUBMIT in mu.button(ctx, text, .NONE, {.NO_FRAME})
 }
 
 // On a reader thread: the tick at each minute turn, which an idle app would not have.

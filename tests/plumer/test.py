@@ -9,7 +9,6 @@ from headless import check
 CONFIG = """
 oranger.slot("bottom", { app = "plumer" })
 oranger.bind("SUPER + X", "Chain", "echo bound-$((6*7)) && :focus #+1")
-oranger.builtin("slow", function() local start = os.clock() while os.clock() - start < 0.5 do end end)
 """
 
 
@@ -21,6 +20,7 @@ class Plumer:
         if self.process == 0:
             os.execve(binary, [binary], environment)
         self.output = ""
+        self.transcript = ""
 
     def type(self, text):
         os.write(self.terminal, text.encode())
@@ -30,7 +30,9 @@ class Plumer:
         deadline = time.time() + seconds
         while text not in self.output and time.time() < deadline:
             if select.select([self.terminal], [], [], 0.1)[0]:
-                self.output += os.read(self.terminal, 65536).decode(errors="replace")
+                written = os.read(self.terminal, 65536).decode(errors="replace")
+                self.output += written
+                self.transcript += written
         found = text in self.output
         self.output = self.output[self.output.index(text) + len(text):] if found else ""
         return found
@@ -38,6 +40,16 @@ class Plumer:
     def close(self):
         os.kill(self.process, signal.SIGKILL)
         os.waitpid(self.process, 0)
+
+
+def paused(action):
+    """Runs action with oranger stopped, so answers wait until it resumes."""
+    oranger.process.send_signal(signal.SIGSTOP)
+    try:
+        action()
+        time.sleep(0.3)
+    finally:
+        oranger.process.send_signal(signal.SIGCONT)
 
 
 def focused(stream):
@@ -66,8 +78,7 @@ try:
     plumer.type(":frob\r")
     check(plumer.wait_for("unknown builtin :frob"), "a builtin oranger lacks shows oranger's error")
 
-    oranger.reader.sendall(b"WM_LINE\tref=other\tstep=:slow\n")
-    plumer.type(":frob\r")
+    paused(lambda: (oranger.reader.sendall(b"WM_LINE\tref=other\tstep=:focus #\n"), plumer.type(":frob\r")))
     check(plumer.wait_for("unknown builtin :frob"), "plumer takes its own answer, not another reader's")
 
     other = Plumer(binary, oranger.env)
@@ -78,11 +89,19 @@ try:
           "a line= bind runs its chain, shell step and WM step")
     check(not other.wait_for("bound-42", seconds=1), "a second plumer types but does not run binds")
 
-    plumer.type("sleep 30\r")
+    plumer.type("sleep 30 || :frob\r")
     time.sleep(0.5)
     plumer.type("\x03")
+    check(not plumer.wait_for("unknown builtin :frob", seconds=1), "ctrl+c on a job ends the whole line")
     plumer.type("echo alive-$((1+1))\r")
     check(plumer.wait_for("alive-2"), "ctrl+c ends the job, not plumer")
+
+    paused(lambda: (plumer.type(":focus # && echo after-$((2+3))\r"), time.sleep(0.3), plumer.type("\x03"),
+                    plumer.type("sleep 2 && :frob\r")))
+    check(not plumer.wait_for("unknown builtin :frob", seconds=0.6),
+          "a dropped line's late answer does not move the next line on")
+    check(plumer.wait_for("unknown builtin :frob") and "after-5" not in plumer.transcript,
+          "ctrl+c drops a line waiting on oranger, and the next line runs")
 
     plumer.type("seq 100000 | :focus # | wc -l\r")
     check(plumer.wait_for("100000"), "a feed bigger than a pipe buffer crosses a WM step")

@@ -130,20 +130,43 @@ glyph_paint :: proc(pixels: []u32, key: Image_Key, font: string) {
 // larger than text. Clicks and shades follow microui's own button.
 // lit for a toggle that is on; selected for the one the keyboard is on.
 glyph_button :: proc(app: ^App, glyph: rune, lit := false, selected := false) -> (result: mu.Result_Set) {
-    ctx := app.ctx
-    id := mu.get_id(ctx, uintptr(glyph))
-    rect := mu.layout_next(ctx)
+    id := mu.get_id(app.ctx, uintptr(glyph))
+    rect: mu.Rect
+    look: Box
+    ink: mu.Color
+    result, rect, look, ink = button_control(app.ctx, id, lit, selected)
+    box(container_of(app.ctx, State, "ctx"), rect, look, glyph, color_word(ink))
+    return
+}
+
+// A button as wide as its layout gives it, its text in cells over the box from the left.
+text_button :: proc(app: ^App, text: string, lit := false, selected := false) -> (result: mu.Result_Set) {
+    id := mu.get_id(app.ctx, text)
+    rect: mu.Rect
+    look: Box
+    ink: mu.Color
+    result, rect, look, ink = button_control(app.ctx, id, lit, selected)
+    box(container_of(app.ctx, State, "ctx"), rect, look)
+    mu.draw_text(app.ctx, nil, text, {rect.x + 1, rect.y}, ink)
+    return
+}
+
+// What both buttons share: the click, and the shade. Lit is inverted: the text color fills it and
+// the label takes the window's.
+@(private = "file")
+button_control :: proc(ctx: ^mu.Context, id: mu.Id, lit, selected: bool) -> (result: mu.Result_Set, rect: mu.Rect, look: Box, ink: mu.Color) {
+    rect = mu.layout_next(ctx)
     mu.update_control(ctx, id, rect)
     if ctx.mouse_pressed_bits == {.LEFT} && ctx.focus_id == id {
         result += {.SUBMIT}
     }
     colorid := ctx.focus_id == id ? mu.Color_Type.BUTTON_FOCUS : ctx.hover_id == id || selected ? .BUTTON_HOVER : .BUTTON
-    look, ink := button_look(ctx, colorid), color_word(ctx.style.colors[.TEXT])
-    if lit {  // inverted: the text color fills it, the glyph takes the window's
-        background := color_word(ctx.style.colors[.WINDOW_BG])
-        look, ink = {top = ink, bottom = mix(ink, look.bottom, 1, 4), border = ink}, background
+    look, ink = button_look(ctx, colorid), ctx.style.colors[.TEXT]
+    if lit {
+        text := color_word(ink)
+        look = {top = text, bottom = mix(text, look.bottom, 1, 4), border = text}
+        ink = ctx.style.colors[.WINDOW_BG]
     }
-    box(container_of(ctx, State, "ctx"), rect, look, glyph, ink)
     return
 }
 

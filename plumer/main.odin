@@ -3,7 +3,7 @@ package main
 import "core:fmt"
 import "core:os"
 import "core:sys/posix"
-import "core:time"
+import kipp "../libkipp"
 import "../vendor/cl"
 
 chain: cl.Chain
@@ -26,11 +26,10 @@ main :: proc() {
 loop_once :: proc() {
     watched := [3]posix.pollfd {
         {fd = job.handle >= 0 ? -1 : posix.STDIN_FILENO, events = {.IN}},
-        {fd = manager.socket, events = {.IN}},
+        {fd = manager.client.socket, events = {.IN}},
         {fd = job.handle, events = {.IN}},
     }
-    timeout: i32 = manager.socket < 0 ? i32(time.duration_milliseconds(manager.backoff)) : -1
-    posix.poll(&watched[0], len(watched), timeout)
+    posix.poll(&watched[0], len(watched), kipp.poll_timeout(&manager.client))
 
     if watched[2].revents != {} {
         job_finish()
@@ -42,9 +41,7 @@ loop_once :: proc() {
     if watched[0].revents != {} && job.handle < 0 {
         line_input()
     }
-    if manager.socket < 0 && time.since(manager.attempted) >= manager.backoff {
-        manager_connect()
-    }
+    kipp.retry(&manager.client)
     free_all(context.temp_allocator)
 }
 

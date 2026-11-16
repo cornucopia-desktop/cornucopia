@@ -68,6 +68,12 @@ try:
     check(answer and answer[0] == "wm_done", ":focus on an empty workspace still switches")
     answer, _ = wm.step(":where #")
     check(answer and answer[:2] == ["error", "badarg"], "an empty workspace has no window to name")
+
+    wm.step(":move @2#* #1")
+    check([app(wm.step(f":where #{position}")[0]) for position in (1, 2)] == [order[2], order[0]],
+          "#* moves every window on a workspace, in # order")
+    answer, _ = wm.step(":where #*")
+    check(answer and answer[:2] == ["error", "badarg"], ":where names one window, so #* is refused")
 finally:
     wm.close()
 

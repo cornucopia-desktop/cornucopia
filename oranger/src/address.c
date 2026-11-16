@@ -31,7 +31,7 @@ address_resolve(const char *text, Location *location, const char **message)
 	Monitor *monitor = selectedmonitor;
 	Client *focused;
 	const char *scan = text;
-	int workspace, position, value, relative, count, slot;
+	int workspace, position, value, relative, count, slot, every = 0;
 
 	*message = "bad address";
 	if (!monitor) {
@@ -65,13 +65,14 @@ address_resolve(const char *text, Location *location, const char **message)
 	if (*scan == '#') {
 		scan++;
 		if (*scan == '*') {
-			/* (hole every-window :tags (oranger) :sev gap) #* answers badarg */
-			*message = "#* is not built yet";
-			return StepBadArgument;
+			scan++;
+			every = 1;
+			position = 1;
+		} else {
+			if (!address_number(&scan, &value, &relative) || (!relative && value < 1))
+				return StepBadArgument;
+			position = !relative ? value : count ? wrap(position + value, count) : 1;
 		}
-		if (!address_number(&scan, &value, &relative) || (!relative && value < 1))
-			return StepBadArgument;
-		position = !relative ? value : count ? wrap(position + value, count) : 1;
 	}
 	if (*scan)
 		return StepBadArgument;
@@ -79,6 +80,7 @@ address_resolve(const char *text, Location *location, const char **message)
 	location->monitor = monitor;
 	location->workspace = workspace;
 	location->position = position;
+	location->every = every;
 	location->client = count ? layout_window(monitor, workspace, MIN(position, count)) : NULL;
 	return StepDone;
 }

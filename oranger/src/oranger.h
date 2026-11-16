@@ -240,6 +240,7 @@ typedef struct {
 	int workspace; /* 1 to TAGCOUNT, or 0 for a slot */
 	int position;  /* 1 on; may be past the end, where a moved window goes last */
 	Client *client; /* the window there, or the last one past the end; NULL on an empty workspace */
+	int every;      /* #*: every window on the workspace, from position 1 */
 } Location;
 
 /* defaults.c */

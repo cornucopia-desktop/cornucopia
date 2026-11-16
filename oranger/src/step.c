@@ -10,6 +10,8 @@ quit(const Arg *argument)
 	wl_display_terminate(display);
 }
 
+enum { WINDOWLIMIT = 256 }; /* windows one #* can name */
+
 typedef struct {
 	const char *name;
 	int (*run)(Step *step);
@@ -25,18 +27,56 @@ wrongcount(Step *step, int count, const char *usage)
 }
 
 static int
-window_at(Step *step, const char *address, Client **client)
+resolve_window(Step *step, const char *address, Location *location)
 {
-	Location location;
-	int status = address_resolve(address, &location, &step->message);
+	int status = address_resolve(address, location, &step->message);
 
 	if (status != StepDone)
 		return status;
-	if (!location.client) {
+	if (!location->client) {
 		step->message = "no window there";
 		return StepBadArgument;
 	}
+	return StepDone;
+}
+
+static int
+window_at(Step *step, const char *address, Client **client)
+{
+	Location location;
+	int status = resolve_window(step, address, &location);
+
+	if (status != StepDone)
+		return status;
+	if (location.every) {
+		step->message = "#* names many windows; this takes one";
+		return StepBadArgument;
+	}
 	*client = location.client;
+	return StepDone;
+}
+
+/* One window, or every window of #* in # order. */
+static int
+windows_at(Step *step, const char *address, Client **list, int *count)
+{
+	Location location;
+	int status = resolve_window(step, address, &location), position;
+
+	if (status != StepDone)
+		return status;
+	if (!location.every) {
+		list[0] = location.client;
+		*count = 1;
+		return StepDone;
+	}
+	*count = layout_count(location.monitor, location.workspace);
+	if (*count > WINDOWLIMIT) {
+		step->message = "#* names too many windows";
+		return StepBadArgument;
+	}
+	for (position = 1; position <= *count; position++)
+		list[position - 1] = layout_window(location.monitor, location.workspace, position);
 	return StepDone;
 }
 
@@ -81,33 +121,47 @@ builtin_focus(Step *step)
 	return StepDone;
 }
 
-/* Inserts the window at the destination's position; the rest move down one. */
+/* Inserts the window at that position; the rest move down one. */
+static void
+insert_window(Client *client, Monitor *monitor, int workspace, int position)
+{
+	Client *next;
+	int count;
+
+	wl_list_remove(&client->link);
+	client->tags = 1u << (workspace - 1);
+	if ((next = layout_window(monitor, workspace, position)))
+		wl_list_insert(next->link.prev, &client->link);
+	else if ((count = layout_count(monitor, workspace)))
+		wl_list_insert(&layout_window(monitor, workspace, count)->link, &client->link);
+	else
+		wl_list_insert(&clients, &client->link);
+}
+
 static int
 builtin_move(Step *step)
 {
 	Location destination;
-	Client *client, *next;
-	int status, count;
+	Client *list[WINDOWLIMIT];
+	int status, count, index;
 
 	if (wrongcount(step, 2, "usage: :move <address> <address>"))
 		return StepBadArgument;
-	if ((status = window_at(step, step->words[0], &client)) != StepDone
+	if ((status = windows_at(step, step->words[0], list, &count)) != StepDone
 			|| (status = address_resolve(step->words[1], &destination, &step->message)) != StepDone)
 		return status;
-	if (client->slot || !destination.workspace) {
+	if (list[0]->slot || !destination.workspace) {
 		step->message = "slots claim their windows by app id";
 		return StepBadArgument;
 	}
+	if (destination.every) {
+		step->message = "a destination is one position, not #*";
+		return StepBadArgument;
+	}
 
-	wl_list_remove(&client->link);
-	client->tags = 1u << (destination.workspace - 1);
-	if ((next = layout_window(destination.monitor, destination.workspace, destination.position)))
-		wl_list_insert(next->link.prev, &client->link);
-	else if ((count = layout_count(destination.monitor, destination.workspace)))
-		wl_list_insert(&layout_window(destination.monitor, destination.workspace, count)->link,
-				&client->link);
-	else
-		wl_list_insert(&clients, &client->link);
+	for (index = 0; index < count; index++)
+		insert_window(list[index], destination.monitor, destination.workspace,
+				destination.position + index);
 	focusclient(focustop(selectedmonitor), 1);
 	arrange(destination.monitor);
 	return StepDone;
@@ -116,39 +170,43 @@ builtin_move(Step *step)
 static int
 builtin_close(Step *step)
 {
-	Client *client;
-	int status;
+	Client *list[WINDOWLIMIT];
+	int status, count;
 
 	if (wrongcount(step, 1, "usage: :close <address>"))
 		return StepBadArgument;
-	if ((status = window_at(step, step->words[0], &client)) == StepDone)
-		client_send_close(client);
+	if ((status = windows_at(step, step->words[0], list, &count)) == StepDone)
+		while (count--)
+			client_send_close(list[count]);
 	return status;
 }
 
 static int
 builtin_float(Step *step)
 {
-	Client *client;
-	int status;
+	Client *list[WINDOWLIMIT];
+	int status, count;
 
 	if (wrongcount(step, 1, "usage: :float <address>"))
 		return StepBadArgument;
-	if ((status = window_at(step, step->words[0], &client)) == StepDone && !client->isfullscreen)
-		setfloating(client, !client->isfloating);
+	if ((status = windows_at(step, step->words[0], list, &count)) == StepDone)
+		while (count--)
+			if (!list[count]->isfullscreen)
+				setfloating(list[count], !list[count]->isfloating);
 	return status;
 }
 
 static int
 builtin_full(Step *step)
 {
-	Client *client;
-	int status;
+	Client *list[WINDOWLIMIT];
+	int status, count;
 
 	if (wrongcount(step, 1, "usage: :full <address>"))
 		return StepBadArgument;
-	if ((status = window_at(step, step->words[0], &client)) == StepDone)
-		setfullscreen(client, !client->isfullscreen);
+	if ((status = windows_at(step, step->words[0], list, &count)) == StepDone)
+		while (count--)
+			setfullscreen(list[count], !list[count]->isfullscreen);
 	return status;
 }
 
@@ -238,8 +296,8 @@ static int
 builtin_monitor(Step *step)
 {
 	enum wlr_direction direction;
-	Client *client;
-	int index = 0, status, monitorcount = wl_list_length(&monitors);
+	Client *list[WINDOWLIMIT];
+	int index = 0, status, count, monitorcount = wl_list_length(&monitors);
 
 	if (step->count < 1 || step->count > 2
 			|| (strcmp(step->words[0], "+1") && strcmp(step->words[0], "-1"))) {
@@ -252,8 +310,9 @@ builtin_monitor(Step *step)
 	}
 	direction = *step->words[0] == '+' ? WLR_DIRECTION_RIGHT : WLR_DIRECTION_LEFT;
 	if (step->count == 2) {
-		if ((status = window_at(step, step->words[1], &client)) == StepDone)
-			setmon(client, dirtomon(direction), 0);
+		if ((status = windows_at(step, step->words[1], list, &count)) == StepDone)
+			while (count--)
+				setmon(list[count], dirtomon(direction), 0);
 		return status;
 	}
 	do /* skip disabled monitors */

@@ -398,8 +398,7 @@ updatetitle(struct wl_listener *listener, void *data)
 
 	if (client->foreign)
 		wlr_ext_foreign_toplevel_handle_v1_update_state(client->foreign, &state);
-	if (client == focustop(client->monitor))
-		wire_publish();
+	wire_publish();
 }
 
 void

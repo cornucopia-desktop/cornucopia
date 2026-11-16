@@ -1,5 +1,6 @@
 package ui
 
+import "core:time"
 import "core:unicode/utf8"
 import mu "../vendor/microui"
 import "sc2"
@@ -10,7 +11,40 @@ Input :: struct {
     mouse_transitions: [3]u8,
     text_read_index:   u32,
     wheel_total:       i32,
+    navigation:        [Navigation]u8,  // their own transitions: home and end are microui's too
+    presses:           [Navigation]int, // this tick's, repeats included
+    held_since:        [Navigation]time.Tick,
+    repeated:          [Navigation]int,
 }
+
+// The keys a list moves by. sc2 repeats only keys that type text, so the arrows and pages repeat
+// here, at fig's input defaults.
+Navigation :: enum {
+    UP,
+    DOWN,
+    PAGE_UP,
+    PAGE_DOWN,
+    HOME,
+    END,
+    ENTER,
+    SPACE,
+}
+
+NAVIGATION_SCANCODES := [Navigation]int {
+    .UP        = 103,
+    .DOWN      = 108,
+    .PAGE_UP   = 104,
+    .PAGE_DOWN = 109,
+    .HOME      = 102,
+    .END       = 107,
+    .ENTER     = 28,
+    .SPACE     = 57,
+}
+
+REPEATING :: bit_set[Navigation]{.UP, .DOWN, .PAGE_UP, .PAGE_DOWN}
+REPEAT_DELAY :: 250 * time.Millisecond
+REPEAT_RATE :: 40  // a second
+HELD_TICK_RATE :: 120  // ticks a second while a key repeats, since an idle program sleeps
 
 // Evdev scancodes; either side of a modifier counts. Backspace, return and delete come through
 // text instead, since only text repeats while a key is held.
@@ -78,6 +112,7 @@ input_feed :: proc(input: ^Input, ctx: ^mu.Context, screen: ^sc2.Screen, picture
         }
     }
     mu.input_scroll(ctx, 0, screen.wheel_total - input.wheel_total)  // eighths, microui's scroll steps
+    navigation_feed(input, screen)
     input.wheel_total = screen.wheel_total
     for ; input.text_read_index != screen.text_write_index; input.text_read_index += 1 {
         codepoint := rune(screen.text[input.text_read_index % sc2.TEXT_CAPACITY])
@@ -107,3 +142,26 @@ text_key :: proc(ctx: ^mu.Context, codepoint: rune) {
     }
 }
 
+
+navigation_feed :: proc(input: ^Input, screen: ^sc2.Screen) {
+    now := time.tick_now()
+    repeating := false
+    for key in Navigation {
+        transitions_now := screen.key_transitions[NAVIGATION_SCANCODES[key]]
+        pressed, _ := transitions(&input.navigation[key], transitions_now)
+        input.presses[key] = pressed ? 1 : 0
+        if pressed {
+            input.held_since[key], input.repeated[key] = now, 0
+        }
+        if transitions_now % 2 == 1 && key in REPEATING {
+            repeating = true
+            elapsed := time.tick_diff(input.held_since[key], now)
+            if elapsed > REPEAT_DELAY {
+                due := 1 + int((elapsed - REPEAT_DELAY) * REPEAT_RATE / time.Second)
+                input.presses[key] += due - input.repeated[key]
+                input.repeated[key] = due
+            }
+        }
+    }
+    screen.idle_tick_rate = repeating ? HELD_TICK_RATE : 0
+}

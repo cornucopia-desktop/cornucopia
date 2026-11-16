@@ -70,22 +70,20 @@ pump :: proc() {
     line_draw()
 }
 
+// A step naming windows waits on their pids from oranger first.
 @(private = "file")
 step_run :: proc(step: cl.Step) {
-    if !step.shell {
+    if !lookup_start(step) {
+        step_execute(step)
+    }
+}
+
+step_execute :: proc(step: cl.Step) {
+    if step.shell {
+        shell_run(step)
+    } else {
         builtin_run(step)
-        return
     }
-    text, problem := expand(step.text)
-    if problem == "" {
-        feed, fed := cl.piped(&chain, step)
-        problem = job_start(text, feed, fed, step.feeds)
-    }
-    if problem != "" {
-        step_failed(problem)
-        return
-    }
-    chain.waiting = true
 }
 
 // A step that never went out.
@@ -98,6 +96,7 @@ step_failed :: proc(message: string) {
 
 // A job's exit, or oranger's answer to a forwarded step.
 step_answered :: proc(code: int, message := "") {
+    lookup_clear()
     if code != 0 && !cl.rescued(&chain) {
         if message != "" {
             line_say(message)
@@ -114,6 +113,7 @@ chain_drop :: proc() -> bool {
         return false
     }
     cl.reset(&chain)
+    lookup_clear()
     delete(manager.reference)
     manager.reference = ""
     return true

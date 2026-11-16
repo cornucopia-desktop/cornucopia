@@ -141,9 +141,12 @@ manager_line :: proc(text: string) {
         }
         delete(manager.reference)
         manager.reference = ""
-        if kind == "error" {
+        switch {
+        case kind == "error":
             step_answered(1, fmt.tprintf("plumer: %s", attribute(rest, "msg")))
-        } else {
+        case lookup_waiting():
+            lookup_answered(attribute(rest, "pid"))
+        case:
             step_answered(0)
         }
     }

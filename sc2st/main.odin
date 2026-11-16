@@ -20,6 +20,7 @@ Status :: struct {
     using app: ui.App,
     source:    Source,
     facts:     Facts,
+    buttons:   Buttons,
 }
 
 Window :: struct {
@@ -33,6 +34,7 @@ Window :: struct {
 main :: proc() {
     status := Status{app = {app_id = "sc2st", frame = frame}}
     source_open(&status.source)
+    buttons_open(&status.buttons)
     ui.reader_start(&status, clock_wait)
     os.exit(ui.run(&status))
 }
@@ -42,6 +44,8 @@ frame :: proc(app: ^ui.App) {
     connected := source_take(&status.source, &status.facts)
     mu.layout_row(app.ctx, {-1})
     mu.label(app.ctx, clock_text())
+    button_row(status)
+    mu.layout_row(app.ctx, {-1})
     if !connected {
         mu.label(app.ctx, "no kippsrv")
         return

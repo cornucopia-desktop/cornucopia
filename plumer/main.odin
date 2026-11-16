@@ -112,6 +112,7 @@ chain_drop :: proc() -> bool {
         return false
     }
     cl.reset(&chain)
+    delete(manager.reference)
     manager.reference = ""
     return true
 }

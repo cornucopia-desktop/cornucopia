@@ -55,12 +55,21 @@ job_finish :: proc() {
     status: i32
     posix.waitpid(job.process, &status, {})
     code := posix.WIFEXITED(status) ? int(posix.WEXITSTATUS(status)) : 128 + int(posix.WTERMSIG(status))
-    if job.output >= 0 {
+    interrupted := posix.WIFSIGNALED(status) && posix.WTERMSIG(status) == .SIGINT
+    if interrupted {
+        terminal_write("\n") // after the tty's own ^C
+    } else if job.output >= 0 {
         cl.feed_set(&chain, memfd_text(job.output))
     } else {
         line_fresh()
     }
     job_clear()
+    // ctrl+c ends the whole line, as in bash: an `||` after it does not run.
+    if interrupted {
+        cl.reset(&chain)
+        pump()
+        return
+    }
     step_answered(code)
 }
 

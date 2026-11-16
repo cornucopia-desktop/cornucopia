@@ -25,7 +25,8 @@ main :: proc() {
     os.exit(ui.run(&demo))
 }
 
-// :put sets the textbox from the feed or its arguments, :click counts, :typed hands the text on.
+// :put sets the textbox from the feed or its arguments, :click counts, :typed hands the text on,
+// :copy puts it on the clipboard.
 COMMANDS := [?]ui.Command {
     {"put", proc(app: ^ui.App, arguments, feed: string) -> (string, bool) {
         demo := (^Demo)(app)
@@ -39,6 +40,11 @@ COMMANDS := [?]ui.Command {
     {"typed", proc(app: ^ui.App, arguments, feed: string) -> (string, bool) {
         demo := (^Demo)(app)
         return string(demo.typed[:demo.typed_length]), true
+    }},
+    {"copy", proc(app: ^ui.App, arguments, feed: string) -> (string, bool) {
+        demo := (^Demo)(app)
+        ui.clipboard_set(app, string(demo.typed[:demo.typed_length]))
+        return "", true
     }},
 }
 

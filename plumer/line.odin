@@ -6,6 +6,7 @@ import "core:strings"
 import "core:sys/linux"
 import "core:sys/posix"
 import "core:unicode/utf8"
+import "../vendor/uni"
 
 PROMPT :: "> "
 
@@ -48,7 +49,6 @@ terminal_cooked :: proc() {
     posix.tcsetattr(posix.STDIN_FILENO, .TCSADRAIN, &editor.cooked)
 }
 
-@(private = "file")
 terminal_write :: proc(text: string) {
     os.write_string(os.stdout, text)
 }
@@ -70,15 +70,24 @@ prompt_text :: proc() -> string {
 }
 
 // The partial line, scrolled sideways to keep the cursor on screen. Not while a job owns the tty.
+// Measured in cells: a wide character takes two, a combining mark none.
 line_draw :: proc() {
     if job.handle >= 0 {
         return
     }
     prompt := prompt_text()
     room := max(terminal_width() - len(prompt) - 1, 1)
-    start := max(0, editor.cursor - room)
-    finish := min(len(editor.text), start + room)
-    column := len(prompt) + editor.cursor - start
+    start := editor.cursor
+    column := 0
+    for start > 0 && column + uni.rune_width(editor.text[start - 1]) <= room {
+        column += uni.rune_width(editor.text[start - 1])
+        start -= 1
+    }
+    finish := start
+    for shown := 0; finish < len(editor.text) && shown + uni.rune_width(editor.text[finish]) <= room; finish += 1 {
+        shown += uni.rune_width(editor.text[finish])
+    }
+    column += len(prompt)
     terminal_write(fmt.tprintf("\r%s%s\x1b[K\r", prompt, utf8.runes_to_string(editor.text[start:finish], context.temp_allocator)))
     if column > 0 {
         terminal_write(fmt.tprintf("\x1b[%dC", column))
@@ -168,9 +177,9 @@ line_sequence :: proc(sequence: string) {
     case "[B", "OB":
         history_move(1)
     case "[C", "OC":
-        editor.cursor = min(editor.cursor + 1, len(editor.text))
+        cursor_move(1)
     case "[D", "OD":
-        editor.cursor = max(editor.cursor - 1, 0)
+        cursor_move(-1)
     case "[H", "OH", "[1~", "[7~":
         editor.cursor = 0
     case "[F", "OF", "[4~", "[8~":
@@ -188,7 +197,7 @@ line_control :: proc(key: u8) {
     case 0x01: // ctrl+a
         editor.cursor = 0
     case 0x02: // ctrl+b
-        editor.cursor = max(editor.cursor - 1, 0)
+        cursor_move(-1)
     case 0x03: // ctrl+c
         line_interrupt()
     case 0x04: // ctrl+d
@@ -196,7 +205,7 @@ line_control :: proc(key: u8) {
     case 0x05: // ctrl+e
         editor.cursor = len(editor.text)
     case 0x06: // ctrl+f
-        editor.cursor = min(editor.cursor + 1, len(editor.text))
+        cursor_move(1)
     case 0x08, 0x7f: // backspace
         if editor.cursor > 0 {
             editor.cursor -= 1
@@ -225,6 +234,15 @@ line_control :: proc(key: u8) {
         }
         remove_range(&editor.text, start, editor.cursor)
         editor.cursor = start
+    }
+}
+
+// One character along, a combining mark kept with the one before it.
+@(private = "file")
+cursor_move :: proc(direction: int) {
+    editor.cursor = clamp(editor.cursor + direction, 0, len(editor.text))
+    for editor.cursor > 0 && editor.cursor < len(editor.text) && uni.rune_width(editor.text[editor.cursor]) == 0 {
+        editor.cursor = clamp(editor.cursor + direction, 0, len(editor.text))
     }
 }
 

@@ -4,8 +4,6 @@ import "core:os"
 import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
-import "core:sync"
-import "core:sys/linux"
 import mu "../vendor/microui"
 import toml "../vendor/toml"
 import "sc2"
@@ -20,27 +18,16 @@ BACKGROUND :: 1
 // helix does. Without it the colors follow the host's palette. A reader waits on inotify and
 // wakes the tick when the file changes.
 Theme :: struct {
-    path:    string,
-    scopes:  Scopes,
-    themed:  bool,
-    changed: bool,  // set by the watcher, taken by the tick
-    events:  linux.Fd,  // inotify on the theme's folder
+    path:   string,
+    scopes: Scopes,
+    themed: bool,
+    watch:  Watch,  // the theme's folder
 }
 
 theme_open :: proc(theme: ^Theme, app_id: string) {
     theme.path = strings.concatenate({config_home(), "/", app_id, "/theme.toml"})
     theme_load(theme)
-    events, failed := linux.inotify_init1({})
-    if failed != .NONE {
-        return
-    }
-    directory := strings.clone_to_cstring(filepath.dir(theme.path), context.temp_allocator)
-    if _, failed = linux.inotify_add_watch(events, directory, {.CLOSE_WRITE, .MOVED_TO, .CREATE, .DELETE}); failed != .NONE {
-        linux.close(events)
-        return
-    }
-    theme.events = events
-    reader_start(theme, theme_wait)
+    watch_open(&theme.watch, filepath.dir(theme.path))
 }
 
 config_home :: proc() -> string {
@@ -66,7 +53,7 @@ config_find :: proc(app_id, name: string) -> string {
 
 // Reloads when the watcher saw a change since the last tick.
 theme_take :: proc(theme: ^Theme) {
-    if sync.atomic_exchange(&theme.changed, false) {
+    if watch_take(&theme.watch) {
         theme_load(theme)
     }
 }
@@ -159,16 +146,6 @@ color_named :: proc(palette: map[string]string, name: string) -> u32 {
     }
     value, ok := strconv.parse_uint(text[1:], 16)
     return ok ? u32(value) << 8 | 0xff : 0
-}
-
-// On the reader thread: each change to the theme's folder.
-theme_wait :: proc(theme: ^Theme) -> bool {
-    buffer: [4096]u8
-    if count, _ := linux.read(theme.events, buffer[:]); count <= 0 {
-        return false
-    }
-    sync.atomic_store(&theme.changed, true)
-    return true
 }
 
 // The host's base16 palette said as the same scopes, so one mapping serves both.

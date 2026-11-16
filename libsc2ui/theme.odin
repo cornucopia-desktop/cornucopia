@@ -6,7 +6,6 @@ import "core:strconv"
 import "core:strings"
 import "core:sync"
 import "core:sys/linux"
-import "core:thread"
 import mu "../vendor/microui"
 import toml "../vendor/toml"
 import "sc2"
@@ -18,19 +17,30 @@ FOREGROUND :: 0
 BACKGROUND :: 1
 
 // The app's theme: $XDG_CONFIG_HOME/<app_id>/theme.toml in helix's format, inherits followed as
-// helix does. Without it the colors follow the host's palette. A thread waits on inotify and
+// helix does. Without it the colors follow the host's palette. A reader waits on inotify and
 // wakes the tick when the file changes.
 Theme :: struct {
     path:    string,
     scopes:  Scopes,
     themed:  bool,
     changed: bool,  // set by the watcher, taken by the tick
+    events:  linux.Fd,  // inotify on the theme's folder
 }
 
 theme_open :: proc(theme: ^Theme, app_id: string) {
     theme.path = strings.concatenate({config_home(), "/", app_id, "/theme.toml"})
     theme_load(theme)
-    thread.create_and_start_with_poly_data(theme, theme_watch, self_cleanup = true)
+    events, failed := linux.inotify_init1({})
+    if failed != .NONE {
+        return
+    }
+    directory := strings.clone_to_cstring(filepath.dir(theme.path), context.temp_allocator)
+    if _, failed = linux.inotify_add_watch(events, directory, {.CLOSE_WRITE, .MOVED_TO, .CREATE, .DELETE}); failed != .NONE {
+        linux.close(events)
+        return
+    }
+    theme.events = events
+    reader_start(theme, theme_wait)
 }
 
 config_home :: proc() -> string {
@@ -137,25 +147,14 @@ color_named :: proc(palette: map[string]string, name: string) -> u32 {
     return ok ? u32(value) << 8 | 0xff : 0
 }
 
-theme_watch :: proc(theme: ^Theme) {
-    events, failed := linux.inotify_init1({})
-    if failed != .NONE {
-        return
-    }
-    directory := strings.clone_to_cstring(filepath.dir(theme.path))
-    if _, failed = linux.inotify_add_watch(events, directory, {.CLOSE_WRITE, .MOVED_TO, .CREATE, .DELETE}); failed != .NONE {
-        return
-    }
-    wake, _ := strconv.parse_int(os.get_env("SC2_INPUT_FD", context.temp_allocator))
+// On the reader thread: each change to the theme's folder.
+theme_wait :: proc(theme: ^Theme) -> bool {
     buffer: [4096]u8
-    for {
-        if count, _ := linux.read(events, buffer[:]); count <= 0 {
-            return
-        }
-        sync.atomic_store(&theme.changed, true)
-        one := u64(1)
-        linux.write(linux.Fd(wake), ([^]u8)(&one)[:8])
+    if count, _ := linux.read(theme.events, buffer[:]); count <= 0 {
+        return false
     }
+    sync.atomic_store(&theme.changed, true)
+    return true
 }
 
 // The host's base16 palette said as the same scopes, so one mapping serves both.

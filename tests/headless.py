@@ -40,9 +40,10 @@ class Oranger:
             pass
         return [line.split("\t") for line in data.decode().splitlines()]
 
-    def window(self, app):
-        """Opens foot as app; returns its window id, or None if no win fact names it."""
-        self.windows.append(subprocess.Popen(["foot", "-a", app], env=dict(self.env, WAYLAND_DISPLAY=self.display),
+    def window(self, app, command=()):
+        """Opens foot as app, running command; returns its window id, or None if no win fact names it."""
+        self.windows.append(subprocess.Popen(["foot", "-a", app, *command],
+                                             env=dict(self.env, WAYLAND_DISPLAY=self.display),
                                              stderr=subprocess.DEVNULL))
         for _ in range(10):
             for line in self.lines():
@@ -68,6 +69,15 @@ class Oranger:
 
 
 failures = 0
+
+
+def fields_helper():
+    """Builds libsc2fields and tests/sc2_fields/helper; returns the helper's path."""
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    helper = os.path.join(tempfile.mkdtemp(), "helper")
+    subprocess.run([os.path.join(root, "libsc2fields", "build.sh")], check=True)
+    subprocess.run(["odin", "build", os.path.join(root, "tests", "sc2_fields", "helper"), "-out:" + helper], check=True)
+    return helper
 
 
 def check(condition, requirement):

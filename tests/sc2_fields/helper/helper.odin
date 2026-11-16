@@ -1,4 +1,5 @@
-// Both sides of the fields, for test.py. app: an app idle on its input eventfd, as under a host.
+// Both sides of the fields, for the tests. app [name]: an app idle on its own input eventfd, as
+// under a host, with dir /tmp/<name>.
 // get, put, watch: plumer's reads and writes against a pid.
 package helper
 
@@ -6,6 +7,7 @@ import "core:fmt"
 import "core:os"
 import "core:strconv"
 import "core:strings"
+import "core:sys/linux"
 import "core:sys/posix"
 import "core:time"
 import fields "../../../libsc2fields/odin"
@@ -28,13 +30,15 @@ main :: proc() {
 }
 
 app :: proc() {
+    descriptor, _ := linux.eventfd(0, {})
+    input_event := posix.FD(descriptor)
+    os.set_env("SC2_INPUT_FD", fmt.tprint(input_event))
     shared := fields.fields_open()
+    name := len(os.args) > 2 ? os.args[2] : "somewhere"
     fields.fields_set(shared, "sel", "one\ntwo words")
-    fields.fields_set(shared, "dir", "/tmp/somewhere")
+    fields.fields_set(shared, "dir", strings.clone_to_cstring(fmt.tprintf("/tmp/%s", name)))
     fields.fields_set(shared, "gone", "soon")
     fields.fields_set(shared, "gone", nil)
-    input_number, _ := strconv.parse_int(os.get_env("SC2_INPUT_FD", context.temp_allocator))
-    input_event := posix.FD(input_number)
     fmt.println("ready", posix.getpid())
     os.flush(os.stdout)
     for {

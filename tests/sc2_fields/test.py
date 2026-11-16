@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
 """The fields memfd between an app and plumer, as docs/sc2-fields.md has it. Usage: test.py."""
-import os, signal, subprocess, sys, tempfile, time
+import os, signal, subprocess, sys, time
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import headless
 from headless import check
 
-build = tempfile.mkdtemp()
-helper = os.path.join(build, "helper")
-subprocess.run([os.path.join(ROOT, "libsc2fields", "build.sh")], check=True)
-subprocess.run(["odin", "build", os.path.join(ROOT, "tests", "sc2_fields", "helper"), "-out:" + helper], check=True)
+helper = headless.fields_helper()
 
 
 def run(*arguments, feed=b""):
@@ -30,11 +27,8 @@ def got(pid, name, expected, seconds=2):
 
 # The app sits under a shell that does not exec it, as a wrapper might, idle on its input
 # eventfd as under a host; only the library's own thread ever writes that eventfd.
-input_event = os.eventfd(0)
-wrapper = subprocess.Popen(["sh", "-c", '"$0" app; :', helper], stdout=subprocess.PIPE, pass_fds=[input_event],
-                           env={**os.environ, "SC2_INPUT_FD": str(input_event)})
+wrapper = subprocess.Popen(["sh", "-c", '"$0" app; :', helper], stdout=subprocess.PIPE)
 app = int(wrapper.stdout.readline().split()[1])
-os.close(input_event)
 
 try:
     check(run("get", wrapper.pid, "sel") == "one\ntwo words", "a field is read through a wrapper that did not exec")

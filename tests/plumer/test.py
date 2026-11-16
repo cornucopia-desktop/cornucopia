@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""plumer as the drawer relies on it. Usage: test.py oranger/build/oranger plumer. Needs foot and wtype."""
+"""plumer as the drawer relies on it. Usage: test.py oranger/build/oranger plumer. Needs foot, wtype and odin."""
 import os, pty, select, signal, subprocess, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -57,6 +57,16 @@ def paused(action):
 
 def focused(stream):
     return [line[2] for line in stream if line[0] == "focus"]
+
+
+def got(pid, expected, seconds=2):
+    """True once the app under pid took expected as its last line."""
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        if subprocess.run([helper, "get", str(pid), "got"], capture_output=True, text=True).stdout == expected:
+            return True
+        time.sleep(0.05)
+    return False
 
 
 def drawer_shown():
@@ -120,8 +130,30 @@ try:
     check(plumer.wait_for("raced-16") and plumer.wait_for("after-25"),
           "typing that arrives with an answer waits for the job that answer starts")
 
+    # Two apps with fields, each under foot as a wrapper that did not exec; # is the newer.
+    helper = headless.fields_helper()
+    oranger.window("receiver", [helper, "app", "receiver"])
+    oranger.window("sender", [helper, "app", "sender"])
+    receiver, sender = oranger.windows[-2].pid, oranger.windows[-1].pid
+    time.sleep(0.3)
     plumer.type("echo $pl_dir\r")
-    check(plumer.wait_for("fields unbuilt"), "a $pl_ field reports that fields are unbuilt")
+    check(plumer.wait_for("/tmp/sender"), "a field with no address is the focused window's")
+    plumer.type("printf '<%s>' $pl_sel\r")
+    check(plumer.wait_for("<one><two words>"), "inside a command a field is quoted words, one per line")
+    plumer.type("$pl_sel | tr a-z A-Z\r")
+    check(plumer.wait_for("ONE\r\nTWO WORDS"), "a field alone as the first stage is the feed")
+    plumer.type("$pl_sel | :send #+1 :put\r")
+    check(got(receiver, ":put") and subprocess.run([helper, "get", str(receiver), "feed"], capture_output=True,
+                                                    text=True).stdout == "one\ntwo words",
+          "a field piped into :send reaches the next window with its feed")
+    plumer.type(":send #+1 'a && b'\r")
+    check(got(receiver, "a && b"), "a quoted chain goes to the app whole")
+    plumer.type(":send # to-#+1$pl_dir\r")
+    check(got(sender, "to-/tmp/receiver"), "a field with an address reads that window's")
+    plumer.type("echo $pl_nothing\r")
+    check(plumer.wait_for("# has no $pl_nothing"), "a missing field is an error")
+    plumer.type(":send #+2 :put\r")
+    check(plumer.wait_for("#+2 takes no lines"), "an app with no inbox is an error")
 
     oranger.window("plumer")
     if drawer_shown():

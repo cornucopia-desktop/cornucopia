@@ -7,11 +7,12 @@ import mu "../vendor/microui"
 import "sc2"
 
 App :: struct {
-    app_id: string,
-    frame:  proc(app: ^App),  // the app's widgets, inside the full window; runs each tick
-    ctx:    ^mu.Context,
-    screen: ^sc2.Screen,
-    fields: ^fields.Fields,  // nil when the memfd could not be made
+    app_id:   string,
+    frame:    proc(app: ^App),  // the app's widgets, inside the full window; runs each tick
+    commands: []Command,        // what its `:` line and plumer's :send can run
+    ctx:      ^mu.Context,
+    screen:   ^sc2.Screen,
+    fields:   ^fields.Fields,   // nil when the memfd could not be made
 }
 
 // The lib's own state. microui's callbacks get only ctx, and find the rest from it.
@@ -24,7 +25,6 @@ State :: struct {
     theme:   Theme,
 }
 
-// (hole ui-inbox :tags (ui fields) :sev gap) inbox lines are not taken; nothing feeds a cl chain.
 // (hole ui-clipboard :tags ui :sev gap) microui's copy and paste reach no clipboard; sc2's is async.
 // Returns the exit code.
 run :: proc(app: ^App) -> int {
@@ -56,6 +56,7 @@ run :: proc(app: ^App) -> int {
         input_feed(&state.input, ctx, screen, &state.picture)
         images_begin(&state.images, screen)
         theme_take(&state.theme)
+        inbox_take(app)
         colors_from_scopes(ctx, state.theme.themed ? state.theme.scopes : palette_scopes(screen))
         mu.begin(ctx)
         window := mu.Rect{0, 0, i32(screen.columns), i32(screen.rows)}

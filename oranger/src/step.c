@@ -33,6 +33,10 @@ resolve_window(Step *step, const char *address, Location *location)
 
 	if (status != StepDone)
 		return status;
+	if (location->layer) {
+		step->message = "a layer surface, not a window";
+		return StepBadArgument;
+	}
 	if (!location->client) {
 		step->message = "no window there";
 		return StepBadArgument;
@@ -110,7 +114,8 @@ builtin_focus(Step *step)
 		return StepBadArgument;
 	if ((status = address_resolve(step->words[0], &location, &step->message)) != StepDone)
 		return status;
-	if (location.client && location.client->slot && !slot_shown(location.client->slot)) {
+	if ((location.client && location.client->slot && !slot_shown(location.client->slot))
+			|| (location.layer && !slot_shown(location.layer->slot))) {
 		step->message = "that slot is hidden; :show it";
 		return StepBadArgument;
 	}
@@ -118,6 +123,8 @@ builtin_focus(Step *step)
 		workspace_show(location.monitor, location.workspace);
 	if (location.client)
 		focusclient(location.client, 1);
+	if (location.layer)
+		focuslayer(location.layer);
 	return StepDone;
 }
 
@@ -325,11 +332,19 @@ builtin_monitor(Step *step)
 static int
 builtin_where(Step *step)
 {
+	Location location;
 	Client *client;
+	pid_t pid = 0;
 	int status;
 
 	if (wrongcount(step, 1, "usage: :where <address>"))
 		return StepBadArgument;
+	if (address_resolve(step->words[0], &location, &step->message) == StepDone && location.layer) {
+		wl_client_get_credentials(wl_resource_get_client(location.layer->layer_surface->resource), &pid, NULL, NULL);
+		record_number(step->answer, "pid", pid);
+		record_text(step->answer, "app", location.layer->layer_surface->namespace);
+		return StepDone;
+	}
 	if ((status = window_at(step, step->words[0], &client)) == StepDone) {
 		record_number(step->answer, "pid", client_get_pid(client));
 		record_text(step->answer, "app", client_get_appid(client));
@@ -372,6 +387,8 @@ builtin_show(Step *step)
 	slot_toggle(slot, 1);
 	if (slot_window(slot))
 		focusclient(slot_window(slot), 1);
+	else if (slot_layer(slot))
+		focuslayer(slot_layer(slot));
 	return StepDone;
 }
 

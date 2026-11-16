@@ -1,4 +1,4 @@
 #!/bin/sh
 # (hole sc2fm-side-service :tags (session sc2fm) :sev gap) down until sc2fm builds.
 exec 2>&1
-exec sc2host sc2fm --side
+exec sc2host --layer=right:32 sc2fm --side

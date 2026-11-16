@@ -64,6 +64,7 @@ buttonpress(struct wl_listener *listener, void *data)
 	struct wlr_keyboard *keyboard;
 	uint32_t modifiers;
 	Client *client;
+	LayerSurface *layer;
 
 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
@@ -75,11 +76,13 @@ buttonpress(struct wl_listener *listener, void *data)
 			break;
 
 		/* Change focus if the button was _pressed_ over a client */
-		xytonode(cursor->x, cursor->y, NULL, &client, NULL, NULL, NULL);
+		xytonode(cursor->x, cursor->y, NULL, &client, &layer, NULL, NULL);
 		if (client && !client_is_unmanaged(client))
 			dropxfocus();
 		if (client && (!client_is_unmanaged(client) || client_wants_focus(client)))
 			focusclient(client, 1);
+		else if (layer)
+			focuslayer(layer);
 
 		keyboard = wlr_seat_get_keyboard(seat);
 		modifiers = keyboard ? wlr_keyboard_get_modifiers(keyboard) : 0;

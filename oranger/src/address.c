@@ -47,8 +47,8 @@ address_resolve(const char *text, Location *location, const char **message)
 	if (*scan == '@') {
 		scan++;
 		if ((slot = slot_named(scan))) {
-			*location = (Location){.client = slot_window(slot), .monitor = monitor};
-			if (location->client)
+			*location = (Location){.client = slot_window(slot), .layer = slot_layer(slot), .monitor = monitor};
+			if (location->client || location->layer)
 				return StepDone;
 			*message = "no window in that slot";
 			return StepBadArgument;
@@ -77,10 +77,12 @@ address_resolve(const char *text, Location *location, const char **message)
 	if (*scan)
 		return StepBadArgument;
 
-	location->monitor = monitor;
-	location->workspace = workspace;
-	location->position = position;
-	location->every = every;
-	location->client = count ? layout_window(monitor, workspace, MIN(position, count)) : NULL;
+	*location = (Location){
+		.monitor = monitor,
+		.workspace = workspace,
+		.position = position,
+		.every = every,
+		.client = count ? layout_window(monitor, workspace, MIN(position, count)) : NULL,
+	};
 	return StepDone;
 }

@@ -463,7 +463,9 @@ focusclient(Client *client, int lift)
 		 * and focus it after the overlay is closed. */
 		if (old_client_type == LayerShell && wlr_scene_node_coords(
 					&old_layer->scene->node, &unused_layoutx, &unused_layouty)
-				&& old_layer->layer_surface->current.layer >= ZWLR_LAYER_SHELL_V1_LAYER_TOP) {
+				&& old_layer->layer_surface->current.layer >= ZWLR_LAYER_SHELL_V1_LAYER_TOP
+				&& old_layer->layer_surface->current.keyboard_interactive
+						== ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE) {
 			return;
 		} else if (old_client && old_client == exclusive_focus && client_wants_focus(old_client)) {
 			return;

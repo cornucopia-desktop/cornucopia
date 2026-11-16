@@ -144,6 +144,7 @@ typedef struct {
 	struct wlr_scene_layer_surface_v1 *scene_layer;
 	struct wl_list link;
 	int mapped;
+	int slot; /* SlotNone, or the slot that claimed it */
 	struct wlr_layer_surface_v1 *layer_surface;
 
 	struct wl_listener destroy;
@@ -240,6 +241,7 @@ typedef struct {
 	int workspace; /* 1 to TAGCOUNT, or 0 for a slot */
 	int position;  /* 1 on; may be past the end, where a moved window goes last */
 	Client *client; /* the window there, or the last one past the end; NULL on an empty workspace */
+	LayerSurface *layer; /* a slot's layer surface, instead of a window */
 	int every;      /* #*: every window on the workspace, from position 1 */
 } Location;
 
@@ -331,6 +333,7 @@ Monitor *xytomon(double layoutx, double layouty);
 /* layer.c */
 void arrangelayers(Monitor *monitor);
 void createlayersurface(struct wl_listener *listener, void *data);
+void focuslayer(LayerSurface *layer);
 
 /* lock.c */
 extern int locked;
@@ -407,6 +410,9 @@ Client *focusmain(Monitor *monitor);
 void slot_arrange(Monitor *monitor);
 const char *slot_app(int slot);
 int slot_claim(Client *client);
+int slot_claim_layer(LayerSurface *layer);
+LayerSurface *slot_layer(int slot);
+void slot_release_layer(LayerSurface *layer);
 void slot_configure(int slot, const char *app);
 int slot_named(const char *name);
 void slot_release(Client *client);

@@ -50,13 +50,8 @@ frame :: proc(app: ^ui.App) {
         mu.label(app.ctx, "no kippsrv")
         return
     }
-    system_rows(status)
     mu.label(app.ctx, "")
     workspace_rows(status)
-}
-
-// (hole sc2st-system :tags sc2st :sev gap) no network, audio, battery, bluetooth or tray rows.
-system_rows :: proc(status: ^Status) {
 }
 
 // The focused monitor's workspaces, all of them, each with its windows in `#` order beneath it.

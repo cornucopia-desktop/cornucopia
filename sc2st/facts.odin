@@ -9,7 +9,7 @@ import kipp "../libkipp"
 // same key.
 Facts :: map[string]string
 
-KEPT_KINDS :: [?]string{"seat", "ws", "win", "focus"}
+KEPT_KINDS :: [?]string{"seat", "ws", "win", "focus", "net", "sink", "power", "bt", "bt_radio", "tray"}
 
 facts_apply :: proc(facts: ^Facts, line: string) {
     message := kipp.parse(line)

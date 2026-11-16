@@ -17,9 +17,9 @@ Scopes :: map[string][2]u32
 FOREGROUND :: 0
 BACKGROUND :: 1
 
-// The app's theme: $XDG_CONFIG_HOME/<app_id>/theme.toml in helix's format, one file with its
-// [palette]. The theme tool writes it whole, so inherits is not followed. Without it the colors
-// follow the host's palette. A thread waits on inotify and wakes the tick when the file changes.
+// The app's theme: $XDG_CONFIG_HOME/<app_id>/theme.toml in helix's format, inherits followed as
+// helix does. Without it the colors follow the host's palette. A thread waits on inotify and
+// wakes the tick when the file changes.
 Theme :: struct {
     path:    string,
     scopes:  Scopes,
@@ -28,13 +28,17 @@ Theme :: struct {
 }
 
 theme_open :: proc(theme: ^Theme, app_id: string) {
-    config := os.get_env("XDG_CONFIG_HOME", context.temp_allocator)
-    if config == "" {
-        config = strings.concatenate({os.get_env("HOME", context.temp_allocator), "/.config"}, context.temp_allocator)
-    }
-    theme.path = strings.concatenate({config, "/", app_id, "/theme.toml"})
+    theme.path = strings.concatenate({config_home(), "/", app_id, "/theme.toml"})
     theme_load(theme)
     thread.create_and_start_with_poly_data(theme, theme_watch, self_cleanup = true)
+}
+
+config_home :: proc() -> string {
+    config := os.get_env("XDG_CONFIG_HOME", context.temp_allocator)
+    if config != "" {
+        return config
+    }
+    return strings.concatenate({os.get_env("HOME", context.temp_allocator), "/.config"}, context.temp_allocator)
 }
 
 // Reloads when the watcher saw a change since the last tick.
@@ -44,23 +48,55 @@ theme_take :: proc(theme: ^Theme) {
     }
 }
 
+INHERIT_MAX :: 4  // deeper than helix ships, and a cycle cannot spin
+
+// A child's palette entries win over its parents', and every file's scopes are read with the
+// merged palette, so a theme that only changes the palette changes its parents' scopes too.
 theme_load :: proc(theme: ^Theme) {
     for name in theme.scopes {
         delete(name)
     }
     clear(&theme.scopes)
-    root, problem := toml.parse_file(theme.path, context.temp_allocator)
-    theme.themed = problem.type == .None
-    if !theme.themed {
-        return
+    chain := make([dynamic]^toml.Table, context.temp_allocator)  // the file first, then its parents
+    path := theme.path
+    for _ in 0 ..< INHERIT_MAX {
+        root, problem := toml.parse_file(path, context.temp_allocator)
+        if problem.type != .None {
+            break
+        }
+        append(&chain, root)
+        parent := toml.get_string(root, "inherits") or_break
+        path = theme_find(parent, filepath.dir(theme.path)) or_break
     }
+    theme.themed = len(chain) > 0
     palette := make(map[string]string, context.temp_allocator)
-    if table, held := toml.get_table(root, "palette"); held {
-        for name, value in table {
-            palette[name] = value.(string) or_else ""
+    #reverse for root in chain {
+        if table, held := toml.get_table(root, "palette"); held {
+            for name, value in table {
+                palette[name] = value.(string) or_else ""
+            }
         }
     }
-    scopes_flatten(&theme.scopes, root, palette, "")
+    #reverse for root in chain {
+        scopes_flatten(&theme.scopes, root, palette, "")
+    }
+}
+
+// Where helix looks for a parent theme: beside the file, the user's helix themes, helix's own.
+theme_find :: proc(name, directory: string) -> (path: string, found: bool) {
+    runtime := os.get_env("HELIX_RUNTIME", context.temp_allocator)
+    directories := [?]string{
+        directory, strings.concatenate({config_home(), "/helix/themes"}, context.temp_allocator),
+        strings.concatenate({runtime, "/themes"}, context.temp_allocator),
+        "/usr/share/helix/runtime/themes", "/usr/lib/helix/runtime/themes",
+    }
+    for candidate in directories {
+        path = strings.concatenate({candidate, "/", name, ".toml"}, context.temp_allocator)
+        if os.exists(path) {
+            return path, true
+        }
+    }
+    return "", false
 }
 
 // A table is a style when it has fg or bg, and a namespace of dotted keys otherwise.
@@ -83,7 +119,11 @@ scopes_flatten :: proc(scopes: ^Scopes, table: ^toml.Table, palette: map[string]
             }
             style = {color_named(palette, foreground), color_named(palette, background)}
         }
-        scopes[strings.clone(name)] = style
+        if name in scopes {
+            scopes[name] = style  // a child's scope over its parent's; the key is already owned
+        } else {
+            scopes[strings.clone(name)] = style
+        }
     }
 }
 

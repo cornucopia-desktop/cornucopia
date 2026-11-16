@@ -3,6 +3,8 @@ package demo
 
 import "core:fmt"
 import "core:os"
+import "core:strings"
+import fields "../../libsc2fields/odin"
 import ui ".."
 import mu "../../vendor/microui"
 
@@ -17,13 +19,34 @@ Demo :: struct {
 }
 
 main :: proc() {
-    demo := Demo{app = {app_id = "demo", frame = frame}, level = 40}
+    demo := Demo{app = {app_id = "demo", frame = frame, commands = COMMANDS[:]}, level = 40}
     os.exit(ui.run(&demo))
+}
+
+// :put sets the textbox from the feed or its arguments, :click counts, :typed hands the text on.
+COMMANDS := [?]ui.Command {
+    {"put", proc(app: ^ui.App, arguments, feed: string) -> (string, bool) {
+        demo := (^Demo)(app)
+        demo.typed_length = copy(demo.typed[:], feed != "" ? feed : arguments)
+        return "", true
+    }},
+    {"click", proc(app: ^ui.App, arguments, feed: string) -> (string, bool) {
+        (^Demo)(app).clicks += 1
+        return "", true
+    }},
+    {"typed", proc(app: ^ui.App, arguments, feed: string) -> (string, bool) {
+        demo := (^Demo)(app)
+        return string(demo.typed[:demo.typed_length]), true
+    }},
 }
 
 frame :: proc(app: ^ui.App) {
     demo := (^Demo)(app)
     ctx := app.ctx
+    if app.fields != nil {
+        fields.fields_set(app.fields, "typed", strings.clone_to_cstring(string(demo.typed[:demo.typed_length]), context.temp_allocator))
+        fields.fields_set(app.fields, "clicks", strings.clone_to_cstring(fmt.tprint(demo.clicks), context.temp_allocator))
+    }
     mu.layout_row(ctx, {-1})
     mu.label(ctx, fmt.tprintf("libsc2ui demo: %d by %d cells", app.screen.columns, app.screen.rows))
     mu.layout_row(ctx, {10, 10, 14, -1})

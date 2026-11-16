@@ -15,6 +15,7 @@ Demo :: struct {
     level:     mu.Real,
     pressed:   rune,
     lines:     ui.List,
+    command:   ui.Command_Line,
     opened:    int,
     typed:     [128]u8,
     typed_length: int,
@@ -78,6 +79,8 @@ frame :: proc(app: ^ui.App) {
     mu.slider(ctx, &demo.level, 0, 100)
     mu.label(ctx, "Type")
     mu.textbox(ctx, demo.typed[:], &demo.typed_length)
+    mu.label(ctx, ":")
+    ui.command_line(app, &demo.command)
     if .ACTIVE in mu.treenode(ctx, "Wide and styled text") {
         mu.layout_row(ctx, {-1})
         mu.label(ctx, "日本語のテキスト: wide cells")

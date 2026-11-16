@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""The Odin bindings match the C headers to the byte. Usage: test.py. Needs vendor/sc2 and
+libsc2fields built. Both printers are generated from the headers, so a field or constant the
+header gains and the binding lacks fails to compile."""
+import os, re, subprocess, sys, tempfile
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import headless
+from headless import check
+
+# header -> the Odin package that binds it
+BINDINGS = {
+    "vendor/sc2/include/sc2.h": ("sc2", "fig:libsc2ui/sc2"),
+    "libsc2fields/sc2_fields.h": ("sc2_fields", "fig:libsc2fields/odin"),
+}
+OPAQUE = {"sc2_fields"}  # kept opaque in Odin, so only its constants are mirrored
+
+
+def odin_type(name):
+    return name.removeprefix("sc2_").title().replace("_", "")
+
+
+def parse(path):
+    """(constants, {struct: [fields]}) from one header."""
+    text = re.sub(r"//[^\n]*", "", open(path).read())
+    constants = [item.split("=")[0].strip() for body in re.findall(r"enum\s*{([^}]*)}", text)
+                 for item in body.split(",") if item.strip()]
+    structs = {}
+    for body, name in re.findall(r"typedef struct\s*{([^}]*)}\s*(\w+);", text):
+        structs[name] = [re.sub(r"\[.*", "", field).strip() for statement in body.split(";") if statement.strip()
+                         for field in statement.split(None, 1)[1].split(",")]
+    return constants, structs
+
+
+c_lines, odin_lines, imports = [], [], []
+for header, (package, path) in BINDINGS.items():
+    constants, structs = parse(os.path.join(ROOT, header))
+    imports.append(f'import {package} "{path}"')
+    for constant in constants:
+        c_lines.append(f'printf("{constant} %lld\\n", (long long){constant});')
+        odin_lines.append(f'fmt.println("{constant}", {package}.{constant.removeprefix("SC2_")})')
+    for struct, fields in structs.items():
+        if struct in OPAQUE:
+            continue
+        odin_struct = f"{package}.{odin_type(struct)}"
+        c_lines.append(f'printf("{struct} %zu\\n", sizeof({struct}));')
+        odin_lines.append(f'fmt.println("{struct}", size_of({odin_struct}))')
+        for field in fields:
+            c_lines.append(f'printf("{struct}.{field} %zu\\n", offsetof({struct}, {field}));')
+            odin_lines.append(f'fmt.println("{struct}.{field}", offset_of({odin_struct}, {field}))')
+
+build = tempfile.mkdtemp()
+c_source = os.path.join(build, "layout.c")
+with open(c_source, "w") as file:
+    file.write("#include <stddef.h>\n#include <stdio.h>\n")
+    file.writelines(f'#include "{os.path.join(ROOT, header)}"\n' for header in BINDINGS)
+    file.write("int main(void) {\n" + "\n".join(c_lines) + "\nreturn 0;\n}\n")
+odin_directory = os.path.join(build, "layout")
+os.mkdir(odin_directory)
+with open(os.path.join(odin_directory, "layout.odin"), "w") as file:
+    file.write("package layout\nimport \"core:fmt\"\n" + "\n".join(imports))
+    file.write("\nmain :: proc() {\n" + "\n".join(odin_lines) + "\n}\n")
+
+subprocess.run(["cc", "-std=c99", c_source, "-o", os.path.join(build, "c_layout")], check=True)
+odin = subprocess.run(["odin", "build", odin_directory, "-collection:fig=" + ROOT,
+                       "-out:" + os.path.join(build, "odin_layout")], capture_output=True, text=True)
+check(odin.returncode == 0, "the bindings name every constant, struct and field the headers have")
+if odin.returncode:
+    print(odin.stderr)
+else:
+    c_output = subprocess.run([os.path.join(build, "c_layout")], capture_output=True, text=True).stdout.splitlines()
+    odin_output = subprocess.run([os.path.join(build, "odin_layout")], capture_output=True, text=True).stdout.splitlines()
+    differences = [f"  C {c}  Odin {o}" for c, o in zip(c_output, odin_output) if c != o]
+    if differences:
+        print("\n".join(differences))
+    check(len(c_output) == len(odin_output) and not differences,
+          f"every size, offset and constant matches ({len(c_output)} compared)")
+
+sys.exit(headless.failures != 0)

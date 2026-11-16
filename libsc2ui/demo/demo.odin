@@ -11,6 +11,7 @@ Demo :: struct {
     clicks:    int,
     checked:   bool,
     level:     mu.Real,
+    pressed:   rune,
     typed:     [128]u8,
     typed_length: int,
 }
@@ -34,6 +35,13 @@ frame :: proc(app: ^ui.App) {
     }
     mu.checkbox(ctx, "Checked", &demo.checked)
     mu.label(ctx, fmt.tprintf("clicks %d, checked %v", demo.clicks, demo.checked))
+    mu.layout_row(ctx, {2, 2, 2, 2, 2, 2, -1})
+    for glyph in "+−×▶■★" {
+        if .SUBMIT in ui.glyph_button(app, glyph) {
+            demo.pressed = glyph
+        }
+    }
+    mu.label(ctx, fmt.tprintf("last pressed %c", demo.pressed == 0 ? ' ' : demo.pressed))
     mu.layout_row(ctx, {8, -1})
     mu.label(ctx, "Level")
     mu.slider(ctx, &demo.level, 0, 100)

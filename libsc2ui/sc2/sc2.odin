@@ -76,6 +76,7 @@ Screen :: struct {
     paste_length:            u32,
     wheel_total:             i32,
     columns, rows:           u16,
+    cell_width, cell_height: u16,
     host_font_size:          u16,
     mouse_column, mouse_row: i16,
     drop_column, drop_row:   i16,
@@ -101,7 +102,7 @@ Screen :: struct {
 }
 
 MAGIC :: 0x322a6373
-VERSION :: 1
+VERSION :: 2
 
 Header :: struct {
     magic, version:  u32,

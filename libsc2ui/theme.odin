@@ -1,9 +1,11 @@
 package ui
 
+import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
+import forms "../libforms"
 import mu "../vendor/microui"
 import toml "../vendor/toml"
 import "sc2"
@@ -14,20 +16,25 @@ Scopes :: map[string][2]u32
 FOREGROUND :: 0
 BACKGROUND :: 1
 
-// The app's theme: $XDG_CONFIG_HOME/<app_id>/theme.toml in helix's format, inherits followed as
-// helix does. Without it the colors follow the host's palette. A reader waits on inotify and
-// wakes the tick when the file changes.
+// The app's theme.conf:
+//     (colors :helix "gruvbox")             a helix theme, used as it is, inherits and all
+//     (cells :size 18)                      sc2's font size, which sizes cells and so buttons
+//     (glyphs :font "/usr/share/fonts/...") the font glyph images take; they fill their cells
+// Found in the config home, else where the distro ships it. Without colors the app follows the
+// host's palette. Its config home folder is watched, and a change reloads it.
 Theme :: struct {
-    path:   string,
+    app_id: string,
     scopes: Scopes,
     themed: bool,
-    watch:  Watch,  // the theme's folder
+    size:   u16,  // 0 for the host's
+    font:   string,  // "" for the app's
+    watch:  Watch,
 }
 
 theme_open :: proc(theme: ^Theme, app_id: string) {
-    theme.path = strings.concatenate({config_home(), "/", app_id, "/theme.toml"})
+    theme.app_id = app_id
     theme_load(theme)
-    watch_open(&theme.watch, filepath.dir(theme.path))
+    watch_open(&theme.watch, fmt.tprintf("%s/%s", config_home(), app_id))
 }
 
 config_home :: proc() -> string {
@@ -58,18 +65,41 @@ theme_take :: proc(theme: ^Theme) {
     }
 }
 
-INHERIT_MAX :: 4  // deeper than helix ships, and a cycle cannot spin
-
-// A child's palette entries win over its parents', and every file's scopes are read with the
-// merged palette, so a theme that only changes the palette changes its parents' scopes too.
-// (hole theme-forms :tags ui :sev gap) themes are helix TOML; decision 12 makes them forms, written by the theme tool.
 theme_load :: proc(theme: ^Theme) {
     for name in theme.scopes {
         delete(name)
     }
     clear(&theme.scopes)
+    delete(theme.font)
+    theme.font, theme.size = "", 0
+    path := config_find(theme.app_id, "theme.conf")
+    found, problem, ok := forms.read_file(path, context.temp_allocator)
+    if path != "" && !ok {
+        fmt.eprintfln("%s: %s:%d: %s", theme.app_id, path, problem.line, problem.message)
+    }
+    for form in found {
+        switch forms.kind(form) {
+        case "colors":
+            if helix, found_helix := helix_find(forms.field_text(form, "helix"), filepath.dir(path)); found_helix {
+                helix_load(&theme.scopes, helix)
+            }
+        case "cells":
+            size, _ := strconv.parse_int(forms.field_text(form, "size"))
+            theme.size = u16(clamp(size, 0, 200))
+        case "glyphs":
+            theme.font = strings.clone(forms.field_text(form, "font"))
+        }
+    }
+    theme.themed = len(theme.scopes) > 0
+}
+
+INHERIT_MAX :: 4  // deeper than helix ships, and a cycle cannot spin
+
+// A child's palette entries win over its parents', and every file's scopes are read with the
+// merged palette, so a theme that only changes the palette changes its parents' scopes too.
+helix_load :: proc(scopes: ^Scopes, first: string) {
     chain := make([dynamic]^toml.Table, context.temp_allocator)  // the file first, then its parents
-    path := theme.path
+    path := first
     for _ in 0 ..< INHERIT_MAX {
         root, problem := toml.parse_file(path, context.temp_allocator)
         if problem.type != .None {
@@ -77,9 +107,8 @@ theme_load :: proc(theme: ^Theme) {
         }
         append(&chain, root)
         parent := toml.get_string(root, "inherits") or_break
-        path = theme_find(parent, filepath.dir(theme.path)) or_break
+        path = helix_find(parent, filepath.dir(first)) or_break
     }
-    theme.themed = len(chain) > 0
     palette := make(map[string]string, context.temp_allocator)
     #reverse for root in chain {
         if table, held := toml.get_table(root, "palette"); held {
@@ -89,12 +118,12 @@ theme_load :: proc(theme: ^Theme) {
         }
     }
     #reverse for root in chain {
-        scopes_flatten(&theme.scopes, root, palette, "")
+        scopes_flatten(scopes, root, palette, "")
     }
 }
 
-// Where helix looks for a parent theme: beside the file, the user's helix themes, helix's own.
-theme_find :: proc(name, directory: string) -> (path: string, found: bool) {
+// Where helix looks for a theme: beside the file, the user's helix themes, helix's own.
+helix_find :: proc(name, directory: string) -> (path: string, found: bool) {
     runtime := os.get_env("HELIX_RUNTIME", context.temp_allocator)
     directories := [?]string{
         directory, strings.concatenate({config_home(), "/helix/themes"}, context.temp_allocator),

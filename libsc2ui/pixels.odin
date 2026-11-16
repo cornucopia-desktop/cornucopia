@@ -51,7 +51,8 @@ Images :: struct {
 images_begin :: proc(images: ^Images, app: ^App) {
     clear(&images.drawn)
     cell := [2]u16{app.screen.cell_width, app.screen.cell_height}
-    font := app.font != "" ? app.font : FONT
+    theme_font := container_of(app.ctx, State, "ctx").theme.font
+    font := theme_font != "" ? theme_font : app.font != "" ? app.font : FONT
     if cell != images.cell || font != images.font || images.used > PIXEL_BUDGET / 2 {
         clear(&images.stored)
         images.used = 0

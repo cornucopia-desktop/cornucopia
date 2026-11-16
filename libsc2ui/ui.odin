@@ -57,8 +57,9 @@ run :: proc(app: ^App) -> int {
     for sc2.tick(screen) != 0 {
         input_feed(&state.input, ctx, screen, &state.picture)
         clipboard_feed(state)
-        images_begin(&state.images, app)
         theme_take(&state.theme)
+        screen.font_size = state.theme.size
+        images_begin(&state.images, app)
         inbox_take(app)
         colors_from_scopes(ctx, state.theme.themed ? state.theme.scopes : palette_scopes(screen))
         mu.begin(ctx)

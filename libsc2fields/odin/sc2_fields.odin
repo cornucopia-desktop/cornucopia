@@ -17,11 +17,11 @@ Fields :: struct {}
 
 @(default_calling_convention = "c", link_prefix = "sc2_")
 foreign library {
-	fields_open :: proc() -> ^Fields ---
-	fields_set :: proc(fields: ^Fields, name: cstring, value: cstring) -> i32 ---
-	inbox_take :: proc(fields: ^Fields, length: ^u32) -> [^]u8 ---
-	fields_attach :: proc(pid: i32) -> ^Fields ---
-	fields_get :: proc(fields: ^Fields, name: cstring) -> cstring ---
-	inbox_put :: proc(fields: ^Fields, line: cstring, feed: [^]u8, feed_length: u32) -> i32 ---
-	fields_detach :: proc(fields: ^Fields) ---
+    fields_open :: proc() -> ^Fields ---
+    fields_set :: proc(fields: ^Fields, name: cstring, value: cstring) -> i32 ---
+    inbox_take :: proc(fields: ^Fields, length: ^u32) -> [^]u8 ---
+    fields_attach :: proc(pid: i32) -> ^Fields ---
+    fields_get :: proc(fields: ^Fields, name: cstring) -> cstring ---
+    inbox_put :: proc(fields: ^Fields, line: cstring, feed: [^]u8, feed_length: u32) -> i32 ---
+    fields_detach :: proc(fields: ^Fields) ---
 }

@@ -1,0 +1,4 @@
+#!/bin/sh
+# (hole sc2st-service :tags (session sc2st) :sev gap) down until sc2st builds.
+exec 2>&1
+exec sc2host sc2st

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Steps aside when this login already runs one, as systemd user units do.
+program=${PWD##*/}
+if pgrep -u "$(id -u)" -x "$program" >/dev/null; then
+	sv down .
+	exit
+fi
+exec 2>&1
+exec "$program"

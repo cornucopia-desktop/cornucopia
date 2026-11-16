@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=fig
+Comment=The fig desktop environment
+Exec=fig-session
+Type=Application
+DesktopNames=fig;wlroots

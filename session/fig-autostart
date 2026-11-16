@@ -1,0 +1,108 @@
+#!/bin/sh
+# Starts the XDG autostart entries once, per the Desktop Application Autostart spec.
+
+set --
+IFS=:
+for directory in "${XDG_CONFIG_HOME:-$HOME/.config}" ${XDG_CONFIG_DIRS:-/etc/xdg}; do
+	for entry in "$directory"/autostart/*.desktop; do
+		[ -f "$entry" ] && set -- "$@" "$entry"
+	done
+done
+unset IFS
+[ $# -gt 0 ] || exit 0
+
+# Prints one sh command per entry to start.
+awk -v desktops="$XDG_CURRENT_DESKTOP" '
+function unescape(text,    result, position, character) {
+	result = ""
+	while ((position = index(text, "\\")) > 0) {
+		result = result substr(text, 1, position - 1)
+		character = substr(text, position + 1, 1)
+		if (character == "s") result = result " "
+		else if (character == "\\") result = result "\\"
+		else if (character == "n" || character == "t" || character == "r") result = result " "
+		else result = result "\\" character
+		text = substr(text, position + 2)
+	}
+	return result text
+}
+
+function quote(text,    result, position) {
+	result = ""
+	while ((position = index(text, "\047")) > 0) {
+		result = result substr(text, 1, position - 1) "\047\\\047\047"
+		text = substr(text, position + 1)
+	}
+	return "\047" result text "\047"
+}
+
+BEGIN {
+	count = split(desktops, names, ":")
+	for (number = 1; number <= count; number++)
+		desktop[names[number]] = 1
+}
+
+function listed(list,    names, count, number) {
+	count = split(list, names, ";")
+	for (number = 1; number <= count; number++)
+		if (names[number] in desktop)
+			return 1
+	return 0
+}
+
+# Field codes: %i %c %k expand, %% is %, the rest are for files and URLs and drop out.
+function expand(command,    result, position, code) {
+	result = ""
+	while ((position = index(command, "%")) > 0) {
+		result = result substr(command, 1, position - 1)
+		code = substr(command, position + 1, 1)
+		if (code == "%") result = result "%"
+		else if (code == "i" && value["Icon"] != "") result = result "--icon " quote(value["Icon"])
+		else if (code == "c") result = result quote(value["Name"])
+		else if (code == "k") result = result quote(file)
+		command = substr(command, position + 2)
+	}
+	return result command
+}
+
+function finish(    command, test) {
+	if (file == "" || value["Hidden"] == "true") return
+	if ("Type" in value && value["Type"] != "Application") return
+	if ("OnlyShowIn" in value && !listed(value["OnlyShowIn"])) return
+	if ("NotShowIn" in value && listed(value["NotShowIn"])) return
+	if (value["Exec"] == "") {
+		print "fig-autostart: " file ": no Exec" > "/dev/stderr"
+		return
+	}
+	command = expand(value["Exec"])
+	if (value["Terminal"] == "true") command = "foot sh -c " quote(command)
+	if (value["Path"] != "") command = "cd " quote(value["Path"]) " || exit; " command
+	if (value["TryExec"] != "") {
+		test = value["TryExec"] ~ /\// ? "[ -x " quote(value["TryExec"]) " ]" : "command -v " quote(value["TryExec"]) " >/dev/null"
+		command = test " || exit; " command
+	}
+	print command
+}
+
+FNR == 1 {
+	finish()
+	name = FILENAME
+	sub(/.*\//, "", name)
+	file = (name in seen) ? "" : FILENAME
+	seen[name] = 1
+	group = ""
+	split("", value)
+}
+file == "" || /^[ \t]*(#|$)/ { next }
+/^\[/ { group = $0; next }
+group == "[Desktop Entry]" && index($0, "=") {
+	key = substr($0, 1, index($0, "=") - 1)
+	sub(/[ \t]+$/, "", key)
+	text = substr($0, index($0, "=") + 1)
+	sub(/^[ \t]+/, "", text)
+	if (!(key in value)) value[key] = unescape(text)
+}
+END { finish() }
+' "$@" | while IFS= read -r command; do
+	setsid -f sh -c "$command" </dev/null >/dev/null 2>&1
+done

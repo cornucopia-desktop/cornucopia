@@ -1,0 +1,82 @@
+#!/bin/sh
+# The session root: starts oranger, launches its run= binds, supervises the services.
+# POSIX sh, so the tty escape hatch needs nothing we compile.
+
+fall_back() {
+	[ -t 0 ] && exec sh
+	exit "$1"
+}
+
+if [ -z "$XDG_RUNTIME_DIR" ]; then
+	echo "fig-session: XDG_RUNTIME_DIR is not set" >&2
+	fall_back 1
+fi
+
+# Services, autostart and launches share the bus, so the whole session runs inside it.
+[ -n "$DBUS_SESSION_BUS_ADDRESS" ] || exec dbus-run-session -- "$0" "$@"
+
+export XDG_CURRENT_DESKTOP=fig:wlroots XDG_SESSION_TYPE=wayland
+export XDG_SESSION_DESKTOP="${XDG_SESSION_DESKTOP:-fig}"
+
+state="${XDG_STATE_HOME:-$HOME/.local/state}/fig"
+log="$state/session.log"
+services="$XDG_RUNTIME_DIR/fig/service"
+socket="${ORANGERDIR:-$XDG_RUNTIME_DIR/oranger}/kipp"
+tab=$(printf '\t')
+
+mkdir -p "$state"
+[ -f "$log" ] && mv "$log" "$log.old"
+
+# A user's service replaces a shipped one of the same name. runsv writes its state into this copy.
+rm -rf "$services"
+mkdir -p "$services"
+IFS=:
+for directory in "${XDG_CONFIG_HOME:-$HOME/.config}" ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
+	for service in "$directory"/fig/service/*/; do
+		name=$(basename "$service")
+		[ -d "$service" ] && [ ! -e "$services/$name" ] && cp -R "$service" "$services/$name"
+	done
+done
+unset IFS
+
+oranger >"$log" 2>&1 &
+wm=$!
+
+# Connecting, not the file, proves oranger is up: a dead oranger leaves its socket behind.
+until socat -u /dev/null UNIX-CONNECT:"$socket" 2>/dev/null; do
+	if ! kill -0 "$wm" 2>/dev/null; then
+		echo "fig-session: oranger exited; see $log" >&2
+		fall_back 1
+	fi
+	sleep 0.1
+done
+
+socat -u UNIX-CONNECT:"$socket" - | {
+	supervisor=
+	while IFS="$tab" read -r kind subject attributes; do
+		case "$kind" in
+		display)
+			[ -z "$supervisor" ] || continue
+			export WAYLAND_DISPLAY="$subject"
+			if [ -d /run/systemd/system ]; then
+				dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+			else
+				dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+			fi >>"$log" 2>&1
+			runsvdir "$services" </dev/null >>"$log" 2>&1 &
+			supervisor=$!
+			fig-autostart </dev/null >>"$log" 2>&1 &
+			;;
+		key)
+			# run= is the last attribute and runs to the end of the line.
+			case "$attributes" in
+			*"$tab"run=*)
+				setsid -f sh -c "${attributes#*"$tab"run=}" </dev/null >/dev/null 2>&1
+				;;
+			esac
+			;;
+		esac
+	done
+	[ -z "$supervisor" ] || kill -HUP "$supervisor"
+}
+fall_back 0

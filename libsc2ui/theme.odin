@@ -51,6 +51,19 @@ config_home :: proc() -> string {
     return strings.concatenate({os.get_env("HOME", context.temp_allocator), "/.config"}, context.temp_allocator)
 }
 
+// The app's config file: $XDG_CONFIG_HOME/<app_id>/<name> first, then each of $XDG_DATA_DIRS,
+// where a distro ships the default. "" when there is none.
+config_find :: proc(app_id, name: string) -> string {
+    data := os.get_env("XDG_DATA_DIRS", context.temp_allocator)
+    for directory in strings.split(strings.concatenate({config_home(), ":", data != "" ? data : "/usr/local/share:/usr/share"}, context.temp_allocator), ":", context.temp_allocator) {
+        path := strings.concatenate({directory, "/", app_id, "/", name}, context.temp_allocator)
+        if directory != "" && os.exists(path) {
+            return path
+        }
+    }
+    return ""
+}
+
 // Reloads when the watcher saw a change since the last tick.
 theme_take :: proc(theme: ^Theme) {
     if sync.atomic_exchange(&theme.changed, false) {
@@ -62,6 +75,7 @@ INHERIT_MAX :: 4  // deeper than helix ships, and a cycle cannot spin
 
 // A child's palette entries win over its parents', and every file's scopes are read with the
 // merged palette, so a theme that only changes the palette changes its parents' scopes too.
+// (hole theme-forms :tags ui :sev gap) themes are helix TOML; decision 12 makes them forms, written by the theme tool.
 theme_load :: proc(theme: ^Theme) {
     for name in theme.scopes {
         delete(name)

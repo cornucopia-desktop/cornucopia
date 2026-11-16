@@ -2,15 +2,32 @@
 // Workstream S in ../ws.md has the plan.
 package sc2st
 
+import "core:fmt"
 import "core:os"
+import "core:slice"
+import "core:strconv"
+import "core:strings"
 import "core:sys/posix"
 import "core:time"
+import kipp "../libkipp"
 import ui "../libsc2ui"
 import mu "../vendor/microui"
+
+WORKSPACES :: 9
+MARK :: "  ◀"
 
 Status :: struct {
     using app: ui.App,
     source:    Source,
+    facts:     Facts,
+}
+
+Window :: struct {
+    workspace: int,
+    position:  int,
+    focused:   bool,
+    app:       string,
+    title:     string,
 }
 
 main :: proc() {
@@ -22,9 +39,85 @@ main :: proc() {
 
 frame :: proc(app: ^ui.App) {
     status := (^Status)(app)
+    connected := source_take(&status.source, &status.facts)
     mu.layout_row(app.ctx, {-1})
     mu.label(app.ctx, clock_text())
-    mu.label(app.ctx, source_read(&status.source) ? "kippsrv" : "no kippsrv")
+    if !connected {
+        mu.label(app.ctx, "no kippsrv")
+        return
+    }
+    system_rows(status)
+    mu.label(app.ctx, "")
+    workspace_rows(status)
+}
+
+// (hole sc2st-system :tags sc2st :sev gap) no network, audio, battery, bluetooth or tray rows.
+system_rows :: proc(status: ^Status) {
+}
+
+// The focused monitor's workspaces, all of them, each with its windows in `#` order.
+workspace_rows :: proc(status: ^Status) {
+    ctx := status.ctx
+    facts := &status.facts
+    monitor := fact_attribute(facts, "seat", "seat0", "mon")
+    selected_tags, _, _ := strings.partition(fact_attribute(facts, "ws", monitor, "sel"), ",")
+    selected := number(selected_tags)
+    windows := monitor_windows(facts, monitor)
+    for workspace in 1 ..= WORKSPACES {
+        mu.push_id(ctx, uintptr(workspace))
+        if row(ctx, fmt.tprintf("@%d%s", workspace, workspace == selected ? MARK : "")) {
+            source_step(&status.source, fmt.tprintf(":focus @%d", workspace))
+        }
+        for window in windows {
+            if window.workspace != workspace {
+                continue
+            }
+            text := fmt.tprintf("  #%d %s  %s%s", window.position, window.app, window.title, window.focused ? MARK : "")
+            if row(ctx, text) {
+                source_step(&status.source, fmt.tprintf(":focus @%d#%d", workspace, window.position))
+            }
+        }
+        mu.pop_id(ctx)
+    }
+}
+
+// The monitor's windows outside the slots, by workspace and then `#` position.
+monitor_windows :: proc(facts: ^Facts, monitor: string) -> []Window {
+    focused := fact_attribute(facts, "focus", monitor, "win")
+    windows := make([dynamic]Window, context.temp_allocator)
+    for key, attributes in facts {
+        if !strings.has_prefix(key, "win\t") || kipp.attribute(attributes, "mon") != monitor {
+            continue
+        }
+        workspace := number(kipp.attribute(attributes, "ws"))
+        if workspace == 0 {
+            continue
+        }
+        append(&windows, Window {
+            workspace = workspace,
+            position  = number(kipp.attribute(attributes, "pos")),
+            focused   = key[len("win\t"):] == focused,
+            app       = kipp.attribute(attributes, "app"),
+            title     = kipp.attribute(attributes, "title"),
+        })
+    }
+    slice.sort_by(windows[:], proc(first, second: Window) -> bool {
+        if first.workspace != second.workspace {
+            return first.workspace < second.workspace
+        }
+        return first.position < second.position
+    })
+    return windows[:]
+}
+
+number :: proc(text: string) -> int {
+    value, _ := strconv.parse_int(text)
+    return value
+}
+
+// A line of text that clicks.
+row :: proc(ctx: ^mu.Context, text: string) -> bool {
+    return .SUBMIT in mu.button(ctx, text, .NONE, {.NO_FRAME})
 }
 
 // On a reader thread: the tick at each minute turn, which an idle app would not have.

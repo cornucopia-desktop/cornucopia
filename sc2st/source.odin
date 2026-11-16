@@ -8,12 +8,13 @@ import "core:time"
 import kipp "../libkipp"
 import ui "../libsc2ui"
 
-// kippsrv's lines, read on a reader thread and handed to the tick.
+// kippsrv's lines, read on a reader thread and handed to the tick. The tick sends on the same
+// client, so its socket changes only under lock.
 Source :: struct {
-    client:    kipp.Client,  // the reader thread's alone
-    lock:      sync.Mutex,
-    lines:     [dynamic]string,  // received, not yet taken; under lock
-    connected: bool,  // under lock
+    client: kipp.Client,
+    lock:   sync.Mutex,
+    lines:  [dynamic]string,  // received, not yet taken; under lock
+    fresh:  bool,  // connected since the last take, so the facts start over; under lock
 }
 
 source_open :: proc(source: ^Source) {
@@ -25,27 +26,51 @@ source_open :: proc(source: ^Source) {
 source_wait :: proc(source: ^Source) -> bool {
     client := &source.client
     if client.socket < 0 {
-        for !kipp.connect(client) {
+        for !source_connect(source) {
             time.sleep(client.backoff)
         }
-    } else {
-        kipp.receive(client)
+    } else if !kipp.receive(client) {
+        sync.guard(&source.lock)
+        kipp.disconnect(client)
     }
     sync.guard(&source.lock)
     for line in kipp.line_next(client) {
         append(&source.lines, strings.clone(line))
     }
-    source.connected = client.socket >= 0
     return true
 }
 
-// (hole sc2st-facts :tags sc2st :sev gap) kippsrv's lines are taken and dropped; no workspaces, windows or system rows.
-// True while connected to kippsrv.
-source_read :: proc(source: ^Source) -> bool {
+@(private = "file")
+source_connect :: proc(source: ^Source) -> bool {
     sync.guard(&source.lock)
+    if !kipp.connect(&source.client) {
+        return false
+    }
     for line in source.lines {
         delete(line)
     }
     clear(&source.lines)
-    return source.connected
+    source.fresh = true
+    return true
+}
+
+// From the tick: applies what came since the last take. True while connected.
+source_take :: proc(source: ^Source, facts: ^Facts) -> bool {
+    sync.guard(&source.lock)
+    if source.fresh {
+        facts_clear(facts)
+        source.fresh = false
+    }
+    for line in source.lines {
+        facts_apply(facts, line)
+        delete(line)
+    }
+    clear(&source.lines)
+    return source.client.socket >= 0
+}
+
+// From the tick: one step for oranger, through kippsrv. Its answer is not waited for.
+source_step :: proc(source: ^Source, step: string) {
+    sync.guard(&source.lock)
+    kipp.send(&source.client, fmt.tprintf("WM_LINE\tstep=%s", step))
 }

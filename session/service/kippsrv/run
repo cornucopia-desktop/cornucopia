@@ -1,4 +1,5 @@
 #!/bin/sh
-# (hole kippsrv-fig-config :tags (session wire) :sev gap) down: no kippsrv config names oranger's socket yet.
 exec 2>&1
-exec kippsrv "${XDG_CONFIG_HOME:-$HOME/.config}/kippsrv/config.lua"
+config="${XDG_CONFIG_HOME:-$HOME/.config}/kippsrv/kippsrv.lua"
+[ -f "$config" ] || config=./kippsrv.lua
+exec kippsrv "$config"

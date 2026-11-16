@@ -17,15 +17,15 @@ App :: struct {
 
 // The lib's own state. microui's callbacks get only ctx, and find the rest from it.
 State :: struct {
-    ctx:     mu.Context,
-    app:     ^App,
-    input:   Input,
-    picture: Picture,
-    images:  Images,
-    theme:   Theme,
+    ctx:       mu.Context,
+    app:       ^App,
+    input:     Input,
+    picture:   Picture,
+    images:    Images,
+    theme:     Theme,
+    clipboard: Clipboard,
 }
 
-// (hole ui-clipboard :tags ui :sev gap) microui's copy and paste reach no clipboard; sc2's is async.
 // Returns the exit code.
 run :: proc(app: ^App) -> int {
     screen := sc2.open()
@@ -51,9 +51,11 @@ run :: proc(app: ^App) -> int {
     ctx.style.scroll_steps = 8  // eighths, which sc2 scrolls smoothly
     app.ctx, app.screen, app.fields = ctx, screen, fields.fields_open()
     theme_open(&state.theme, app.app_id)
+    clipboard_open(state)
 
     for sc2.tick(screen) != 0 {
         input_feed(&state.input, ctx, screen, &state.picture)
+        clipboard_feed(state)
         images_begin(&state.images, screen)
         theme_take(&state.theme)
         inbox_take(app)

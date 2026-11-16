@@ -3,6 +3,7 @@ package ui
 import "core:fmt"
 import "core:strings"
 import cl "../vendor/cl"
+import mu "../vendor/microui"
 import fields "../libsc2fields/odin"
 
 // One of the app's `:` commands. feed is what the line or a `|` handed it; output is what it
@@ -64,4 +65,22 @@ inbox_take :: proc(app: ^App) {
     }
     line, _, feed := strings.partition(string(taken[:length]), "\x00")
     line_run(app, line, feed)
+}
+
+// The app's own `:` line: what is typed runs on return, the same way plumer's lines do.
+Command_Line :: struct {
+    text:   [512]u8,
+    length: int,
+}
+
+command_line :: proc(app: ^App, line: ^Command_Line) -> (result: mu.Result_Set) {
+    result = mu.textbox(app.ctx, line.text[:], &line.length)
+    if .SUBMIT in result {
+        typed := strings.trim_space(string(line.text[:line.length]))
+        if typed != "" {
+            line_run(app, typed if strings.has_prefix(typed, ":") else strings.concatenate({":", typed}, context.temp_allocator), "")
+        }
+        line.length = 0
+    }
+    return
 }

@@ -1,4 +1,4 @@
 #!/bin/sh
-# (hole sc2st-service :tags (session sc2st) :sev gap) down until sc2st builds.
+# (hole sc2st-service :tags (session sc2st) :sev gap :needs sc2st-facts) down until sc2st reads kippsrv.
 exec 2>&1
 exec sc2host sc2st

@@ -1,4 +1,8 @@
 # libsc2ui
 
-Shared UI library for fig apps: reads the helix TOML theme, sets fields through
-`libsc2fields`.
+Shared UI library for fig apps. microui (vendored, `patches/microui/` for our changes) lays out
+widgets with one cell as its unit; the lib turns its commands into sc2 cells, feeds it sc2's
+input, and draws in pixels what cells cannot. Apps embed `ui.App` and call `ui.run`.
+
+    odin build libsc2ui/demo -out:libsc2ui/build/demo
+    vendor/sc2/build/sc2host libsc2ui/build/demo

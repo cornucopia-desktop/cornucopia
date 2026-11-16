@@ -1,0 +1,91 @@
+package ui
+
+import "core:unicode/utf8"
+import mu "../vendor/microui"
+import "sc2"
+
+// What was seen at the last tick, so each tick passes on only what changed.
+Input :: struct {
+    key_transitions:   [512]u8,
+    mouse_transitions: [3]u8,
+    text_read_index:   u32,
+    wheel_total:       i32,
+}
+
+// Evdev scancodes; either side of a modifier counts. Backspace, return and delete come through
+// text instead, since only text repeats while a key is held.
+KEY_SCANCODES := [?]struct {
+    scancode: int,
+    key:      mu.Key,
+}{
+    {42, .SHIFT}, {54, .SHIFT}, {29, .CTRL}, {97, .CTRL}, {56, .ALT}, {100, .ALT},
+    {105, .LEFT}, {106, .RIGHT}, {102, .HOME}, {107, .END},
+    {30, .A}, {45, .X}, {46, .C}, {47, .V},
+}
+
+TEXT_KEYS := [?]struct {
+    codepoint: rune,
+    key:       mu.Key,
+}{{0x08, .BACKSPACE}, {0x0d, .RETURN}, {0x7f, .DELETE}}
+
+MOUSE_BUTTONS := [3]mu.Mouse{sc2.MOUSE_LEFT = .LEFT, sc2.MOUSE_RIGHT = .RIGHT, sc2.MOUSE_MIDDLE = .MIDDLE}
+
+input_feed :: proc(input: ^Input, ctx: ^mu.Context, screen: ^sc2.Screen) {
+    column, row := i32(-1), i32(-1)
+    if screen.mouse_node != sc2.MOUSE_OUTSIDE {
+        column, row = i32(screen.mouse_column) >> 3, i32(screen.mouse_row) >> 3  // eighths to cells
+    }
+    mu.input_mouse_move(ctx, column, row)
+    for key in mu.Key {
+        pressed, held := false, false
+        for entry in KEY_SCANCODES {
+            if entry.key == key {
+                pressed |= transition_pressed(&input.key_transitions[entry.scancode], screen.key_transitions[entry.scancode])
+                held |= screen.key_transitions[entry.scancode] % 2 == 1
+            }
+        }
+        if pressed {
+            mu.input_key_down(ctx, key)
+        }
+        if !held {
+            mu.input_key_up(ctx, key)
+        }
+    }
+    for button, index in MOUSE_BUTTONS {
+        now := screen.mouse_transitions[index]
+        if transition_pressed(&input.mouse_transitions[index], now) {
+            mu.input_mouse_down(ctx, column, row, button)
+        }
+        if now % 2 == 0 {
+            mu.input_mouse_up(ctx, column, row, button)
+        }
+    }
+    mu.input_scroll(ctx, 0, (screen.wheel_total >> 3) - (input.wheel_total >> 3))  // eighths of a row to rows
+    input.wheel_total = screen.wheel_total
+    for ; input.text_read_index != screen.text_write_index; input.text_read_index += 1 {
+        codepoint := rune(screen.text[input.text_read_index % sc2.TEXT_CAPACITY])
+        text_key(ctx, codepoint)
+    }
+}
+
+// True when the key went down since the last tick, even if it is up again.
+transition_pressed :: proc(seen: ^u8, now: u8) -> bool {
+    changes := now - seen^
+    seen^ = now
+    return changes >= 2 || (changes == 1 && now % 2 == 1)
+}
+
+text_key :: proc(ctx: ^mu.Context, codepoint: rune) {
+    for entry in TEXT_KEYS {
+        if entry.codepoint == codepoint {
+            mu.input_key_down(ctx, entry.key)
+            mu.input_key_up(ctx, entry.key)
+            return
+        }
+    }
+    if codepoint >= ' ' {
+        bytes, length := utf8.encode_rune(codepoint)
+        mu.input_text(ctx, string(bytes[:length]))
+    }
+}
+

@@ -128,7 +128,8 @@ glyph_paint :: proc(pixels: []u32, key: Image_Key, font: string) {
 
 // A square button, 2 cells wide and 1 tall in a row laid out for it, its label one glyph drawn
 // larger than text. Clicks and shades follow microui's own button.
-glyph_button :: proc(app: ^App, glyph: rune) -> (result: mu.Result_Set) {
+// lit for a toggle that is on; selected for the one the keyboard is on.
+glyph_button :: proc(app: ^App, glyph: rune, lit := false, selected := false) -> (result: mu.Result_Set) {
     ctx := app.ctx
     id := mu.get_id(ctx, uintptr(glyph))
     rect := mu.layout_next(ctx)
@@ -136,8 +137,13 @@ glyph_button :: proc(app: ^App, glyph: rune) -> (result: mu.Result_Set) {
     if ctx.mouse_pressed_bits == {.LEFT} && ctx.focus_id == id {
         result += {.SUBMIT}
     }
-    colorid := ctx.focus_id == id ? mu.Color_Type.BUTTON_FOCUS : ctx.hover_id == id ? .BUTTON_HOVER : .BUTTON
-    box(container_of(ctx, State, "ctx"), rect, button_look(ctx, colorid), glyph, color_word(ctx.style.colors[.TEXT]))
+    colorid := ctx.focus_id == id ? mu.Color_Type.BUTTON_FOCUS : ctx.hover_id == id || selected ? .BUTTON_HOVER : .BUTTON
+    look, ink := button_look(ctx, colorid), color_word(ctx.style.colors[.TEXT])
+    if lit {  // inverted: the text color fills it, the glyph takes the window's
+        background := color_word(ctx.style.colors[.WINDOW_BG])
+        look, ink = {top = ink, bottom = mix(ink, look.bottom, 1, 4), border = ink}, background
+    }
+    box(container_of(ctx, State, "ctx"), rect, look, glyph, ink)
     return
 }
 

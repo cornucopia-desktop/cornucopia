@@ -17,31 +17,37 @@ Input :: struct {
     repeated:          [Navigation]int,
 }
 
-// The keys a list moves by. sc2 repeats only keys that type text, so the arrows and pages repeat
-// here, at fig's input defaults.
+// The keys a list or a row of buttons moves by. sc2 repeats only keys that type text, so the arrows
+// and pages repeat here, at fig's input defaults.
 Navigation :: enum {
     UP,
     DOWN,
+    LEFT,
+    RIGHT,
     PAGE_UP,
     PAGE_DOWN,
     HOME,
     END,
     ENTER,
     SPACE,
+    ESCAPE,
 }
 
 NAVIGATION_SCANCODES := [Navigation]int {
     .UP        = 103,
     .DOWN      = 108,
+    .LEFT      = 105,
+    .RIGHT     = 106,
     .PAGE_UP   = 104,
     .PAGE_DOWN = 109,
     .HOME      = 102,
     .END       = 107,
     .ENTER     = 28,
     .SPACE     = 57,
+    .ESCAPE    = 1,
 }
 
-REPEATING :: bit_set[Navigation]{.UP, .DOWN, .PAGE_UP, .PAGE_DOWN}
+REPEATING :: bit_set[Navigation]{.UP, .DOWN, .LEFT, .RIGHT, .PAGE_UP, .PAGE_DOWN}
 REPEAT_DELAY :: 250 * time.Millisecond
 REPEAT_RATE :: 40  // a second
 HELD_TICK_RATE :: 120  // ticks a second while a key repeats, since an idle program sleeps
@@ -142,6 +148,10 @@ text_key :: proc(ctx: ^mu.Context, codepoint: rune) {
     }
 }
 
+// This tick's navigation presses, repeats included, for an app's own keys.
+navigation_presses :: proc(app: ^App) -> [Navigation]int {
+    return container_of(app.ctx, State, "ctx").input.presses
+}
 
 navigation_feed :: proc(input: ^Input, screen: ^sc2.Screen) {
     now := time.tick_now()

@@ -25,9 +25,9 @@ class Oranger:
         self.display = next(line[1] for line in self.greeting if line[0] == "display")
         self.counter = 0
 
-    def connect(self):
+    def connect(self, path=None):
         reader = socket.socket(socket.AF_UNIX)
-        reader.connect(self.path)
+        reader.connect(path or self.path)
         reader.settimeout(0.7)
         return reader
 

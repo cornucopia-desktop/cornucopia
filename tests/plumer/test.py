@@ -1,48 +1,15 @@
 #!/usr/bin/env python3
 """plumer as the drawer relies on it. Usage: test.py oranger/build/oranger plumer. Needs foot, wtype and odin."""
-import os, pty, select, signal, subprocess, sys, time
+import os, signal, subprocess, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import headless
-from headless import check
+from headless import Plumer, check
 
 CONFIG = """
 oranger.slot("bottom", { app = "plumer" })
 oranger.bind("SUPER + X", "Chain", "echo bound-$((6*7)) && :focus #+1")
 """
-
-
-class Plumer:
-    """plumer on a pty of its own, as foot would run it."""
-
-    def __init__(self, binary, environment):
-        self.process, self.terminal = pty.fork()
-        if self.process == 0:
-            os.execve(binary, [binary], environment)
-        self.output = ""
-        self.transcript = ""
-
-    def type(self, text):
-        os.write(self.terminal, text.encode())
-
-    def wait_for(self, text, seconds=3):
-        """True once text shows in what plumer wrote since the last wait."""
-        deadline = time.time() + seconds
-        while text not in self.output and time.time() < deadline:
-            if select.select([self.terminal], [], [], 0.1)[0]:
-                try:
-                    written = os.read(self.terminal, 65536).decode(errors="replace")
-                except OSError:
-                    break  # plumer is gone
-                self.output += written
-                self.transcript += written
-        found = text in self.output
-        self.output = self.output[self.output.index(text) + len(text):] if found else ""
-        return found
-
-    def close(self):
-        os.kill(self.process, signal.SIGKILL)
-        os.waitpid(self.process, 0)
 
 
 def paused(action):

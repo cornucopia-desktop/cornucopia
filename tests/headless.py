@@ -1,9 +1,9 @@
-"""Headless oranger for the tests: start it, read its socket, open foot windows."""
-import os, shutil, socket, subprocess, tempfile, time
+"""Headless oranger for the tests: start it, read its socket, open windows, run plumer on a pty."""
+import os, pty, select, shutil, signal, socket, subprocess, tempfile, time
 
 
 class Oranger:
-    def __init__(self, binary, config=None):
+    def __init__(self, binary, config=None, renderer="pixman"):
         self.scratch = tempfile.mkdtemp()
         os.mkdir(self.scratch + "/runtime", 0o700)
         if config:
@@ -12,7 +12,7 @@ class Oranger:
                 file.write(config)
         self.env = dict(os.environ, XDG_RUNTIME_DIR=self.scratch + "/runtime",
                         XDG_CONFIG_HOME=self.scratch + "/config", ORANGERDIR=self.scratch + "/oranger",
-                        WLR_BACKENDS="headless", WLR_RENDERER="pixman")
+                        WLR_BACKENDS="headless", WLR_RENDERER=renderer)
         self.path = self.scratch + "/oranger/kipp"
         self.windows = []
         self.process = subprocess.Popen([os.path.abspath(binary)], env=self.env, stderr=subprocess.DEVNULL)
@@ -42,8 +42,11 @@ class Oranger:
 
     def window(self, app, command=()):
         """Opens foot as app, running command; returns its window id, or None if no win fact names it."""
-        self.windows.append(subprocess.Popen(["foot", "-a", app, *command],
-                                             env=dict(self.env, WAYLAND_DISPLAY=self.display),
+        return self.open(app, ["foot", "-a", app, *command])
+
+    def open(self, app, command):
+        """Runs command, which opens a window as app; returns its window id, or None if no win fact names it."""
+        self.windows.append(subprocess.Popen(command, env=dict(self.env, WAYLAND_DISPLAY=self.display),
                                              stderr=subprocess.DEVNULL))
         for _ in range(10):
             for line in self.lines():
@@ -66,6 +69,39 @@ class Oranger:
         self.process.terminate()
         self.process.wait()
         shutil.rmtree(self.scratch)
+
+
+class Plumer:
+    """plumer on a pty of its own, as foot would run it."""
+
+    def __init__(self, binary, environment):
+        self.process, self.terminal = pty.fork()
+        if self.process == 0:
+            os.execve(binary, [binary], environment)
+        self.output = ""
+        self.transcript = ""
+
+    def type(self, text):
+        os.write(self.terminal, text.encode())
+
+    def wait_for(self, text, seconds=3):
+        """True once text shows in what plumer wrote since the last wait."""
+        deadline = time.time() + seconds
+        while text not in self.output and time.time() < deadline:
+            if select.select([self.terminal], [], [], 0.1)[0]:
+                try:
+                    written = os.read(self.terminal, 65536).decode(errors="replace")
+                except OSError:
+                    break  # plumer is gone
+                self.output += written
+                self.transcript += written
+        found = text in self.output
+        self.output = self.output[self.output.index(text) + len(text):] if found else ""
+        return found
+
+    def close(self):
+        os.kill(self.process, signal.SIGKILL)
+        os.waitpid(self.process, 0)
 
 
 failures = 0

@@ -43,7 +43,6 @@ frame :: proc(app: ^ui.App) {
         mu.layout_row(ctx, {-1})
         mu.label(ctx, "日本語のテキスト: wide cells")
         mu.text(ctx, "microui wraps long text by words, measured in cells, so this sentence should break cleanly at the window's right edge.")
-        mu.end_treenode(ctx)
     }
     mu.layout_row(ctx, {-1}, -1)
     mu.begin_panel(ctx, "lines")

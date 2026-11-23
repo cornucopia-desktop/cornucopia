@@ -11,9 +11,12 @@ sc2      https://github.com/ItsNotPaths/sc2      5c70a75731e0e36fb4351b3dce5146d
 cl       https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/cl
 uni      https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/uni
 toml     https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/toml
-helix-themes  https://github.com/helix-editor/helix  a05c151bb6e8e9c65ec390b0ae2afe7a5efd619b  runtime/themes
 kipp     https://github.com/ItsNotPaths/kipp     a54eebd06867772f47a78ad2f7a44b74452791a1
 microui  https://github.com/odin-lang/Odin       84bc3fc2100b0f7880a3af37f71bccdcda41c6f9  vendor/microui
+void-mklive  https://github.com/void-linux/void-mklive  3aa194bdea9c83de0b5d78fb889a88f000a44fab
+base16   https://github.com/tinted-theming/schemes  dc265204c014922f11e2cbea72b8fc40aba4f8ee  base16
+nanosvg  https://github.com/memononen/nanosvg       239e102ec2c691f2902e20ace2ed36ee4a35cfe6  src
+stb      https://github.com/nothings/stb            6b5799bae8a1fe3792691ef4b72ae26434c3e799
 '
 
 clones=$(mktemp -d)

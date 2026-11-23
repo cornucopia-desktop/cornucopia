@@ -1,0 +1,37 @@
+// libkipp as an app uses it. Retains status/probe on each connect, prints each message it gets as
+// `verb topic v`. Usage: helper <socket>.
+package main
+
+import "core:fmt"
+import "core:os"
+import "core:sys/posix"
+import kipp "../../../libkipp"
+
+main :: proc() {
+    client := kipp.client_make(os.args[1], "probe")
+    kipp.will_set(&client, "retain\tstatus/probe\tstate=offline")
+    kipp.subscribe(&client, "probe/*")
+    for {
+        if kipp.retry(&client) {
+            kipp.retain(&client, "status/probe", "state=online")
+        }
+        descriptor := posix.pollfd{fd = client.socket, events = {.IN}}
+        if client.socket < 0 {
+            posix.poll(nil, 0, kipp.poll_timeout(&client))
+            continue
+        }
+        if posix.poll(&descriptor, 1, -1) <= 0 {
+            continue
+        }
+        if !kipp.receive(&client) {
+            kipp.disconnect(&client)
+            continue
+        }
+        for line in kipp.line_next(&client) {
+            message := kipp.parse(line)
+            fmt.printf("%s %s %s\n", message.verb, message.topic, kipp.value(message.payload, "v"))
+        }
+        os.flush(os.stdout)
+        free_all(context.temp_allocator)
+    }
+}

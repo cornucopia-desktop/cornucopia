@@ -1,6 +1,7 @@
-// A kipp client: one socket, whole lines in and out. The framing is vendor/kipp/SPEC.md.
+// A kipp 2 client: one socket, whole lines in and out. The framing is vendor/kipp/SPEC.md.
 package kipp
 
+import "core:slice"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
@@ -10,23 +11,27 @@ LINE_LIMIT :: 1024
 BACKOFF_FIRST :: 100 * time.Millisecond
 BACKOFF_LAST :: 2 * time.Second
 
+// The will and the subscriptions are sent again on each connect, so a broker restart loses nothing.
 Client :: struct {
-    path:      string,
-    socket:    posix.FD, // -1 while disconnected
-    received:  [dynamic]u8, // a partial line, until its newline arrives
-    backoff:   time.Duration,
-    attempted: time.Time,
+    path:          string,
+    name:          string,
+    will:          string, // a retain or publish line; empty for none
+    subscriptions: [dynamic]string,
+    socket:        posix.FD, // -1 while disconnected
+    received:      [dynamic]u8, // a partial line, until its newline arrives
+    backoff:       time.Duration,
+    attempted:     time.Time,
 }
 
-// The kind, the subject fields up to the first field holding `=`, then the attributes.
+// The verb, the topic, and the key=value fields after it.
 Message :: struct {
-    kind:       string,
-    subject:    string,
-    attributes: string,
+    verb:    string,
+    topic:   string,
+    payload: string,
 }
 
-client_make :: proc(path: string) -> Client {
-    return {path = strings.clone(path), socket = -1, backoff = BACKOFF_FIRST}
+client_make :: proc(path, name: string) -> Client {
+    return {path = strings.clone(path), name = strings.clone(name), socket = -1, backoff = BACKOFF_FIRST}
 }
 
 connect :: proc(client: ^Client) -> bool {
@@ -36,24 +41,32 @@ connect :: proc(client: ^Client) -> bool {
     }
     copy(address.sun_path[:len(address.sun_path) - 1], client.path)
     socket := posix.socket(.UNIX, .STREAM)
-    if socket >= 0 {
-        posix.fcntl(socket, .SETFD, posix.FD_CLOEXEC)
-        if posix.connect(socket, (^posix.sockaddr)(&address), size_of(address)) == .OK {
-            client.socket = socket
-            client.backoff = BACKOFF_FIRST
-            return true
-        }
-        posix.close(socket)
+    if socket < 0 {
+        client.backoff = min(client.backoff * 2, BACKOFF_LAST)
+        return false
     }
-    client.backoff = min(client.backoff * 2, BACKOFF_LAST)
-    return false
+    posix.fcntl(socket, .SETFD, posix.FD_CLOEXEC)
+    if posix.connect(socket, (^posix.sockaddr)(&address), size_of(address)) != .OK {
+        posix.close(socket)
+        client.backoff = min(client.backoff * 2, BACKOFF_LAST)
+        return false
+    }
+    client.socket = socket
+    client.backoff = BACKOFF_FIRST
+    written := write_line(client, strings.concatenate({"connect\t", client.name}, context.temp_allocator))
+    if client.will != "" {
+        written &&= write_line(client, strings.concatenate({"will\t", client.will}, context.temp_allocator))
+    }
+    for pattern in client.subscriptions {
+        written &&= write_line(client, strings.concatenate({"subscribe\t", pattern}, context.temp_allocator))
+    }
+    return written
 }
 
 // Connects again once the backoff has passed. Call it each time round the loop.
-retry :: proc(client: ^Client) {
-    if client.socket < 0 && time.since(client.attempted) >= client.backoff {
-        connect(client)
-    }
+// True when it just connected: retain your values again then.
+retry :: proc(client: ^Client) -> bool {
+    return client.socket < 0 && time.since(client.attempted) >= client.backoff && connect(client)
 }
 
 // How long poll may sleep: until the next retry, or for good while connected.
@@ -61,14 +74,41 @@ poll_timeout :: proc(client: ^Client) -> i32 {
     return client.socket < 0 ? i32(time.duration_milliseconds(client.backoff)) : -1
 }
 
-// One line, without its newline. False when disconnected or over the limit.
-send :: proc(client: ^Client, line: string) -> bool {
-    if client.socket < 0 || len(line) + 1 > LINE_LIMIT {
-        return false
+// A value. Without fields it deletes the topic. False when disconnected or the line is refused.
+retain :: proc(client: ^Client, topic: string, fields: ..string) -> bool {
+    line, made := line_make("retain", topic, ..fields)
+    return made && write_line(client, line)
+}
+
+// An event; the broker keeps nothing.
+publish :: proc(client: ^Client, topic: string, fields: ..string) -> bool {
+    line, made := line_make("publish", topic, ..fields)
+    return made && write_line(client, line)
+}
+
+subscribe :: proc(client: ^Client, pattern: string) -> bool {
+    if !slice.contains(client.subscriptions[:], pattern) {
+        append(&client.subscriptions, strings.clone(pattern))
     }
-    text := strings.concatenate({line, "\n"}, context.temp_allocator)
-    posix.send(client.socket, raw_data(text), len(text), {.NOSIGNAL})
-    return true
+    return write_line(client, strings.concatenate({"subscribe\t", pattern}, context.temp_allocator))
+}
+
+unsubscribe :: proc(client: ^Client, pattern: string) -> bool {
+    for held, index in client.subscriptions {
+        if held == pattern {
+            delete(held)
+            ordered_remove(&client.subscriptions, index)
+            break
+        }
+    }
+    return write_line(client, strings.concatenate({"unsubscribe\t", pattern}, context.temp_allocator))
+}
+
+// The line the broker acts on when this connection ends: `retain\tstatus/bar\tstate=offline`.
+will_set :: proc(client: ^Client, line: string) -> bool {
+    delete(client.will)
+    client.will = strings.clone(line)
+    return write_line(client, strings.concatenate({"will\t", line}, context.temp_allocator))
 }
 
 // Reads what the socket holds. False when the connection is gone; disconnect then.
@@ -101,28 +141,55 @@ disconnect :: proc(client: ^Client) {
 
 parse :: proc(line: string) -> (message: Message) {
     rest: string
-    message.kind, _, rest = strings.partition(line, "\t")
-    subject_end := 0
-    for subject_end < len(rest) {
-        field, _, _ := strings.partition(rest[subject_end:], "\t")
-        if strings.index_byte(field, '=') >= 0 {
-            break
-        }
-        subject_end += len(field) + 1
-    }
-    subject_end = min(subject_end, len(rest))
-    message.subject = strings.trim_suffix(rest[:subject_end], "\t")
-    message.attributes = rest[subject_end:]
+    message.verb, _, rest = strings.partition(line, "\t")
+    message.topic, _, message.payload = strings.partition(rest, "\t")
     return
 }
 
-attribute :: proc(attributes, key: string) -> string {
-    rest := attributes
+value :: proc(payload, key: string) -> string {
+    rest := payload
     for field in strings.split_iterator(&rest, "\t") {
-        name, equals, value := strings.partition(field, "=")
+        name, equals, found := strings.partition(field, "=")
         if equals != "" && name == key {
-            return value
+            return found
         }
     }
     return ""
+}
+
+// Joins verb, topic and key=value fields, with control characters dropped from each field.
+// Refuses a field with no `=` and a line over the limit.
+@(private)
+line_make :: proc(verb, topic: string, fields: ..string) -> (line: string, made: bool) {
+    builder := strings.builder_make(context.temp_allocator)
+    strings.write_string(&builder, verb)
+    strings.write_byte(&builder, '\t')
+    strings.write_string(&builder, topic)
+    for field in fields {
+        if strings.index_byte(field, '=') < 0 {
+            return "", false
+        }
+        strings.write_byte(&builder, '\t')
+        for character in transmute([]u8)field {
+            if character >= 0x20 && character != 0x7f {
+                strings.write_byte(&builder, character)
+            }
+        }
+    }
+    line = strings.to_string(builder)
+    return line, len(line) + 1 <= LINE_LIMIT
+}
+
+// A short write means the broker has stopped reading, so the connection goes.
+@(private)
+write_line :: proc(client: ^Client, line: string) -> bool {
+    if client.socket < 0 || len(line) + 1 > LINE_LIMIT {
+        return false
+    }
+    text := strings.concatenate({line, "\n"}, context.temp_allocator)
+    if posix.send(client.socket, raw_data(text), len(text), {.NOSIGNAL}) != len(text) {
+        disconnect(client)
+        return false
+    }
+    return true
 }

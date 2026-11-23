@@ -1,5 +1,0 @@
-#!/bin/sh
-service=${PWD%/log}
-directory="${XDG_STATE_HOME:-$HOME/.local/state}/fig/log/${service##*/}"
-mkdir -p "$directory"
-exec svlogd -tt "$directory"

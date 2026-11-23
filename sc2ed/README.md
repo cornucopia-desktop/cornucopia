@@ -1,3 +1,0 @@
-# sc2ed
-
-Editor.

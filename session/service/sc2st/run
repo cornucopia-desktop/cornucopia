@@ -1,4 +1,0 @@
-#!/bin/sh
-# (hole sc2st-service :tags (session sc2st) :sev gap) down until the shell is signed off (M4).
-exec 2>&1
-exec sc2host --layer=left:32 sc2st

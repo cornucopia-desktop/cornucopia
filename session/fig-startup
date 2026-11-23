@@ -1,0 +1,43 @@
+#!/bin/sh
+# oranger's -s child. WAYLAND_DISPLAY is set and oranger's status lines arrive on stdin;
+# oranger reports to kippsrv itself, so they are only read to see oranger go.
+# Starts the services and the autostart entries, and stops the services when oranger goes.
+
+services="$XDG_RUNTIME_DIR/fig/service"
+
+# A user's service replaces a shipped one of the same name. runsv writes its state into this copy.
+rm -rf "$services"
+mkdir -p "$services"
+IFS=:
+for directory in "${XDG_CONFIG_HOME:-$HOME/.config}" ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
+	for service in "$directory"/fig/service/*/; do
+		name=$(basename "$service")
+		[ -d "$service" ] && [ ! -e "$services/$name" ] && cp -R "$service" "$services/$name"
+	done
+done
+unset IFS
+
+# kippsrv ships its notify source off; fig has no other notification daemon.
+sources="${XDG_DATA_HOME:-$HOME/.local/share}/kippsrv/sources.d"
+mkdir -p "$sources"
+echo 'source { name = "notify", exec = "kippbus notify", retains = "notif/*", takes = "notif/request" }' \
+	>"$sources/notify-fig.lua"
+
+if [ -d /run/systemd/system ]; then
+	dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+else
+	dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+fi
+
+runsvdir "$services" </dev/null &
+supervisor=$!
+fig-autostart </dev/null &
+
+# oranger sends TERM when it quits; stdin closes when it crashes.
+stop() {
+	kill -HUP "$supervisor" 2>/dev/null
+	exit 0
+}
+trap stop TERM
+cat >/dev/null
+stop

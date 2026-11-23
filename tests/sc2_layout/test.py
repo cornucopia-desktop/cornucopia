@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The Odin bindings match the C headers to the byte. Usage: test.py. Needs vendor/sc2 and
-libsc2fields built. Both printers are generated from the headers, so a field or constant the
+"""The Odin bindings match the C headers to the byte. Usage: test.py. Needs vendor/sc2,
+libsc2fields, libforms and libicons built. Both printers are generated from the headers, so a field or constant the
 header gains and the binding lacks fails to compile."""
 import os, re, subprocess, sys, tempfile
 
@@ -9,16 +9,18 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 import headless
 from headless import check
 
-# header -> the Odin package that binds it
+# header -> the Odin package that binds it, and the prefix its names drop
 BINDINGS = {
-    "vendor/sc2/include/sc2.h": ("sc2", "fig:libsc2ui/sc2"),
-    "libsc2fields/sc2_fields.h": ("sc2_fields", "fig:libsc2fields/odin"),
+    "vendor/sc2/include/sc2.h": ("sc2", "fig:libsc2ui/sc2", "sc2_"),
+    "libsc2fields/sc2_fields.h": ("sc2_fields", "fig:libsc2fields/odin", "sc2_"),
+    "libforms/forms.h": ("forms", "fig:libforms", "forms_"),
+    "libicons/icons.h": ("icons", "fig:libicons", "icons_"),
 }
 OPAQUE = {"sc2_fields"}  # kept opaque in Odin, so only its constants are mirrored
 
 
-def odin_type(name):
-    return name.removeprefix("sc2_").title().replace("_", "")
+def odin_type(name, prefix):
+    return name.removeprefix(prefix).title().replace("_", "")
 
 
 def parse(path):
@@ -26,24 +28,27 @@ def parse(path):
     text = re.sub(r"//[^\n]*", "", open(path).read())
     constants = [item.split("=")[0].strip() for body in re.findall(r"enum\s*{([^}]*)}", text)
                  for item in body.split(",") if item.strip()]
+    bodies = re.findall(r"typedef struct\s*{([^}]*)}\s*(\w+);", text)
+    bodies += [(body, name) for name, body in re.findall(r"struct\s+(\w+)\s*{([^}]*)};", text)]
     structs = {}
-    for body, name in re.findall(r"typedef struct\s*{([^}]*)}\s*(\w+);", text):
-        structs[name] = [re.sub(r"\[.*", "", field).strip() for statement in body.split(";") if statement.strip()
-                         for field in statement.split(None, 1)[1].split(",")]
+    for body, name in bodies:  # each declarator's last word, past its type, stars and [size]
+        structs[name] = [re.search(r"(\w+)\s*(\[[^\]]*\])?\s*$", declarator).group(1)
+                         for statement in body.split(";") if statement.strip()
+                         for declarator in statement.split(",")]
     return constants, structs
 
 
 c_lines, odin_lines, imports = [], [], []
-for header, (package, path) in BINDINGS.items():
+for header, (package, path, prefix) in BINDINGS.items():
     constants, structs = parse(os.path.join(ROOT, header))
     imports.append(f'import {package} "{path}"')
     for constant in constants:
         c_lines.append(f'printf("{constant} %lld\\n", (long long){constant});')
-        odin_lines.append(f'fmt.println("{constant}", {package}.{constant.removeprefix("SC2_")})')
+        odin_lines.append(f'fmt.println("{constant}", {package}.{constant.removeprefix(prefix.upper())})')
     for struct, fields in structs.items():
         if struct in OPAQUE:
             continue
-        odin_struct = f"{package}.{odin_type(struct)}"
+        odin_struct = f"{package}.{odin_type(struct, prefix)}"
         c_lines.append(f'printf("{struct} %zu\\n", sizeof({struct}));')
         odin_lines.append(f'fmt.println("{struct}", size_of({odin_struct}))')
         for field in fields:

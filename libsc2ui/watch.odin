@@ -4,25 +4,29 @@ import "core:strings"
 import "core:sync"
 import "core:sys/linux"
 
-// A folder watched by inotify on a reader: any change in it sets changed and runs a tick, which
+// Folders watched by inotify on a reader: any change in one sets changed and runs a tick, which
 // takes it. A config file is watched by its folder, since editors replace files by renaming.
 Watch :: struct {
     events:  linux.Fd,
     changed: bool,
 }
 
-watch_open :: proc(watch: ^Watch, directory: string) {
+watch_open :: proc(watch: ^Watch) {
     events, failed := linux.inotify_init1({})
     if failed != .NONE {
-        return
-    }
-    path := strings.clone_to_cstring(directory, context.temp_allocator)
-    if _, failed = linux.inotify_add_watch(events, path, {.CLOSE_WRITE, .MOVED_TO, .CREATE, .DELETE}); failed != .NONE {
-        linux.close(events)
+        watch.events = -1
         return
     }
     watch.events = events
     reader_start(watch, watch_wait)
+}
+
+// A folder that is missing or already watched is passed over.
+watch_add :: proc(watch: ^Watch, directory: string) {
+    if watch.events >= 0 {
+        path := strings.clone_to_cstring(directory, context.temp_allocator)
+        linux.inotify_add_watch(watch.events, path, {.CLOSE_WRITE, .MOVED_TO, .CREATE, .DELETE})
+    }
 }
 
 // True once for each batch of changes since the last take.

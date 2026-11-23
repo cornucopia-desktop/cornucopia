@@ -4,6 +4,7 @@ Launcher and configurer: a query row, an area that a home or the terminal fills,
 sc2 program on libsc2ui, one binary, no config files.
 
     ../vendor/sc2/build.sh && ../libsc2ui/build.sh
+    ../libforms/build.sh && ../libbase16/build.sh && ../libicons/build.sh
     odin build . -out:build/figer -vet -strict-style
     ../vendor/sc2/build/sc2host build/figer
 

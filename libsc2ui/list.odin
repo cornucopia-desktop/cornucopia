@@ -16,8 +16,8 @@ List :: struct {
 DOUBLE_CLICK :: 400 * time.Millisecond
 
 // SUBMIT on return or a double click on the cursor row; CHANGE when the cursor or the selection
-// moved. row gives the text of one row.
-list :: proc(app: ^App, list: ^List, count: int, row: proc(app: ^App, index: int) -> string) -> (result: mu.Result_Set) {
+// moved. row gives one row's item.
+list :: proc(app: ^App, list: ^List, count: int, row: proc(app: ^App, index: int) -> Item) -> (result: mu.Result_Set) {
     ctx := app.ctx
     presses := container_of(ctx, State, "ctx").input.presses
     id := mu.get_id(ctx, uintptr(list))
@@ -90,7 +90,7 @@ list_follow :: proc(list: ^List, rows: int) {
     }
 }
 
-list_draw :: proc(app: ^App, list: ^List, count: int, row: proc(app: ^App, index: int) -> string, body: mu.Rect, focused: bool) {
+list_draw :: proc(app: ^App, list: ^List, count: int, row: proc(app: ^App, index: int) -> Item, body: mu.Rect, focused: bool) {
     ctx := app.ctx
     colors := ctx.style.colors
     eighths := list.scroll % 8
@@ -107,12 +107,16 @@ list_draw :: proc(app: ^App, list: ^List, count: int, row: proc(app: ^App, index
             break
         }
         line := mu.Rect{body.x, body.y + i32(offset), body.w, 1}
+        shade: mu.Color  // none for a plain row
         if index == list.cursor {
-            mu.draw_rect(ctx, line, colors[focused ? .SELECTION_BG : .BASE_HOVER])
+            shade = colors[focused ? .SELECTION_BG : .BASE_HOVER]
         } else if list.selected[index] {
-            mu.draw_rect(ctx, line, colors[.BUTTON])
+            shade = colors[.BUTTON]
         }
-        mu.draw_text(ctx, ctx.style.font, row(app, index), {line.x, line.y}, colors[.TEXT])
+        if shade.a != 0 {
+            mu.draw_rect(ctx, line, shade)
+        }
+        item_draw(container_of(ctx, State, "ctx"), row(app, index), line, colors[.TEXT], color_word(shade))
     }
     mu.pop_clip_rect(ctx)
     mu.push_command(ctx, mu.Command_Layer_End)

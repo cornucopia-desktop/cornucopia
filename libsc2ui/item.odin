@@ -1,0 +1,124 @@
+package ui
+
+import "core:fmt"
+import "core:strings"
+import "core:unicode/utf8"
+import icons "../libicons"
+import mu "../vendor/microui"
+import uni "../vendor/uni"
+
+// An icon from libicons (decision 13); nil for none.
+Icon :: union {
+    Icon_Name,
+    Icon_App,
+    Icon_Path,
+}
+
+Icon_Name :: distinct string  // in the icon theme
+Icon_App :: distinct string   // an app id, through its desktop entry
+Icon_Path :: distinct string  // a file: its thumbnail, else its type's icon
+
+Item :: struct {
+    icon:  Icon,
+    label: string,
+}
+
+ICON_COLUMNS :: 2  // two cells wide and one tall: about square
+
+// Draws one item in the next layout rect.
+item :: proc(app: ^App, shown: Item) {
+    item_draw(container_of(app.ctx, State, "ctx"), shown, mu.layout_next(app.ctx), app.ctx.style.colors[.TEXT], 0)
+}
+
+// The icon over background (RGBA; 0 for none), a column of space, then the label, cut at its
+// start to fit.
+item_draw :: proc(state: ^State, shown: Item, rect: mu.Rect, ink: mu.Color, background: u32) {
+    ctx := &state.ctx
+    text := rect
+    if shown.icon != nil && rect.w > ICON_COLUMNS {
+        icon_draw(state, shown.icon, {rect.x, rect.y, ICON_COLUMNS, 1}, background)
+        text.x += ICON_COLUMNS + 1
+        text.w -= ICON_COLUMNS + 1
+    }
+    mu.draw_text(ctx, ctx.style.font, label_cut(shown.label, int(text.w)), {text.x, text.y}, ink)
+}
+
+// text cut at its start to fit columns, with … for what is cut.
+label_cut :: proc(text: string, columns: int) -> string {
+    width := int(text_width(nil, text))
+    if width <= columns {
+        return text
+    }
+    rest := text
+    for width > columns - 1 && len(rest) > 0 {
+        character, size := utf8.decode_rune_in_string(rest)
+        width -= max(uni.rune_width(character), 0)
+        rest = rest[size:]
+    }
+    return columns > 0 ? strings.concatenate({"…", rest}, context.temp_allocator) : ""
+}
+
+icon_draw :: proc(state: ^State, icon: Icon, rect: mu.Rect, background: u32) {
+    images := &state.images
+    if state.app.screen.cell_width == 0 {
+        return
+    }
+    key: string
+    switch source in icon {
+    case Icon_Name:
+        key = fmt.tprintf("name %x %s", background, source)
+    case Icon_App:
+        key = fmt.tprintf("app %x %s", background, source)
+    case Icon_Path:
+        key = fmt.tprintf("path %x %s", background, source)
+    }
+    image, known := images.icons[key]
+    if !known {
+        image = icon_paint(state, icon, background)
+        images.icons[strings.clone(key)] = image
+    }
+    if image.width > 0 {
+        append(&images.drawn, image)
+        mu.draw_image(&state.ctx, rect, u32(len(images.drawn) - 1))
+    }
+}
+
+// The icon centered on the two cells, over background; no width when libicons finds nothing.
+icon_paint :: proc(state: ^State, icon: Icon, background: u32) -> Image {
+    screen := state.app.screen
+    width, height := ICON_COLUMNS * int(screen.cell_width), int(screen.cell_height)
+    size := i32(min(width, height))
+    found: icons.Image
+    ok: bool
+    switch source in icon {
+    case Icon_Name:
+        ok = icons.by_name(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
+    case Icon_App:
+        ok = icons.by_app(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
+    case Icon_Path:
+        ok = icons.by_path(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
+    }
+    if !ok {
+        return {}
+    }
+    defer icons.free(&found)
+    image, pixels, stored := image_store(&state.images, screen, width, height)
+    if !stored {
+        return {}
+    }
+    for &target in pixels {
+        target = pixel(background)
+    }
+    left, top := (width - int(found.width)) / 2, (height - int(found.height)) / 2
+    for row in 0 ..< int(found.height) {
+        for column in 0 ..< int(found.width) {
+            color := pixel(found.pixels[row * int(found.width) + column])
+            target := &pixels[(top + row) * width + left + column]
+            if background != 0 {
+                color = mix(background, color | 0xff, int(color & 0xff), 255)
+            }
+            target^ = pixel(color)
+        }
+    }
+    return image
+}

@@ -14,5 +14,7 @@ the old fig repo.
 | `libsc2fields/` | the fields memfd, both sides |
 | `libkipp/` | kipp client |
 | `libforms/` | `.conf` forms reader |
+| `libbase16/` | base16 scheme reader |
+| `libicons/` | freedesktop icons and thumbnails as RGBA |
 | `tests/` | tests across pieces |
-| `vendor/` | sc2, kippsrv, kipp, oket's packages, microui and helix themes, filled by `./download-deps.sh` at pinned commits |
+| `vendor/` | sc2, kippsrv, kipp, oket's packages, microui, base16 schemes, nanosvg and stb, filled by `./download-deps.sh` at pinned commits |

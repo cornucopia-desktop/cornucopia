@@ -3,6 +3,7 @@ package ui
 import "core:math/bits"
 import "core:strings"
 import mu "../vendor/microui"
+import "sc2"
 
 // Images drawn by the lib at one image pixel per screen pixel, using sc2's cell_width and
 // cell_height. Each takes one node, under its layer's cells.
@@ -40,6 +41,7 @@ Image :: struct {
 
 Images :: struct {
     stored:      map[Image_Key]Image,
+    icons:       map[string]Image,  // by icon_key; an Image with no width when nothing was found
     used:        int,
     sequence:    u32,
     cell:        [2]u16,          // the cell size the stored images were drawn for
@@ -55,6 +57,10 @@ images_begin :: proc(images: ^Images, app: ^App) {
     font := theme_font != "" ? theme_font : app.font != "" ? app.font : FONT
     if cell != images.cell || font != images.font || images.used > PIXEL_BUDGET / 2 {
         clear(&images.stored)
+        for key in images.icons {
+            delete(key)
+        }
+        clear(&images.icons)
         images.used = 0
         images.cell = cell
         delete(images.font)
@@ -76,14 +82,11 @@ box :: proc(state: ^State, rect: mu.Rect, look: Box, glyph: rune = 0, ink: u32 =
     }
     image, known := images.stored[key]
     if !known {
-        size := key.width * key.height * 4
-        if images.used + size > PIXEL_BUDGET {
+        pixels: []u32
+        stored: bool
+        if image, pixels, stored = image_store(images, screen, key.width, key.height); !stored {
             return
         }
-        images.sequence += 1
-        image = {offset = images.used, width = key.width, height = key.height, sequence = images.sequence}
-        images.used += size
-        pixels := ([^]u32)(&screen.pixels[image.offset])[:key.width * key.height]
         box_paint(pixels, key)
         if glyph != 0 {
             glyph_paint(pixels, key, images.font)
@@ -92,6 +95,18 @@ box :: proc(state: ^State, rect: mu.Rect, look: Box, glyph: rune = 0, ink: u32 =
     }
     append(&images.drawn, image)
     mu.draw_image(&state.ctx, rect, u32(len(images.drawn) - 1))
+}
+
+// Room for a new image in sc2's pixel area; false when the budget is spent.
+image_store :: proc(images: ^Images, screen: ^sc2.Screen, width, height: int) -> (image: Image, pixels: []u32, ok: bool) {
+    size := width * height * 4
+    if images.used + size > PIXEL_BUDGET {
+        return
+    }
+    images.sequence += 1
+    image = {offset = images.used, width = width, height = height, sequence = images.sequence}
+    images.used += size
+    return image, ([^]u32)(&screen.pixels[image.offset])[:width * height], true
 }
 
 box_paint :: proc(pixels: []u32, key: Image_Key) {

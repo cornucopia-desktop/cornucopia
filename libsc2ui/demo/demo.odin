@@ -93,8 +93,9 @@ frame :: proc(app: ^ui.App) {
     mu.layout_row(ctx, {-1})
     mu.label(ctx, fmt.tprintf("row %d, %d selected, opened %d", demo.lines.cursor + 1, selected, demo.opened))
     mu.layout_row(ctx, {-1}, -1)
-    if .SUBMIT in ui.list(app, &demo.lines, 1000, proc(app: ^ui.App, index: int) -> string {
-        return fmt.tprintf("line %d  The quick brown fox jumps over the lazy dog", index + 1)
+    if .SUBMIT in ui.list(app, &demo.lines, 1000, proc(app: ^ui.App, index: int) -> ui.Item {
+        icons := [?]ui.Icon{ui.Icon_Name("folder"), ui.Icon_App("foot"), ui.Icon_Path("/usr/share/mime/globs2"), nil}
+        return {icons[index % len(icons)], fmt.tprintf("line %d  The quick brown fox jumps over the lazy dog", index + 1)}
     }) {
         demo.opened = demo.lines.cursor + 1
     }

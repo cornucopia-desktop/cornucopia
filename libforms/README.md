@@ -1,4 +1,7 @@
 # libforms
 
-The reader for fig's `.conf` files, in one Odin file: s-expression forms, a kind then `:key value`
-pairs, with `;` comments. Nothing is evaluated. Decision 12 in `../ws.md`.
+The reader for fig's `.conf` files, in C with an Odin binding (`forms.odin`): s-expression forms, a
+kind then `:key value` pairs, with `;` comments. Nothing is evaluated. A value may be
+`(from "PATH" :key)`, read from another file. Decisions 11 and 12 in `../ws.md`.
+
+    libforms/build.sh

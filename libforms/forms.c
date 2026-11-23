@@ -1,0 +1,345 @@
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "forms.h"
+
+enum { FROM_DEPTH = 4, PROBLEM_CAPACITY = 512, BLOCK_CAPACITY = 16384 };
+
+typedef struct Block Block;
+struct Block {
+    Block      *next;
+    size_t      used, capacity;
+    max_align_t bytes[];
+};
+
+typedef struct Source Source;
+struct Source {
+    Source     *next;
+    const char *path;
+    forms_value all;
+};
+
+struct forms_file {
+    Block  *blocks;
+    Source *sources;  // the file first, then each one from read
+    char    problem[PROBLEM_CAPACITY];
+};
+
+typedef struct {
+    forms_file *file;
+    const char *path;
+    const char *at, *end;
+    int32_t     line;
+} Reader;
+
+// Everything a file holds lives in its blocks, freed together on close.
+static void *take(forms_file *file, size_t size) {
+    size = (size + alignof(max_align_t) - 1) & ~(alignof(max_align_t) - 1);
+    Block *block = file->blocks;
+    if (!block || block->used + size > block->capacity) {
+        size_t capacity = size > BLOCK_CAPACITY ? size : BLOCK_CAPACITY;
+        if (!(block = malloc(sizeof(Block) + capacity)))
+            return nullptr;
+        *block = (Block){.next = file->blocks, .capacity = capacity};
+        file->blocks = block;
+    }
+    void *bytes = (char *)block->bytes + block->used;
+    block->used += size;
+    return bytes;
+}
+
+static char *text_copy(forms_file *file, const char *text, size_t length) {
+    char *copy = take(file, length + 1);
+    if (copy) {
+        memcpy(copy, text, length);
+        copy[length] = 0;
+    }
+    return copy;
+}
+
+static void problem_set(forms_file *file, const char *path, int32_t line, const char *format, ...) {
+    if (file->problem[0])
+        return;
+    int written = line ? snprintf(file->problem, PROBLEM_CAPACITY, "%s:%d: ", path, line)
+                       : snprintf(file->problem, PROBLEM_CAPACITY, "%s: ", path);
+    va_list arguments;
+    va_start(arguments, format);
+    vsnprintf(file->problem + written, PROBLEM_CAPACITY - written, format, arguments);
+    va_end(arguments);
+}
+
+static void skip(Reader *reader) {
+    while (reader->at < reader->end) {
+        char character = *reader->at;
+        if (character == ';')
+            while (reader->at < reader->end && *reader->at != '\n')
+                reader->at++;
+        else if (character == '\n')
+            reader->line++, reader->at++;
+        else if (character == ' ' || character == '\t' || character == '\r')
+            reader->at++;
+        else
+            return;
+    }
+}
+
+static bool problem_at(Reader *reader, int32_t line, const char *message) {
+    problem_set(reader->file, reader->path, line, "%s", message);
+    return false;
+}
+
+static bool value_read(Reader *reader, forms_value *value);
+
+// Items up to the closing ), or to the end of the file when closing is 0.
+static bool items_read(Reader *reader, char closing, forms_value *list) {
+    int32_t      opened = reader->line;
+    forms_value *items = nullptr;
+    uint32_t     count = 0, capacity = 0;
+    bool         ok = true;
+    for (;;) {
+        skip(reader);
+        if (reader->at >= reader->end) {
+            ok = closing ? problem_at(reader, opened, "this ( is never closed") : true;
+            break;
+        }
+        if (*reader->at == closing) {
+            reader->at++;
+            break;
+        }
+        if (!closing && *reader->at != '(') {
+            ok = problem_at(reader, reader->line, "a form starts with (");
+            break;
+        }
+        if (count == capacity) {
+            capacity = capacity ? capacity * 2 : 8;
+            forms_value *grown = realloc(items, capacity * sizeof *items);
+            if (!grown) {
+                ok = problem_at(reader, reader->line, "out of memory");
+                break;
+            }
+            items = grown;
+        }
+        if (!(ok = value_read(reader, &items[count++])))
+            break;
+    }
+    forms_value *kept = ok && count ? take(reader->file, count * sizeof *items) : nullptr;
+    if (ok && count && !kept)
+        ok = problem_at(reader, reader->line, "out of memory");
+    if (kept)
+        memcpy(kept, items, count * sizeof *items);
+    free(items);
+    *list = (forms_value){.type = FORMS_LIST, .length = kept ? count : 0, .items = kept};
+    return ok;
+}
+
+static bool text_read(Reader *reader, forms_value *value) {
+    int32_t     opened = reader->line;
+    const char *start = ++reader->at;
+    size_t      length = 0;
+    for (; reader->at < reader->end && *reader->at != '"'; reader->at++, length++) {
+        reader->at += *reader->at == '\\' && reader->at + 1 < reader->end;
+        reader->line += *reader->at == '\n';
+    }
+    if (reader->at >= reader->end)
+        return problem_at(reader, opened, "this \" is never closed");
+    reader->at++;
+    char *text = take(reader->file, length + 1);
+    if (!text)
+        return problem_at(reader, opened, "out of memory");
+    for (size_t index = 0; index < length; index++, start++) {
+        start += *start == '\\';
+        text[index] = *start;
+    }
+    text[length] = 0;
+    *value = (forms_value){.type = FORMS_TEXT, .length = length, .text = text};
+    return true;
+}
+
+static bool value_read(Reader *reader, forms_value *value) {
+    switch (*reader->at) {
+    case '(':
+        reader->at++;
+        return items_read(reader, ')', value);
+    case ')':
+        return problem_at(reader, reader->line, "a ) with no ( before it");
+    case '"':
+        return text_read(reader, value);
+    }
+    const char *start = reader->at;
+    while (reader->at < reader->end && !strchr(" \t\r\n();\"", *reader->at))
+        reader->at++;
+    size_t length = reader->at - start;
+    char  *text = text_copy(reader->file, start, length);
+    if (!text)
+        return problem_at(reader, reader->line, "out of memory");
+    *value = (forms_value){.type = FORMS_SYMBOL, .length = length, .text = text};
+    return true;
+}
+
+// ~/ is the home folder; anything else must be a full path.
+static char *path_expand(forms_file *file, const char *path) {
+    if (path[0] == '/')
+        return text_copy(file, path, strlen(path));
+    const char *home = getenv("HOME");
+    if (path[0] != '~' || path[1] != '/' || !home)
+        return nullptr;
+    size_t home_length = strlen(home), rest_length = strlen(path + 1);
+    char  *expanded = take(file, home_length + rest_length + 1);
+    if (expanded) {
+        memcpy(expanded, home, home_length);
+        memcpy(expanded + home_length, path + 1, rest_length + 1);
+    }
+    return expanded;
+}
+
+static char *file_load(const char *path, size_t *length) {
+    FILE *stream = fopen(path, "rb");
+    if (!stream)
+        return nullptr;
+    char *bytes = nullptr;
+    long  size;
+    if (fseek(stream, 0, SEEK_END) == 0 && (size = ftell(stream)) >= 0 && fseek(stream, 0, SEEK_SET) == 0 &&
+        (bytes = malloc(size + 1)) && fread(bytes, 1, size, stream) == (size_t)size) {
+        *length = size;
+    } else {
+        free(bytes);
+        bytes = nullptr;
+    }
+    fclose(stream);
+    return bytes;
+}
+
+// The source at path, read once and listed even when it cannot be read, so a watch covers it.
+static const Source *source_read(forms_file *file, const char *path) {
+    for (Source *source = file->sources; source; source = source->next)
+        if (strcmp(source->path, path) == 0)
+            return source;
+    Source *source = take(file, sizeof *source);
+    char   *copy = text_copy(file, path, strlen(path));
+    if (!source || !copy)
+        return nullptr;
+    *source = (Source){.path = copy, .all = {.type = FORMS_LIST}};
+    Source **last = &file->sources;
+    while (*last)
+        last = &(*last)->next;
+    *last = source;
+    size_t length;
+    char  *bytes = file_load(path, &length);
+    if (!bytes) {
+        problem_set(file, path, 0, "cannot read the file");
+        return source;
+    }
+    Reader reader = {.file = file, .path = copy, .at = bytes, .end = bytes + length, .line = 1};
+    if (!items_read(&reader, 0, &source->all))
+        source->all = (forms_value){.type = FORMS_LIST};
+    free(bytes);
+    return source;
+}
+
+forms_file *forms_read(const char *path) {
+    forms_file *file = calloc(1, sizeof *file);
+    if (file)
+        source_read(file, path);
+    return file;
+}
+
+const forms_value *forms_all(const forms_file *file) {
+    static const forms_value none = {.type = FORMS_LIST};
+    return file->sources ? &file->sources->all : &none;
+}
+
+const char *forms_kind(const forms_value *form) {
+    if (form->type == FORMS_LIST && form->length && form->items[0].type == FORMS_SYMBOL)
+        return form->items[0].text;
+    return "";
+}
+
+static const forms_value *field_find(const forms_value *form, const char *key) {
+    if (form->type != FORMS_LIST)
+        return nullptr;
+    for (uint32_t index = 1; index + 1 < form->length; index++) {
+        const forms_value *item = &form->items[index];
+        if (item->type == FORMS_SYMBOL && item->text[0] == ':' && strcmp(item->text + 1, key) == 0)
+            return &form->items[index + 1];
+    }
+    return nullptr;
+}
+
+// The value of :key in the first of all's forms that has one.
+static const forms_value *first_field(const forms_value *all, const char *key) {
+    const forms_value *value = nullptr;
+    for (uint32_t index = 0; !value && index < all->length; index++)
+        value = field_find(&all->items[index], key);
+    return value;
+}
+
+// value, or the value its from names, through as many from as it takes.
+static const forms_value *from_follow(forms_file *file, const forms_value *value) {
+    for (int depth = 0; value && strcmp(forms_kind(value), "from") == 0; depth++) {
+        const forms_value *items = value->items;
+        if (value->length != 3 || items[1].type != FORMS_TEXT || items[2].type != FORMS_SYMBOL || items[2].text[0] != ':') {
+            problem_set(file, file->sources->path, 0, "from takes (from \"PATH\" :key)");
+            return nullptr;
+        }
+        const char *path = items[1].text, *key = items[2].text;
+        if (depth == FROM_DEPTH) {
+            problem_set(file, path, 0, "from goes deeper than %d files", FROM_DEPTH);
+            return nullptr;
+        }
+        char *expanded = path_expand(file, path);
+        if (!expanded) {
+            problem_set(file, path, 0, "from takes a full path or ~/");
+            return nullptr;
+        }
+        const Source *source = source_read(file, expanded);
+        if (!source)
+            return nullptr;
+        if (!(value = first_field(&source->all, key + 1)))
+            problem_set(file, expanded, 0, "no form has %s", key);
+    }
+    return value;
+}
+
+static const char *value_text(const forms_value *value) {
+    return value && value->type != FORMS_LIST ? value->text : "";
+}
+
+const forms_value *forms_field(forms_file *file, const forms_value *form, const char *key) {
+    return from_follow(file, field_find(form, key));
+}
+
+const char *forms_field_text(forms_file *file, const forms_value *form, const char *key) {
+    return value_text(forms_field(file, form, key));
+}
+
+const forms_value *forms_find(forms_file *file, const char *key) {
+    return from_follow(file, first_field(forms_all(file), key));
+}
+
+const char *forms_find_text(forms_file *file, const char *key) {
+    return value_text(forms_find(file, key));
+}
+
+const char *forms_problem(const forms_file *file) {
+    return file->problem[0] ? file->problem : nullptr;
+}
+
+const char *forms_source(const forms_file *file, uint32_t index) {
+    const Source *source = file->sources;
+    for (; source && index; index--)
+        source = source->next;
+    return source ? source->path : nullptr;
+}
+
+void forms_close(forms_file *file) {
+    if (!file)
+        return;
+    for (Block *block = file->blocks, *next; block; block = next) {
+        next = block->next;
+        free(block);
+    }
+    free(file);
+}

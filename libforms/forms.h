@@ -1,0 +1,45 @@
+// libforms: fig's .conf reader (decisions 11, 12 in ../ws.md). Lists, symbols, "text" and `;`
+// comments; nothing is evaluated. A form is a kind, then `:key value` pairs:
+//     (button :icon "󰔎" :run "bar-actions nightlight")
+// A value may be (from "PATH" :key): the value of :key in the first form of PATH that has one.
+// PATH is full or starts with ~/.
+#ifndef FORMS_H
+#define FORMS_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum { FORMS_SYMBOL, FORMS_TEXT, FORMS_LIST };
+
+typedef struct forms_value forms_value;
+struct forms_value {
+    int32_t      type;
+    uint32_t     length;  // bytes of a symbol or text, items of a list
+    const char  *text;    // a symbol's or text's, \0 ended
+    forms_value *items;   // a list's
+};
+
+typedef struct forms_file forms_file;
+
+// Always returns a file, 0 only when out of memory; what it could not read is in forms_problem.
+forms_file        *forms_read(const char *path);
+const forms_value *forms_all(const forms_file *file);  // a list of every form
+const char        *forms_kind(const forms_value *form);  // its first symbol; "" when none
+// Field reads follow from, so they take the file, which keeps what from read.
+const forms_value *forms_field(forms_file *file, const forms_value *form, const char *key);       // 0 when missing
+const char        *forms_field_text(forms_file *file, const forms_value *form, const char *key);  // a symbol or text; "" otherwise
+// :key's value in the first form that has one.
+const forms_value *forms_find(forms_file *file, const char *key);       // 0 when missing
+const char        *forms_find_text(forms_file *file, const char *key);  // a symbol or text; "" otherwise
+const char        *forms_problem(const forms_file *file);  // "PATH:LINE: what"; the first one, 0 when none
+const char        *forms_source(const forms_file *file, uint32_t index);  // the files read so far, path first; 0 past the end
+void               forms_close(forms_file *file);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

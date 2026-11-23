@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# (hole test-kippsrv-relay :tags test :needs oranger-socket) checks oranger dialing kippsrv; should check the same facts through wm-oranger.lua.
 """oranger's state as a kippsrv reader sees it. Usage: test.py oranger/build/oranger. Needs foot.
 Runs kippsrv's release from vendor/kippsrv in a scratch home, never the machine's own."""
 import os, signal, subprocess, sys, tempfile, time, shutil

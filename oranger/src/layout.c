@@ -157,6 +157,7 @@ setmfact(const Arg *argument)
 	arrange(selectedmonitor);
 }
 
+/* (hole oranger-tabs :tags oranger :needs oranger-plain-dwl) windows tile; a window with no parent should fill the area as a tab, and only the selected tab is drawn (decision 9). */
 void
 tile(Monitor *monitor)
 {

@@ -121,6 +121,7 @@ toggleview(const Arg *argument)
 	printstatus();
 }
 
+/* (hole oranger-shared-tags :tags oranger :needs oranger-plain-dwl) tags are per monitor; tags 1 to 9 should be shared, each shown on one monitor, and mod+N should focus the monitor showing N (decision 1). */
 static void
 view(const Arg *argument)
 {

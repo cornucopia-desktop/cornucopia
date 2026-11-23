@@ -269,6 +269,7 @@ mapnotify(struct wl_listener *listener, void *data)
 	wl_list_insert(&clients, &client->link);
 	wl_list_insert(&focusorder, &client->focuslink);
 
+	/* (hole oranger-tabs) a child floats by dwl rules; it should open centered at its own size, capped to the area, drag with mod, stay inside the area and raise on focus. */
 	/* Set initial monitor, tags, floating status, and focus:
 	 * we always consider floating, clients that have parent and thus
 	 * we set the same tags and monitor as its parent.

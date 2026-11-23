@@ -28,6 +28,7 @@ arrangelayer(Monitor *monitor, struct wl_list *list, struct wlr_box *usable_area
 	}
 }
 
+/* (hole oranger-trays :tags oranger :needs oranger-tab-row) no trays; left and right path lists from ~/.local/state/oranger/, sized by a width fraction, with drops and a toggle bind (decision 10). */
 void
 arrangelayers(Monitor *monitor)
 {

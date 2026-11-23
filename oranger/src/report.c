@@ -1,4 +1,5 @@
 /* oranger's state, retained on kippsrv's socket. Without kippsrv it dials again every two seconds. */
+/* (hole oranger-socket :tags oranger :needs oranger-plain-dwl) dials kippsrv and writes its own claim; should serve kipp on $XDG_RUNTIME_DIR/oranger.sock and take oranger/* requests, with wm-oranger.lua shipped as a passthrough (decision 8). */
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>

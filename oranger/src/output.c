@@ -269,6 +269,7 @@ powermgrsetmode(struct wl_listener *listener, void *data)
 	updatemons(NULL, NULL);
 }
 
+/* (hole oranger-tab-row :tags oranger :needs (oranger-tabs oranger-forms-config)) no tab row; icon and title per tab in sc2 font.c glyph boxes, in the scheme colors (decision 10). */
 static void
 rendermon(struct wl_listener *listener, void *data)
 {

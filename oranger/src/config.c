@@ -1020,6 +1020,7 @@ scriptopen(void)
 }
 
 /* loads into a fresh bind set and swaps it in only if the whole file ran */
+/* (hole oranger-forms-config :tags oranger :needs oranger-plain-dwl) the config is Lua; binds, trays, tray toggle scope and scheme path should be forms (decisions 11, 12). */
 static void
 scriptload(void)
 {

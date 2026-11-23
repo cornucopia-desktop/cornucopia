@@ -24,6 +24,7 @@ WLR_LIBS = `$(PKG_CONFIG) --libs wlroots-0.20`
 #	-I$(PWD)/wlroots/0.20/include/wlroots-0.20
 #WLR_LIBS = -Wl,-rpath,$(PWD)/wlroots/0.20/lib64 -L$(PWD)/wlroots/0.20/lib64 -lwlroots-0.20
 
+# (hole oranger-plain-dwl :tags oranger :sev blocker) hedl and Lua are mixed in; redo the split and the renames on plain dwl 9b11a49 (decision 7), carrying these marks over.
 # versioned, so a Lua 5.5 break arrives when we change this
 LUA = lua5.4
 

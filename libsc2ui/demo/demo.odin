@@ -22,7 +22,7 @@ Demo :: struct {
 }
 
 main :: proc() {
-    demo := Demo{app = {app_id = "demo", frame = frame, commands = COMMANDS[:]}, level = 40}
+    demo := Demo{app = {app_id = "demo", frame = frame, commands = COMMANDS[:], uses_fields = true}, level = 40}
     os.exit(ui.run(&demo))
 }
 

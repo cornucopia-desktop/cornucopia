@@ -1,4 +1,4 @@
-// What every fig app links: one sc2 screen, microui laid out in cells, fields for plumer.
+// What every fig app links: one sc2 screen, microui laid out in cells, and fields if asked for.
 // Workstream U in ../ws.md has the plan.
 package ui
 
@@ -11,9 +11,10 @@ App :: struct {
     frame:    proc(app: ^App),  // the app's widgets, inside the full window; runs each tick
     commands: []Command,        // what its `:` line and plumer's :send can run
     font:     string,           // the font file glyph images use; empty for sc2's default
+    uses_fields: bool,          // opens the fields memfd and takes inbox lines
     ctx:      ^mu.Context,
     screen:   ^sc2.Screen,
-    fields:   ^fields.Fields,   // nil when the memfd could not be made
+    fields:   ^fields.Fields,   // nil when unused or the memfd could not be made
 }
 
 // The lib's own state. microui's callbacks get only ctx, and find the rest from it.
@@ -50,7 +51,10 @@ run :: proc(app: ^App) -> int {
     ctx.style.scrollbar_size = 1
     ctx.style.thumb_size = 1
     ctx.style.scroll_steps = 8  // eighths, which sc2 scrolls smoothly
-    app.ctx, app.screen, app.fields = ctx, screen, fields.fields_open()
+    app.ctx, app.screen = ctx, screen
+    if app.uses_fields {
+        app.fields = fields.fields_open()
+    }
     theme_open(&state.theme, app.app_id)
     clipboard_open(state)
 

@@ -1,0 +1,30 @@
+// libicons: freedesktop icons and thumbnails as RGBA at a requested pixel size (decision 13 in ../ws.md).
+#ifndef ICONS_H
+#define ICONS_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    int32_t   width, height;  // fit inside the size asked for, the image's shape kept
+    uint32_t *pixels;         // R, G, B, A bytes, unpremultiplied, as sc2's pixels; icons_free releases it
+} icons_image;
+
+// The icon theme the lookups take first, then the ones it inherits, then hicolor. 0 or "" for
+// hicolor alone, which is also where it starts. Not for more than one thread at a time.
+void icons_theme(const char *name);
+// Each fills image and returns true, or returns false when nothing is found.
+bool icons_by_name(const char *name, int32_t size, icons_image *image);
+bool icons_by_app(const char *app_id, int32_t size, icons_image *image);
+bool icons_by_path(const char *path, int32_t size, icons_image *image);
+void icons_free(icons_image *image);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

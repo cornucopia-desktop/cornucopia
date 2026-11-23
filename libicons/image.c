@@ -1,0 +1,123 @@
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+#define NANOSVG_IMPLEMENTATION
+#include "nanosvg.h"
+#define NANOSVGRAST_IMPLEMENTATION
+#include "nanosvgrast.h"
+
+#include "common.h"
+
+int data_directories(char directories[DIRECTORIES_MAXIMUM][PATH_CAPACITY]) {
+    const char *home = getenv("HOME"), *data_home = getenv("XDG_DATA_HOME"), *data = getenv("XDG_DATA_DIRS");
+    int         count = 0;
+    if (data_home && data_home[0])
+        snprintf(directories[count++], PATH_CAPACITY, "%s", data_home);
+    else if (home)
+        snprintf(directories[count++], PATH_CAPACITY, "%s/.local/share", home);
+    data = data && data[0] ? data : "/usr/local/share:/usr/share";
+    while (*data && count < DIRECTORIES_MAXIMUM) {
+        size_t length = strcspn(data, ":");
+        if (length && length < PATH_CAPACITY)
+            snprintf(directories[count++], PATH_CAPACITY, "%.*s", (int)length, data);
+        data += length + (data[length] == ':');
+    }
+    return count;
+}
+
+// width by height scaled to fit inside size by size; the scale it took.
+static float fit(float width, float height, int32_t size, int *fitted_width, int *fitted_height) {
+    float scale = size / fmaxf(width, height);
+    *fitted_width = (int)fmaxf(1, lroundf(width * scale));
+    *fitted_height = (int)fmaxf(1, lroundf(height * scale));
+    return scale;
+}
+
+// Each pixel the average of the source pixels it covers, colors weighted by alpha so clear
+// pixels leave no dark edge. RGBA bytes.
+static void scale(const unsigned char *source, int source_width, int source_height, unsigned char *target, int width,
+                  int height) {
+    for (int row = 0; row < height; row++) {
+        int top = row * source_height / height, bottom = (row + 1) * source_height / height;
+        bottom = bottom > top ? bottom : top + 1;
+        for (int column = 0; column < width; column++) {
+            int left = column * source_width / width, right = (column + 1) * source_width / width;
+            right = right > left ? right : left + 1;
+            uint64_t sums[4] = {0};
+            for (int source_row = top; source_row < bottom; source_row++)
+                for (int source_column = left; source_column < right; source_column++) {
+                    const unsigned char *pixel = &source[(source_row * source_width + source_column) * 4];
+                    for (int channel = 0; channel < 3; channel++)
+                        sums[channel] += pixel[channel] * pixel[3];
+                    sums[3] += pixel[3];
+                }
+            unsigned char *pixel = &target[(row * width + column) * 4];
+            uint64_t       count = (uint64_t)(bottom - top) * (right - left);
+            for (int channel = 0; channel < 3; channel++)
+                pixel[channel] = sums[3] ? (unsigned char)(sums[channel] / sums[3]) : 0;
+            pixel[3] = (unsigned char)(sums[3] / count);
+        }
+    }
+}
+
+// Takes pixels, stb_image's, and frees them.
+static bool pixels_fit(unsigned char *pixels, int source_width, int source_height, int32_t size, icons_image *image) {
+    if (!pixels)
+        return false;
+    int width, height;
+    fit(source_width, source_height, size, &width, &height);
+    uint32_t *fitted = malloc((size_t)width * height * 4);
+    if (fitted)
+        scale(pixels, source_width, source_height, (unsigned char *)fitted, width, height);
+    stbi_image_free(pixels);
+    if (!fitted)
+        return false;
+    *image = (icons_image){width, height, fitted};
+    return true;
+}
+
+static bool svg_load(const char *path, int32_t size, icons_image *image) {
+    NSVGimage *svg = nsvgParseFromFile(path, "px", 96);
+    if (!svg)
+        return false;
+    bool ok = false;
+    if (svg->width > 0 && svg->height > 0) {
+        int             width, height;
+        float           factor = fit(svg->width, svg->height, size, &width, &height);
+        NSVGrasterizer *rasterizer = nsvgCreateRasterizer();
+        uint32_t       *pixels = calloc((size_t)width * height, 4);
+        if (rasterizer && pixels) {
+            nsvgRasterize(rasterizer, svg, 0, 0, factor, (unsigned char *)pixels, width, height, width * 4);
+            *image = (icons_image){width, height, pixels};
+            pixels = nullptr;
+            ok = true;
+        }
+        free(pixels);
+        nsvgDeleteRasterizer(rasterizer);
+    }
+    nsvgDelete(svg);
+    return ok;
+}
+
+bool image_load(const char *path, int32_t size, icons_image *image) {
+    if (size <= 0)
+        return false;
+    const char *extension = strrchr(path, '.');
+    if (extension && strcasecmp(extension, ".svg") == 0)
+        return svg_load(path, size, image);
+    int width, height, channels;
+    return pixels_fit(stbi_load(path, &width, &height, &channels, 4), width, height, size, image);
+}
+
+bool image_from_memory(const unsigned char *bytes, size_t length, int32_t size, icons_image *image) {
+    if (size <= 0)
+        return false;
+    int width, height, channels;
+    return pixels_fit(stbi_load_from_memory(bytes, (int)length, &width, &height, &channels, 4), width, height, size,
+                      image);
+}

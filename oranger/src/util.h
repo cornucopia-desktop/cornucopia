@@ -2,3 +2,4 @@
 
 void die(const char *format, ...);
 void *ecalloc(size_t count, size_t size);
+int fd_set_nonblock(int descriptor);

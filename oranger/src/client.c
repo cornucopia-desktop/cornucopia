@@ -8,7 +8,6 @@
 #include "client.h"
 
 void *exclusive_focus;
-static unsigned int lastidentifier;
 
 static void destroydecoration(struct wl_listener *listener, void *data);
 static void destroynotify(struct wl_listener *listener, void *data);
@@ -266,8 +265,6 @@ mapnotify(struct wl_listener *listener, void *data)
 	client->geometry.width += 2 * client->borderwidth;
 	client->geometry.height += 2 * client->borderwidth;
 
-	client->identifier = ++lastidentifier;
-
 	/* Insert this client into client lists. */
 	wl_list_insert(&clients, &client->link);
 	wl_list_insert(&focusorder, &client->focuslink);
@@ -282,8 +279,7 @@ mapnotify(struct wl_listener *listener, void *data)
 	} else {
 		applyrules(client);
 	}
-	slot_claim(client);
-	wire_publish();
+	printstatus();
 
 unset_fullscreen:
 	monitor = client->monitor ? client->monitor : xytomon(client->geometry.x, client->geometry.y);
@@ -332,7 +328,7 @@ setfloating(Client *client, int floating)
 			(parent && parent->isfullscreen) ? LyrFS
 			: client->isfloating ? LyrFloat : LyrTile]);
 	arrange(client->monitor);
-	wire_publish();
+	printstatus();
 }
 
 void
@@ -367,7 +363,6 @@ unmapnotify(struct wl_listener *listener, void *data)
 		wlr_ext_foreign_toplevel_handle_v1_destroy(client->foreign);
 		client->foreign = NULL;
 	}
-	slot_release(client);
 	if (client == grabclient) {
 		cursor_mode = CurNormal;
 		grabclient = NULL;
@@ -385,7 +380,7 @@ unmapnotify(struct wl_listener *listener, void *data)
 	}
 
 	wlr_scene_node_destroy(&client->scene->node);
-	wire_publish();
+	printstatus();
 	motionnotify(0, NULL, 0, 0, 0, 0);
 }
 
@@ -398,7 +393,8 @@ updatetitle(struct wl_listener *listener, void *data)
 
 	if (client->foreign)
 		wlr_ext_foreign_toplevel_handle_v1_update_state(client->foreign, &state);
-	wire_publish();
+	if (client == focustop(client->monitor))
+		printstatus();
 }
 
 void
@@ -411,7 +407,7 @@ urgent(struct wl_listener *listener, void *data)
 		return;
 
 	client->isurgent = 1;
-	wire_publish();
+	printstatus();
 
 	if (client_surface(client)->mapped)
 		client_set_border_color(client, urgentcolor);
@@ -478,7 +474,7 @@ focusclient(Client *client, int lift)
 			client_activate_surface(old, 0);
 		}
 	}
-	wire_publish();
+	printstatus();
 
 	if (!client) {
 		/* With no client, all we have left is to clear focus */
@@ -496,6 +492,13 @@ focusclient(Client *client, int lift)
 	client_activate_surface(client_surface(client), 1);
 }
 
+void
+killclient(const Arg *argument)
+{
+	Client *selected = focustop(selectedmonitor);
+	if (selected)
+		client_send_close(selected);
+}
 
 void
 resize(Client *client, struct wlr_box geometry, int interact)
@@ -537,7 +540,7 @@ setfullscreen(Client *client, int fullscreen)
 		resize(client, client->previous, 0);
 	}
 	arrange(client->monitor);
-	wire_publish();
+	printstatus();
 }
 
 #ifdef XWAYLAND
@@ -625,7 +628,7 @@ sethints(struct wl_listener *listener, void *data)
 		return;
 
 	client->isurgent = xcb_icccm_wm_hints_get_urgency(client->surface.xwayland->hints);
-	wire_publish();
+	printstatus();
 
 	if (client->isurgent && surface && surface->mapped)
 		client_set_border_color(client, urgentcolor);

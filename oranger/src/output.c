@@ -30,6 +30,7 @@ cleanupmon(struct wl_listener *listener, void *data)
 	wl_list_remove(&monitor->request_state.link);
 	if (monitor->lock_surface)
 		destroylocksurface(&monitor->destroy_lock_surface, NULL);
+	reportmonitorgone(monitor);
 	monitor->wlr_output->data = NULL;
 	wlr_output_layout_remove(output_layout, monitor->wlr_output);
 	wlr_scene_output_destroy(monitor->scene_output);
@@ -65,7 +66,7 @@ closemon(Monitor *monitor)
 			setmon(client, selectedmonitor, client->tags);
 	}
 	focusclient(focustop(selectedmonitor), 1);
-	wire_publish();
+	printstatus();
 }
 
 void
@@ -130,7 +131,7 @@ createmon(struct wl_listener *listener, void *data)
 	wlr_output_state_finish(&state);
 
 	wl_list_insert(&monitors, &monitor->link);
-	wire_publish();
+	printstatus();
 
 	/* The xdg-protocol specifies:
 	 *

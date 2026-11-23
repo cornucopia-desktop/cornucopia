@@ -1,54 +1,91 @@
 #!/usr/bin/env python3
-"""oranger through fig's kippsrv config, as sc2st and figer read it.
-Usage: test.py oranger/build/oranger path/to/kippsrv. Needs foot, wtype and vendor/kippsrv."""
-import os, subprocess, sys, time
+"""oranger's state as a kippsrv reader sees it. Usage: test.py oranger/build/oranger. Needs foot.
+Runs kippsrv's release from vendor/kippsrv in a scratch home, never the machine's own."""
+import os, signal, subprocess, sys, tempfile, time, shutil
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import headless
 from headless import check
 
 repository = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-BIND = 'oranger.bind("SUPER + Return", "Probe", "true")\n'
+kippsrv = f"{repository}/vendor/kippsrv/bin/kippsrv"
+scratch = tempfile.mkdtemp()
+runtime = scratch + "/runtime"
+os.mkdir(runtime, 0o700)
 
-wm = headless.Oranger(sys.argv[1], config=BIND)
-server = None
+environment = {key: value for key, value in os.environ.items()
+               if key not in ("DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY", "DISPLAY")}
+environment.update(HOME=scratch, XDG_RUNTIME_DIR=runtime, XDG_CONFIG_HOME=scratch + "/config",
+                   XDG_DATA_HOME=scratch + "/data", XDG_DATA_DIRS=scratch + "/none",
+                   WLR_BACKENDS="headless", WLR_RENDERER="pixman")
+
+
+def start(command):
+    return subprocess.Popen(command, env=environment, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def values():
+    """kippsrv's retained values, topic to payload, from its state file."""
+    try:
+        with open(f"{runtime}/kippsrv.state") as file:
+            lines = [line.rstrip("\n").split("\t") for line in file]
+    except FileNotFoundError:
+        return {}
+    return {fields[1]: "\t".join(fields[2:]) for fields in lines if len(fields) > 1}
+
+
+def wait_for(wanted, timeout=6):
+    """True once every topic in wanted holds its payload."""
+    for _ in range(timeout * 10):
+        current = values()
+        if all(current.get(topic) == payload for topic, payload in wanted.items()):
+            return True
+        time.sleep(0.1)
+    print("     kippsrv holds:", values())
+    return False
+
+
+processes = []
 try:
-    with open(f"{repository}/session/service/kippsrv/kippsrv.lua") as file:
-        config = file.read()
-    config = config.replace("/usr/share/kippsrv/lua", f"{repository}/vendor/kippsrv/lua")
-    config = config.replace("$XDG_RUNTIME_DIR/oranger/kipp", wm.path)
-    with open(wm.scratch + "/kippsrv.lua", "w") as file:
-        file.write(config)
-    # Its own bus, so the notify and tray names never touch the running desktop's.
-    server = subprocess.Popen(["dbus-run-session", "--", os.path.abspath(sys.argv[2]), wm.scratch + "/kippsrv.lua"],
-                              env={key: value for key, value in wm.env.items() if key != "DBUS_SESSION_BUS_ADDRESS"},
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    path = wm.scratch + "/runtime/kippsrv.sock"
+    oranger = start([sys.argv[1]])
+    processes.append(oranger)
     for _ in range(50):
-        if os.path.exists(path):
+        if os.path.exists(f"{runtime}/wayland-0"):
             break
         time.sleep(0.1)
+    environment["WAYLAND_DISPLAY"] = "wayland-0"
+
     time.sleep(0.5)
-    window = wm.window("probe")
+    broker = start([kippsrv])
+    processes.append(broker)
+    check(wait_for({"status/oranger": "state=online", "focus": "mon=HEADLESS-1",
+                    "tag/HEADLESS-1/1": "state=focused"}),
+          "a kippsrv started after oranger gets oranger's tags and focus")
 
-    first = wm.connect(path)
-    dump = wm.lines(first)
-    check(any(line[:2] == ["win", window] and "app=probe" in line for line in dump),
-          "oranger's windows reach kippsrv's readers")
+    processes.append(start(["foot", "--app-id=probe", "--title=probe", "sleep", "1000"]))
+    check(wait_for({"title/HEADLESS-1": "text=probe", "app/HEADLESS-1": "id=probe",
+                    "tag/HEADLESS-1/1": "state=focused,occupied"}),
+          "a new window's title, app and tag reach kippsrv")
 
-    first.sendall(b"WM_LINE\tref=k1\tstep=:where #\n")
-    answer = next((line for line in wm.lines(first) if line[0] == "wm_done" and "ref=k1" in line), None)
-    check(answer and "app=probe" in answer, "a WM_LINE sent to kippsrv is answered by oranger, ref intact")
+    broker.terminate()
+    broker.wait(timeout=5)
+    if os.path.exists(f"{runtime}/kippsrv.state"):
+        os.remove(f"{runtime}/kippsrv.state")
+    broker = start([kippsrv])
+    processes.append(broker)
+    check(wait_for({"title/HEADLESS-1": "text=probe", "tag/HEADLESS-1/1": "state=focused,occupied"}),
+          "a restarted kippsrv gets oranger's state back")
 
-    subprocess.run(["wtype", "-M", "logo", "-k", "Return", "-m", "logo"],
-                   env=dict(wm.env, WAYLAND_DISPLAY=wm.display), check=True)
-    keys = [line for line in wm.lines(first) if line[0] == "key"]
-    check(keys and not any("event=1" in line for line in keys), "a key press passes through as an event")
-    check(not any(line[0] == "key" for line in wm.lines(wm.connect(path))), "a later reader's dump holds no key press")
+    oranger.terminate()
+    oranger.wait(timeout=5)
+    check(wait_for({"status/oranger": "state=offline"}), "when oranger quits, kippsrv reads it as offline")
 finally:
-    if server:
-        server.terminate()
-        server.wait()
-    wm.close()
+    for process in processes:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    shutil.rmtree(scratch, ignore_errors=True)
 
 sys.exit(1 if headless.failures else 0)

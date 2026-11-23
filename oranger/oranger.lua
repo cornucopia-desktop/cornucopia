@@ -6,15 +6,18 @@
 --     mkdir -p ~/.config/oranger
 --     cp /usr/share/oranger/oranger.lua ~/.config/oranger/
 --
--- A Lua config replaces the whole key table; Ctrl+Alt+F1-F12 stay built in.
--- A bind's value is a :builtin step, a command to launch, or a line for plumer.
+-- A Lua config replaces the whole key table, so what is here is everything
+-- the keyboard does. That includes the VT switches at the bottom.
 
-local mod = "SUPER"
+local mod  = "SUPER"
+local term = "foot"
+local menu = "sc2host figer"
+
+-- wlr_direction, which focusmon and tagmon take as a plain number.
+local LEFT, RIGHT = 4, 8
 
 oranger.config({
   general    = { border_size = 1, gaps = 0 },
-  -- with the sides out, main keeps this shape and they split the rest; bottom lies over main
-  slots      = { aspect = "4:3", bottom = 0.3 },
   colors     = {
     focus  = "#005577",
     border = "#444444",
@@ -37,46 +40,45 @@ oranger.config({
   },
 })
 
-require("tabs")
+oranger.bind(mod .. " + SHIFT + Return", "Terminal",     oranger.dsp.spawn(term))
+oranger.bind(mod .. " + P",              "Run",          oranger.dsp.spawn(menu))
+oranger.bind(mod .. " + SHIFT + C",      "Close window", oranger.dsp.killclient())
+oranger.bind(mod .. " + SHIFT + Q",      "Leave",        oranger.dsp.quit())
+oranger.bind("CTRL + ALT + Terminate_Server", "Leave",   oranger.dsp.quit())
 
-oranger.slot("left",   { app = "sc2st" })
-oranger.slot("right",  { app = "sc2fm-side" })
-oranger.slot("bottom", { app = "plumer" })
+oranger.bind(mod .. " + J",         "Focus next",     oranger.dsp.focusstack(1))
+oranger.bind(mod .. " + K",         "Focus prev",     oranger.dsp.focusstack(-1))
+oranger.bind(mod .. " + Return",    "Zoom",           oranger.dsp.zoom())
+oranger.bind(mod .. " + I",         "More masters",   oranger.dsp.incnmaster(1))
+oranger.bind(mod .. " + D",         "Fewer masters",  oranger.dsp.incnmaster(-1))
+oranger.bind(mod .. " + H",         "Shrink master",  oranger.dsp.setmfact(-0.05))
+oranger.bind(mod .. " + L",         "Grow master",    oranger.dsp.setmfact(0.05))
 
-oranger.bind(mod .. " + Return",       "Terminal",      "foot")
-oranger.bind(mod .. " + P",            "Run",           "wmenu-run")
-oranger.bind(mod .. " + SHIFT + C",    "Close window",  ":close #")
-oranger.bind(mod .. " + SHIFT + R",    "Reload",        ":reload")
-oranger.bind(mod .. " + SHIFT + Q",    "Leave",         ":quit")
-oranger.bind("CTRL + ALT + Terminate_Server", "Leave",  ":quit")
+oranger.bind(mod .. " + T",             "Tile",         oranger.dsp.setlayout("tile"))
+oranger.bind(mod .. " + F",             "Float all",    oranger.dsp.setlayout("floating"))
+oranger.bind(mod .. " + M",             "Monocle",      oranger.dsp.setlayout("monocle"))
+oranger.bind(mod .. " + space",         "Last layout",  oranger.dsp.setlayout())
+oranger.bind(mod .. " + SHIFT + space", "Float window", oranger.dsp.togglefloating())
+oranger.bind(mod .. " + E",             "Fullscreen",   oranger.dsp.togglefullscreen())
 
-oranger.bind(mod .. " + J",            "Focus next",    ":focus #+1")
-oranger.bind(mod .. " + K",            "Focus prev",    ":focus #-1")
-oranger.bind(mod .. " + SHIFT + J",    "Move down",     ":move # #+1")
-oranger.bind(mod .. " + SHIFT + K",    "Move up",       ":move # #-1")
-oranger.bind(mod .. " + SHIFT + Return", "To main",     ":move # #1")
-oranger.bind(mod .. " + I",            "More masters",  ":nmaster +1")
-oranger.bind(mod .. " + D",            "Fewer masters", ":nmaster -1")
-oranger.bind(mod .. " + H",            "Shrink master", ":mfact -0.05")
-oranger.bind(mod .. " + L",            "Grow master",   ":mfact +0.05")
+oranger.bind(mod .. " + comma",           "Monitor left",  oranger.dsp.focusmon(LEFT))
+oranger.bind(mod .. " + period",          "Monitor right", oranger.dsp.focusmon(RIGHT))
+oranger.bind(mod .. " + SHIFT + comma",   "Send left",     oranger.dsp.tagmon(LEFT))
+oranger.bind(mod .. " + SHIFT + period",  "Send right",    oranger.dsp.tagmon(RIGHT))
 
-oranger.bind(mod .. " + T",            "Tile",          ":layout tile")
-oranger.bind(mod .. " + F",            "Float all",     ":layout floating")
-oranger.bind(mod .. " + M",            "Monocle",       ":layout monocle")
-oranger.bind(mod .. " + G",            "Tabs",          ":layout tabs")
-oranger.bind(mod .. " + space",        "Last layout",   ":layout")
-oranger.bind(mod .. " + SHIFT + space", "Float window", ":float #")
-oranger.bind(mod .. " + E",            "Fullscreen",    ":full #")
-oranger.bind(mod .. " + S",            "Side slots",    ":toggle left")
-oranger.bind(mod .. " + grave",        "Drawer",        ":show bottom")
-oranger.bind(mod .. " + SHIFT + grave", "Hide drawer",  ":toggle bottom")
+-- 0 is every tag, -1 is the set that was up before.
+oranger.bind(mod .. " + Tab",       "Last tags", oranger.dsp.view(-1))
+oranger.bind(mod .. " + 0",         "All tags",  oranger.dsp.view(0))
+oranger.bind(mod .. " + SHIFT + 0", "Pin",       oranger.dsp.tag(0))
 
-oranger.bind(mod .. " + comma",          "Monitor left",  ":monitor -1")
-oranger.bind(mod .. " + period",         "Monitor right", ":monitor +1")
-oranger.bind(mod .. " + SHIFT + comma",  "Send left",     ":monitor -1 #")
-oranger.bind(mod .. " + SHIFT + period", "Send right",    ":monitor +1 #")
+for i = 1, 9 do
+  oranger.bind(mod .. " + " .. i,                 "Tag " .. i,       oranger.dsp.view(i))
+  oranger.bind(mod .. " + CTRL + " .. i,          "Also show " .. i, oranger.dsp.toggleview(i))
+  oranger.bind(mod .. " + SHIFT + " .. i,         "Move to " .. i,   oranger.dsp.tag(i))
+  oranger.bind(mod .. " + CTRL + SHIFT + " .. i,  "Also on " .. i,   oranger.dsp.toggletag(i))
+end
 
-for workspace = 1, 9 do
-  oranger.bind(mod .. " + " .. workspace,         "Workspace " .. workspace, ":focus @" .. workspace)
-  oranger.bind(mod .. " + SHIFT + " .. workspace, "Move to " .. workspace,   ":move # @" .. workspace)
+-- The X server used to own these. Without them there is no way off the seat.
+for i = 1, 12 do
+  oranger.bind("CTRL + ALT + XF86Switch_VT_" .. i, nil, oranger.dsp.chvt(i))
 end

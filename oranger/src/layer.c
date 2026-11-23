@@ -17,7 +17,7 @@ arrangelayer(Monitor *monitor, struct wl_list *list, struct wlr_box *usable_area
 	wl_list_for_each(layer, list, link) {
 		struct wlr_layer_surface_v1 *layer_surface = layer->layer_surface;
 
-		if (!layer_surface->initialized || layer->slot)
+		if (!layer_surface->initialized)
 			continue;
 
 		if (exclusive != (layer_surface->current.exclusive_zone > 0))
@@ -54,7 +54,7 @@ arrangelayers(Monitor *monitor)
 	for (index = 3; index >= 0; index--)
 		arrangelayer(monitor, &monitor->layers[index], &usable_area, 0);
 
-	/* Find the topmost layer that wants the keyboard for itself. on_demand waits for a click. */
+	/* Find the topmost exclusive layer; on_demand waits for a click */
 	for (index = 0; index < (int)LENGTH(layers_above_shell); index++) {
 		wl_list_for_each_reverse(layer, &monitor->layers[layers_above_shell[index]], link) {
 			if (locked || !layer->mapped || layer->layer_surface->current.keyboard_interactive
@@ -96,8 +96,6 @@ commitlayersurfacenotify(struct wl_listener *listener, void *data)
 		layer->layer_surface->current = layer->layer_surface->pending;
 		arrangelayers(layer->monitor);
 		layer->layer_surface->current = old_state;
-		if (layer->slot)
-			arrange(layer->monitor);
 		return;
 	}
 
@@ -114,12 +112,9 @@ commitlayersurfacenotify(struct wl_listener *listener, void *data)
 	}
 
 	arrangelayers(layer->monitor);
-	if (layer->slot)
-		arrange(layer->monitor);
 }
 
-/* An on_demand layer surface takes the keyboard when clicked or shown; the next window focus
- * takes it back. */
+/* on_demand: the next window focus takes the keyboard back */
 void
 focuslayer(LayerSurface *layer)
 {
@@ -159,7 +154,6 @@ createlayersurface(struct wl_listener *listener, void *data)
 
 	wl_list_insert(&layer->monitor->layers[layer_surface->pending.layer],&layer->link);
 	wlr_surface_send_enter(surface, layer_surface->output);
-	slot_claim_layer(layer);
 }
 
 static void
@@ -167,7 +161,6 @@ destroylayersurfacenotify(struct wl_listener *listener, void *data)
 {
 	LayerSurface *layer = wl_container_of(listener, layer, destroy);
 
-	slot_release_layer(layer);
 	wl_list_remove(&layer->link);
 	wl_list_remove(&layer->destroy.link);
 	wl_list_remove(&layer->unmap.link);

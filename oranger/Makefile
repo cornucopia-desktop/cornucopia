@@ -4,9 +4,11 @@ include config.mk
 
 # everything the build makes
 BUILD = build
+# kipp's reference client, compiled in
+KIPP = ../vendor/kipp
 
 # flags for compiling
-DWLCPPFLAGS = -Isrc -I$(BUILD)/wayland-gen -DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L \
+DWLCPPFLAGS = -Isrc -I$(KIPP) -I$(BUILD)/wayland-gen -DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L \
 	-DVERSION=\"$(VERSION)\" -DSYSCONF=\"$(DATADIR)/oranger\" $(XWAYLAND)
 DWLDEVCFLAGS = -g -Wpedantic -Wall -Wextra -Wdeclaration-after-statement \
 	-Wno-unused-parameter -Wshadow -Wunused-macros -Werror=strict-prototypes \
@@ -29,14 +31,16 @@ GEN = $(BUILD)/wayland-gen/cursor-shape-v1-protocol.h \
 
 SRC = src/main.c src/output.c src/layer.c src/lock.c src/input.c src/client.c \
 	src/layout.c src/effect.c src/rule.c src/step.c src/bind.c src/config.c \
-	src/address.c src/slot.c src/wire.c src/defaults.c src/util.c
-OBJ = $(SRC:src/%.c=$(BUILD)/%.o)
+	src/defaults.c src/report.c src/util.c
+OBJ = $(SRC:src/%.c=$(BUILD)/%.o) $(BUILD)/kipp.o
 
 all: $(BUILD)/oranger
 $(BUILD)/oranger: $(OBJ)
 	$(CC) $(OBJ) $(DWLCFLAGS) $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD)/%.o: src/%.c src/oranger.h src/client.h src/util.h config.mk $(GEN)
 	$(CC) $(CPPFLAGS) $(DWLCFLAGS) -o $@ -c $<
+$(BUILD)/kipp.o: $(KIPP)/kipp.c $(KIPP)/kipp.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ -c $(KIPP)/kipp.c
 
 # wayland-scanner is a tool which generates C headers and rigging for Wayland
 # protocols, which are specified in XML. wlroots requires you to rig these up
@@ -66,13 +70,12 @@ $(BUILD)/wayland-gen/xdg-shell-protocol.h:
 		$(WAYLAND_PROTOCOLS)/stable/xdg-shell/xdg-shell.xml $@
 
 clean:
-	rm -f oranger src/*.o
-	rm -rf wayland-gen
+	rm -rf $(BUILD)
 
 dist: clean
 	mkdir -p oranger-$(VERSION)
 	cp -R LICENSE licenses Makefile README.md config.mk bldit.lua \
-		src protocols oranger.lua tabs.lua oranger.1 oranger.desktop oranger-$(VERSION)
+		src protocols oranger.lua oranger.1 oranger.desktop oranger-$(VERSION)
 	tar -caf oranger-$(VERSION).tar.gz oranger-$(VERSION)
 	rm -rf oranger-$(VERSION)
 
@@ -85,12 +88,12 @@ install: $(BUILD)/oranger
 	cp -f oranger.1 $(DESTDIR)$(MANDIR)/man1
 	chmod 644 $(DESTDIR)$(MANDIR)/man1/oranger.1
 	mkdir -p $(DESTDIR)$(DATADIR)/oranger
-	cp -f oranger.lua tabs.lua $(DESTDIR)$(DATADIR)/oranger/
-	chmod 644 $(DESTDIR)$(DATADIR)/oranger/oranger.lua $(DESTDIR)$(DATADIR)/oranger/tabs.lua
+	cp -f oranger.lua $(DESTDIR)$(DATADIR)/oranger/oranger.lua
+	chmod 644 $(DESTDIR)$(DATADIR)/oranger/oranger.lua
 	mkdir -p $(DESTDIR)$(DATADIR)/wayland-sessions
 	cp -f oranger.desktop $(DESTDIR)$(DATADIR)/wayland-sessions/oranger.desktop
 	chmod 644 $(DESTDIR)$(DATADIR)/wayland-sessions/oranger.desktop
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/oranger $(DESTDIR)$(MANDIR)/man1/oranger.1 \
-		$(DESTDIR)$(DATADIR)/oranger/oranger.lua $(DESTDIR)$(DATADIR)/oranger/tabs.lua \
+		$(DESTDIR)$(DATADIR)/oranger/oranger.lua \
 		$(DESTDIR)$(DATADIR)/wayland-sessions/oranger.desktop

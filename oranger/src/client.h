@@ -193,18 +193,6 @@ client_has_children(Client *client)
 	return wl_list_length(&client->surface.xdg->link) > 1;
 }
 
-static inline pid_t
-client_get_pid(Client *client)
-{
-	pid_t pid = 0;
-#ifdef XWAYLAND
-	if (client_is_x11(client))
-		return client->surface.xwayland->pid;
-#endif
-	wl_client_get_credentials(client->surface.xdg->client->client, &pid, NULL, NULL);
-	return pid;
-}
-
 static inline const char *
 client_get_title(Client *client)
 {

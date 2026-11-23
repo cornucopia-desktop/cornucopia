@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fills vendor/ from each repo at its pinned commit. A change to vendored code
+# Fills vendor/ from each repo at its pinned commit, and kippsrv from its release. A change to vendored code
 # is made and pushed in its own repo, then its pin moves here. A repo that is not
 # ours keeps its changes in patches/<name>/, applied in order.
 set -eu
@@ -8,12 +8,11 @@ cd "$(dirname "$0")"
 # vendor/<name>  repo  commit  path in the repo
 pins='
 sc2      https://github.com/ItsNotPaths/sc2      5c70a75731e0e36fb4351b3dce5146da8857b7b1
-kippsrv  https://github.com/ItsNotPaths/kippsrv  dccf0d702d317c99c9de5b6a4de44d384d9c3eb8
 cl       https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/cl
 uni      https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/uni
 toml     https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/toml
 helix-themes  https://github.com/helix-editor/helix  a05c151bb6e8e9c65ec390b0ae2afe7a5efd619b  runtime/themes
-kipp     https://github.com/ItsNotPaths/kipp     b636b21b3779e036c8da20335e93b7cc9f885d7f
+kipp     https://github.com/ItsNotPaths/kipp     a54eebd06867772f47a78ad2f7a44b74452791a1
 microui  https://github.com/odin-lang/Odin       84bc3fc2100b0f7880a3af37f71bccdcda41c6f9  vendor/microui
 '
 
@@ -32,3 +31,11 @@ echo "$pins" | while read -r name repo commit path; do
 	done
 	echo "vendor/$name  $commit"
 done
+
+# Built programs, from a GitHub release. `vendor/kippsrv/bin/kippsrv --install` installs it.
+kippsrv=2.0.0
+rm -rf vendor/kippsrv
+mkdir -p vendor/kippsrv
+curl -fsSL "https://github.com/ItsNotPaths/kippsrv/releases/download/$kippsrv/kippsrv-$kippsrv-linux-x86_64.tar.gz" |
+	tar -xz -C vendor/kippsrv
+echo "vendor/kippsrv  $kippsrv"

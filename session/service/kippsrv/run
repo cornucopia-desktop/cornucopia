@@ -1,5 +1,3 @@
 #!/bin/sh
 exec 2>&1
-config="${XDG_CONFIG_HOME:-$HOME/.config}/kippsrv/kippsrv.lua"
-[ -f "$config" ] || config=./kippsrv.lua
-exec kippsrv "$config"
+exec kippsrv

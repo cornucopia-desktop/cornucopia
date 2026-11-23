@@ -1,18 +1,18 @@
 # fig
 
-The fig desktop environment. fig system (the Void overlay and ISO) stays in the old fig repo
-(github.com/ItsNotPaths/fig) until it gets its own.
+The fig desktop: oranger, kippsrv and figer. fig system (the Void overlay and ISO) is built from
+the old fig repo.
 
     ./download-deps.sh
 
 | Folder | What |
 |---|---|
-| `oranger/` | the WM; starts as a copy of hedl |
-| `plumer/` | runs command lines, in the drawer |
-| `figer/` | launcher and configurer; joins when its rewrite is done |
-| `sc2st/` | status, workspaces and windows; left slot |
-| `sc2fm/` | file manager; `--side` for the right slot |
-| `sc2ed/` | editor |
-| `libsc2ui/` | shared UI library and theme reader |
+| `oranger/` | the WM, a dwl fork that speaks kipp |
+| `session/` | `fig-session`, the session root, and its runit services |
+| `figer/` | launcher and configurer |
+| `libsc2ui/` | UI library on sc2, and the theme reader |
 | `libsc2fields/` | the fields memfd, both sides |
-| `vendor/` | sc2, kippsrv, oket's `cl` and kipp, filled by `./download-deps.sh` at pinned commits |
+| `libkipp/` | kipp client |
+| `libforms/` | `.conf` forms reader |
+| `tests/` | tests across pieces |
+| `vendor/` | sc2, kippsrv, kipp, oket's packages, microui and helix themes, filled by `./download-deps.sh` at pinned commits |

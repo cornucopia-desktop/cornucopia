@@ -54,27 +54,18 @@ applyrules(Client *client)
 	/* rule matching */
 	const char *appid, *title;
 	uint32_t ruletag = 0;
-	int index;
 	const Rule *rule;
-	Monitor *target = selectedmonitor, *monitor, *home;
+	Monitor *target = selectedmonitor, *home;
 
 	appid = client_get_appid(client);
 	title = client_get_title(client);
 
 	for (rule = rules; rule < rules + rulecount; rule++) {
 		if ((!rule->title || strstr(title, rule->title))
-				&& (!rule->id || strstr(appid, rule->id))) {
-			if (ONETAG(rule->tags))
-				ruletag = rule->tags;
-			index = 0;
-			wl_list_for_each(monitor, &monitors, link) {
-				if (rule->monitor == index++)
-					target = monitor;
-			}
-		}
+				&& (!rule->id || strstr(appid, rule->id)))
+			ruletag = rule->tags;
 	}
 
-	/* a tag lives on one monitor, so a rule's tag outranks its monitor */
 	if (ruletag && (home = taghome(ruletag)))
 		target = home;
 	if (!ruletag && target)

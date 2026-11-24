@@ -35,6 +35,14 @@ ecalloc(size_t count, size_t size)
 	return pointer;
 }
 
+void *
+erealloc(void *pointer, size_t size)
+{
+	if (!(pointer = realloc(pointer, size)))
+		die("realloc:");
+	return pointer;
+}
+
 int
 fd_set_nonblock(int descriptor) {
 	int flags = fcntl(descriptor, F_GETFL);

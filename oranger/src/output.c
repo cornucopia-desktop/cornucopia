@@ -96,7 +96,7 @@ createmon(struct wl_listener *listener, void *data)
 	wlr_output_state_init(&state);
 	/* Initialize monitor state using configured rules */
 	monitor->tag = lowestfreetag(monitor);
-	/* (hole monitor-forms :tags oranger :needs oranger-forms-config) (monitor :match ... :x :y :scale :mode) forms replace monitorrules (decision 16). */
+	/* (hole monitor-forms :tags oranger) (monitor :match ... :x :y :scale :mode) forms replace monitorrules (decision 16). */
 	for (rule = monitorrules; rule < monitorrules + monitorrulecount; rule++) {
 		if (!rule->name || strstr(wlr_output->name, rule->name)) {
 			monitor->geometry.x = rule->x;
@@ -261,7 +261,7 @@ powermgrsetmode(struct wl_listener *listener, void *data)
 	updatemons(NULL, NULL);
 }
 
-/* (hole oranger-tab-row :tags oranger :needs oranger-forms-config) no tab row; icon and title per tab in sc2 font.c glyph boxes, in the scheme colors (decision 10). */
+/* (hole oranger-tab-row :tags oranger) no tab row; icon and title per tab in sc2 font.c glyph boxes, in the scheme colors (decision 10). */
 void
 rendermon(struct wl_listener *listener, void *data)
 {
@@ -296,7 +296,7 @@ requestmonstate(struct wl_listener *listener, void *data)
 	updatemons(NULL, NULL);
 }
 
-/* (hole tag-assignment :tags oranger :needs oranger-forms-config) a new monitor takes the lowest free tag; (tag N :monitor ...) forms should come first, and at start the monitors should take tags left to right by position (decision 16). */
+/* (hole tag-assignment :tags oranger) a new monitor takes the lowest free tag; (tag N :monitor ...) forms should come first, and at start the monitors should take tags left to right by position (decision 16). */
 /* sway's workspace_next_name: the lowest tag that shows nowhere else and has no
  * windows elsewhere. With all nine in use, the monitor keeps what it has. */
 uint32_t

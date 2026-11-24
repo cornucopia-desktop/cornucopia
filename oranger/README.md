@@ -5,7 +5,8 @@ The window manager of the fig desktop. A hard fork of [dwl] (9b11a49) on wlroots
 
 ## Build
 
-wlroots 0.20, wayland, xkbcommon, libinput, and xcb for XWayland.
+wlroots 0.20, wayland, xkbcommon, libinput, and xcb for XWayland; `../libforms`, `../libbase16`
+and `../vendor` (kipp, the base16 schemes) from the fig tree.
 
     make            # builds build/oranger
     make install
@@ -14,7 +15,10 @@ wlroots 0.20, wayland, xkbcommon, libinput, and xcb for XWayland.
 
 ## Config
 
-`src/config.def.h`, copied to `build/config.h` on the first build, as in dwl.
+`oranger.conf`, built into the binary. On start oranger writes it to
+`~/.config/oranger/oranger.conf` when none is there, then reads that file; a key it leaves out
+takes the built-in value. Every option is listed and explained in the file. The bind
+`(:reload)` reads it again. Problems go to stderr.
 
 ## State
 

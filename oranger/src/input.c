@@ -1,12 +1,16 @@
 /* See LICENSE file for copyright and license details. */
 #include "oranger.h"
 
+static void addinputdevice(struct wlr_input_device *device);
+static struct xkb_keymap *compilekeymap(void);
+static void configurepointer(struct wlr_pointer *pointer);
 static void createkeyboard(struct wlr_keyboard *keyboard);
 static void createpointer(struct wlr_pointer *pointer);
 static void cursorconstrain(struct wlr_pointer_constraint_v1 *constraint);
 static void cursorwarptohint(void);
 static void destroydragicon(struct wl_listener *listener, void *data);
 static void destroyidleinhibitor(struct wl_listener *listener, void *data);
+static void destroyinputdevice(struct wl_listener *listener, void *data);
 static void destroypointerconstraint(struct wl_listener *listener, void *data);
 static int keybinding(uint32_t modifiers, xkb_keysym_t symbol);
 static void keypress(struct wl_listener *listener, void *data);
@@ -17,8 +21,25 @@ static void pointerfocus(Client *client, struct wlr_surface *surface,
 static void xytonode(double layoutx, double layouty, struct wlr_surface **foundsurface,
 		Client **foundclient, LayerSurface **foundlayer, double *nodex, double *nodey);
 
+typedef struct {
+	struct wlr_input_device *device;
+	struct wl_list link;
+	struct wl_listener destroy;
+} InputDevice;
+
 static struct wlr_pointer_constraint_v1 *active_constraint;
 static int grabx, graby; /* client-relative */
+/* keyboard_group's keyboards and every pointer, which a reload configures again */
+static struct wl_list inputdevices = { &inputdevices, &inputdevices };
+
+void
+addinputdevice(struct wlr_input_device *device)
+{
+	InputDevice *input = ecalloc(1, sizeof(*input));
+	input->device = device;
+	wl_list_insert(&inputdevices, &input->link);
+	LISTEN(&device->events.destroy, &input->destroy, destroyinputdevice);
+}
 
 void
 axisnotify(struct wl_listener *listener, void *data)
@@ -97,7 +118,7 @@ checkidleinhibitor(struct wlr_surface *exclude)
 	wl_list_for_each(inhibitor, &idle_inhibit_manager->inhibitors, link) {
 		struct wlr_surface *surface = wlr_surface_get_root_surface(inhibitor->surface);
 		struct wlr_scene_tree *tree = surface->data;
-		if (exclude != surface && (bypass_surface_visibility || (!tree
+		if (exclude != surface && (!idlewhenhidden || (!tree
 				|| wlr_scene_node_coords(&tree->node, &unused_layoutx, &unused_layouty)))) {
 			inhibited = 1;
 			break;
@@ -105,6 +126,83 @@ checkidleinhibitor(struct wlr_surface *exclude)
 	}
 
 	wlr_idle_notifier_v1_set_inhibited(idle_notifier, inhibited);
+}
+
+/* the configured keymap, or xkb's default when the config names no such layout */
+struct xkb_keymap *
+compilekeymap(void)
+{
+	struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+	struct xkb_keymap *keymap = xkb_keymap_new_from_names(context, &xkb_rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
+
+	if (!keymap) {
+		fprintf(stderr, "oranger: the keyboard's layout, variant, options or model do not compile, so xkb's default is used\n");
+		keymap = xkb_keymap_new_from_names(context, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);
+	}
+	if (!keymap)
+		die("failed to compile keymap");
+	xkb_context_unref(context);
+	return keymap;
+}
+
+/* after a reload */
+void
+configureinput(void)
+{
+	struct xkb_keymap *keymap = compilekeymap();
+	InputDevice *input;
+
+	wlr_keyboard_set_keymap(&keyboard_group->wlr_group->keyboard, keymap);
+	wlr_keyboard_set_repeat_info(&keyboard_group->wlr_group->keyboard, repeat_rate, repeat_delay);
+	wl_list_for_each(input, &inputdevices, link) {
+		if (input->device->type == WLR_INPUT_DEVICE_KEYBOARD)
+			wlr_keyboard_set_keymap(wlr_keyboard_from_input_device(input->device), keymap);
+		else
+			configurepointer(wlr_pointer_from_input_device(input->device));
+	}
+	xkb_keymap_unref(keymap);
+}
+
+void
+configurepointer(struct wlr_pointer *pointer)
+{
+	struct libinput_device *device;
+	if (!wlr_input_device_is_libinput(&pointer->base)
+			|| !(device = wlr_libinput_get_device_handle(&pointer->base)))
+		return;
+
+	if (libinput_device_config_tap_get_finger_count(device)) {
+		libinput_device_config_tap_set_enabled(device, tap_to_click);
+		libinput_device_config_tap_set_drag_enabled(device, tap_and_drag);
+		libinput_device_config_tap_set_drag_lock_enabled(device, drag_lock);
+		libinput_device_config_tap_set_button_map(device, button_map);
+	}
+
+	if (libinput_device_config_scroll_has_natural_scroll(device))
+		libinput_device_config_scroll_set_natural_scroll_enabled(device, natural_scrolling);
+
+	if (libinput_device_config_dwt_is_available(device))
+		libinput_device_config_dwt_set_enabled(device, disable_while_typing);
+
+	if (libinput_device_config_left_handed_is_available(device))
+		libinput_device_config_left_handed_set(device, left_handed);
+
+	if (libinput_device_config_middle_emulation_is_available(device))
+		libinput_device_config_middle_emulation_set_enabled(device, middle_button_emulation);
+
+	if (libinput_device_config_scroll_get_methods(device) != LIBINPUT_CONFIG_SCROLL_NO_SCROLL)
+		libinput_device_config_scroll_set_method(device, scroll_method);
+
+	if (libinput_device_config_click_get_methods(device) != LIBINPUT_CONFIG_CLICK_METHOD_NONE)
+		libinput_device_config_click_set_method(device, click_method);
+
+	if (libinput_device_config_send_events_get_modes(device))
+		libinput_device_config_send_events_set_mode(device, send_events_mode);
+
+	if (libinput_device_config_accel_is_available(device)) {
+		libinput_device_config_accel_set_profile(device, acceleration_profile);
+		libinput_device_config_accel_set_speed(device, acceleration_speed);
+	}
 }
 
 void
@@ -124,27 +222,19 @@ createkeyboard(struct wlr_keyboard *keyboard)
 
 	/* Add the new keyboard to the group */
 	wlr_keyboard_group_add_keyboard(keyboard_group->wlr_group, keyboard);
+	addinputdevice(&keyboard->base);
 }
 
 KeyboardGroup *
 createkeyboardgroup(void)
 {
 	KeyboardGroup *group = ecalloc(1, sizeof(*group));
-	struct xkb_context *context;
-	struct xkb_keymap *keymap;
+	struct xkb_keymap *keymap = compilekeymap();
 
 	group->wlr_group = wlr_keyboard_group_create();
 	group->wlr_group->data = group;
-
-	/* Prepare an XKB keymap and assign it to the keyboard group. */
-	context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-	if (!(keymap = xkb_keymap_new_from_names(context, &xkb_rules,
-				XKB_KEYMAP_COMPILE_NO_FLAGS)))
-		die("failed to compile keymap");
-
 	wlr_keyboard_set_keymap(&group->wlr_group->keyboard, keymap);
 	xkb_keymap_unref(keymap);
-	xkb_context_unref(context);
 
 	wlr_keyboard_set_repeat_info(&group->wlr_group->keyboard, repeat_rate, repeat_delay);
 
@@ -166,44 +256,8 @@ createkeyboardgroup(void)
 void
 createpointer(struct wlr_pointer *pointer)
 {
-	struct libinput_device *device;
-	if (wlr_input_device_is_libinput(&pointer->base)
-			&& (device = wlr_libinput_get_device_handle(&pointer->base))) {
-
-		if (libinput_device_config_tap_get_finger_count(device)) {
-			libinput_device_config_tap_set_enabled(device, tap_to_click);
-			libinput_device_config_tap_set_drag_enabled(device, tap_and_drag);
-			libinput_device_config_tap_set_drag_lock_enabled(device, drag_lock);
-			libinput_device_config_tap_set_button_map(device, button_map);
-		}
-
-		if (libinput_device_config_scroll_has_natural_scroll(device))
-			libinput_device_config_scroll_set_natural_scroll_enabled(device, natural_scrolling);
-
-		if (libinput_device_config_dwt_is_available(device))
-			libinput_device_config_dwt_set_enabled(device, disable_while_typing);
-
-		if (libinput_device_config_left_handed_is_available(device))
-			libinput_device_config_left_handed_set(device, left_handed);
-
-		if (libinput_device_config_middle_emulation_is_available(device))
-			libinput_device_config_middle_emulation_set_enabled(device, middle_button_emulation);
-
-		if (libinput_device_config_scroll_get_methods(device) != LIBINPUT_CONFIG_SCROLL_NO_SCROLL)
-			libinput_device_config_scroll_set_method(device, scroll_method);
-
-		if (libinput_device_config_click_get_methods(device) != LIBINPUT_CONFIG_CLICK_METHOD_NONE)
-			libinput_device_config_click_set_method(device, click_method);
-
-		if (libinput_device_config_send_events_get_modes(device))
-			libinput_device_config_send_events_set_mode(device, send_events_mode);
-
-		if (libinput_device_config_accel_is_available(device)) {
-			libinput_device_config_accel_set_profile(device, acceleration_profile);
-			libinput_device_config_accel_set_speed(device, acceleration_speed);
-		}
-	}
-
+	configurepointer(pointer);
+	addinputdevice(&pointer->base);
 	wlr_cursor_attach_input_device(cursor, &pointer->base);
 }
 
@@ -272,6 +326,15 @@ destroyidleinhibitor(struct wl_listener *listener, void *data)
 	checkidleinhibitor(wlr_surface_get_root_surface(data));
 	wl_list_remove(&listener->link);
 	free(listener);
+}
+
+void
+destroyinputdevice(struct wl_listener *listener, void *data)
+{
+	InputDevice *input = wl_container_of(listener, input, destroy);
+	wl_list_remove(&input->link);
+	wl_list_remove(&input->destroy.link);
+	free(input);
 }
 
 void
@@ -353,38 +416,39 @@ keybinding(uint32_t modifiers, xkb_keysym_t symbol)
 void
 keypress(struct wl_listener *listener, void *data)
 {
-	int index;
 	/* This event is raised when a key is pressed or released. */
 	KeyboardGroup *group = wl_container_of(listener, group, key);
 	struct wlr_keyboard_key_event *event = data;
-
+	struct wlr_keyboard *keyboard = &group->wlr_group->keyboard;
 	/* Translate libinput keycode -> xkbcommon */
 	uint32_t keycode = event->keycode + 8;
-	/* Get a list of keysyms based on the keymap for this keyboard */
-	const xkb_keysym_t *symbols;
-	int symbolcount = xkb_state_key_get_syms(
-			group->wlr_group->keyboard.xkb_state, keycode, &symbols);
-
-	int handled = 0;
-	uint32_t modifiers = wlr_keyboard_get_modifiers(&group->wlr_group->keyboard);
+	uint32_t modifiers = wlr_keyboard_get_modifiers(keyboard);
+	const xkb_keysym_t *unshifted, *shifted;
+	/* binds name the unshifted key, as sway's do; the shifted one is tried after */
+	int unshiftedcount = xkb_keymap_key_get_syms_by_level(keyboard->keymap, keycode,
+			xkb_state_key_get_layout(keyboard->xkb_state, keycode), 0, &unshifted);
+	int shiftedcount = xkb_state_key_get_syms(keyboard->xkb_state, keycode, &shifted);
+	xkb_keysym_t symbol = XKB_KEY_NoSymbol;
+	int index, handled = 0;
 
 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
 	/* On _press_ if there is no active screen locker,
 	 * attempt to process a compositor keybinding. */
 	if (!locked && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
-		for (index = 0; index < symbolcount; index++)
-			handled = keybinding(modifiers, symbols[index]) || handled;
+		for (index = 0; !handled && index < unshiftedcount; index++)
+			handled = keybinding(modifiers, symbol = unshifted[index]);
+		for (index = 0; !handled && index < shiftedcount; index++)
+			handled = keybinding(modifiers, symbol = shifted[index]);
 	}
 
-	if (handled && group->wlr_group->keyboard.repeat_info.delay > 0) {
+	group->repeating = handled && group->wlr_group->keyboard.repeat_info.delay > 0;
+	if (group->repeating) {
 		group->modifiermask = modifiers;
-		group->symbols = symbols;
-		group->symbolcount = symbolcount;
+		group->symbol = symbol;
 		wl_event_source_timer_update(group->key_repeat_source,
 				group->wlr_group->keyboard.repeat_info.delay);
 	} else {
-		group->symbolcount = 0;
 		wl_event_source_timer_update(group->key_repeat_source, 0);
 	}
 
@@ -414,15 +478,13 @@ int
 keyrepeat(void *data)
 {
 	KeyboardGroup *group = data;
-	int index;
-	if (!group->symbolcount || group->wlr_group->keyboard.repeat_info.rate <= 0)
+	if (!group->repeating || group->wlr_group->keyboard.repeat_info.rate <= 0)
 		return 0;
 
 	wl_event_source_timer_update(group->key_repeat_source,
 			1000 / group->wlr_group->keyboard.repeat_info.rate);
 
-	for (index = 0; index < group->symbolcount; index++)
-		keybinding(group->modifiermask, group->symbols[index]);
+	keybinding(group->modifiermask, group->symbol);
 
 	return 0;
 }
@@ -498,7 +560,7 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double deltax, doub
 		wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
 		/* Update selmon (even while dragging a window) */
-		if (sloppyfocus)
+		if (followsmouse)
 			selectedmonitor = xytomon(cursor->x, cursor->y);
 	}
 
@@ -575,7 +637,7 @@ pointerfocus(Client *client, struct wlr_surface *surface, double surfacex, doubl
 	struct timespec now;
 
 	if (surface != seat->pointer_state.focused_surface &&
-			sloppyfocus && time && client && !client_is_unmanaged(client))
+			followsmouse && time && client && !client_is_unmanaged(client))
 		focusclient(client);
 
 	/* If surface is NULL, clear pointer focus */

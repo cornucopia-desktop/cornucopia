@@ -93,6 +93,26 @@ movetab(const Arg *argument)
 	printstatus();
 }
 
+/* the focused tab moves one place right (+1) or left (-1), stopping at the ends */
+void
+shifttab(const Arg *argument)
+{
+	Client *selected = focustop(selectedmonitor), *client;
+	int place = 0;
+
+	if (!selected)
+		return;
+	selected = rootof(selected);
+	wl_list_for_each(client, &clients, link) {
+		if (istab(client, selectedmonitor))
+			place++;
+		if (client == selected)
+			break;
+	}
+	if (place + argument->integer >= 1)
+		movetab(&(Arg){.integer = place + argument->integer});
+}
+
 /* the tab's window focused last, the tab itself or one of its children */
 void
 selecttab(Client *tab)

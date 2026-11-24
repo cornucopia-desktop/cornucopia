@@ -4,11 +4,13 @@ include config.mk
 
 # everything the build makes
 BUILD = build
-# kipp's reference client, compiled in
+# kipp's reference client and our forms and base16 readers, compiled in
 KIPP = ../vendor/kipp
+FORMS = ../libforms
+BASE16 = ../libbase16
 
 # flags for compiling
-DWLCPPFLAGS = -Isrc -I$(KIPP) -I$(BUILD) -I$(BUILD)/wayland-gen -DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L \
+DWLCPPFLAGS = -Isrc -I$(KIPP) -I$(FORMS) -I$(BASE16) -I$(BUILD) -I$(BUILD)/wayland-gen -DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L \
 	-DVERSION=\"$(VERSION)\" $(XWAYLAND)
 DWLDEVCFLAGS = -g -Wpedantic -Wall -Wextra -Wdeclaration-after-statement \
 	-Wno-unused-parameter -Wshadow -Wunused-macros -Werror=strict-prototypes \
@@ -29,20 +31,22 @@ GEN = $(BUILD)/wayland-gen/cursor-shape-v1-protocol.h \
 
 SRC = src/main.c src/output.c src/layer.c src/lock.c src/input.c src/client.c \
 	src/layout.c src/step.c src/config.c src/report.c src/util.c
-OBJ = $(SRC:src/%.c=$(BUILD)/%.o) $(BUILD)/kipp.o
+OBJ = $(SRC:src/%.c=$(BUILD)/%.o) $(BUILD)/kipp.o $(BUILD)/forms.o $(BUILD)/base16.o
 
 all: $(BUILD)/oranger
 $(BUILD)/oranger: $(OBJ)
 	$(CC) $(OBJ) $(DWLCFLAGS) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD)/%.o: src/%.c src/oranger.h src/client.h src/util.h $(BUILD)/config.h config.mk $(GEN)
+$(BUILD)/%.o: src/%.c src/oranger.h src/client.h src/util.h config.mk $(GEN)
 	$(CC) $(CPPFLAGS) $(DWLCFLAGS) -o $@ -c $<
+# config.c embeds these
+$(BUILD)/config.o: oranger.conf ../vendor/base16/gruvbox-dark.yaml $(FORMS)/forms.h $(BASE16)/base16.h
 
 $(BUILD)/kipp.o: $(KIPP)/kipp.c $(KIPP)/kipp.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ -c $(KIPP)/kipp.c
-
-$(BUILD)/config.h:
-	mkdir -p $(BUILD)
-	cp src/config.def.h $@
+$(BUILD)/forms.o: $(FORMS)/forms.c $(FORMS)/forms.h
+	$(CC) -std=c23 -D_GNU_SOURCE $(CPPFLAGS) $(CFLAGS) -o $@ -c $(FORMS)/forms.c
+$(BUILD)/base16.o: $(BASE16)/base16.c $(BASE16)/base16.h
+	$(CC) -std=c23 -D_GNU_SOURCE $(CPPFLAGS) $(CFLAGS) -o $@ -c $(BASE16)/base16.c
 
 # wayland-scanner is a tool which generates C headers and rigging for Wayland
 # protocols, which are specified in XML. wlroots requires you to rig these up
@@ -76,7 +80,7 @@ clean:
 
 dist: clean
 	mkdir -p oranger-$(VERSION)
-	cp -R LICENSE LICENSE.dwm LICENSE.sway LICENSE.tinywl Makefile README.md config.mk \
+	cp -R LICENSE LICENSE.dwm LICENSE.sway LICENSE.tinywl Makefile README.md config.mk oranger.conf \
 		src protocols oranger.1 oranger.desktop wm-oranger.lua oranger-$(VERSION)
 	tar -caf oranger-$(VERSION).tar.gz oranger-$(VERSION)
 	rm -rf oranger-$(VERSION)

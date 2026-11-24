@@ -21,6 +21,7 @@ struct wlr_renderer *renderer;
 struct wlr_allocator *allocator;
 static struct wlr_compositor *compositor;
 struct wlr_session *session;
+static int log_level = WLR_ERROR;
 
 static struct wlr_xdg_shell *xdg_shell;
 static struct wlr_xdg_foreign_registry *foreign_registry;
@@ -540,6 +541,7 @@ main(int argumentcount, char *arguments[])
 	/* Wayland requires XDG_RUNTIME_DIR for creating its communications socket */
 	if (!getenv("XDG_RUNTIME_DIR"))
 		die("XDG_RUNTIME_DIR must be set");
+	readconfig();
 	setup();
 	run(startup_command);
 	cleanup();

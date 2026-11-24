@@ -101,7 +101,7 @@ typedef struct {
 	unsigned int modifiers;
 	unsigned int button;
 	void (*function)(const Arg *);
-	const Arg argument;
+	Arg argument;
 } Button;
 
 typedef struct Monitor Monitor;
@@ -150,15 +150,15 @@ typedef struct {
 	uint32_t modifiers;
 	xkb_keysym_t symbol;
 	void (*function)(const Arg *);
-	const Arg argument;
+	Arg argument;
 } Key;
 
 typedef struct {
 	struct wlr_keyboard_group *wlr_group;
 
-	int symbolcount;
-	const xkb_keysym_t *symbols; /* invalid if nsyms == 0 */
-	uint32_t modifiermask; /* invalid if nsyms == 0 */
+	int repeating; /* a bound key is held */
+	xkb_keysym_t symbol; /* the held key's, while repeating */
+	uint32_t modifiermask; /* while repeating */
 	struct wl_event_source *key_repeat_source;
 
 	struct wl_listener modifiers;
@@ -218,7 +218,6 @@ typedef struct {
 	const char *id;
 	const char *title;
 	uint32_t tags;
-	int monitor;
 } Rule;
 
 typedef struct {
@@ -231,39 +230,40 @@ typedef struct {
 } SessionLock;
 
 /* config.c */
-extern const int sloppyfocus;
-extern const int bypass_surface_visibility;
-extern const unsigned int borderpixels;
-extern const float rootcolor[];
-extern const float bordercolor[];
-extern const float focuscolor[];
-extern const float urgentcolor[];
+extern int followsmouse;
+extern int idlewhenhidden;
+extern unsigned int borderpixels;
+extern float rootcolor[4];
+extern float bordercolor[4];
+extern float focuscolor[4];
+extern float urgentcolor[4];
 extern const float fullscreen_background[];
-extern int log_level;
-extern const Rule rules[];
+extern Rule *rules;
+extern size_t rulecount;
 extern const MonitorRule monitorrules[];
-extern const struct xkb_rule_names xkb_rules;
-extern const int repeat_rate;
-extern const int repeat_delay;
-extern const int tap_to_click;
-extern const int tap_and_drag;
-extern const int drag_lock;
-extern const int natural_scrolling;
-extern const int disable_while_typing;
-extern const int left_handed;
-extern const int middle_button_emulation;
-extern const enum libinput_config_scroll_method scroll_method;
-extern const enum libinput_config_click_method click_method;
-extern const uint32_t send_events_mode;
-extern const enum libinput_config_accel_profile acceleration_profile;
-extern const double acceleration_speed;
-extern const enum libinput_config_tap_button_map button_map;
-extern const Key keys[];
-extern const Button buttons[];
-extern const size_t rulecount;
 extern const size_t monitorrulecount;
-extern const size_t keycount;
-extern const size_t buttoncount;
+extern struct xkb_rule_names xkb_rules;
+extern int repeat_rate;
+extern int repeat_delay;
+extern int tap_to_click;
+extern int tap_and_drag;
+extern int drag_lock;
+extern int natural_scrolling;
+extern int disable_while_typing;
+extern int left_handed;
+extern int middle_button_emulation;
+extern enum libinput_config_scroll_method scroll_method;
+extern enum libinput_config_click_method click_method;
+extern uint32_t send_events_mode;
+extern enum libinput_config_accel_profile acceleration_profile;
+extern double acceleration_speed;
+extern enum libinput_config_tap_button_map button_map;
+extern Key *keys;
+extern size_t keycount;
+extern Button *buttons;
+extern size_t buttoncount;
+void readconfig(void);
+void reload(const Arg *argument);
 
 /* client.c */
 void createdecoration(struct wl_listener *listener, void *data);
@@ -288,6 +288,7 @@ void buttonpress(struct wl_listener *listener, void *data);
 void checkidleinhibitor(struct wlr_surface *exclude);
 void createidleinhibitor(struct wl_listener *listener, void *data);
 KeyboardGroup *createkeyboardgroup(void);
+void configureinput(void);
 void createpointerconstraint(struct wl_listener *listener, void *data);
 void cursorframe(struct wl_listener *listener, void *data);
 void destroykeyboardgroup(struct wl_listener *listener, void *data);
@@ -314,6 +315,7 @@ void createlayersurface(struct wl_listener *listener, void *data);
 void arrange(Monitor *monitor);
 void focustab(const Arg *argument);
 void movetab(const Arg *argument);
+void shifttab(const Arg *argument);
 void showtab(const Arg *argument);
 void togglefullscreen(const Arg *argument);
 

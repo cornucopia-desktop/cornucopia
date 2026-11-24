@@ -23,7 +23,8 @@ def check(condition, requirement):
 class Oranger:
     """oranger on headless outputs, with its facts read from oranger.sock."""
 
-    def __init__(self, binary, outputs):
+    def __init__(self, binary, outputs, config=None):
+        """config: the text of oranger.conf to start with; None starts with none, so oranger writes its own."""
         self.scratch = tempfile.mkdtemp()
         runtime = self.scratch + "/runtime"
         os.mkdir(runtime, 0o700)
@@ -31,8 +32,12 @@ class Oranger:
                             if key not in ("DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY", "DISPLAY")}
         self.environment.update(HOME=self.scratch, XDG_RUNTIME_DIR=runtime, XDG_CONFIG_HOME=self.scratch + "/config",
                                 WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_HEADLESS_OUTPUTS=str(outputs))
+        self.config = self.scratch + "/config/oranger/oranger.conf"
+        if config is not None:
+            self.write_config(config)
         self.facts = {}
         self.held = b""
+
         self.processes = []
         self.start([binary])
         for _ in range(50):
@@ -42,6 +47,15 @@ class Oranger:
         self.environment["WAYLAND_DISPLAY"] = "wayland-0"
         self.connection = socket.socket(socket.AF_UNIX)
         self.connection.connect(runtime + "/oranger.sock")
+
+    def write_config(self, text):
+        os.makedirs(os.path.dirname(self.config), exist_ok=True)
+        with open(self.config, "w") as file:
+            file.write(text)
+
+    def type(self, *arguments):
+        """Keys through the virtual keyboard: wtype's arguments, like -M logo 3 -m logo."""
+        subprocess.run(["wtype", *arguments], env=self.environment, check=True)
 
     def start(self, command):
         self.processes.append(subprocess.Popen(command, env=self.environment, stdin=subprocess.DEVNULL,

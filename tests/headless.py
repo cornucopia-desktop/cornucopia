@@ -45,6 +45,7 @@ class Oranger:
         self.environment.update(HOME=self.scratch, XDG_RUNTIME_DIR=runtime, XDG_CONFIG_HOME=self.scratch + "/config",
                                 WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_HEADLESS_OUTPUTS=str(outputs))
         self.config = self.scratch + "/config/oranger/oranger.conf"
+        self.outputs = outputs
         if config is not None:
             self.write_config(config)
         self.facts = {}
@@ -70,8 +71,8 @@ class Oranger:
         subprocess.run(["wtype", *arguments], env=self.environment, check=True)
 
     def point(self, helper, *arguments):
-        """The virtual pointer to x, y on the 1920 by 1080 headless desktop; then click or wheel."""
-        subprocess.run([helper, "1920", "1080", *map(str, arguments)], env=self.environment)
+        """The virtual pointer to x, y, the desktop taken as 1920 by 1080 per output side by side; then click or wheel."""
+        subprocess.run([helper, str(1920 * self.outputs), "1080", *map(str, arguments)], env=self.environment)
 
     def start(self, command):
         self.processes.append(subprocess.Popen(command, env=self.environment, stdin=subprocess.DEVNULL,

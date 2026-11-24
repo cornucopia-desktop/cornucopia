@@ -57,6 +57,17 @@ drawtrays(void)
 	}
 }
 
+/* the shown tray under a layout point */
+int
+trayat(Monitor *monitor, double x, double y, int *side)
+{
+	for (*side = TrayLeft; *side <= TrayRight; (*side)++) {
+		if (!monitor->trays[*side].hidden && wlr_box_contains_point(&monitor->trays[*side].box, x, y))
+			return 1;
+	}
+	return 0;
+}
+
 /* (:tray left): on the focused monitor, or on all of them by (tray :toggle) */
 void
 toggletray(const Arg *argument)

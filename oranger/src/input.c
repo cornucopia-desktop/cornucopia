@@ -75,6 +75,7 @@ buttonpress(struct wl_listener *listener, void *data)
 	uint32_t modifiers;
 	Client *client;
 	const Button *binding;
+	int side;
 
 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
@@ -88,6 +89,13 @@ buttonpress(struct wl_listener *listener, void *data)
 		if (selectedmonitor && wlr_box_contains_point(&selectedmonitor->tabrow, cursor->x, cursor->y)) {
 			if ((client = tabunder(selectedmonitor, cursor->x)))
 				selecttab(client);
+			return;
+		}
+		if (selectedmonitor && trayat(selectedmonitor, cursor->x, cursor->y, &side)) {
+			if (event->button == BTN_LEFT && pressitem(selectedmonitor, side, cursor->x, cursor->y))
+				cursor_mode = CurItem;
+			else if (event->button == BTN_RIGHT)
+				rightpressitem(selectedmonitor, side, cursor->x, cursor->y, event->time_msec);
 			return;
 		}
 
@@ -109,6 +117,11 @@ buttonpress(struct wl_listener *listener, void *data)
 	case WL_POINTER_BUTTON_STATE_RELEASED:
 		/* If you released any buttons, we exit interactive move/resize mode. */
 		/* TODO: should reset to the pointer focus's current setcursor */
+		if (cursor_mode == CurItem) {
+			cursor_mode = CurNormal;
+			releaseitem();
+			return;
+		}
 		if (!locked && cursor_mode != CurNormal && cursor_mode != CurPressed) {
 			wlr_cursor_set_xcursor(cursor, cursor_manager, "default");
 			cursor_mode = CurNormal;
@@ -585,7 +598,10 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double deltax, doub
 	wlr_scene_node_set_position(&drag_icon->node, (int)round(cursor->x), (int)round(cursor->y));
 
 	/* If we are currently grabbing the mouse, handle and return */
-	if (cursor_mode == CurMove) {
+	if (cursor_mode == CurItem) {
+		moveitem(cursor->x, cursor->y);
+		return;
+	} else if (cursor_mode == CurMove) {
 		/* Move the grabbed client to the new position. */
 		resize(grabclient, (struct wlr_box){.x = (int)round(cursor->x) - grabx, .y = (int)round(cursor->y) - graby,
 			.width = grabclient->geometry.width, .height = grabclient->geometry.height});

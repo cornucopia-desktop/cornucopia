@@ -40,6 +40,7 @@ readitems(int side)
 	file = forms_read_text(list->path, text);
 	if (forms_problem(file))
 		fprintf(stderr, "oranger: %s\n", forms_problem(file));
+	forgethold(side);
 	freeitems(list);
 	all = forms_all(file);
 	for (index = 0; index < all->length; index++) {

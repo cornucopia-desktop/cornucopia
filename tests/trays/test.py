@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The trays take their width beside the tab row and the windows, and (:tray SIDE) hides and
 shows them on the focused monitor or on all, seen through tab clicks; tray items push each other
-apart and their places are kept in the state files (decision 10).
+apart, their places are kept in the state files, a click opens one and a drag moves it (decision 10).
 Usage: test.py oranger/build/oranger. Needs foot."""
-import os, re, sys, time
+import os, re, sys, tempfile, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import headless
@@ -146,6 +146,64 @@ try:
         file.write('(item :uri "file:///home/d.txt" :x 0.05 :y 0.75)\n')
     check(written(right, 1) == [("file:///home/d.txt", round(across / 2, 4), 0.75)] and written(left, 3) == placed,
           "an item alone is kept where it is, pushed only off the tray's edge, and the other side stays as it was")
+finally:
+    oranger.stop()
+
+# a click runs xdg-open: this one writes down what it was given
+fake = tempfile.mkdtemp()
+opened = fake + "/opened"
+with open(fake + "/xdg-open", "w") as file:
+    file.write(f'#!/bin/sh\necho "$@" >> {opened}\n')
+os.chmod(fake + "/xdg-open", 0o755)
+os.environ["PATH"] = fake + ":" + os.environ["PATH"]
+
+
+def opened_now(timeout=3):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if os.path.exists(opened):
+            return open(opened).read().split()
+        time.sleep(0.1)
+    return []
+
+
+oranger = headless.Oranger(sys.argv[1], outputs=1, config='(monitor :match "HEADLESS-1" :mode "1920x1080")\n')
+try:
+    oranger.read(1)
+    left = oranger.scratch + "/state/oranger/tray-left.conf"
+    with open(left, "w") as file:
+        file.write('(item :uri "file:///home/a.pdf" :x 0 :y 0.5)\n')
+    placed = written(left, 1)
+    check(placed == [("file:///home/a.pdf", round(across / 2, 4), 0.5)], "an item off the tray's edge is pushed inside")
+    # its middle: 1/6 of 240 across, half of 1080 down
+    oranger.point(point, 40, 540, "click")
+    check(opened_now() == ["file:///home/a.pdf"], "a click on an item opens its URI with xdg-open")
+
+    oranger.point(point, 40, 540, "drag", 120, 900)
+    moved = written(left, 1)
+    check(moved is not None and abs(moved[0][1] - 0.5) < 0.01 and abs(moved[0][2] - 900 / 1080) < 0.01,
+          "a drag moves the item to where it is let go, and the place is kept")
+    check(opened_now(timeout=0.5) == ["file:///home/a.pdf"], "a drag opens nothing")
+
+    with open(left, "w") as file:
+        file.write('(item :uri "file:///home/a.pdf" :x 0.5 :y 0.3)\n(item :uri "file:///home/b.pdf" :x 0.5 :y 0.7)\n')
+    oranger.read(1)
+    oranger.point(point, 120, 324, "drag", 120, 756)
+    after = written(left, 2)
+    check(after is not None and abs(after[0][1] - 0.5) < 0.01 and abs(after[0][2] - 0.7) < 0.01
+          and (abs(after[1][1] - 0.5) >= across - 0.01 or abs(after[1][2] - 0.7) >= down - 0.01),
+          "an item dragged onto another stays where it is let go, and pushes the other away")
+
+    # a, held at 0.7 down, is in the middle at 756
+    oranger.point(point, 120, 756, "right")
+    time.sleep(0.6)
+    oranger.point(point, 120, 756, "right")
+    oranger.read(1)
+    check(len(items(left)) == 2, "two right clicks on an item further apart than a double click remove nothing")
+    oranger.point(point, 120, 756, "right")
+    oranger.point(point, 120, 756, "right")
+    check([uri for uri, _, _ in written(left, 1) or []] == ["file:///home/b.pdf"],
+          "a double right click on an item removes it, and the file keeps the rest")
 finally:
     oranger.stop()
 

@@ -26,6 +26,7 @@ extern ItemList itemlists[2]; /* TrayLeft, TrayRight */
 /* items.c */
 void freeitems(ItemList *list);
 Item makeitem(const char *uri, double x, double y);
+void forgethold(int side);
 void stoppush(void);
 
 /* itemfiles.c */

@@ -9,12 +9,27 @@
 #define STEPLIMIT 600 /* items that cannot all fit stop pushing after ten seconds */
 #define STIFFNESS 0.2
 #define STILL 1e-5
+#define DRAGPIXELS 5 /* a press that moves further drags the item; less is a click */
+#define DOUBLEMILLISECONDS 400 /* two right presses on one item this close remove it, as GTK's double click */
 
 ItemList itemlists[2];
 
 static enum { Settled, Settling } pushstate;
 static int steps;
 static struct wl_event_source *stepsource;
+static struct {
+	enum { Free, Pressed, Moving, Dropped } state; /* Dropped: let go, still pinned until the push settles */
+	int side;
+	size_t index;
+	struct wlr_box tray; /* the pressed tray, layout-relative */
+	double startx, starty;
+} hold;
+static struct {
+	enum { NoRightPress, RightPressed } state;
+	int side;
+	size_t index;
+	uint32_t time;
+} rightpress;
 
 /* in the monitor's pixels: 12.7 mm by its form's :mm or its own size, else two cells */
 static int
@@ -94,13 +109,13 @@ bounce(double *place, double *velocity, double half)
 	}
 }
 
-/* One step of the push, half the item's size given as fractions of the tray. Returns whether
- * anything still moves. */
+/* One step of the push, half the item's size given as fractions of the tray. A pinned item, the
+ * one dragged, pushes but is not pushed, only kept inside. Returns whether anything still moves. */
 static int
-pushstep(ItemList *list, double halfwidth, double halfheight)
+pushstep(ItemList *list, double halfwidth, double halfheight, const Item *pinned)
 {
 	Item *first, *second;
-	double offsetx, offsety, overlapx, overlapy, push, formerx, formery;
+	double offsetx, offsety, overlapx, overlapy, push, formerx, formery, firstshare, secondshare;
 	int moving = 0;
 
 	for (first = list->items; first < list->items + list->count; first++) {
@@ -111,19 +126,21 @@ pushstep(ItemList *list, double halfwidth, double halfheight)
 			overlapy = 2 * halfheight - fabs(offsety);
 			if (overlapx <= 0 || overlapy <= 0)
 				continue;
+			firstshare = first == pinned ? 0 : second == pinned ? 1 : 0.5;
+			secondshare = second == pinned ? 0 : first == pinned ? 1 : 0.5;
 			if (overlapx / halfwidth < overlapy / halfheight) {
-				push = STIFFNESS * overlapx / 2 * (offsetx < 0 ? -1 : 1);
-				first->velocityx -= push;
-				second->velocityx += push;
+				push = STIFFNESS * overlapx * (offsetx < 0 ? -1 : 1);
+				first->velocityx -= push * firstshare;
+				second->velocityx += push * secondshare;
 			} else {
-				push = STIFFNESS * overlapy / 2 * (offsety < 0 ? -1 : 1);
-				first->velocityy -= push;
-				second->velocityy += push;
+				push = STIFFNESS * overlapy * (offsety < 0 ? -1 : 1);
+				first->velocityy -= push * firstshare;
+				second->velocityy += push * secondshare;
 			}
 		}
 	}
 	for (first = list->items; first < list->items + list->count; first++) {
-		if (fabs(first->velocityx) < STILL && fabs(first->velocityy) < STILL)
+		if (first == pinned || (fabs(first->velocityx) < STILL && fabs(first->velocityy) < STILL))
 			first->velocityx = first->velocityy = 0;
 		formerx = first->x;
 		formery = first->y;
@@ -144,6 +161,8 @@ settle(void)
 {
 	int side;
 	pushstate = Settled;
+	if (hold.state == Dropped)
+		hold.state = Free;
 	for (side = TrayLeft; side <= TrayRight; side++) {
 		if (itemlists[side].moved)
 			writeitems(side);
@@ -156,6 +175,7 @@ step(void *data)
 {
 	Monitor *mainmonitor = taghome(1);
 	struct wlr_box *box;
+	const Item *pinned;
 	double halfwidth, halfheight;
 	int side, moving = 0;
 
@@ -171,7 +191,9 @@ step(void *data)
 		halfwidth = itempixels(mainmonitor) / (box->width * mainmonitor->wlr_output->scale);
 		halfheight = (itempixels(mainmonitor) + labelpixels(mainmonitor)) / 2.0
 				/ (box->height * mainmonitor->wlr_output->scale);
-		moving |= pushstep(&itemlists[side], halfwidth, halfheight);
+		pinned = (hold.state == Moving || hold.state == Dropped) && hold.side == side
+				? &itemlists[side].items[hold.index] : NULL;
+		moving |= pushstep(&itemlists[side], halfwidth, halfheight, pinned);
 	}
 	if (moving)
 		drawtrays();
@@ -194,33 +216,149 @@ pushitems(void)
 	wl_event_source_timer_update(stepsource, 1);
 }
 
-/* each item where the push left it, kept inside the tray */
+/* where an item is drawn in a tray's pixels, width by height, kept inside them; the font loaded */
+static struct wlr_box
+itembox(Monitor *monitor, const Item *item, int width, int height)
+{
+	struct wlr_box box = { .width = 2 * itempixels(monitor), .height = itempixels(monitor) + labelpixels(monitor) };
+	box.x = MAX(0, MIN((int)(item->x * width) - box.width / 2, width - box.width));
+	box.y = MAX(0, MIN((int)(item->y * height) - box.height / 2, height - box.height));
+	return box;
+}
+
 void
 drawitems(Monitor *monitor, int side, PixelBuffer *buffer)
 {
 	ItemList *list = &itemlists[side];
 	const icons_image *image;
 	const Item *item;
-	int size, width, height, left, top, columns, cellwidth, length;
+	struct wlr_box box;
+	int size, columns, cellwidth, length;
 
 	loadfont(monitor);
 	size = itempixels(monitor);
-	width = 2 * size;
-	height = size + labelpixels(monitor);
 	for (item = list->items; item < list->items + list->count; item++) {
-		left = MAX(0, MIN((int)(item->x * buffer->width) - width / 2, buffer->width - width));
-		top = MAX(0, MIN((int)(item->y * buffer->height) - height / 2, buffer->height - height));
+		box = itembox(monitor, item, buffer->width, buffer->height);
 		image = item->kind == ItemPath ? pathicon(item->path, size) : namedicon("text-html", size);
 		if (image)
-			drawimage(buffer, image, left + (width - image->width) / 2, top + (size - image->height) / 2);
+			drawimage(buffer, image, box.x + (box.width - image->width) / 2, box.y + (size - image->height) / 2);
 		if (!monitor->fontloaded)
 			continue;
 		cellwidth = (int)monitor->font.cell_width;
-		columns = width / cellwidth;
+		columns = box.width / cellwidth;
 		length = MIN(labellength(item->label), columns);
-		drawlabel(buffer, &monitor->font, item->label, left + (width - length * cellwidth) / 2, top + size,
+		drawlabel(buffer, &monitor->font, item->label, box.x + (box.width - length * cellwidth) / 2, box.y + size,
 				columns, scheme[0x5]);
 	}
+}
+
+/* the item under a layout point, the one drawn last on top; returns whether one was there */
+static int
+itemat(Monitor *monitor, int side, double x, double y, size_t *index)
+{
+	struct wlr_box tray = monitor->trays[side].box, box;
+	float scale = monitor->wlr_output->scale;
+	int width = (int)((float)tray.width * scale + 0.5f), height = (int)((float)tray.height * scale + 0.5f);
+
+	loadfont(monitor);
+	for (*index = itemlists[side].count; (*index)-- > 0;) {
+		box = itembox(monitor, &itemlists[side].items[*index], width, height);
+		if (wlr_box_contains_point(&box, (x - tray.x) * scale, (y - tray.y) * scale))
+			return 1;
+	}
+	return 0;
+}
+
+/* a left press on an item holds it; returns whether one was there */
+int
+pressitem(Monitor *monitor, int side, double x, double y)
+{
+	size_t index;
+
+	if (!itemat(monitor, side, x, y, &index))
+		return 0;
+	hold.state = Pressed;
+	hold.side = side;
+	hold.index = index;
+	hold.tray = monitor->trays[side].box;
+	hold.startx = x;
+	hold.starty = y;
+	return 1;
+}
+
+static void
+removeitem(int side, size_t index)
+{
+	ItemList *list = &itemlists[side];
+	Item *item = &list->items[index];
+
+	free(item->uri);
+	free(item->path);
+	free(item->label);
+	memmove(item, item + 1, (list->count - index - 1) * sizeof(*item));
+	list->count--;
+	list->moved = 1;
+	forgethold(side);
+	drawtrays();
+	pushitems();
+}
+
+/* the second right press on one item within DOUBLEMILLISECONDS removes it */
+void
+rightpressitem(Monitor *monitor, int side, double x, double y, uint32_t time)
+{
+	size_t index;
+
+	if (!itemat(monitor, side, x, y, &index)) {
+		rightpress.state = NoRightPress;
+	} else if (rightpress.state == RightPressed && rightpress.side == side && rightpress.index == index
+			&& time - rightpress.time <= DOUBLEMILLISECONDS) {
+		rightpress.state = NoRightPress;
+		removeitem(side, index);
+	} else {
+		rightpress.state = RightPressed;
+		rightpress.side = side;
+		rightpress.index = index;
+		rightpress.time = time;
+	}
+}
+
+/* the held item follows the pointer once it has moved far enough, inside its tray */
+void
+moveitem(double x, double y)
+{
+	Item *item;
+
+	if (hold.state == Free || (hold.state == Pressed
+			&& hypot(x - hold.startx, y - hold.starty) < DRAGPIXELS))
+		return;
+	hold.state = Moving;
+	item = &itemlists[hold.side].items[hold.index];
+	item->x = MIN(1, MAX(0, (x - hold.tray.x) / hold.tray.width));
+	item->y = MIN(1, MAX(0, (y - hold.tray.y) / hold.tray.height));
+	itemlists[hold.side].moved = 1;
+	drawtrays();
+	pushitems();
+}
+
+/* a held item never moved was clicked: it opens; a moved one stays where it is let go */
+void
+releaseitem(void)
+{
+	if (hold.state == Pressed)
+		spawn(&(Arg){ .pointer = (const char *[]){ "xdg-open", itemlists[hold.side].items[hold.index].uri, NULL } });
+	hold.state = hold.state == Moving ? Dropped : Free;
+	pushitems();
+}
+
+/* the side's items changed, so the held one and a first right press may point elsewhere */
+void
+forgethold(int side)
+{
+	if (hold.side == side)
+		hold.state = Free;
+	if (rightpress.side == side)
+		rightpress.state = NoRightPress;
 }
 
 void

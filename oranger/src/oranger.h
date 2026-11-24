@@ -88,7 +88,7 @@
 #define LISTEN_STATIC(E, H)     do { struct wl_listener *_l = ecalloc(1, sizeof(*_l)); _l->notify = (H); wl_signal_add((E), _l); } while (0)
 
 /* enums */
-enum { CurNormal, CurPressed, CurMove, CurResize }; /* cursor */
+enum { CurNormal, CurPressed, CurMove, CurResize, CurItem }; /* cursor; CurItem: a tray item held */
 enum { XDGShell, LayerShell, X11 }; /* client types */
 enum { LyrBg, LyrBottom, LyrTile, LyrFloat, LyrTop, LyrFS, LyrOverlay, LyrBlock, NUM_LAYERS }; /* scene layers */
 
@@ -437,12 +437,17 @@ void drawlabel(PixelBuffer *buffer, const Font *font, const char *label, int lef
 /* items.c */
 void closeitems(void);
 void drawitems(Monitor *monitor, int side, PixelBuffer *buffer);
+void moveitem(double x, double y);
 void openitems(void);
+int pressitem(Monitor *monitor, int side, double x, double y);
 void pushitems(void);
+void releaseitem(void);
+void rightpressitem(Monitor *monitor, int side, double x, double y, uint32_t time);
 
 /* tray.c */
 void drawtrays(void);
 void placetrays(Monitor *monitor, struct wlr_box *area);
+int trayat(Monitor *monitor, double x, double y, int *side);
 void toggletray(const Arg *argument);
 
 /* tabrow.c */

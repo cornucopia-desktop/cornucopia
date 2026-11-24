@@ -1,3 +1,4 @@
+/* (hole oranger-plain-dwl :tags oranger :sev blocker) one dwl.c with dwl's names; split it by job and rename to whole words, following 3f564ba and 8696da2 (decision 7), carrying these marks over. */
 /*
  * See LICENSE file for copyright and license details.
  */
@@ -564,6 +565,7 @@ arrangelayer(Monitor *m, struct wl_list *list, struct wlr_box *usable_area, int 
 	}
 }
 
+/* (hole oranger-trays :tags oranger :needs oranger-tab-row) no trays; left and right path lists from ~/.local/state/oranger/, sized by a width fraction, with drops and a toggle bind (decision 10). */
 void
 arrangelayers(Monitor *m)
 {
@@ -1783,6 +1785,7 @@ mapnotify(struct wl_listener *listener, void *data)
 	wl_list_insert(&clients, &c->link);
 	wl_list_insert(&fstack, &c->flink);
 
+	/* (hole oranger-tabs) a child floats by dwl rules; it should open centered at its own size, capped to the area, drag with mod, stay inside the area and raise on focus. */
 	/* Set initial monitor, tags, floating status, and focus:
 	 * we always consider floating, clients that have parent and thus
 	 * we set the same tags and monitor as its parent.
@@ -2086,6 +2089,7 @@ pointerfocus(Client *c, struct wlr_surface *surface, double sx, double sy,
 	wlr_seat_pointer_notify_motion(seat, time, sx, sy);
 }
 
+/* (hole oranger-socket :tags oranger :needs oranger-plain-dwl) no socket; besides printstatus, serve kipp on $XDG_RUNTIME_DIR/oranger.sock and take the oranger requests, with wm-oranger.lua shipped as a passthrough (decision 8). */
 void
 printstatus(void)
 {
@@ -2148,6 +2152,7 @@ quit(const Arg *arg)
 	wl_display_terminate(dpy);
 }
 
+/* (hole oranger-tab-row :tags oranger :needs (oranger-tabs oranger-forms-config)) no tab row; icon and title per tab in sc2 font.c glyph boxes, in the scheme colors (decision 10). */
 void
 rendermon(struct wl_listener *listener, void *data)
 {
@@ -2710,6 +2715,7 @@ tagmon(const Arg *arg)
 		setmon(sel, dirtomon(arg->i), 0);
 }
 
+/* (hole oranger-tabs :tags oranger :needs oranger-plain-dwl) windows tile; a window with no parent should fill the area as a tab, and only the selected tab is drawn (decision 9). */
 void
 tile(Monitor *m)
 {
@@ -2967,6 +2973,7 @@ urgent(struct wl_listener *listener, void *data)
 		client_set_border_color(c, urgentcolor);
 }
 
+/* (hole oranger-shared-tags :tags oranger :needs oranger-plain-dwl) tags are per monitor; tags 1 to 9 should be shared, each shown on one monitor, and mod+N should focus the monitor showing N (decision 1). */
 void
 view(const Arg *arg)
 {

@@ -8,14 +8,14 @@
 #include "util.h"
 
 void
-die(const char *fmt, ...) {
-	va_list ap;
+die(const char *format, ...) {
+	va_list arguments;
 
-	va_start(ap, fmt);
-	vfprintf(stderr, fmt, ap);
-	va_end(ap);
+	va_start(arguments, format);
+	vfprintf(stderr, format, arguments);
+	va_end(arguments);
 
-	if (fmt[0] && fmt[strlen(fmt)-1] == ':') {
+	if (format[0] && format[strlen(format)-1] == ':') {
 		fputc(' ', stderr);
 		perror(NULL);
 	} else {
@@ -26,23 +26,23 @@ die(const char *fmt, ...) {
 }
 
 void *
-ecalloc(size_t nmemb, size_t size)
+ecalloc(size_t count, size_t size)
 {
-	void *p;
+	void *pointer;
 
-	if (!(p = calloc(nmemb, size)))
+	if (!(pointer = calloc(count, size)))
 		die("calloc:");
-	return p;
+	return pointer;
 }
 
 int
-fd_set_nonblock(int fd) {
-	int flags = fcntl(fd, F_GETFL);
+fd_set_nonblock(int descriptor) {
+	int flags = fcntl(descriptor, F_GETFL);
 	if (flags < 0) {
 		perror("fcntl(F_GETFL):");
 		return -1;
 	}
-	if (fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+	if (fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) < 0) {
 		perror("fcntl(F_SETFL):");
 		return -1;
 	}

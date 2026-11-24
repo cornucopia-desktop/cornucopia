@@ -2,65 +2,65 @@
 #include "oranger.h"
 
 static void cleanupmon(struct wl_listener *listener, void *data);
-static void closemon(Monitor *m);
-static void outputmgrapplyortest(struct wlr_output_configuration_v1 *config, int test);
+static void closemon(Monitor *monitor);
+static void outputmgrapplyortest(struct wlr_output_configuration_v1 *configuration, int test);
 static void rendermon(struct wl_listener *listener, void *data);
 static void requestmonstate(struct wl_listener *listener, void *data);
 
 void
 cleanupmon(struct wl_listener *listener, void *data)
 {
-	Monitor *m = wl_container_of(listener, m, destroy);
-	LayerSurface *l, *tmp;
-	size_t i;
+	Monitor *monitor = wl_container_of(listener, monitor, destroy);
+	LayerSurface *layer, *nextlayer;
+	size_t index;
 
 	/* m->layers[i] are intentionally not unlinked */
-	for (i = 0; i < LENGTH(m->layers); i++) {
-		wl_list_for_each_safe(l, tmp, &m->layers[i], link)
-			wlr_layer_surface_v1_destroy(l->layer_surface);
+	for (index = 0; index < LENGTH(monitor->layers); index++) {
+		wl_list_for_each_safe(layer, nextlayer, &monitor->layers[index], link)
+			wlr_layer_surface_v1_destroy(layer->layer_surface);
 	}
 
-	wl_list_remove(&m->destroy.link);
-	wl_list_remove(&m->frame.link);
-	wl_list_remove(&m->link);
-	wl_list_remove(&m->request_state.link);
-	if (m->lock_surface)
-		destroylocksurface(&m->destroy_lock_surface, NULL);
-	m->wlr_output->data = NULL;
-	wlr_output_layout_remove(output_layout, m->wlr_output);
-	wlr_scene_output_destroy(m->scene_output);
+	wl_list_remove(&monitor->destroy.link);
+	wl_list_remove(&monitor->frame.link);
+	wl_list_remove(&monitor->link);
+	wl_list_remove(&monitor->request_state.link);
+	if (monitor->lock_surface)
+		destroylocksurface(&monitor->destroy_lock_surface, NULL);
+	monitor->wlr_output->data = NULL;
+	wlr_output_layout_remove(output_layout, monitor->wlr_output);
+	wlr_scene_output_destroy(monitor->scene_output);
 
-	closemon(m);
-	wlr_scene_node_destroy(&m->fullscreen_bg->node);
-	free(m);
+	closemon(monitor);
+	wlr_scene_node_destroy(&monitor->fullscreen_background->node);
+	free(monitor);
 }
 
 void
-closemon(Monitor *m)
+closemon(Monitor *monitor)
 {
 	/* update selmon if needed and
 	 * move closed monitor's clients to the focused one */
-	Client *c;
-	int i = 0, nmons = wl_list_length(&mons);
-	if (!nmons) {
-		selmon = NULL;
-	} else if (m == selmon) {
+	Client *client;
+	int index = 0, monitorcount = wl_list_length(&monitors);
+	if (!monitorcount) {
+		selectedmonitor = NULL;
+	} else if (monitor == selectedmonitor) {
 		do /* don't switch to disabled mons */
-			selmon = wl_container_of(mons.next, selmon, link);
-		while (!selmon->wlr_output->enabled && i++ < nmons);
+			selectedmonitor = wl_container_of(monitors.next, selectedmonitor, link);
+		while (!selectedmonitor->wlr_output->enabled && index++ < monitorcount);
 
-		if (!selmon->wlr_output->enabled)
-			selmon = NULL;
+		if (!selectedmonitor->wlr_output->enabled)
+			selectedmonitor = NULL;
 	}
 
-	wl_list_for_each(c, &clients, link) {
-		if (c->isfloating && c->geom.x > m->m.width)
-			resize(c, (struct wlr_box){.x = c->geom.x - m->w.width, .y = c->geom.y,
-					.width = c->geom.width, .height = c->geom.height}, 0);
-		if (c->mon == m)
-			setmon(c, selmon, c->tags);
+	wl_list_for_each(client, &clients, link) {
+		if (client->isfloating && client->geometry.x > monitor->geometry.width)
+			resize(client, (struct wlr_box){.x = client->geometry.x - monitor->windowarea.width, .y = client->geometry.y,
+					.width = client->geometry.width, .height = client->geometry.height}, 0);
+		if (client->monitor == monitor)
+			setmon(client, selectedmonitor, client->tags);
 	}
-	focusclient(focustop(selmon), 1);
+	focusclient(focustop(selectedmonitor), 1);
 	printstatus();
 }
 
@@ -70,34 +70,34 @@ createmon(struct wl_listener *listener, void *data)
 	/* This event is raised by the backend when a new output (aka a display or
 	 * monitor) becomes available. */
 	struct wlr_output *wlr_output = data;
-	const MonitorRule *r;
-	size_t i;
+	const MonitorRule *rule;
+	size_t index;
 	struct wlr_output_state state;
-	Monitor *m;
+	Monitor *monitor;
 
-	if (!wlr_output_init_render(wlr_output, alloc, drw))
+	if (!wlr_output_init_render(wlr_output, allocator, renderer))
 		return;
 
-	m = wlr_output->data = ecalloc(1, sizeof(*m));
-	m->wlr_output = wlr_output;
+	monitor = wlr_output->data = ecalloc(1, sizeof(*monitor));
+	monitor->wlr_output = wlr_output;
 
-	for (i = 0; i < LENGTH(m->layers); i++)
-		wl_list_init(&m->layers[i]);
+	for (index = 0; index < LENGTH(monitor->layers); index++)
+		wl_list_init(&monitor->layers[index]);
 
 	wlr_output_state_init(&state);
 	/* Initialize monitor state using configured rules */
-	m->tagset[0] = m->tagset[1] = 1;
-	for (r = monrules; r < monrules + monitorrulecount; r++) {
-		if (!r->name || strstr(wlr_output->name, r->name)) {
-			m->m.x = r->x;
-			m->m.y = r->y;
-			m->mfact = r->mfact;
-			m->nmaster = r->nmaster;
-			m->lt[0] = r->lt;
-			m->lt[1] = &layouts[layoutcount > 1 && r->lt != &layouts[1]];
-			strncpy(m->ltsymbol, m->lt[m->sellt]->symbol, LENGTH(m->ltsymbol));
-			wlr_output_state_set_scale(&state, r->scale);
-			wlr_output_state_set_transform(&state, r->rr);
+	monitor->tagset[0] = monitor->tagset[1] = 1;
+	for (rule = monitorrules; rule < monitorrules + monitorrulecount; rule++) {
+		if (!rule->name || strstr(wlr_output->name, rule->name)) {
+			monitor->geometry.x = rule->x;
+			monitor->geometry.y = rule->y;
+			monitor->masterfactor = rule->masterfactor;
+			monitor->mastercount = rule->mastercount;
+			monitor->layout[0] = rule->layout;
+			monitor->layout[1] = &layouts[layoutcount > 1 && rule->layout != &layouts[1]];
+			strncpy(monitor->layoutsymbol, monitor->layout[monitor->selectedlayout]->symbol, LENGTH(monitor->layoutsymbol));
+			wlr_output_state_set_scale(&state, rule->scale);
+			wlr_output_state_set_transform(&state, rule->transform);
 			break;
 		}
 	}
@@ -109,15 +109,15 @@ createmon(struct wl_listener *listener, void *data)
 	wlr_output_state_set_mode(&state, wlr_output_preferred_mode(wlr_output));
 
 	/* Set up event listeners */
-	LISTEN(&wlr_output->events.frame, &m->frame, rendermon);
-	LISTEN(&wlr_output->events.destroy, &m->destroy, cleanupmon);
-	LISTEN(&wlr_output->events.request_state, &m->request_state, requestmonstate);
+	LISTEN(&wlr_output->events.frame, &monitor->frame, rendermon);
+	LISTEN(&wlr_output->events.destroy, &monitor->destroy, cleanupmon);
+	LISTEN(&wlr_output->events.request_state, &monitor->request_state, requestmonstate);
 
 	wlr_output_state_set_enabled(&state, 1);
 	wlr_output_commit_state(wlr_output, &state);
 	wlr_output_state_finish(&state);
 
-	wl_list_insert(&mons, &m->link);
+	wl_list_insert(&monitors, &monitor->link);
 	printstatus();
 
 	/* The xdg-protocol specifies:
@@ -129,8 +129,8 @@ createmon(struct wl_listener *listener, void *data)
 	 *
 	 */
 	/* updatemons() will resize and set correct position */
-	m->fullscreen_bg = wlr_scene_rect_create(layers[LyrFS], 0, 0, fullscreen_bg);
-	wlr_scene_node_set_enabled(&m->fullscreen_bg->node, 0);
+	monitor->fullscreen_background = wlr_scene_rect_create(layers[LyrFS], 0, 0, fullscreen_background);
+	wlr_scene_node_set_enabled(&monitor->fullscreen_background->node, 0);
 
 	/* Adds this to the output layout in the order it was configured.
 	 *
@@ -138,38 +138,38 @@ createmon(struct wl_listener *listener, void *data)
 	 * display, which Wayland clients can see to find out information about the
 	 * output (such as DPI, scale factor, manufacturer, etc).
 	 */
-	m->scene_output = wlr_scene_output_create(scene, wlr_output);
-	if (m->m.x == -1 && m->m.y == -1)
+	monitor->scene_output = wlr_scene_output_create(scene, wlr_output);
+	if (monitor->geometry.x == -1 && monitor->geometry.y == -1)
 		wlr_output_layout_add_auto(output_layout, wlr_output);
 	else
-		wlr_output_layout_add(output_layout, wlr_output, m->m.x, m->m.y);
+		wlr_output_layout_add(output_layout, wlr_output, monitor->geometry.x, monitor->geometry.y);
 }
 
 Monitor *
-dirtomon(enum wlr_direction dir)
+dirtomon(enum wlr_direction direction)
 {
 	struct wlr_output *next;
-	if (!wlr_output_layout_get(output_layout, selmon->wlr_output))
-		return selmon;
+	if (!wlr_output_layout_get(output_layout, selectedmonitor->wlr_output))
+		return selectedmonitor;
 	if ((next = wlr_output_layout_adjacent_output(output_layout,
-			dir, selmon->wlr_output, selmon->m.x, selmon->m.y)))
+			direction, selectedmonitor->wlr_output, selectedmonitor->geometry.x, selectedmonitor->geometry.y)))
 		return next->data;
 	if ((next = wlr_output_layout_farthest_output(output_layout,
-			dir ^ (WLR_DIRECTION_LEFT|WLR_DIRECTION_RIGHT),
-			selmon->wlr_output, selmon->m.x, selmon->m.y)))
+			direction ^ (WLR_DIRECTION_LEFT|WLR_DIRECTION_RIGHT),
+			selectedmonitor->wlr_output, selectedmonitor->geometry.x, selectedmonitor->geometry.y)))
 		return next->data;
-	return selmon;
+	return selectedmonitor;
 }
 
 void
 outputmgrapply(struct wl_listener *listener, void *data)
 {
-	struct wlr_output_configuration_v1 *config = data;
-	outputmgrapplyortest(config, 0);
+	struct wlr_output_configuration_v1 *configuration = data;
+	outputmgrapplyortest(configuration, 0);
 }
 
 void
-outputmgrapplyortest(struct wlr_output_configuration_v1 *config, int test)
+outputmgrapplyortest(struct wlr_output_configuration_v1 *configuration, int test)
 {
 	/*
 	 * Called when a client such as wlr-randr requests a change in output
@@ -177,55 +177,55 @@ outputmgrapplyortest(struct wlr_output_configuration_v1 *config, int test)
 	 * so any Monitor information should be updated by updatemons() after an
 	 * output_layout.change event, not here.
 	 */
-	struct wlr_output_configuration_head_v1 *config_head;
-	int ok = 1;
+	struct wlr_output_configuration_head_v1 *configuration_head;
+	int success = 1;
 
-	wl_list_for_each(config_head, &config->heads, link) {
-		struct wlr_output *wlr_output = config_head->state.output;
-		Monitor *m = wlr_output->data;
+	wl_list_for_each(configuration_head, &configuration->heads, link) {
+		struct wlr_output *wlr_output = configuration_head->state.output;
+		Monitor *monitor = wlr_output->data;
 		struct wlr_output_state state;
 
 		/* Ensure displays previously disabled by wlr-output-power-management-v1
 		 * are properly handled*/
-		m->asleep = 0;
+		monitor->asleep = 0;
 
 		wlr_output_state_init(&state);
-		wlr_output_state_set_enabled(&state, config_head->state.enabled);
-		if (!config_head->state.enabled)
+		wlr_output_state_set_enabled(&state, configuration_head->state.enabled);
+		if (!configuration_head->state.enabled)
 			goto apply_or_test;
 
-		if (config_head->state.mode)
-			wlr_output_state_set_mode(&state, config_head->state.mode);
+		if (configuration_head->state.mode)
+			wlr_output_state_set_mode(&state, configuration_head->state.mode);
 		else
 			wlr_output_state_set_custom_mode(&state,
-					config_head->state.custom_mode.width,
-					config_head->state.custom_mode.height,
-					config_head->state.custom_mode.refresh);
+					configuration_head->state.custom_mode.width,
+					configuration_head->state.custom_mode.height,
+					configuration_head->state.custom_mode.refresh);
 
-		wlr_output_state_set_transform(&state, config_head->state.transform);
-		wlr_output_state_set_scale(&state, config_head->state.scale);
+		wlr_output_state_set_transform(&state, configuration_head->state.transform);
+		wlr_output_state_set_scale(&state, configuration_head->state.scale);
 		wlr_output_state_set_adaptive_sync_enabled(&state,
-				config_head->state.adaptive_sync_enabled);
+				configuration_head->state.adaptive_sync_enabled);
 
 apply_or_test:
-		ok &= test ? wlr_output_test_state(wlr_output, &state)
+		success &= test ? wlr_output_test_state(wlr_output, &state)
 				: wlr_output_commit_state(wlr_output, &state);
 
 		/* Don't move monitors if position wouldn't change. This avoids
 		 * wlroots marking the output as manually configured.
 		 * wlr_output_layout_add does not like disabled outputs */
-		if (!test && wlr_output->enabled && (m->m.x != config_head->state.x || m->m.y != config_head->state.y))
+		if (!test && wlr_output->enabled && (monitor->geometry.x != configuration_head->state.x || monitor->geometry.y != configuration_head->state.y))
 			wlr_output_layout_add(output_layout, wlr_output,
-					config_head->state.x, config_head->state.y);
+					configuration_head->state.x, configuration_head->state.y);
 
 		wlr_output_state_finish(&state);
 	}
 
-	if (ok)
-		wlr_output_configuration_v1_send_succeeded(config);
+	if (success)
+		wlr_output_configuration_v1_send_succeeded(configuration);
 	else
-		wlr_output_configuration_v1_send_failed(config);
-	wlr_output_configuration_v1_destroy(config);
+		wlr_output_configuration_v1_send_failed(configuration);
+	wlr_output_configuration_v1_destroy(configuration);
 
 	/* https://codeberg.org/dwl/dwl/issues/577 */
 	updatemons(NULL, NULL);
@@ -234,8 +234,8 @@ apply_or_test:
 void
 outputmgrtest(struct wl_listener *listener, void *data)
 {
-	struct wlr_output_configuration_v1 *config = data;
-	outputmgrapplyortest(config, 1);
+	struct wlr_output_configuration_v1 *configuration = data;
+	outputmgrapplyortest(configuration, 1);
 }
 
 void
@@ -243,16 +243,16 @@ powermgrsetmode(struct wl_listener *listener, void *data)
 {
 	struct wlr_output_power_v1_set_mode_event *event = data;
 	struct wlr_output_state state = {0};
-	Monitor *m = event->output->data;
+	Monitor *monitor = event->output->data;
 
-	if (!m)
+	if (!monitor)
 		return;
 
-	m->gamma_lut_changed = 1; /* Reapply gamma LUT when re-enabling the ouput */
+	monitor->gamma_table_changed = 1; /* Reapply gamma LUT when re-enabling the ouput */
 	wlr_output_state_set_enabled(&state, event->mode);
-	wlr_output_commit_state(m->wlr_output, &state);
+	wlr_output_commit_state(monitor->wlr_output, &state);
 
-	m->asleep = !event->mode;
+	monitor->asleep = !event->mode;
 	updatemons(NULL, NULL);
 }
 
@@ -262,24 +262,24 @@ rendermon(struct wl_listener *listener, void *data)
 {
 	/* This function is called every time an output is ready to display a frame,
 	 * generally at the output's refresh rate (e.g. 60Hz). */
-	Monitor *m = wl_container_of(listener, m, frame);
-	Client *c;
+	Monitor *monitor = wl_container_of(listener, monitor, frame);
+	Client *client;
 	struct wlr_output_state pending = {0};
 	struct timespec now;
 
 	/* Render if no XDG clients have an outstanding resize and are visible on
 	 * this monitor. */
-	wl_list_for_each(c, &clients, link) {
-		if (c->resize && !c->isfloating && client_is_rendered_on_mon(c, m) && !client_is_stopped(c))
+	wl_list_for_each(client, &clients, link) {
+		if (client->resize && !client->isfloating && client_is_rendered_on_mon(client, monitor) && !client_is_stopped(client))
 			goto skip;
 	}
 
-	wlr_scene_output_commit(m->scene_output, NULL);
+	wlr_scene_output_commit(monitor->scene_output, NULL);
 
 skip:
 	/* Let clients know a frame has been rendered */
 	clock_gettime(CLOCK_MONOTONIC, &now);
-	wlr_scene_output_send_frame_done(m->scene_output, &now);
+	wlr_scene_output_send_frame_done(monitor->scene_output, &now);
 	wlr_output_state_finish(&pending);
 }
 
@@ -301,89 +301,89 @@ updatemons(struct wl_listener *listener, void *data)
 	 * positions, focus, and the stored configuration in wlroots'
 	 * output-manager implementation.
 	 */
-	struct wlr_output_configuration_v1 *config
+	struct wlr_output_configuration_v1 *configuration
 			= wlr_output_configuration_v1_create();
-	Client *c;
-	struct wlr_output_configuration_head_v1 *config_head;
-	Monitor *m;
+	Client *client;
+	struct wlr_output_configuration_head_v1 *configuration_head;
+	Monitor *monitor;
 
 	/* First remove from the layout the disabled monitors */
-	wl_list_for_each(m, &mons, link) {
-		if (m->wlr_output->enabled || m->asleep)
+	wl_list_for_each(monitor, &monitors, link) {
+		if (monitor->wlr_output->enabled || monitor->asleep)
 			continue;
-		config_head = wlr_output_configuration_head_v1_create(config, m->wlr_output);
-		config_head->state.enabled = 0;
+		configuration_head = wlr_output_configuration_head_v1_create(configuration, monitor->wlr_output);
+		configuration_head->state.enabled = 0;
 		/* Remove this output from the layout to avoid cursor enter inside it */
-		wlr_output_layout_remove(output_layout, m->wlr_output);
-		closemon(m);
-		m->m = m->w = (struct wlr_box){0};
+		wlr_output_layout_remove(output_layout, monitor->wlr_output);
+		closemon(monitor);
+		monitor->geometry = monitor->windowarea = (struct wlr_box){0};
 	}
 	/* Insert outputs that need to */
-	wl_list_for_each(m, &mons, link) {
-		if (m->wlr_output->enabled
-				&& !wlr_output_layout_get(output_layout, m->wlr_output))
-			wlr_output_layout_add_auto(output_layout, m->wlr_output);
+	wl_list_for_each(monitor, &monitors, link) {
+		if (monitor->wlr_output->enabled
+				&& !wlr_output_layout_get(output_layout, monitor->wlr_output))
+			wlr_output_layout_add_auto(output_layout, monitor->wlr_output);
 	}
 
 	/* Now that we update the output layout we can get its box */
-	wlr_output_layout_get_box(output_layout, NULL, &sgeom);
+	wlr_output_layout_get_box(output_layout, NULL, &screengeometry);
 
-	wlr_scene_node_set_position(&root_bg->node, sgeom.x, sgeom.y);
-	wlr_scene_rect_set_size(root_bg, sgeom.width, sgeom.height);
+	wlr_scene_node_set_position(&root_background->node, screengeometry.x, screengeometry.y);
+	wlr_scene_rect_set_size(root_background, screengeometry.width, screengeometry.height);
 
 	/* Make sure the clients are hidden when dwl is locked */
-	wlr_scene_node_set_position(&locked_bg->node, sgeom.x, sgeom.y);
-	wlr_scene_rect_set_size(locked_bg, sgeom.width, sgeom.height);
+	wlr_scene_node_set_position(&locked_background->node, screengeometry.x, screengeometry.y);
+	wlr_scene_rect_set_size(locked_background, screengeometry.width, screengeometry.height);
 
-	wl_list_for_each(m, &mons, link) {
-		if (!m->wlr_output->enabled)
+	wl_list_for_each(monitor, &monitors, link) {
+		if (!monitor->wlr_output->enabled)
 			continue;
-		config_head = wlr_output_configuration_head_v1_create(config, m->wlr_output);
+		configuration_head = wlr_output_configuration_head_v1_create(configuration, monitor->wlr_output);
 
 		/* Get the effective monitor geometry to use for surfaces */
-		wlr_output_layout_get_box(output_layout, m->wlr_output, &m->m);
-		m->w = m->m;
-		wlr_scene_output_set_position(m->scene_output, m->m.x, m->m.y);
+		wlr_output_layout_get_box(output_layout, monitor->wlr_output, &monitor->geometry);
+		monitor->windowarea = monitor->geometry;
+		wlr_scene_output_set_position(monitor->scene_output, monitor->geometry.x, monitor->geometry.y);
 
-		wlr_scene_node_set_position(&m->fullscreen_bg->node, m->m.x, m->m.y);
-		wlr_scene_rect_set_size(m->fullscreen_bg, m->m.width, m->m.height);
+		wlr_scene_node_set_position(&monitor->fullscreen_background->node, monitor->geometry.x, monitor->geometry.y);
+		wlr_scene_rect_set_size(monitor->fullscreen_background, monitor->geometry.width, monitor->geometry.height);
 
-		if (m->lock_surface) {
-			struct wlr_scene_tree *scene_tree = m->lock_surface->surface->data;
-			wlr_scene_node_set_position(&scene_tree->node, m->m.x, m->m.y);
-			wlr_session_lock_surface_v1_configure(m->lock_surface, m->m.width, m->m.height);
+		if (monitor->lock_surface) {
+			struct wlr_scene_tree *scene_tree = monitor->lock_surface->surface->data;
+			wlr_scene_node_set_position(&scene_tree->node, monitor->geometry.x, monitor->geometry.y);
+			wlr_session_lock_surface_v1_configure(monitor->lock_surface, monitor->geometry.width, monitor->geometry.height);
 		}
 
 		/* Calculate the effective monitor geometry to use for clients */
-		arrangelayers(m);
+		arrangelayers(monitor);
 		/* Don't move clients to the left output when plugging monitors */
-		arrange(m);
+		arrange(monitor);
 		/* make sure fullscreen clients have the right size */
-		if ((c = focustop(m)) && c->isfullscreen)
-			resize(c, m->m, 0);
+		if ((client = focustop(monitor)) && client->isfullscreen)
+			resize(client, monitor->geometry, 0);
 
 		/* Try to re-set the gamma LUT when updating monitors,
 		 * it's only really needed when enabling a disabled output, but meh. */
-		m->gamma_lut_changed = 1;
+		monitor->gamma_table_changed = 1;
 
-		config_head->state.x = m->m.x;
-		config_head->state.y = m->m.y;
+		configuration_head->state.x = monitor->geometry.x;
+		configuration_head->state.y = monitor->geometry.y;
 
-		if (!selmon) {
-			selmon = m;
+		if (!selectedmonitor) {
+			selectedmonitor = monitor;
 		}
 	}
 
-	if (selmon && selmon->wlr_output->enabled) {
-		wl_list_for_each(c, &clients, link) {
-			if (!c->mon && client_surface(c)->mapped)
-				setmon(c, selmon, c->tags);
+	if (selectedmonitor && selectedmonitor->wlr_output->enabled) {
+		wl_list_for_each(client, &clients, link) {
+			if (!client->monitor && client_surface(client)->mapped)
+				setmon(client, selectedmonitor, client->tags);
 		}
-		focusclient(focustop(selmon), 1);
-		if (selmon->lock_surface) {
-			client_notify_enter(selmon->lock_surface->surface,
+		focusclient(focustop(selectedmonitor), 1);
+		if (selectedmonitor->lock_surface) {
+			client_notify_enter(selectedmonitor->lock_surface->surface,
 					wlr_seat_get_keyboard(seat));
-			client_activate_surface(selmon->lock_surface->surface, 1);
+			client_activate_surface(selectedmonitor->lock_surface->surface, 1);
 		}
 	}
 
@@ -394,12 +394,12 @@ updatemons(struct wl_listener *listener, void *data)
 	 * at the wrong position after all. */
 	wlr_cursor_move(cursor, NULL, 0, 0);
 
-	wlr_output_manager_v1_set_configuration(output_mgr, config);
+	wlr_output_manager_v1_set_configuration(output_manager, configuration);
 }
 
 Monitor *
-xytomon(double x, double y)
+xytomon(double layoutx, double layouty)
 {
-	struct wlr_output *o = wlr_output_layout_output_at(output_layout, x, y);
-	return o ? o->data : NULL;
+	struct wlr_output *output = wlr_output_layout_output_at(output_layout, layoutx, layouty);
+	return output ? output->data : NULL;
 }

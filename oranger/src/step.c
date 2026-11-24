@@ -2,98 +2,98 @@
 #include "oranger.h"
 
 void
-chvt(const Arg *arg)
+chvt(const Arg *argument)
 {
-	wlr_session_change_vt(session, arg->ui);
+	wlr_session_change_vt(session, argument->unsignedinteger);
 }
 
 void
-focusmon(const Arg *arg)
+focusmon(const Arg *argument)
 {
-	int i = 0, nmons = wl_list_length(&mons);
-	if (nmons) {
+	int index = 0, monitorcount = wl_list_length(&monitors);
+	if (monitorcount) {
 		do /* don't switch to disabled mons */
-			selmon = dirtomon(arg->i);
-		while (!selmon->wlr_output->enabled && i++ < nmons);
+			selectedmonitor = dirtomon(argument->integer);
+		while (!selectedmonitor->wlr_output->enabled && index++ < monitorcount);
 	}
-	focusclient(focustop(selmon), 1);
+	focusclient(focustop(selectedmonitor), 1);
 }
 
 void
-quit(const Arg *arg)
+quit(const Arg *argument)
 {
-	wl_display_terminate(dpy);
+	wl_display_terminate(display);
 }
 
 void
-spawn(const Arg *arg)
+spawn(const Arg *argument)
 {
 	if (fork() == 0) {
 		dup2(STDERR_FILENO, STDOUT_FILENO);
 		setsid();
-		execvp(((char **)arg->v)[0], (char **)arg->v);
-		die("dwl: execvp %s failed:", ((char **)arg->v)[0]);
+		execvp(((char **)argument->pointer)[0], (char **)argument->pointer);
+		die("dwl: execvp %s failed:", ((char **)argument->pointer)[0]);
 	}
 }
 
 void
-tag(const Arg *arg)
+tag(const Arg *argument)
 {
-	Client *sel = focustop(selmon);
-	if (!sel || (arg->ui & TAGMASK) == 0)
+	Client *selected = focustop(selectedmonitor);
+	if (!selected || (argument->unsignedinteger & TAGMASK) == 0)
 		return;
 
-	sel->tags = arg->ui & TAGMASK;
-	focusclient(focustop(selmon), 1);
-	arrange(selmon);
+	selected->tags = argument->unsignedinteger & TAGMASK;
+	focusclient(focustop(selectedmonitor), 1);
+	arrange(selectedmonitor);
 	printstatus();
 }
 
 void
-tagmon(const Arg *arg)
+tagmon(const Arg *argument)
 {
-	Client *sel = focustop(selmon);
-	if (sel)
-		setmon(sel, dirtomon(arg->i), 0);
+	Client *selected = focustop(selectedmonitor);
+	if (selected)
+		setmon(selected, dirtomon(argument->integer), 0);
 }
 
 void
-toggletag(const Arg *arg)
+toggletag(const Arg *argument)
 {
 	uint32_t newtags;
-	Client *sel = focustop(selmon);
-	if (!sel || !(newtags = sel->tags ^ (arg->ui & TAGMASK)))
+	Client *selected = focustop(selectedmonitor);
+	if (!selected || !(newtags = selected->tags ^ (argument->unsignedinteger & TAGMASK)))
 		return;
 
-	sel->tags = newtags;
-	focusclient(focustop(selmon), 1);
-	arrange(selmon);
+	selected->tags = newtags;
+	focusclient(focustop(selectedmonitor), 1);
+	arrange(selectedmonitor);
 	printstatus();
 }
 
 void
-toggleview(const Arg *arg)
+toggleview(const Arg *argument)
 {
 	uint32_t newtagset;
-	if (!(newtagset = selmon ? selmon->tagset[selmon->seltags] ^ (arg->ui & TAGMASK) : 0))
+	if (!(newtagset = selectedmonitor ? selectedmonitor->tagset[selectedmonitor->selectedtags] ^ (argument->unsignedinteger & TAGMASK) : 0))
 		return;
 
-	selmon->tagset[selmon->seltags] = newtagset;
-	focusclient(focustop(selmon), 1);
-	arrange(selmon);
+	selectedmonitor->tagset[selectedmonitor->selectedtags] = newtagset;
+	focusclient(focustop(selectedmonitor), 1);
+	arrange(selectedmonitor);
 	printstatus();
 }
 
-/* (hole oranger-shared-tags :tags oranger :needs oranger-plain-dwl) tags are per monitor; tags 1 to 9 should be shared, each shown on one monitor, and mod+N should focus the monitor showing N (decision 1). */
+/* (hole oranger-shared-tags :tags oranger) tags are per monitor; tags 1 to 9 should be shared, each shown on one monitor, and mod+N should focus the monitor showing N (decision 1). */
 void
-view(const Arg *arg)
+view(const Arg *argument)
 {
-	if (!selmon || (arg->ui & TAGMASK) == selmon->tagset[selmon->seltags])
+	if (!selectedmonitor || (argument->unsignedinteger & TAGMASK) == selectedmonitor->tagset[selectedmonitor->selectedtags])
 		return;
-	selmon->seltags ^= 1; /* toggle sel tagset */
-	if (arg->ui & TAGMASK)
-		selmon->tagset[selmon->seltags] = arg->ui & TAGMASK;
-	focusclient(focustop(selmon), 1);
-	arrange(selmon);
+	selectedmonitor->selectedtags ^= 1; /* toggle sel tagset */
+	if (argument->unsignedinteger & TAGMASK)
+		selectedmonitor->tagset[selectedmonitor->selectedtags] = argument->unsignedinteger & TAGMASK;
+	focusclient(focustop(selectedmonitor), 1);
+	arrange(selectedmonitor);
 	printstatus();
 }

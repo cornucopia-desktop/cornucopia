@@ -4,57 +4,57 @@
 static void cleanup(void);
 static void cleanuplisteners(void);
 static void gpureset(struct wl_listener *listener, void *data);
-static void handlesig(int signo);
-static void run(char *startup_cmd);
+static void handlesig(int signalnumber);
+static void run(char *startup_command);
 static void setup(void);
 
-static pid_t child_pid = -1;
+static pid_t child_process = -1;
 int locked;
 void *exclusive_focus;
-struct wl_display *dpy;
+struct wl_display *display;
 struct wl_event_loop *event_loop;
 static struct wlr_backend *backend;
 struct wlr_scene *scene;
 struct wlr_scene_tree *layers[NUM_LAYERS];
 struct wlr_scene_tree *drag_icon;
-struct wlr_renderer *drw;
-struct wlr_allocator *alloc;
+struct wlr_renderer *renderer;
+struct wlr_allocator *allocator;
 static struct wlr_compositor *compositor;
 struct wlr_session *session;
 
 static struct wlr_xdg_shell *xdg_shell;
 static struct wlr_xdg_activation_v1 *activation;
-static struct wlr_xdg_decoration_manager_v1 *xdg_decoration_mgr;
+static struct wlr_xdg_decoration_manager_v1 *xdg_decoration_manager;
 struct wl_list clients; /* tiling order */
-struct wl_list fstack;  /* focus order */
+struct wl_list focusorder;  /* focus order */
 struct wlr_idle_notifier_v1 *idle_notifier;
-struct wlr_idle_inhibit_manager_v1 *idle_inhibit_mgr;
+struct wlr_idle_inhibit_manager_v1 *idle_inhibit_manager;
 static struct wlr_layer_shell_v1 *layer_shell;
-struct wlr_output_manager_v1 *output_mgr;
-static struct wlr_virtual_keyboard_manager_v1 *virtual_keyboard_mgr;
-static struct wlr_virtual_pointer_manager_v1 *virtual_pointer_mgr;
-static struct wlr_cursor_shape_manager_v1 *cursor_shape_mgr;
-static struct wlr_output_power_manager_v1 *power_mgr;
+struct wlr_output_manager_v1 *output_manager;
+static struct wlr_virtual_keyboard_manager_v1 *virtual_keyboard_manager;
+static struct wlr_virtual_pointer_manager_v1 *virtual_pointer_manager;
+static struct wlr_cursor_shape_manager_v1 *cursor_shape_manager;
+static struct wlr_output_power_manager_v1 *power_manager;
 
 struct wlr_pointer_constraints_v1 *pointer_constraints;
-struct wlr_relative_pointer_manager_v1 *relative_pointer_mgr;
+struct wlr_relative_pointer_manager_v1 *relative_pointer_manager;
 
 struct wlr_cursor *cursor;
-struct wlr_xcursor_manager *cursor_mgr;
+struct wlr_xcursor_manager *cursor_manager;
 
-struct wlr_scene_rect *root_bg;
-static struct wlr_session_lock_manager_v1 *session_lock_mgr;
-struct wlr_scene_rect *locked_bg;
+struct wlr_scene_rect *root_background;
+static struct wlr_session_lock_manager_v1 *session_lock_manager;
+struct wlr_scene_rect *locked_background;
 
 struct wlr_seat *seat;
-KeyboardGroup *kb_group;
+KeyboardGroup *keyboard_group;
 unsigned int cursor_mode;
-Client *grabc;
+Client *grabclient;
 
 struct wlr_output_layout *output_layout;
-struct wlr_box sgeom;
-struct wl_list mons;
-Monitor *selmon;
+struct wlr_box screengeometry;
+struct wl_list monitors;
+Monitor *selectedmonitor;
 
 /* global event handlers */
 static struct wl_listener cursor_axis = {.notify = axisnotify};
@@ -74,13 +74,13 @@ static struct wl_listener new_xdg_toplevel = {.notify = createnotify};
 static struct wl_listener new_xdg_popup = {.notify = createpopup};
 static struct wl_listener new_xdg_decoration = {.notify = createdecoration};
 static struct wl_listener new_layer_surface = {.notify = createlayersurface};
-static struct wl_listener output_mgr_apply = {.notify = outputmgrapply};
-static struct wl_listener output_mgr_test = {.notify = outputmgrtest};
-static struct wl_listener output_power_mgr_set_mode = {.notify = powermgrsetmode};
+static struct wl_listener output_manager_apply = {.notify = outputmgrapply};
+static struct wl_listener output_manager_test = {.notify = outputmgrtest};
+static struct wl_listener output_power_manager_set_mode = {.notify = powermgrsetmode};
 struct wl_listener request_activate = {.notify = urgent};
 static struct wl_listener request_cursor = {.notify = setcursor};
-static struct wl_listener request_set_psel = {.notify = setpsel};
-static struct wl_listener request_set_sel = {.notify = setsel};
+static struct wl_listener request_set_primary_selection = {.notify = setpsel};
+static struct wl_listener request_set_selection = {.notify = setsel};
 static struct wl_listener request_set_cursor_shape = {.notify = setcursorshape};
 static struct wl_listener request_start_drag = {.notify = requeststartdrag};
 static struct wl_listener start_drag = {.notify = startdrag};
@@ -99,20 +99,20 @@ cleanup(void)
 	wlr_xwayland_destroy(xwayland);
 	xwayland = NULL;
 #endif
-	wl_display_destroy_clients(dpy);
-	if (child_pid > 0) {
-		kill(-child_pid, SIGTERM);
-		waitpid(child_pid, NULL, 0);
+	wl_display_destroy_clients(display);
+	if (child_process > 0) {
+		kill(-child_process, SIGTERM);
+		waitpid(child_process, NULL, 0);
 	}
-	wlr_xcursor_manager_destroy(cursor_mgr);
+	wlr_xcursor_manager_destroy(cursor_manager);
 
-	destroykeyboardgroup(&kb_group->destroy, NULL);
+	destroykeyboardgroup(&keyboard_group->destroy, NULL);
 
 	/* If it's not destroyed manually, it will cause a use-after-free of wlr_seat.
 	 * Destroy it until it's fixed on the wlroots side */
 	wlr_backend_destroy(backend);
 
-	wl_display_destroy(dpy);
+	wl_display_destroy(display);
 	/* Destroy after the wayland display (when the monitors are already destroyed)
 	   to avoid destroying them with an invalid scene output. */
 	wlr_scene_node_destroy(&scene->tree.node);
@@ -138,13 +138,13 @@ cleanuplisteners(void)
 	wl_list_remove(&new_xdg_decoration.link);
 	wl_list_remove(&new_xdg_popup.link);
 	wl_list_remove(&new_layer_surface.link);
-	wl_list_remove(&output_mgr_apply.link);
-	wl_list_remove(&output_mgr_test.link);
-	wl_list_remove(&output_power_mgr_set_mode.link);
+	wl_list_remove(&output_manager_apply.link);
+	wl_list_remove(&output_manager_test.link);
+	wl_list_remove(&output_power_manager_set_mode.link);
 	wl_list_remove(&request_activate.link);
 	wl_list_remove(&request_cursor.link);
-	wl_list_remove(&request_set_psel.link);
-	wl_list_remove(&request_set_sel.link);
+	wl_list_remove(&request_set_primary_selection.link);
+	wl_list_remove(&request_set_selection.link);
 	wl_list_remove(&request_set_cursor_shape.link);
 	wl_list_remove(&request_start_drag.link);
 	wl_list_remove(&start_drag.link);
@@ -158,81 +158,81 @@ cleanuplisteners(void)
 void
 gpureset(struct wl_listener *listener, void *data)
 {
-	struct wlr_renderer *old_drw = drw;
-	struct wlr_allocator *old_alloc = alloc;
-	struct Monitor *m;
-	if (!(drw = wlr_renderer_autocreate(backend)))
+	struct wlr_renderer *old_renderer = renderer;
+	struct wlr_allocator *old_allocator = allocator;
+	struct Monitor *monitor;
+	if (!(renderer = wlr_renderer_autocreate(backend)))
 		die("couldn't recreate renderer");
 
-	if (!(alloc = wlr_allocator_autocreate(backend, drw)))
+	if (!(allocator = wlr_allocator_autocreate(backend, renderer)))
 		die("couldn't recreate allocator");
 
 	wl_list_remove(&gpu_reset.link);
-	wl_signal_add(&drw->events.lost, &gpu_reset);
+	wl_signal_add(&renderer->events.lost, &gpu_reset);
 
-	wlr_compositor_set_renderer(compositor, drw);
+	wlr_compositor_set_renderer(compositor, renderer);
 
-	wl_list_for_each(m, &mons, link) {
-		wlr_output_init_render(m->wlr_output, alloc, drw);
+	wl_list_for_each(monitor, &monitors, link) {
+		wlr_output_init_render(monitor->wlr_output, allocator, renderer);
 	}
 
-	wlr_allocator_destroy(old_alloc);
-	wlr_renderer_destroy(old_drw);
+	wlr_allocator_destroy(old_allocator);
+	wlr_renderer_destroy(old_renderer);
 }
 
 void
-handlesig(int signo)
+handlesig(int signalnumber)
 {
-	if (signo == SIGCHLD)
+	if (signalnumber == SIGCHLD)
 		while (waitpid(-1, NULL, WNOHANG) > 0);
-	else if (signo == SIGINT || signo == SIGTERM)
+	else if (signalnumber == SIGINT || signalnumber == SIGTERM)
 		quit(NULL);
 }
 
-/* (hole oranger-socket :tags oranger :needs oranger-plain-dwl) no socket; besides printstatus, serve kipp on $XDG_RUNTIME_DIR/oranger.sock and take the oranger requests, with wm-oranger.lua shipped as a passthrough (decision 8). */
+/* (hole oranger-socket :tags oranger) no socket; besides printstatus, serve kipp on $XDG_RUNTIME_DIR/oranger.sock and take the oranger requests, with wm-oranger.lua shipped as a passthrough (decision 8). */
 void
 printstatus(void)
 {
-	Monitor *m = NULL;
-	Client *c;
-	uint32_t occ, urg, sel;
+	Monitor *monitor = NULL;
+	Client *client;
+	uint32_t occupiedtags, urgenttags, selectedtags;
 
-	wl_list_for_each(m, &mons, link) {
-		occ = urg = 0;
-		wl_list_for_each(c, &clients, link) {
-			if (c->mon != m)
+	wl_list_for_each(monitor, &monitors, link) {
+		occupiedtags = urgenttags = 0;
+		wl_list_for_each(client, &clients, link) {
+			if (client->monitor != monitor)
 				continue;
-			occ |= c->tags;
-			if (c->isurgent)
-				urg |= c->tags;
+			occupiedtags |= client->tags;
+			if (client->isurgent)
+				urgenttags |= client->tags;
 		}
-		if ((c = focustop(m))) {
-			printf("%s title %s\n", m->wlr_output->name, client_get_title(c));
-			printf("%s appid %s\n", m->wlr_output->name, client_get_appid(c));
-			printf("%s fullscreen %d\n", m->wlr_output->name, c->isfullscreen);
-			printf("%s floating %d\n", m->wlr_output->name, c->isfloating);
-			sel = c->tags;
+		if ((client = focustop(monitor))) {
+			printf("%s title %s\n", monitor->wlr_output->name, client_get_title(client));
+			printf("%s appid %s\n", monitor->wlr_output->name, client_get_appid(client));
+			printf("%s fullscreen %d\n", monitor->wlr_output->name, client->isfullscreen);
+			printf("%s floating %d\n", monitor->wlr_output->name, client->isfloating);
+			selectedtags = client->tags;
 		} else {
-			printf("%s title \n", m->wlr_output->name);
-			printf("%s appid \n", m->wlr_output->name);
-			printf("%s fullscreen \n", m->wlr_output->name);
-			printf("%s floating \n", m->wlr_output->name);
-			sel = 0;
+			printf("%s title \n", monitor->wlr_output->name);
+			printf("%s appid \n", monitor->wlr_output->name);
+			printf("%s fullscreen \n", monitor->wlr_output->name);
+			printf("%s floating \n", monitor->wlr_output->name);
+			selectedtags = 0;
 		}
 
-		printf("%s selmon %u\n", m->wlr_output->name, m == selmon);
+		printf("%s selmon %u\n", monitor->wlr_output->name, monitor == selectedmonitor);
 		printf("%s tags %"PRIu32" %"PRIu32" %"PRIu32" %"PRIu32"\n",
-			m->wlr_output->name, occ, m->tagset[m->seltags], sel, urg);
-		printf("%s layout %s\n", m->wlr_output->name, m->ltsymbol);
+			monitor->wlr_output->name, occupiedtags, monitor->tagset[monitor->selectedtags], selectedtags, urgenttags);
+		printf("%s layout %s\n", monitor->wlr_output->name, monitor->layoutsymbol);
 	}
 	fflush(stdout);
 }
 
 void
-run(char *startup_cmd)
+run(char *startup_command)
 {
 	/* Add a Unix socket to the Wayland display. */
-	const char *socket = wl_display_add_socket_auto(dpy);
+	const char *socket = wl_display_add_socket_auto(display);
 	if (!socket)
 		die("startup: display_add_socket_auto");
 	setenv("WAYLAND_DISPLAY", socket, 1);
@@ -243,23 +243,23 @@ run(char *startup_cmd)
 		die("startup: backend_start");
 
 	/* Now that the socket exists and the backend is started, run the startup command */
-	if (startup_cmd) {
-		int piperw[2];
-		if (pipe(piperw) < 0)
+	if (startup_command) {
+		int descriptors[2];
+		if (pipe(descriptors) < 0)
 			die("startup: pipe:");
-		if ((child_pid = fork()) < 0)
+		if ((child_process = fork()) < 0)
 			die("startup: fork:");
-		if (child_pid == 0) {
+		if (child_process == 0) {
 			setsid();
-			dup2(piperw[0], STDIN_FILENO);
-			close(piperw[0]);
-			close(piperw[1]);
-			execl("/bin/sh", "/bin/sh", "-c", startup_cmd, NULL);
+			dup2(descriptors[0], STDIN_FILENO);
+			close(descriptors[0]);
+			close(descriptors[1]);
+			execl("/bin/sh", "/bin/sh", "-c", startup_command, NULL);
 			die("startup: execl:");
 		}
-		dup2(piperw[1], STDOUT_FILENO);
-		close(piperw[1]);
-		close(piperw[0]);
+		dup2(descriptors[1], STDOUT_FILENO);
+		close(descriptors[1]);
+		close(descriptors[0]);
 	}
 
 	/* Mark stdout as non-blocking to avoid the startup script
@@ -273,38 +273,38 @@ run(char *startup_cmd)
 
 	/* At this point the outputs are initialized, choose initial selmon based on
 	 * cursor position, and set default cursor image */
-	selmon = xytomon(cursor->x, cursor->y);
+	selectedmonitor = xytomon(cursor->x, cursor->y);
 
 	/* TODO hack to get cursor to display in its initial location (100, 100)
 	 * instead of (0, 0) and then jumping. Still may not be fully
 	 * initialized, as the image/coordinates are not transformed for the
 	 * monitor when displayed here */
 	wlr_cursor_warp_closest(cursor, NULL, cursor->x, cursor->y);
-	wlr_cursor_set_xcursor(cursor, cursor_mgr, "default");
+	wlr_cursor_set_xcursor(cursor, cursor_manager, "default");
 
 	/* Run the Wayland event loop. This does not return until you exit the
 	 * compositor. Starting the backend rigged up all of the necessary event
 	 * loop configuration to listen to libinput events, DRM events, generate
 	 * frame events at the refresh rate, and so on. */
-	wl_display_run(dpy);
+	wl_display_run(display);
 }
 
 void
 setup(void)
 {
-	int drm_fd, i, sig[] = {SIGCHLD, SIGINT, SIGTERM, SIGPIPE};
-	struct sigaction sa = {.sa_flags = SA_RESTART, .sa_handler = handlesig};
-	sigemptyset(&sa.sa_mask);
+	int drm_descriptor, index, signals[] = {SIGCHLD, SIGINT, SIGTERM, SIGPIPE};
+	struct sigaction signalaction = {.sa_flags = SA_RESTART, .sa_handler = handlesig};
+	sigemptyset(&signalaction.sa_mask);
 
-	for (i = 0; i < (int)LENGTH(sig); i++)
-		sigaction(sig[i], &sa, NULL);
+	for (index = 0; index < (int)LENGTH(signals); index++)
+		sigaction(signals[index], &signalaction, NULL);
 
 	wlr_log_init(log_level, NULL);
 
 	/* The Wayland display is managed by libwayland. It handles accepting
 	 * clients from the Unix socket, manging Wayland globals, and so on. */
-	dpy = wl_display_create();
-	event_loop = wl_display_get_event_loop(dpy);
+	display = wl_display_create();
+	event_loop = wl_display_get_event_loop(display);
 
 	/* The backend is a wlroots feature which abstracts the underlying input and
 	 * output hardware. The autocreate option will choose the most suitable
@@ -315,9 +315,9 @@ setup(void)
 
 	/* Initialize the scene graph used to lay out windows */
 	scene = wlr_scene_create();
-	root_bg = wlr_scene_rect_create(&scene->tree, 0, 0, rootcolor);
-	for (i = 0; i < NUM_LAYERS; i++)
-		layers[i] = wlr_scene_tree_create(&scene->tree);
+	root_background = wlr_scene_rect_create(&scene->tree, 0, 0, rootcolor);
+	for (index = 0; index < NUM_LAYERS; index++)
+		layers[index] = wlr_scene_tree_create(&scene->tree);
 	drag_icon = wlr_scene_tree_create(&scene->tree);
 	wlr_scene_node_place_below(&drag_icon->node, &layers[LyrBlock]->node);
 
@@ -325,32 +325,32 @@ setup(void)
 	 * can also specify a renderer using the WLR_RENDERER env var.
 	 * The renderer is responsible for defining the various pixel formats it
 	 * supports for shared memory, this configures that for clients. */
-	if (!(drw = wlr_renderer_autocreate(backend)))
+	if (!(renderer = wlr_renderer_autocreate(backend)))
 		die("couldn't create renderer");
-	wl_signal_add(&drw->events.lost, &gpu_reset);
+	wl_signal_add(&renderer->events.lost, &gpu_reset);
 
 	/* Create shm, drm and linux_dmabuf interfaces by ourselves.
 	 * The simplest way is to call:
 	 *      wlr_renderer_init_wl_display(drw);
 	 * but we need to create the linux_dmabuf interface manually to integrate it
 	 * with wlr_scene. */
-	wlr_renderer_init_wl_shm(drw, dpy);
+	wlr_renderer_init_wl_shm(renderer, display);
 
-	if (wlr_renderer_get_texture_formats(drw, WLR_BUFFER_CAP_DMABUF)) {
-		wlr_drm_create(dpy, drw);
+	if (wlr_renderer_get_texture_formats(renderer, WLR_BUFFER_CAP_DMABUF)) {
+		wlr_drm_create(display, renderer);
 		wlr_scene_set_linux_dmabuf_v1(scene,
-				wlr_linux_dmabuf_v1_create_with_renderer(dpy, 5, drw));
+				wlr_linux_dmabuf_v1_create_with_renderer(display, 5, renderer));
 	}
 
-	if ((drm_fd = wlr_renderer_get_drm_fd(drw)) >= 0 && drw->features.timeline
+	if ((drm_descriptor = wlr_renderer_get_drm_fd(renderer)) >= 0 && renderer->features.timeline
 			&& backend->features.timeline)
-		wlr_linux_drm_syncobj_manager_v1_create(dpy, 1, drm_fd);
+		wlr_linux_drm_syncobj_manager_v1_create(display, 1, drm_descriptor);
 
 	/* Autocreates an allocator for us.
 	 * The allocator is the bridge between the renderer and the backend. It
 	 * handles the buffer creation, allowing wlroots to render onto the
 	 * screen */
-	if (!(alloc = wlr_allocator_autocreate(backend, drw)))
+	if (!(allocator = wlr_allocator_autocreate(backend, renderer)))
 		die("couldn't create allocator");
 
 	/* This creates some hands-off wlroots interfaces. The compositor is
@@ -359,38 +359,38 @@ setup(void)
 	 * to dig your fingers in and play with their behavior if you want. Note that
 	 * the clients cannot set the selection directly without compositor approval,
 	 * see the setsel() function. */
-	compositor = wlr_compositor_create(dpy, 6, drw);
-	wlr_subcompositor_create(dpy);
-	wlr_data_device_manager_create(dpy);
-	wlr_export_dmabuf_manager_v1_create(dpy);
-	wlr_screencopy_manager_v1_create(dpy);
-	wlr_data_control_manager_v1_create(dpy);
-	wlr_primary_selection_v1_device_manager_create(dpy);
-	wlr_viewporter_create(dpy);
-	wlr_single_pixel_buffer_manager_v1_create(dpy);
-	wlr_fractional_scale_manager_v1_create(dpy, 1);
-	wlr_presentation_create(dpy, backend, 2);
-	wlr_alpha_modifier_v1_create(dpy);
+	compositor = wlr_compositor_create(display, 6, renderer);
+	wlr_subcompositor_create(display);
+	wlr_data_device_manager_create(display);
+	wlr_export_dmabuf_manager_v1_create(display);
+	wlr_screencopy_manager_v1_create(display);
+	wlr_data_control_manager_v1_create(display);
+	wlr_primary_selection_v1_device_manager_create(display);
+	wlr_viewporter_create(display);
+	wlr_single_pixel_buffer_manager_v1_create(display);
+	wlr_fractional_scale_manager_v1_create(display, 1);
+	wlr_presentation_create(display, backend, 2);
+	wlr_alpha_modifier_v1_create(display);
 
 	/* Initializes the interface used to implement urgency hints */
-	activation = wlr_xdg_activation_v1_create(dpy);
+	activation = wlr_xdg_activation_v1_create(display);
 	wl_signal_add(&activation->events.request_activate, &request_activate);
 
-	wlr_scene_set_gamma_control_manager_v1(scene, wlr_gamma_control_manager_v1_create(dpy));
+	wlr_scene_set_gamma_control_manager_v1(scene, wlr_gamma_control_manager_v1_create(display));
 
-	power_mgr = wlr_output_power_manager_v1_create(dpy);
-	wl_signal_add(&power_mgr->events.set_mode, &output_power_mgr_set_mode);
+	power_manager = wlr_output_power_manager_v1_create(display);
+	wl_signal_add(&power_manager->events.set_mode, &output_power_manager_set_mode);
 
 	/* Creates an output layout, which is a wlroots utility for working with an
 	 * arrangement of screens in a physical layout. */
-	output_layout = wlr_output_layout_create(dpy);
+	output_layout = wlr_output_layout_create(display);
 	wl_signal_add(&output_layout->events.change, &layout_change);
 
-    wlr_xdg_output_manager_v1_create(dpy, output_layout);
+    wlr_xdg_output_manager_v1_create(display, output_layout);
 
 	/* Configure a listener to be notified when new outputs are available on the
 	 * backend. */
-	wl_list_init(&mons);
+	wl_list_init(&monitors);
 	wl_signal_add(&backend->events.new_output, &new_output);
 
 	/* Set up our client lists, the xdg-shell and the layer-shell. The xdg-shell is a
@@ -400,37 +400,37 @@ setup(void)
 	 * https://drewdevault.com/2018/07/29/Wayland-shells.html
 	 */
 	wl_list_init(&clients);
-	wl_list_init(&fstack);
+	wl_list_init(&focusorder);
 
-	xdg_shell = wlr_xdg_shell_create(dpy, 6);
+	xdg_shell = wlr_xdg_shell_create(display, 6);
 	wl_signal_add(&xdg_shell->events.new_toplevel, &new_xdg_toplevel);
 	wl_signal_add(&xdg_shell->events.new_popup, &new_xdg_popup);
 
-	layer_shell = wlr_layer_shell_v1_create(dpy, 3);
+	layer_shell = wlr_layer_shell_v1_create(display, 3);
 	wl_signal_add(&layer_shell->events.new_surface, &new_layer_surface);
 
-	idle_notifier = wlr_idle_notifier_v1_create(dpy);
+	idle_notifier = wlr_idle_notifier_v1_create(display);
 
-	idle_inhibit_mgr = wlr_idle_inhibit_v1_create(dpy);
-	wl_signal_add(&idle_inhibit_mgr->events.new_inhibitor, &new_idle_inhibitor);
+	idle_inhibit_manager = wlr_idle_inhibit_v1_create(display);
+	wl_signal_add(&idle_inhibit_manager->events.new_inhibitor, &new_idle_inhibitor);
 
-	session_lock_mgr = wlr_session_lock_manager_v1_create(dpy);
-	wl_signal_add(&session_lock_mgr->events.new_lock, &new_session_lock);
-	locked_bg = wlr_scene_rect_create(layers[LyrBlock], sgeom.width, sgeom.height,
+	session_lock_manager = wlr_session_lock_manager_v1_create(display);
+	wl_signal_add(&session_lock_manager->events.new_lock, &new_session_lock);
+	locked_background = wlr_scene_rect_create(layers[LyrBlock], screengeometry.width, screengeometry.height,
 			(float [4]){0.1f, 0.1f, 0.1f, 1.0f});
-	wlr_scene_node_set_enabled(&locked_bg->node, 0);
+	wlr_scene_node_set_enabled(&locked_background->node, 0);
 
 	/* Use decoration protocols to negotiate server-side decorations */
 	wlr_server_decoration_manager_set_default_mode(
-			wlr_server_decoration_manager_create(dpy),
+			wlr_server_decoration_manager_create(display),
 			WLR_SERVER_DECORATION_MANAGER_MODE_SERVER);
-	xdg_decoration_mgr = wlr_xdg_decoration_manager_v1_create(dpy);
-	wl_signal_add(&xdg_decoration_mgr->events.new_toplevel_decoration, &new_xdg_decoration);
+	xdg_decoration_manager = wlr_xdg_decoration_manager_v1_create(display);
+	wl_signal_add(&xdg_decoration_manager->events.new_toplevel_decoration, &new_xdg_decoration);
 
-	pointer_constraints = wlr_pointer_constraints_v1_create(dpy);
+	pointer_constraints = wlr_pointer_constraints_v1_create(display);
 	wl_signal_add(&pointer_constraints->events.new_constraint, &new_pointer_constraint);
 
-	relative_pointer_mgr = wlr_relative_pointer_manager_v1_create(dpy);
+	relative_pointer_manager = wlr_relative_pointer_manager_v1_create(display);
 
 	/*
 	 * Creates a cursor, which is a wlroots utility for tracking the cursor
@@ -443,7 +443,7 @@ setup(void)
 	 * Xcursor themes to source cursor images from and makes sure that cursor
 	 * images are available at all scale factors on the screen (necessary for
 	 * HiDPI support). Scaled cursors will be loaded with each output. */
-	cursor_mgr = wlr_xcursor_manager_create(NULL, 24);
+	cursor_manager = wlr_xcursor_manager_create(NULL, 24);
 	setenv("XCURSOR_SIZE", "24", 1);
 
 	/*
@@ -462,8 +462,8 @@ setup(void)
 	wl_signal_add(&cursor->events.axis, &cursor_axis);
 	wl_signal_add(&cursor->events.frame, &cursor_frame);
 
-	cursor_shape_mgr = wlr_cursor_shape_manager_v1_create(dpy, 1);
-	wl_signal_add(&cursor_shape_mgr->events.request_set_shape, &request_set_cursor_shape);
+	cursor_shape_manager = wlr_cursor_shape_manager_v1_create(display, 1);
+	wl_signal_add(&cursor_shape_manager->events.request_set_shape, &request_set_cursor_shape);
 
 	/*
 	 * Configures a seat, which is a single "seat" at which a user sits and
@@ -472,26 +472,26 @@ setup(void)
 	 * let us know when new input devices are available on the backend.
 	 */
 	wl_signal_add(&backend->events.new_input, &new_input_device);
-	virtual_keyboard_mgr = wlr_virtual_keyboard_manager_v1_create(dpy);
-	wl_signal_add(&virtual_keyboard_mgr->events.new_virtual_keyboard,
+	virtual_keyboard_manager = wlr_virtual_keyboard_manager_v1_create(display);
+	wl_signal_add(&virtual_keyboard_manager->events.new_virtual_keyboard,
 			&new_virtual_keyboard);
-	virtual_pointer_mgr = wlr_virtual_pointer_manager_v1_create(dpy);
-    wl_signal_add(&virtual_pointer_mgr->events.new_virtual_pointer,
+	virtual_pointer_manager = wlr_virtual_pointer_manager_v1_create(display);
+    wl_signal_add(&virtual_pointer_manager->events.new_virtual_pointer,
             &new_virtual_pointer);
 
-	seat = wlr_seat_create(dpy, "seat0");
+	seat = wlr_seat_create(display, "seat0");
 	wl_signal_add(&seat->events.request_set_cursor, &request_cursor);
-	wl_signal_add(&seat->events.request_set_selection, &request_set_sel);
-	wl_signal_add(&seat->events.request_set_primary_selection, &request_set_psel);
+	wl_signal_add(&seat->events.request_set_selection, &request_set_selection);
+	wl_signal_add(&seat->events.request_set_primary_selection, &request_set_primary_selection);
 	wl_signal_add(&seat->events.request_start_drag, &request_start_drag);
 	wl_signal_add(&seat->events.start_drag, &start_drag);
 
-	kb_group = createkeyboardgroup();
-	wl_list_init(&kb_group->destroy.link);
+	keyboard_group = createkeyboardgroup();
+	wl_list_init(&keyboard_group->destroy.link);
 
-	output_mgr = wlr_output_manager_v1_create(dpy);
-	wl_signal_add(&output_mgr->events.apply, &output_mgr_apply);
-	wl_signal_add(&output_mgr->events.test, &output_mgr_test);
+	output_manager = wlr_output_manager_v1_create(display);
+	wl_signal_add(&output_manager->events.apply, &output_manager_apply);
+	wl_signal_add(&output_manager->events.test, &output_manager_test);
 
 	/* Make sure XWayland clients don't connect to the parent X server,
 	 * e.g when running in the x11 backend or the wayland backend and the
@@ -502,7 +502,7 @@ setup(void)
 	 * Initialise the XWayland X server.
 	 * It will be started when the first X client is started.
 	 */
-	if ((xwayland = wlr_xwayland_create(dpy, compositor, 1))) {
+	if ((xwayland = wlr_xwayland_create(display, compositor, 1))) {
 		wl_signal_add(&xwayland->events.ready, &xwayland_ready);
 		wl_signal_add(&xwayland->events.new_surface, &new_xwayland_surface);
 
@@ -514,32 +514,32 @@ setup(void)
 }
 
 int
-main(int argc, char *argv[])
+main(int argumentcount, char *arguments[])
 {
-	char *startup_cmd = NULL;
-	int c;
+	char *startup_command = NULL;
+	int option;
 
-	while ((c = getopt(argc, argv, "s:hdv")) != -1) {
-		if (c == 's')
-			startup_cmd = optarg;
-		else if (c == 'd')
+	while ((option = getopt(argumentcount, arguments, "s:hdv")) != -1) {
+		if (option == 's')
+			startup_command = optarg;
+		else if (option == 'd')
 			log_level = WLR_DEBUG;
-		else if (c == 'v')
+		else if (option == 'v')
 			die("dwl " VERSION);
 		else
 			goto usage;
 	}
-	if (optind < argc)
+	if (optind < argumentcount)
 		goto usage;
 
 	/* Wayland requires XDG_RUNTIME_DIR for creating its communications socket */
 	if (!getenv("XDG_RUNTIME_DIR"))
 		die("XDG_RUNTIME_DIR must be set");
 	setup();
-	run(startup_cmd);
+	run(startup_command);
 	cleanup();
 	return EXIT_SUCCESS;
 
 usage:
-	die("Usage: %s [-v] [-d] [-s startup command]", argv[0]);
+	die("Usage: %s [-v] [-d] [-s startup command]", arguments[0]);
 }

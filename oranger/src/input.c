@@ -8,17 +8,17 @@ static void cursorwarptohint(void);
 static void destroydragicon(struct wl_listener *listener, void *data);
 static void destroyidleinhibitor(struct wl_listener *listener, void *data);
 static void destroypointerconstraint(struct wl_listener *listener, void *data);
-static int keybinding(uint32_t mods, xkb_keysym_t sym);
+static int keybinding(uint32_t modifiers, xkb_keysym_t symbol);
 static void keypress(struct wl_listener *listener, void *data);
 static void keypressmod(struct wl_listener *listener, void *data);
 static int keyrepeat(void *data);
-static void pointerfocus(Client *c, struct wlr_surface *surface,
-		double sx, double sy, uint32_t time);
-static void xytonode(double x, double y, struct wlr_surface **psurface,
-		Client **pc, LayerSurface **pl, double *nx, double *ny);
+static void pointerfocus(Client *client, struct wlr_surface *surface,
+		double surfacex, double surfacey, uint32_t time);
+static void xytonode(double layoutx, double layouty, struct wlr_surface **foundsurface,
+		Client **foundclient, LayerSurface **foundlayer, double *nodex, double *nodey);
 
 static struct wlr_pointer_constraint_v1 *active_constraint;
-static int grabcx, grabcy; /* client-relative */
+static int grabx, graby; /* client-relative */
 
 void
 axisnotify(struct wl_listener *listener, void *data)
@@ -40,30 +40,30 @@ buttonpress(struct wl_listener *listener, void *data)
 {
 	struct wlr_pointer_button_event *event = data;
 	struct wlr_keyboard *keyboard;
-	uint32_t mods;
-	Client *c;
-	const Button *b;
+	uint32_t modifiers;
+	Client *client;
+	const Button *binding;
 
 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
 	switch (event->state) {
 	case WL_POINTER_BUTTON_STATE_PRESSED:
 		cursor_mode = CurPressed;
-		selmon = xytomon(cursor->x, cursor->y);
+		selectedmonitor = xytomon(cursor->x, cursor->y);
 		if (locked)
 			break;
 
 		/* Change focus if the button was _pressed_ over a client */
-		xytonode(cursor->x, cursor->y, NULL, &c, NULL, NULL, NULL);
-		if (c && (!client_is_unmanaged(c) || client_wants_focus(c)))
-			focusclient(c, 1);
+		xytonode(cursor->x, cursor->y, NULL, &client, NULL, NULL, NULL);
+		if (client && (!client_is_unmanaged(client) || client_wants_focus(client)))
+			focusclient(client, 1);
 
 		keyboard = wlr_seat_get_keyboard(seat);
-		mods = keyboard ? wlr_keyboard_get_modifiers(keyboard) : 0;
-		for (b = buttons; b < buttons + buttoncount; b++) {
-			if (CLEANMASK(mods) == CLEANMASK(b->mod) &&
-					event->button == b->button && b->func) {
-				b->func(&b->arg);
+		modifiers = keyboard ? wlr_keyboard_get_modifiers(keyboard) : 0;
+		for (binding = buttons; binding < buttons + buttoncount; binding++) {
+			if (CLEANMASK(modifiers) == CLEANMASK(binding->modifiers) &&
+					event->button == binding->button && binding->function) {
+				binding->function(&binding->argument);
 				return;
 			}
 		}
@@ -72,12 +72,12 @@ buttonpress(struct wl_listener *listener, void *data)
 		/* If you released any buttons, we exit interactive move/resize mode. */
 		/* TODO: should reset to the pointer focus's current setcursor */
 		if (!locked && cursor_mode != CurNormal && cursor_mode != CurPressed) {
-			wlr_cursor_set_xcursor(cursor, cursor_mgr, "default");
+			wlr_cursor_set_xcursor(cursor, cursor_manager, "default");
 			cursor_mode = CurNormal;
 			/* Drop the window off on its new monitor */
-			selmon = xytomon(cursor->x, cursor->y);
-			setmon(grabc, selmon, 0);
-			grabc = NULL;
+			selectedmonitor = xytomon(cursor->x, cursor->y);
+			setmon(grabclient, selectedmonitor, 0);
+			grabclient = NULL;
 			return;
 		}
 		cursor_mode = CurNormal;
@@ -92,13 +92,13 @@ buttonpress(struct wl_listener *listener, void *data)
 void
 checkidleinhibitor(struct wlr_surface *exclude)
 {
-	int inhibited = 0, unused_lx, unused_ly;
+	int inhibited = 0, unused_layoutx, unused_layouty;
 	struct wlr_idle_inhibitor_v1 *inhibitor;
-	wl_list_for_each(inhibitor, &idle_inhibit_mgr->inhibitors, link) {
+	wl_list_for_each(inhibitor, &idle_inhibit_manager->inhibitors, link) {
 		struct wlr_surface *surface = wlr_surface_get_root_surface(inhibitor->surface);
 		struct wlr_scene_tree *tree = surface->data;
 		if (exclude != surface && (bypass_surface_visibility || (!tree
-				|| wlr_scene_node_coords(&tree->node, &unused_lx, &unused_ly)))) {
+				|| wlr_scene_node_coords(&tree->node, &unused_layoutx, &unused_layouty)))) {
 			inhibited = 1;
 			break;
 		}
@@ -120,10 +120,10 @@ void
 createkeyboard(struct wlr_keyboard *keyboard)
 {
 	/* Set the keymap to match the group keymap */
-	wlr_keyboard_set_keymap(keyboard, kb_group->wlr_group->keyboard.keymap);
+	wlr_keyboard_set_keymap(keyboard, keyboard_group->wlr_group->keyboard.keymap);
 
 	/* Add the new keyboard to the group */
-	wlr_keyboard_group_add_keyboard(kb_group->wlr_group, keyboard);
+	wlr_keyboard_group_add_keyboard(keyboard_group->wlr_group, keyboard);
 }
 
 KeyboardGroup *
@@ -199,8 +199,8 @@ createpointer(struct wlr_pointer *pointer)
 			libinput_device_config_send_events_set_mode(device, send_events_mode);
 
 		if (libinput_device_config_accel_is_available(device)) {
-			libinput_device_config_accel_set_profile(device, accel_profile);
-			libinput_device_config_accel_set_speed(device, accel_speed);
+			libinput_device_config_accel_set_profile(device, acceleration_profile);
+			libinput_device_config_accel_set_speed(device, acceleration_speed);
 		}
 	}
 
@@ -243,14 +243,14 @@ cursorframe(struct wl_listener *listener, void *data)
 void
 cursorwarptohint(void)
 {
-	Client *c = NULL;
-	double sx = active_constraint->current.cursor_hint.x;
-	double sy = active_constraint->current.cursor_hint.y;
+	Client *client = NULL;
+	double surfacex = active_constraint->current.cursor_hint.x;
+	double surfacey = active_constraint->current.cursor_hint.y;
 
-	toplevel_from_wlr_surface(active_constraint->surface, &c, NULL);
-	if (c && active_constraint->current.cursor_hint.enabled) {
-		wlr_cursor_warp(cursor, NULL, sx + c->geom.x + c->bw, sy + c->geom.y + c->bw);
-		wlr_seat_pointer_warp(active_constraint->seat, sx, sy);
+	toplevel_from_wlr_surface(active_constraint->surface, &client, NULL);
+	if (client && active_constraint->current.cursor_hint.enabled) {
+		wlr_cursor_warp(cursor, NULL, surfacex + client->geometry.x + client->borderwidth, surfacey + client->geometry.y + client->borderwidth);
+		wlr_seat_pointer_warp(active_constraint->seat, surfacex, surfacey);
 	}
 }
 
@@ -258,7 +258,7 @@ void
 destroydragicon(struct wl_listener *listener, void *data)
 {
 	/* Focus enter isn't sent during drag, so refocus the focused node. */
-	focusclient(focustop(selmon), 1);
+	focusclient(focustop(selectedmonitor), 1);
 	motionnotify(0, NULL, 0, 0, 0, 0);
 	wl_list_remove(&listener->link);
 	free(listener);
@@ -306,7 +306,7 @@ inputdevice(struct wl_listener *listener, void *data)
 	/* This event is raised by the backend when a new input device becomes
 	 * available. */
 	struct wlr_input_device *device = data;
-	uint32_t caps;
+	uint32_t capabilities;
 
 	switch (device->type) {
 	case WLR_INPUT_DEVICE_KEYBOARD:
@@ -324,26 +324,26 @@ inputdevice(struct wl_listener *listener, void *data)
 	 * communiciated to the client. In dwl we always have a cursor, even if
 	 * there are no pointer devices, so we always include that capability. */
 	/* TODO do we actually require a cursor? */
-	caps = WL_SEAT_CAPABILITY_POINTER;
-	if (!wl_list_empty(&kb_group->wlr_group->devices))
-		caps |= WL_SEAT_CAPABILITY_KEYBOARD;
-	wlr_seat_set_capabilities(seat, caps);
+	capabilities = WL_SEAT_CAPABILITY_POINTER;
+	if (!wl_list_empty(&keyboard_group->wlr_group->devices))
+		capabilities |= WL_SEAT_CAPABILITY_KEYBOARD;
+	wlr_seat_set_capabilities(seat, capabilities);
 }
 
 int
-keybinding(uint32_t mods, xkb_keysym_t sym)
+keybinding(uint32_t modifiers, xkb_keysym_t symbol)
 {
 	/*
 	 * Here we handle compositor keybindings. This is when the compositor is
 	 * processing keys, rather than passing them on to the client for its own
 	 * processing.
 	 */
-	const Key *k;
-	for (k = keys; k < keys + keycount; k++) {
-		if (CLEANMASK(mods) == CLEANMASK(k->mod)
-				&& xkb_keysym_to_lower(sym) == xkb_keysym_to_lower(k->keysym)
-				&& k->func) {
-			k->func(&k->arg);
+	const Key *key;
+	for (key = keys; key < keys + keycount; key++) {
+		if (CLEANMASK(modifiers) == CLEANMASK(key->modifiers)
+				&& xkb_keysym_to_lower(symbol) == xkb_keysym_to_lower(key->symbol)
+				&& key->function) {
+			key->function(&key->argument);
 			return 1;
 		}
 	}
@@ -353,7 +353,7 @@ keybinding(uint32_t mods, xkb_keysym_t sym)
 void
 keypress(struct wl_listener *listener, void *data)
 {
-	int i;
+	int index;
 	/* This event is raised when a key is pressed or released. */
 	KeyboardGroup *group = wl_container_of(listener, group, key);
 	struct wlr_keyboard_key_event *event = data;
@@ -361,30 +361,30 @@ keypress(struct wl_listener *listener, void *data)
 	/* Translate libinput keycode -> xkbcommon */
 	uint32_t keycode = event->keycode + 8;
 	/* Get a list of keysyms based on the keymap for this keyboard */
-	const xkb_keysym_t *syms;
-	int nsyms = xkb_state_key_get_syms(
-			group->wlr_group->keyboard.xkb_state, keycode, &syms);
+	const xkb_keysym_t *symbols;
+	int symbolcount = xkb_state_key_get_syms(
+			group->wlr_group->keyboard.xkb_state, keycode, &symbols);
 
 	int handled = 0;
-	uint32_t mods = wlr_keyboard_get_modifiers(&group->wlr_group->keyboard);
+	uint32_t modifiers = wlr_keyboard_get_modifiers(&group->wlr_group->keyboard);
 
 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
 	/* On _press_ if there is no active screen locker,
 	 * attempt to process a compositor keybinding. */
 	if (!locked && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
-		for (i = 0; i < nsyms; i++)
-			handled = keybinding(mods, syms[i]) || handled;
+		for (index = 0; index < symbolcount; index++)
+			handled = keybinding(modifiers, symbols[index]) || handled;
 	}
 
 	if (handled && group->wlr_group->keyboard.repeat_info.delay > 0) {
-		group->mods = mods;
-		group->keysyms = syms;
-		group->nsyms = nsyms;
+		group->modifiermask = modifiers;
+		group->symbols = symbols;
+		group->symbolcount = symbolcount;
 		wl_event_source_timer_update(group->key_repeat_source,
 				group->wlr_group->keyboard.repeat_info.delay);
 	} else {
-		group->nsyms = 0;
+		group->symbolcount = 0;
 		wl_event_source_timer_update(group->key_repeat_source, 0);
 	}
 
@@ -414,15 +414,15 @@ int
 keyrepeat(void *data)
 {
 	KeyboardGroup *group = data;
-	int i;
-	if (!group->nsyms || group->wlr_group->keyboard.repeat_info.rate <= 0)
+	int index;
+	if (!group->symbolcount || group->wlr_group->keyboard.repeat_info.rate <= 0)
 		return 0;
 
 	wl_event_source_timer_update(group->key_repeat_source,
 			1000 / group->wlr_group->keyboard.repeat_info.rate);
 
-	for (i = 0; i < group->nsyms; i++)
-		keybinding(group->mods, group->keysyms[i]);
+	for (index = 0; index < group->symbolcount; index++)
+		keybinding(group->modifiermask, group->symbols[index]);
 
 	return 0;
 }
@@ -436,57 +436,57 @@ motionabsolute(struct wl_listener *listener, void *data)
 	 * move the mouse over the window. You could enter the window from any edge,
 	 * so we have to warp the mouse there. Also, some hardware emits these events. */
 	struct wlr_pointer_motion_absolute_event *event = data;
-	double lx, ly, dx, dy;
+	double layoutx, layouty, deltax, deltay;
 
 	if (!event->time_msec) /* this is 0 with virtual pointers */
 		wlr_cursor_warp_absolute(cursor, &event->pointer->base, event->x, event->y);
 
-	wlr_cursor_absolute_to_layout_coords(cursor, &event->pointer->base, event->x, event->y, &lx, &ly);
-	dx = lx - cursor->x;
-	dy = ly - cursor->y;
-	motionnotify(event->time_msec, &event->pointer->base, dx, dy, dx, dy);
+	wlr_cursor_absolute_to_layout_coords(cursor, &event->pointer->base, event->x, event->y, &layoutx, &layouty);
+	deltax = layoutx - cursor->x;
+	deltay = layouty - cursor->y;
+	motionnotify(event->time_msec, &event->pointer->base, deltax, deltay, deltax, deltay);
 }
 
 void
-motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double dy,
-		double dx_unaccel, double dy_unaccel)
+motionnotify(uint32_t time, struct wlr_input_device *device, double deltax, double deltay,
+		double deltax_unaccelerated, double deltay_unaccelerated)
 {
-	double sx = 0, sy = 0, sx_confined, sy_confined;
-	Client *c = NULL, *w = NULL;
-	LayerSurface *l = NULL;
+	double surfacex = 0, surfacey = 0, surfacex_confined, surfacey_confined;
+	Client *client = NULL, *focusedclient = NULL;
+	LayerSurface *layer = NULL;
 	struct wlr_surface *surface = NULL;
 	struct wlr_pointer_constraint_v1 *constraint;
 
 	/* Find the client under the pointer and send the event along. */
-	xytonode(cursor->x, cursor->y, &surface, &c, NULL, &sx, &sy);
+	xytonode(cursor->x, cursor->y, &surface, &client, NULL, &surfacex, &surfacey);
 
 	if (cursor_mode == CurPressed && !seat->drag
 			&& surface != seat->pointer_state.focused_surface
-			&& toplevel_from_wlr_surface(seat->pointer_state.focused_surface, &w, &l) >= 0) {
-		c = w;
+			&& toplevel_from_wlr_surface(seat->pointer_state.focused_surface, &focusedclient, &layer) >= 0) {
+		client = focusedclient;
 		surface = seat->pointer_state.focused_surface;
-		sx = cursor->x - (l ? l->scene->node.x : w->geom.x);
-		sy = cursor->y - (l ? l->scene->node.y : w->geom.y);
+		surfacex = cursor->x - (layer ? layer->scene->node.x : focusedclient->geometry.x);
+		surfacey = cursor->y - (layer ? layer->scene->node.y : focusedclient->geometry.y);
 	}
 
 	/* time is 0 in internal calls meant to restore pointer focus. */
 	if (time) {
 		wlr_relative_pointer_manager_v1_send_relative_motion(
-				relative_pointer_mgr, seat, (uint64_t)time * 1000,
-				dx, dy, dx_unaccel, dy_unaccel);
+				relative_pointer_manager, seat, (uint64_t)time * 1000,
+				deltax, deltay, deltax_unaccelerated, deltay_unaccelerated);
 
 		wl_list_for_each(constraint, &pointer_constraints->constraints, link)
 			cursorconstrain(constraint);
 
 		if (active_constraint && cursor_mode != CurResize && cursor_mode != CurMove) {
-			toplevel_from_wlr_surface(active_constraint->surface, &c, NULL);
-			if (c && active_constraint->surface == seat->pointer_state.focused_surface) {
-				sx = cursor->x - c->geom.x - c->bw;
-				sy = cursor->y - c->geom.y - c->bw;
-				if (wlr_region_confine(&active_constraint->region, sx, sy,
-						sx + dx, sy + dy, &sx_confined, &sy_confined)) {
-					dx = sx_confined - sx;
-					dy = sy_confined - sy;
+			toplevel_from_wlr_surface(active_constraint->surface, &client, NULL);
+			if (client && active_constraint->surface == seat->pointer_state.focused_surface) {
+				surfacex = cursor->x - client->geometry.x - client->borderwidth;
+				surfacey = cursor->y - client->geometry.y - client->borderwidth;
+				if (wlr_region_confine(&active_constraint->region, surfacex, surfacey,
+						surfacex + deltax, surfacey + deltay, &surfacex_confined, &surfacey_confined)) {
+					deltax = surfacex_confined - surfacex;
+					deltay = surfacey_confined - surfacey;
 				}
 
 				if (active_constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED)
@@ -494,12 +494,12 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 			}
 		}
 
-		wlr_cursor_move(cursor, device, dx, dy);
+		wlr_cursor_move(cursor, device, deltax, deltay);
 		wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
 		/* Update selmon (even while dragging a window) */
 		if (sloppyfocus)
-			selmon = xytomon(cursor->x, cursor->y);
+			selectedmonitor = xytomon(cursor->x, cursor->y);
 	}
 
 	/* Update drag icon's position */
@@ -508,12 +508,12 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 	/* If we are currently grabbing the mouse, handle and return */
 	if (cursor_mode == CurMove) {
 		/* Move the grabbed client to the new position. */
-		resize(grabc, (struct wlr_box){.x = (int)round(cursor->x) - grabcx, .y = (int)round(cursor->y) - grabcy,
-			.width = grabc->geom.width, .height = grabc->geom.height}, 1);
+		resize(grabclient, (struct wlr_box){.x = (int)round(cursor->x) - grabx, .y = (int)round(cursor->y) - graby,
+			.width = grabclient->geometry.width, .height = grabclient->geometry.height}, 1);
 		return;
 	} else if (cursor_mode == CurResize) {
-		resize(grabc, (struct wlr_box){.x = grabc->geom.x, .y = grabc->geom.y,
-			.width = (int)round(cursor->x) - grabc->geom.x, .height = (int)round(cursor->y) - grabc->geom.y}, 1);
+		resize(grabclient, (struct wlr_box){.x = grabclient->geometry.x, .y = grabclient->geometry.y,
+			.width = (int)round(cursor->x) - grabclient->geometry.x, .height = (int)round(cursor->y) - grabclient->geometry.y}, 1);
 		return;
 	}
 
@@ -521,9 +521,9 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 	 * default. This is what makes the cursor image appear when you move it
 	 * off of a client or over its border. */
 	if (!surface && !seat->drag)
-		wlr_cursor_set_xcursor(cursor, cursor_mgr, "default");
+		wlr_cursor_set_xcursor(cursor, cursor_manager, "default");
 
-	pointerfocus(c, surface, sx, sy, time);
+	pointerfocus(client, surface, surfacex, surfacey, time);
 }
 
 void
@@ -542,42 +542,42 @@ motionrelative(struct wl_listener *listener, void *data)
 }
 
 void
-moveresize(const Arg *arg)
+moveresize(const Arg *argument)
 {
 	if (cursor_mode != CurNormal && cursor_mode != CurPressed)
 		return;
-	xytonode(cursor->x, cursor->y, NULL, &grabc, NULL, NULL, NULL);
-	if (!grabc || client_is_unmanaged(grabc) || grabc->isfullscreen)
+	xytonode(cursor->x, cursor->y, NULL, &grabclient, NULL, NULL, NULL);
+	if (!grabclient || client_is_unmanaged(grabclient) || grabclient->isfullscreen)
 		return;
 
 	/* Float the window and tell motionnotify to grab it */
-	setfloating(grabc, 1);
-	switch (cursor_mode = arg->ui) {
+	setfloating(grabclient, 1);
+	switch (cursor_mode = argument->unsignedinteger) {
 	case CurMove:
-		grabcx = (int)round(cursor->x) - grabc->geom.x;
-		grabcy = (int)round(cursor->y) - grabc->geom.y;
-		wlr_cursor_set_xcursor(cursor, cursor_mgr, "all-scroll");
+		grabx = (int)round(cursor->x) - grabclient->geometry.x;
+		graby = (int)round(cursor->y) - grabclient->geometry.y;
+		wlr_cursor_set_xcursor(cursor, cursor_manager, "all-scroll");
 		break;
 	case CurResize:
 		/* Doesn't work for X11 output - the next absolute motion event
 		 * returns the cursor to where it started */
 		wlr_cursor_warp_closest(cursor, NULL,
-				grabc->geom.x + grabc->geom.width,
-				grabc->geom.y + grabc->geom.height);
-		wlr_cursor_set_xcursor(cursor, cursor_mgr, "se-resize");
+				grabclient->geometry.x + grabclient->geometry.width,
+				grabclient->geometry.y + grabclient->geometry.height);
+		wlr_cursor_set_xcursor(cursor, cursor_manager, "se-resize");
 		break;
 	}
 }
 
 void
-pointerfocus(Client *c, struct wlr_surface *surface, double sx, double sy,
+pointerfocus(Client *client, struct wlr_surface *surface, double surfacex, double surfacey,
 		uint32_t time)
 {
 	struct timespec now;
 
 	if (surface != seat->pointer_state.focused_surface &&
-			sloppyfocus && time && c && !client_is_unmanaged(c))
-		focusclient(c, 0);
+			sloppyfocus && time && client && !client_is_unmanaged(client))
+		focusclient(client, 0);
 
 	/* If surface is NULL, clear pointer focus */
 	if (!surface) {
@@ -593,8 +593,8 @@ pointerfocus(Client *c, struct wlr_surface *surface, double sx, double sy,
 	/* Let the client know that the mouse cursor has entered one
 	 * of its surfaces, and make keyboard focus follow if desired.
 	 * wlroots makes this a no-op if surface is already focused */
-	wlr_seat_pointer_notify_enter(seat, surface, sx, sy);
-	wlr_seat_pointer_notify_motion(seat, time, sx, sy);
+	wlr_seat_pointer_notify_enter(seat, surface, surfacex, surfacey);
+	wlr_seat_pointer_notify_motion(seat, time, surfacex, surfacey);
 }
 
 void
@@ -639,7 +639,7 @@ setcursorshape(struct wl_listener *listener, void *data)
 	 * actually has pointer focus first. If so, we can tell the cursor to
 	 * use the provided cursor shape. */
 	if (event->seat_client == seat->pointer_state.focused_client)
-		wlr_cursor_set_xcursor(cursor, cursor_mgr,
+		wlr_cursor_set_xcursor(cursor, cursor_manager,
 				wlr_cursor_shape_v1_name(event->shape));
 }
 
@@ -679,15 +679,15 @@ startdrag(struct wl_listener *listener, void *data)
 void
 virtualkeyboard(struct wl_listener *listener, void *data)
 {
-	struct wlr_virtual_keyboard_v1 *kb = data;
+	struct wlr_virtual_keyboard_v1 *keyboard = data;
 	/* virtual keyboards shouldn't share keyboard group */
 	KeyboardGroup *group = createkeyboardgroup();
 	/* Set the keymap to match the group keymap */
-	wlr_keyboard_set_keymap(&kb->keyboard, group->wlr_group->keyboard.keymap);
-	LISTEN(&kb->keyboard.base.events.destroy, &group->destroy, destroykeyboardgroup);
+	wlr_keyboard_set_keymap(&keyboard->keyboard, group->wlr_group->keyboard.keymap);
+	LISTEN(&keyboard->keyboard.base.events.destroy, &group->destroy, destroykeyboardgroup);
 
 	/* Add the new keyboard to the group */
-	wlr_keyboard_group_add_keyboard(group->wlr_group, &kb->keyboard);
+	wlr_keyboard_group_add_keyboard(group->wlr_group, &keyboard->keyboard);
 }
 
 void
@@ -702,32 +702,32 @@ virtualpointer(struct wl_listener *listener, void *data)
 }
 
 void
-xytonode(double x, double y, struct wlr_surface **psurface,
-		Client **pc, LayerSurface **pl, double *nx, double *ny)
+xytonode(double layoutx, double layouty, struct wlr_surface **foundsurface,
+		Client **foundclient, LayerSurface **foundlayer, double *nodex, double *nodey)
 {
-	struct wlr_scene_node *node, *pnode;
+	struct wlr_scene_node *node, *ancestor;
 	struct wlr_surface *surface = NULL;
-	Client *c = NULL;
-	LayerSurface *l = NULL;
+	Client *client = NULL;
+	LayerSurface *layersurface = NULL;
 	int layer;
 
 	for (layer = NUM_LAYERS - 1; !surface && layer >= 0; layer--) {
-		if (!(node = wlr_scene_node_at(&layers[layer]->node, x, y, nx, ny)))
+		if (!(node = wlr_scene_node_at(&layers[layer]->node, layoutx, layouty, nodex, nodey)))
 			continue;
 
 		if (node->type == WLR_SCENE_NODE_BUFFER)
 			surface = wlr_scene_surface_try_from_buffer(
 					wlr_scene_buffer_from_node(node))->surface;
 		/* Walk the tree to find a node that knows the client */
-		for (pnode = node; pnode && !c; pnode = &pnode->parent->node)
-			c = pnode->data;
-		if (c && c->type == LayerShell) {
-			c = NULL;
-			l = pnode->data;
+		for (ancestor = node; ancestor && !client; ancestor = &ancestor->parent->node)
+			client = ancestor->data;
+		if (client && client->type == LayerShell) {
+			client = NULL;
+			layersurface = ancestor->data;
 		}
 	}
 
-	if (psurface) *psurface = surface;
-	if (pc) *pc = c;
-	if (pl) *pl = l;
+	if (foundsurface) *foundsurface = surface;
+	if (foundclient) *foundclient = client;
+	if (foundlayer) *foundlayer = layersurface;
 }

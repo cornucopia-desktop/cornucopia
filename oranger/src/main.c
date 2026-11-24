@@ -525,7 +525,7 @@ main(int argumentcount, char *arguments[])
 		else if (option == 'd')
 			log_level = WLR_DEBUG;
 		else if (option == 'v')
-			die("dwl " VERSION);
+			die("oranger " VERSION);
 		else
 			goto usage;
 	}

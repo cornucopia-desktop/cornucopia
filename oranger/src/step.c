@@ -32,7 +32,7 @@ spawn(const Arg *argument)
 		dup2(STDERR_FILENO, STDOUT_FILENO);
 		setsid();
 		execvp(((char **)argument->pointer)[0], (char **)argument->pointer);
-		die("dwl: execvp %s failed:", ((char **)argument->pointer)[0]);
+		die("oranger: execvp %s failed:", ((char **)argument->pointer)[0]);
 	}
 }
 

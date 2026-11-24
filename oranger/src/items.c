@@ -252,6 +252,28 @@ drawitems(Monitor *monitor, int side, PixelBuffer *buffer)
 	}
 }
 
+/* a dropped URI: a new item at x, y, or the one already in the tray moved there */
+void
+additem(int side, const char *uri, double x, double y)
+{
+	ItemList *list = &itemlists[side];
+	Item *item;
+
+	for (item = list->items; item < list->items + list->count && strcmp(item->uri, uri); item++)
+		;
+	if (item == list->items + list->count) {
+		list->items = erealloc(list->items, (list->count + 1) * sizeof(*list->items));
+		item = &list->items[list->count++];
+		*item = makeitem(uri, x, y);
+	}
+	item->x = x;
+	item->y = y;
+	item->velocityx = item->velocityy = 0;
+	list->moved = 1;
+	drawtrays();
+	pushitems();
+}
+
 /* the item under a layout point, the one drawn last on top; returns whether one was there */
 static int
 itemat(Monitor *monitor, int side, double x, double y, size_t *index)

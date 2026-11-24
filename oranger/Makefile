@@ -33,7 +33,7 @@ GEN = $(BUILD)/wayland-gen/cursor-shape-v1-protocol.h \
 	$(BUILD)/wayland-gen/wlr-output-power-management-unstable-v1-protocol.h \
 	$(BUILD)/wayland-gen/xdg-shell-protocol.h
 
-SRC = src/main.c src/output.c src/layer.c src/lock.c src/input.c src/client.c src/draw.c src/items.c src/itemfiles.c \
+SRC = src/main.c src/output.c src/layer.c src/lock.c src/input.c src/client.c src/draw.c src/drop.c src/items.c src/itemfiles.c \
 	src/layout.c src/step.c src/config.c src/report.c src/tabrow.c src/tray.c src/util.c
 # FreeType's unity files for the modules in $(SC2HOST)/freetype_modules.h, as sc2's build.sh lists them
 FREETYPEFILES = base/ftsystem.c base/ftinit.c base/ftdebug.c base/ftbase.c base/ftbitmap.c base/ftsynth.c \

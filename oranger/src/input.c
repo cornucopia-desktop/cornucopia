@@ -75,6 +75,7 @@ buttonpress(struct wl_listener *listener, void *data)
 	uint32_t modifiers;
 	Client *client;
 	const Button *binding;
+	Monitor *monitor;
 	int side;
 
 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
@@ -117,6 +118,11 @@ buttonpress(struct wl_listener *listener, void *data)
 	case WL_POINTER_BUTTON_STATE_RELEASED:
 		/* If you released any buttons, we exit interactive move/resize mode. */
 		/* TODO: should reset to the pointer focus's current setcursor */
+		if (!locked && seat->drag && (monitor = xytomon(cursor->x, cursor->y))
+				&& trayat(monitor, cursor->x, cursor->y, &side) && droponto(monitor, side, cursor->x, cursor->y)) {
+			cursor_mode = CurNormal;
+			break;
+		}
 		if (cursor_mode == CurItem) {
 			cursor_mode = CurNormal;
 			releaseitem();
@@ -549,18 +555,6 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double deltax, doub
 	struct wlr_surface *surface = NULL;
 	struct wlr_pointer_constraint_v1 *constraint;
 
-	/* Find the client under the pointer and send the event along. */
-	xytonode(cursor->x, cursor->y, &surface, &client, NULL, &surfacex, &surfacey);
-
-	if (cursor_mode == CurPressed && !seat->drag
-			&& surface != seat->pointer_state.focused_surface
-			&& toplevel_from_wlr_surface(seat->pointer_state.focused_surface, &focusedclient, &layer) >= 0) {
-		client = focusedclient;
-		surface = seat->pointer_state.focused_surface;
-		surfacex = cursor->x - (layer ? layer->scene->node.x : focusedclient->geometry.x);
-		surfacey = cursor->y - (layer ? layer->scene->node.y : focusedclient->geometry.y);
-	}
-
 	/* time is 0 in internal calls meant to restore pointer focus. */
 	if (time) {
 		wlr_relative_pointer_manager_v1_send_relative_motion(
@@ -592,6 +586,18 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double deltax, doub
 		/* Update selmon (even while dragging a window) */
 		if (followsmouse)
 			selectedmonitor = xytomon(cursor->x, cursor->y);
+	}
+
+	/* The client under the pointer where it is now, after the move, and send the event along. */
+	xytonode(cursor->x, cursor->y, &surface, &client, NULL, &surfacex, &surfacey);
+
+	if (cursor_mode == CurPressed && !seat->drag
+			&& surface != seat->pointer_state.focused_surface
+			&& toplevel_from_wlr_surface(seat->pointer_state.focused_surface, &focusedclient, &layer) >= 0) {
+		client = focusedclient;
+		surface = seat->pointer_state.focused_surface;
+		surfacex = cursor->x - (layer ? layer->scene->node.x : focusedclient->geometry.x);
+		surfacey = cursor->y - (layer ? layer->scene->node.y : focusedclient->geometry.y);
 	}
 
 	/* Update drag icon's position */

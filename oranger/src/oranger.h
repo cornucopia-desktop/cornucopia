@@ -434,7 +434,11 @@ void drawimage(PixelBuffer *buffer, const icons_image *image, int left, int top)
 int labellength(const char *label);
 void drawlabel(PixelBuffer *buffer, const Font *font, const char *label, int left, int top, int columns, uint32_t rgba);
 
+/* drop.c */
+int droponto(Monitor *monitor, int side, double x, double y);
+
 /* items.c */
+void additem(int side, const char *uri, double x, double y);
 void closeitems(void);
 void drawitems(Monitor *monitor, int side, PixelBuffer *buffer);
 void moveitem(double x, double y);

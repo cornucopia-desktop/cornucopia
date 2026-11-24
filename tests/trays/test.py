@@ -2,7 +2,7 @@
 """The trays take their width beside the tab row and the windows, and (:tray SIDE) hides and
 shows them on the focused monitor or on all, seen through tab clicks; tray items push each other
 apart, their places are kept in the state files, a click opens one and a drag moves it (decision 10).
-Usage: test.py oranger/build/oranger. Needs foot."""
+Usage: test.py oranger/build/oranger. Needs foot and Python GTK 4."""
 import os, re, sys, tempfile, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -103,24 +103,31 @@ def items(path):
     return [(uri, float(x), float(y)) for uri, x, y in re.findall(r'\(item :uri "([^"]*)" :x ([0-9.]+) :y ([0-9.]+)\)', text)]
 
 
-def written(path, count, timeout=12):
-    """the items once oranger has written count of them and they stay put"""
+def until(path, wanted, timeout=12):
+    """the items once oranger has written ones that are wanted; else the last it wrote, or []. Oranger
+    writes each time the push settles, which a slow drag does more than once, so a file that holds
+    still for a while is no answer."""
     deadline = time.time() + timeout
-    last = None
+    now = None
     while time.time() < deadline:
         now = items(path)
-        if now is not None and len(now) == count and now == last:
+        if now is not None and wanted(now):
             return now
-        last = now
-        time.sleep(0.5)
-    print("     the file holds:", last)
-    return None
+        time.sleep(0.2)
+    print("     the file holds:", now)
+    return now or []
 
 
 # headless monitors give no size, so an item is two cells wide (40 pixels at :cells 20) and its
 # box twice that across, by its icon and a label cell high: in a 240 by 1080 tray, 1/3 across
 # and 60/1080 down
 across, down = 80 / 240, 60 / 1080
+
+
+def apart(placed):
+    return all(abs(first[1] - second[1]) >= across - 0.01 or abs(first[2] - second[2]) >= down - 0.01
+               for index, first in enumerate(placed) for second in placed[index + 1:])
+
 oranger = headless.Oranger(sys.argv[1], outputs=1, config='(monitor :match "HEADLESS-1" :mode "1920x1080")\n')
 try:
     oranger.read(1)
@@ -130,21 +137,19 @@ try:
         file.write('(item :uri "file:///home/a.pdf" :x 0.5 :y 0.5)\n'
                    '(item :uri "file:///home/b%20c.png" :x 0.5 :y 0.5)\n'
                    '(item :uri "https://example.com/page")\n')
-    placed = written(left, 3)
-    check(placed is not None, "oranger reads a tray file written while it runs and writes the places back")
-    placed = placed or []
+    placed = until(left, lambda now: len(now) == 3 and apart(now))
+    check(len(placed) == 3, "oranger reads a tray file written while it runs and writes the places back")
     check([uri for uri, _, _ in placed] == ["file:///home/a.pdf", "file:///home/b%20c.png", "https://example.com/page"],
           "the items keep their URIs and their order")
-    apart = all(abs(first[1] - second[1]) >= across - 0.01 or abs(first[2] - second[2]) >= down - 0.01
-                for index, first in enumerate(placed) for second in placed[index + 1:])
-    check(apart, "items at one place, or with none, are pushed apart until none overlap")
+    check(apart(placed), "items at one place, or with none, are pushed apart until none overlap")
     check(all(across / 2 - 0.01 <= x <= 1 - across / 2 + 0.01 and down / 2 - 0.01 <= y <= 1 - down / 2 + 0.01
               for _, x, y in placed), "every item stays inside its tray")
     check(items(right) is None, "the right tray's file is a list of its own, untouched")
 
     with open(right, "w") as file:
         file.write('(item :uri "file:///home/d.txt" :x 0.05 :y 0.75)\n')
-    check(written(right, 1) == [("file:///home/d.txt", round(across / 2, 4), 0.75)] and written(left, 3) == placed,
+    alone = [("file:///home/d.txt", round(across / 2, 4), 0.75)]
+    check(until(right, lambda now: now == alone) == alone and items(left) == placed,
           "an item alone is kept where it is, pushed only off the tray's edge, and the other side stays as it was")
 finally:
     oranger.stop()
@@ -173,15 +178,15 @@ try:
     left = oranger.scratch + "/state/oranger/tray-left.conf"
     with open(left, "w") as file:
         file.write('(item :uri "file:///home/a.pdf" :x 0 :y 0.5)\n')
-    placed = written(left, 1)
-    check(placed == [("file:///home/a.pdf", round(across / 2, 4), 0.5)], "an item off the tray's edge is pushed inside")
+    inside = [("file:///home/a.pdf", round(across / 2, 4), 0.5)]
+    check(until(left, lambda now: now == inside) == inside, "an item off the tray's edge is pushed inside")
     # its middle: 1/6 of 240 across, half of 1080 down
     oranger.point(point, 40, 540, "click")
     check(opened_now() == ["file:///home/a.pdf"], "a click on an item opens its URI with xdg-open")
 
     oranger.point(point, 40, 540, "drag", 120, 900)
-    moved = written(left, 1)
-    check(moved is not None and abs(moved[0][1] - 0.5) < 0.01 and abs(moved[0][2] - 900 / 1080) < 0.01,
+    moved = until(left, lambda now: len(now) == 1 and abs(now[0][1] - 0.5) < 0.01 and abs(now[0][2] - 900 / 1080) < 0.01)
+    check(len(moved) == 1 and abs(moved[0][1] - 0.5) < 0.01 and abs(moved[0][2] - 900 / 1080) < 0.01,
           "a drag moves the item to where it is let go, and the place is kept")
     check(opened_now(timeout=0.5) == ["file:///home/a.pdf"], "a drag opens nothing")
 
@@ -189,9 +194,9 @@ try:
         file.write('(item :uri "file:///home/a.pdf" :x 0.5 :y 0.3)\n(item :uri "file:///home/b.pdf" :x 0.5 :y 0.7)\n')
     oranger.read(1)
     oranger.point(point, 120, 324, "drag", 120, 756)
-    after = written(left, 2)
-    check(after is not None and abs(after[0][1] - 0.5) < 0.01 and abs(after[0][2] - 0.7) < 0.01
-          and (abs(after[1][1] - 0.5) >= across - 0.01 or abs(after[1][2] - 0.7) >= down - 0.01),
+    def dropped_on(now):
+        return len(now) == 2 and abs(now[0][1] - 0.5) < 0.01 and abs(now[0][2] - 0.7) < 0.01 and apart(now)
+    check(dropped_on(until(left, dropped_on)),
           "an item dragged onto another stays where it is let go, and pushes the other away")
 
     # a, held at 0.7 down, is in the middle at 756
@@ -202,8 +207,20 @@ try:
     check(len(items(left)) == 2, "two right clicks on an item further apart than a double click remove nothing")
     oranger.point(point, 120, 756, "right")
     oranger.point(point, 120, 756, "right")
-    check([uri for uri, _, _ in written(left, 1) or []] == ["file:///home/b.pdf"],
+    check([uri for uri, _, _ in until(left, lambda now: len(now) == 1)] == ["file:///home/b.pdf"],
           "a double right click on an item removes it, and the file keeps the rest")
+
+    # a drag from another app, let go over the left tray at 120 across, 1/4 down
+    oranger.environment.update(GDK_BACKEND="wayland", GSK_RENDERER="cairo")
+    oranger.start([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "dragsource.py"),
+                   "file:///home/c%20d.txt", "https://example.com/e"])
+    check(oranger.wait_for({"title/HEADLESS-1": "text=source"}), "the drag source opens")
+    oranger.point(point, 960, 540, "drag", 120, 270)
+    dropped = until(left, lambda now: len(now) == 3)
+    check(sorted(uri for uri, _, _ in dropped) == ["file:///home/b.pdf", "file:///home/c%20d.txt", "https://example.com/e"],
+          "URIs dragged from another app and let go over a tray become its items")
+    check(all(abs(y - 0.25) < 0.15 for uri, _, y in dropped if uri != "file:///home/b.pdf"),
+          "dropped items land where they were let go, pushed apart")
 finally:
     oranger.stop()
 

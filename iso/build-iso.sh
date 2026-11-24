@@ -14,7 +14,8 @@ have=$(docker image inspect "$image" --format '{{index .Config.Labels "fig.docke
 
 # (hole iso-fig :tags build) plain sway; the image should take fig's packages and start fig-session on tty1.
 PKGS="sway foot swaylock dbus elogind mesa-dri dejavu-fonts-ttf"
-SERVICES="dbus elogind agetty-ttyS0"
+# (hole iso-dinit :tags build) the image currently boots Void's runit; fig system should use dinit as its service manager (user, 2026-11-23).
+SERVICES="dbus"  # elogind starts on demand; the live initramfs adds agetty-ttyS0 for console=ttyS0
 iso=fig-void-$(date +%Y%m%d)-x86_64.iso
 mkdir -p "$root/iso/out"
 

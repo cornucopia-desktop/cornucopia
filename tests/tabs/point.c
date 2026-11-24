@@ -1,5 +1,5 @@
 // A virtual pointer: moves to x, y on a width by height desktop, then clicks, right-clicks, turns
-// the wheel a notch down, or drags. Usage: point WIDTH HEIGHT X Y [click|right|wheel|drag TOX TOY]
+// the wheel a notch down, or drags. Usage: point WIDTH HEIGHT X Y [click|right|wheel|drag|right-drag TOX TOY]
 #define _POSIX_C_SOURCE 200809L // clock_gettime
 #include <linux/input-event-codes.h>
 #include <stdio.h>
@@ -31,7 +31,7 @@ static const struct wl_registry_listener registry_listener = {global, global_rem
 
 int main(int count, char **arguments) {
     if (count < 5) {
-        fprintf(stderr, "usage: point WIDTH HEIGHT X Y [click|right|wheel|drag TOX TOY]\n");
+        fprintf(stderr, "usage: point WIDTH HEIGHT X Y [click|right|wheel|drag|right-drag TOX TOY]\n");
         return 2;
     }
     struct wl_display *display = wl_display_connect(NULL);
@@ -55,9 +55,10 @@ int main(int count, char **arguments) {
         zwlr_virtual_pointer_v1_frame(pointer);
         zwlr_virtual_pointer_v1_button(pointer, now(), BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED);
         zwlr_virtual_pointer_v1_frame(pointer);
-    } else if (count > 7 && strcmp(arguments[5], "drag") == 0) {
+    } else if (count > 7 && (strcmp(arguments[5], "drag") == 0 || strcmp(arguments[5], "right-drag") == 0)) {
         /* one pointer throughout: one destroyed with its button down lets the button go */
-        zwlr_virtual_pointer_v1_button(pointer, now(), BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
+        unsigned int button = strcmp(arguments[5], "drag") == 0 ? BTN_LEFT : BTN_RIGHT;
+        zwlr_virtual_pointer_v1_button(pointer, now(), button, WL_POINTER_BUTTON_STATE_PRESSED);
         zwlr_virtual_pointer_v1_frame(pointer);
         wl_display_roundtrip(display);
         // in steps, as a hand moves: a toolkit starts its drag only past a threshold, and that takes a moment
@@ -69,7 +70,7 @@ int main(int count, char **arguments) {
             wl_display_roundtrip(display);
             nanosleep(&(struct timespec){.tv_nsec = 20000000}, NULL);
         }
-        zwlr_virtual_pointer_v1_button(pointer, now(), BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
+        zwlr_virtual_pointer_v1_button(pointer, now(), button, WL_POINTER_BUTTON_STATE_RELEASED);
         zwlr_virtual_pointer_v1_frame(pointer);
     } else if (count > 5 && strcmp(arguments[5], "wheel") == 0) {
         zwlr_virtual_pointer_v1_axis_source(pointer, WL_POINTER_AXIS_SOURCE_WHEEL);

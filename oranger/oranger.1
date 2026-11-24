@@ -46,13 +46,10 @@ by editing the sources, in particular
 The default key bindings are as follows:
 .Bl -tag -width 20n -offset indent -compact
 .It Mod-[1-9]
-Show only all windows with a tag.
-.It Mod-Ctrl-[1-9]
-Show all windows with a tag.
+Show a tag. Tags are shared by all monitors: a tag that lives on another
+monitor is shown there, and that monitor takes the focus.
 .It Mod-Shift-[1-9]
-Move window to a single tag.
-.It Mod-Ctrl-Shift-[1-9]
-Toggle tag for window.
+Move window to a tag, on whichever monitor the tag lives.
 .It Mod-p
 Spawn
 .Xr wmenu-run 1 .
@@ -68,7 +65,7 @@ Decrease/increase master area.
 .It Mod-Return
 Move window on top of stack or switch top of stack with second window.
 .It Mod-Tab
-Show only all windows with previous tag.
+Show the tag focused before the last switch.
 .It Mod-Shift-c
 Close window.
 .It Mod-t
@@ -84,9 +81,7 @@ Toggle floating state of window.
 .It Mod-e
 Toggle fullscreen state of window.
 .It Mod-0
-Show all windows.
-.It Mod-Shift-0
-Set all tags for window.
+Show every tag that lives on the focused monitor.
 .It Mod-,
 Move focus to previous monitor.
 .It Mod-.

@@ -107,9 +107,7 @@ const enum libinput_config_tap_button_map button_map = LIBINPUT_CONFIG_TAP_MAP_L
 
 #define TAGKEYS(KEY,SKEY,TAG) \
 	{ MODKEY,                    KEY,            view,            {.unsignedinteger = 1 << TAG} }, \
-	{ MODKEY|WLR_MODIFIER_CTRL,  KEY,            toggleview,      {.unsignedinteger = 1 << TAG} }, \
-	{ MODKEY|WLR_MODIFIER_SHIFT, SKEY,           tag,             {.unsignedinteger = 1 << TAG} }, \
-	{ MODKEY|WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT,SKEY,toggletag, {.unsignedinteger = 1 << TAG} }
+	{ MODKEY|WLR_MODIFIER_SHIFT, SKEY,           tag,             {.unsignedinteger = 1 << TAG} }
 
 /* helper for spawning shell commands in the pre dwm-5.0 fashion */
 #define SHCMD(cmd) { .pointer = (const char*[]){ "/bin/sh", "-c", cmd, NULL } }
@@ -130,7 +128,7 @@ const Key keys[] = {
 	{ MODKEY,                    XKB_KEY_h,           setmfact,         {.fraction = -0.05f} },
 	{ MODKEY,                    XKB_KEY_l,           setmfact,         {.fraction = +0.05f} },
 	{ MODKEY,                    XKB_KEY_Return,      zoom,             {0} },
-	{ MODKEY,                    XKB_KEY_Tab,         view,             {0} },
+	{ MODKEY,                    XKB_KEY_Tab,         viewprevious,     {0} },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_c,           killclient,       {0} },
 	{ MODKEY,                    XKB_KEY_t,           setlayout,        {.pointer = &layouts[0]} },
 	{ MODKEY,                    XKB_KEY_f,           setlayout,        {.pointer = &layouts[1]} },
@@ -138,8 +136,7 @@ const Key keys[] = {
 	{ MODKEY,                    XKB_KEY_space,       setlayout,        {0} },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_space,       togglefloating,   {0} },
 	{ MODKEY,                    XKB_KEY_e,           togglefullscreen, {0} },
-	{ MODKEY,                    XKB_KEY_0,           view,             {.unsignedinteger = ~0} },
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_parenright,  tag,              {.unsignedinteger = ~0} },
+	{ MODKEY,                    XKB_KEY_0,           viewall,          {0} },
 	{ MODKEY,                    XKB_KEY_comma,       focusmon,         {.integer = WLR_DIRECTION_LEFT} },
 	{ MODKEY,                    XKB_KEY_period,      focusmon,         {.integer = WLR_DIRECTION_RIGHT} },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_less,        tagmon,           {.integer = WLR_DIRECTION_LEFT} },

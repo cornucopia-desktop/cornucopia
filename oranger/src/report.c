@@ -220,7 +220,7 @@ report(void)
 	struct kipp_record record;
 	char topic[KIPP_MAX_LINE], state[64];
 	const char *name, *title;
-	uint32_t occupiedtags, urgenttags, visibletags;
+	uint32_t occupiedtags, urgenttags, shown;
 	int index, tag, room;
 
 	for (index = 0; index < factcount; index++)
@@ -232,11 +232,11 @@ report(void)
 		wl_list_for_each(client, &clients, link) {
 			if (client->monitor != monitor)
 				continue;
-			occupiedtags |= client->tags;
+			occupiedtags |= client->tag;
 			if (client->isurgent)
-				urgenttags |= client->tags;
+				urgenttags |= client->tag;
 		}
-		visibletags = monitor->tagset[monitor->selectedtags];
+		shown = visibletags(monitor);
 
 		if ((client = focustop(monitor))) {
 			snprintf(topic, sizeof(topic), "title/%s", name);
@@ -254,7 +254,7 @@ report(void)
 
 		for (tag = 1; tag <= TAGCOUNT; tag++) {
 			snprintf(state, sizeof(state), "%s%s%s",
-				visibletags & 1u << (tag - 1) ? ",focused" : "",
+				shown & 1u << (tag - 1) ? ",focused" : "",
 				occupiedtags & 1u << (tag - 1) ? ",occupied" : "",
 				urgenttags & 1u << (tag - 1) ? ",urgent" : "");
 			if (!state[0])

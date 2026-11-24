@@ -202,16 +202,16 @@ printstatus(void)
 		wl_list_for_each(client, &clients, link) {
 			if (client->monitor != monitor)
 				continue;
-			occupiedtags |= client->tags;
+			occupiedtags |= client->tag;
 			if (client->isurgent)
-				urgenttags |= client->tags;
+				urgenttags |= client->tag;
 		}
 		if ((client = focustop(monitor))) {
 			printf("%s title %s\n", monitor->wlr_output->name, client_get_title(client));
 			printf("%s appid %s\n", monitor->wlr_output->name, client_get_appid(client));
 			printf("%s fullscreen %d\n", monitor->wlr_output->name, client->isfullscreen);
 			printf("%s floating %d\n", monitor->wlr_output->name, client->isfloating);
-			selectedtags = client->tags;
+			selectedtags = client->tag;
 		} else {
 			printf("%s title \n", monitor->wlr_output->name);
 			printf("%s appid \n", monitor->wlr_output->name);
@@ -222,7 +222,7 @@ printstatus(void)
 
 		printf("%s selmon %u\n", monitor->wlr_output->name, monitor == selectedmonitor);
 		printf("%s tags %"PRIu32" %"PRIu32" %"PRIu32" %"PRIu32"\n",
-			monitor->wlr_output->name, occupiedtags, monitor->tagset[monitor->selectedtags], selectedtags, urgenttags);
+			monitor->wlr_output->name, occupiedtags, visibletags(monitor), selectedtags, urgenttags);
 		printf("%s layout %s\n", monitor->wlr_output->name, monitor->layoutsymbol);
 	}
 	fflush(stdout);

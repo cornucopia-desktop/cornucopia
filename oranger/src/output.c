@@ -6,6 +6,14 @@ static void closemon(Monitor *monitor);
 static void outputmgrapplyortest(struct wlr_output_configuration_v1 *configuration, int test);
 static void rendermon(struct wl_listener *listener, void *data);
 static void requestmonstate(struct wl_listener *listener, void *data);
+static uint32_t lowestfreetag(Monitor *monitor);
+static uint32_t lowesttag(uint32_t tags);
+static int tagelsewhere(Monitor *monitor, uint32_t tag);
+static int tagindex(uint32_t tag);
+static void takeuptags(Monitor *monitor);
+
+/* the output each tag lived on before it was evacuated; sway's workspace output priority */
+static char tagoutput[TAGCOUNT][64];
 
 void
 cleanupmon(struct wl_listener *listener, void *data)
@@ -57,8 +65,12 @@ closemon(Monitor *monitor)
 		if (client->isfloating && client->geometry.x > monitor->geometry.width)
 			resize(client, (struct wlr_box){.x = client->geometry.x - monitor->windowarea.width, .y = client->geometry.y,
 					.width = client->geometry.width, .height = client->geometry.height}, 0);
-		if (client->monitor == monitor)
-			setmon(client, selectedmonitor, client->tags);
+		if (client->monitor != monitor)
+			continue;
+		/* sway's output_evacuate: the tag remembers where it lived */
+		if (!tagoutput[tagindex(client->tag)][0])
+			snprintf(tagoutput[tagindex(client->tag)], sizeof(tagoutput[0]), "%s", monitor->wlr_output->name);
+		setmon(client, selectedmonitor, client->tag);
 	}
 	focusclient(focustop(selectedmonitor), 1);
 	printstatus();
@@ -86,7 +98,7 @@ createmon(struct wl_listener *listener, void *data)
 
 	wlr_output_state_init(&state);
 	/* Initialize monitor state using configured rules */
-	monitor->tagset[0] = monitor->tagset[1] = 1;
+	monitor->tag = lowestfreetag(monitor);
 	for (rule = monitorrules; rule < monitorrules + monitorrulecount; rule++) {
 		if (!rule->name || strstr(wlr_output->name, rule->name)) {
 			monitor->geometry.x = rule->x;
@@ -291,6 +303,94 @@ requestmonstate(struct wl_listener *listener, void *data)
 	updatemons(NULL, NULL);
 }
 
+/* sway's workspace_next_name: the lowest tag that shows nowhere else and has no
+ * windows elsewhere. With all nine in use, the monitor keeps what it has. */
+uint32_t
+lowestfreetag(Monitor *monitor)
+{
+	int index;
+
+	for (index = 0; index < TAGCOUNT; index++) {
+		if (!tagelsewhere(monitor, 1u << index))
+			return 1u << index;
+	}
+	return monitor->tag;
+}
+
+uint32_t
+lowesttag(uint32_t tags)
+{
+	int index;
+
+	for (index = 0; index < TAGCOUNT; index++) {
+		if (tags & 1u << index)
+			return 1u << index;
+	}
+	return 0;
+}
+
+/* True when another enabled monitor shows the tag or holds its windows. */
+int
+tagelsewhere(Monitor *monitor, uint32_t tag)
+{
+	Monitor *other;
+	Client *client;
+
+	wl_list_for_each(other, &monitors, link) {
+		if (other != monitor && other->wlr_output->enabled && other->tag == tag)
+			return 1;
+	}
+	wl_list_for_each(client, &clients, link) {
+		if (client->tag == tag && client->monitor && client->monitor != monitor)
+			return 1;
+	}
+	return 0;
+}
+
+int
+tagindex(uint32_t tag)
+{
+	int index;
+
+	for (index = 0; index < TAGCOUNT; index++) {
+		if (tag == 1u << index)
+			return index;
+	}
+	return 0;
+}
+
+/* sway's restore_workspaces: the tags that lived here come back, and the monitor
+ * shows the lowest of them. A monitor whose tag lives elsewhere takes a free one. */
+void
+takeuptags(Monitor *monitor)
+{
+	Monitor *other;
+	Client *client;
+	uint32_t restored = 0, tag;
+	int index;
+
+	for (index = 0; index < TAGCOUNT; index++) {
+		if (strcmp(tagoutput[index], monitor->wlr_output->name) != 0)
+			continue;
+		tagoutput[index][0] = '\0';
+		tag = 1u << index;
+		restored |= tag;
+		wl_list_for_each(client, &clients, link) {
+			if (client->tag == tag && client->monitor != monitor)
+				setmon(client, monitor, tag);
+		}
+		monitor->tag = tag;   /* so no other monitor takes it back below */
+		wl_list_for_each(other, &monitors, link) {
+			if (other != monitor && other->tag == tag)
+				other->tag = lowestfreetag(other);
+		}
+	}
+	if (restored)
+		monitor->tag = lowesttag(restored);
+	else if (tagelsewhere(monitor, monitor->tag))
+		monitor->tag = lowestfreetag(monitor);
+}
+
 void
 updatemons(struct wl_listener *listener, void *data)
 {
@@ -374,10 +474,15 @@ updatemons(struct wl_listener *listener, void *data)
 		}
 	}
 
+	wl_list_for_each(monitor, &monitors, link) {
+		if (monitor->wlr_output->enabled)
+			takeuptags(monitor);
+	}
+
 	if (selectedmonitor && selectedmonitor->wlr_output->enabled) {
 		wl_list_for_each(client, &clients, link) {
 			if (!client->monitor && client_surface(client)->mapped)
-				setmon(client, selectedmonitor, client->tags);
+				setmon(client, selectedmonitor, client->tag);
 		}
 		focusclient(focustop(selectedmonitor), 1);
 		if (selectedmonitor->lock_surface) {

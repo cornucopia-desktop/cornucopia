@@ -73,11 +73,12 @@
 #define MAX(A, B)               ((A) > (B) ? (A) : (B))
 #define MIN(A, B)               ((A) < (B) ? (A) : (B))
 #define CLEANMASK(mask)         (mask & ~WLR_MODIFIER_CAPS)
-#define VISIBLEON(C, M)         ((M) && (C)->monitor == (M) && ((C)->tags & (M)->tagset[(M)->selectedtags]))
+#define VISIBLEON(C, M)         ((M) && (C)->monitor == (M) && ((M)->showsall || (C)->tag == (M)->tag))
 #define LENGTH(X)               (sizeof X / sizeof X[0])
 #define END(A)                  ((A) + LENGTH(A))
 #define TAGCOUNT                (9)
 #define TAGMASK                 ((1u << TAGCOUNT) - 1)
+#define ONETAG(T)               ((T) && !((T) & ((T) - 1)))
 #define LISTEN(E, L, H)         wl_signal_add((E), ((L)->notify = (H), (L)))
 #define LISTEN_STATIC(E, H)     do { struct wl_listener *_l = ecalloc(1, sizeof(*_l)); _l->notify = (H); wl_signal_add((E), _l); } while (0)
 
@@ -136,7 +137,7 @@ typedef struct {
 	struct wl_listener set_hints;
 #endif
 	unsigned int borderwidth;
-	uint32_t tags;
+	uint32_t tag; /* one bit */
 	int isfloating, isurgent, isfullscreen;
 	uint32_t resize; /* configure serial of a pending resize */
 } Client;
@@ -197,9 +198,9 @@ struct Monitor {
 	struct wlr_box windowarea; /* window area, layout-relative */
 	struct wl_list layers[4]; /* LayerSurface.link */
 	const Layout *layout[2];
-	unsigned int selectedtags;
+	uint32_t tag; /* the tag it shows, one bit */
+	int showsall; /* every tag that lives here, mod+0 */
 	unsigned int selectedlayout;
-	uint32_t tagset[2];
 	float masterfactor;
 	int gamma_table_changed;
 	int mastercount;
@@ -286,7 +287,7 @@ void killclient(const Arg *argument);
 void resize(Client *client, struct wlr_box geometry, int interact);
 void setfloating(Client *client, int floating);
 void setfullscreen(Client *client, int fullscreen);
-void setmon(Client *client, Monitor *monitor, uint32_t newtags);
+void setmon(Client *client, Monitor *monitor, uint32_t tag);
 void urgent(struct wl_listener *listener, void *data);
 #ifdef XWAYLAND
 void createnotifyx11(struct wl_listener *listener, void *data);
@@ -393,9 +394,11 @@ void focusmon(const Arg *argument);
 void quit(const Arg *argument);
 void spawn(const Arg *argument);
 void tag(const Arg *argument);
+Monitor *taghome(uint32_t tag);
 void tagmon(const Arg *argument);
-void toggletag(const Arg *argument);
-void toggleview(const Arg *argument);
 void view(const Arg *argument);
+void viewall(const Arg *argument);
+void viewprevious(const Arg *argument);
+uint32_t visibletags(Monitor *monitor);
 
 #include "client.h"

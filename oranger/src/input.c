@@ -76,7 +76,7 @@ buttonpress(struct wl_listener *listener, void *data)
 			cursor_mode = CurNormal;
 			/* Drop the window off on its new monitor */
 			selectedmonitor = xytomon(cursor->x, cursor->y);
-			setmon(grabclient, selectedmonitor, 0);
+			setmon(grabclient, selectedmonitor, selectedmonitor->tag);
 			grabclient = NULL;
 			return;
 		}

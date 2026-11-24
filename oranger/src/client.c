@@ -43,10 +43,10 @@ applyrules(Client *client)
 {
 	/* rule matching */
 	const char *appid, *title;
-	uint32_t newtags = 0;
+	uint32_t ruletag = 0;
 	int index;
 	const Rule *rule;
-	Monitor *target = selectedmonitor, *monitor;
+	Monitor *target = selectedmonitor, *monitor, *home;
 
 	appid = client_get_appid(client);
 	title = client_get_title(client);
@@ -55,7 +55,8 @@ applyrules(Client *client)
 		if ((!rule->title || strstr(title, rule->title))
 				&& (!rule->id || strstr(appid, rule->id))) {
 			client->isfloating = rule->isfloating;
-			newtags |= rule->tags;
+			if (ONETAG(rule->tags))
+				ruletag = rule->tags;
 			index = 0;
 			wl_list_for_each(monitor, &monitors, link) {
 				if (rule->monitor == index++)
@@ -65,7 +66,12 @@ applyrules(Client *client)
 	}
 
 	client->isfloating |= client_is_float_type(client);
-	setmon(client, target, newtags);
+	/* a tag lives on one monitor, so a rule's tag outranks its monitor */
+	if (ruletag && (home = taghome(ruletag)))
+		target = home;
+	if (!ruletag && target)
+		ruletag = target->tag;
+	setmon(client, target, ruletag);
 }
 
 void
@@ -367,7 +373,7 @@ mapnotify(struct wl_listener *listener, void *data)
 	 * If there is no parent, apply rules */
 	if ((parent = client_get_parent(client))) {
 		client->isfloating = 1;
-		setmon(client, parent->monitor, parent->tags);
+		setmon(client, parent->monitor, parent->tag);
 	} else {
 		applyrules(client);
 	}
@@ -376,7 +382,7 @@ mapnotify(struct wl_listener *listener, void *data)
 unset_fullscreen:
 	monitor = client->monitor ? client->monitor : xytomon(client->geometry.x, client->geometry.y);
 	wl_list_for_each(other, &clients, link) {
-		if (other != client && other != parent && other->isfullscreen && monitor == other->monitor && (other->tags & client->tags))
+		if (other != client && other != parent && other->isfullscreen && monitor == other->monitor && other->tag == client->tag)
 			setfullscreen(other, 0);
 	}
 }
@@ -480,7 +486,7 @@ setfullscreen(Client *client, int fullscreen)
 }
 
 void
-setmon(Client *client, Monitor *monitor, uint32_t newtags)
+setmon(Client *client, Monitor *monitor, uint32_t tag)
 {
 	Monitor *oldmonitor = client->monitor;
 
@@ -495,7 +501,7 @@ setmon(Client *client, Monitor *monitor, uint32_t newtags)
 	if (monitor) {
 		/* Make sure window actually overlaps with the monitor */
 		resize(client, client->geometry, 0);
-		client->tags = newtags ? newtags : monitor->tagset[monitor->selectedtags]; /* assign tags of target monitor */
+		client->tag = tag;
 		setfullscreen(client, client->isfullscreen); /* This will call arrange(c->mon) */
 		setfloating(client, client->isfloating);
 	}

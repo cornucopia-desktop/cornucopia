@@ -74,9 +74,18 @@ poll_timeout :: proc(client: ^Client) -> i32 {
     return client.socket < 0 ? i32(time.duration_milliseconds(client.backoff)) : -1
 }
 
-// A value. Without fields it deletes the topic. False when disconnected or the line is refused.
+// A value; it needs a field. False when disconnected or the line is refused.
 retain :: proc(client: ^Client, topic: string, fields: ..string) -> bool {
+    if len(fields) == 0 {
+        return false
+    }
     line, made := line_make("retain", topic, ..fields)
+    return made && write_line(client, line)
+}
+
+// The topic's value is gone. False when disconnected or the line is refused.
+delete_topic :: proc(client: ^Client, topic: string) -> bool {
+    line, made := line_make("delete", topic)
     return made && write_line(client, line)
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""libkipp against kippsrv's release: retain, subscribe, and both kept across a kippsrv restart.
+"""libkipp against kippsrv's release: retain, delete, subscribe, and both kept across a kippsrv restart.
 Usage: test.py. Needs odin."""
 import os, select, signal, socket, subprocess, sys, tempfile, time, shutil
 
@@ -57,6 +57,16 @@ def value(topic, timeout=5):
     return None
 
 
+def gone(topic, timeout=5):
+    """True once kippsrv no longer holds topic."""
+    for _ in range(timeout * 10):
+        with open(runtime + "/kippsrv.state") as file:
+            if not any(line.split("\t")[1:2] == [topic] for line in file):
+                return True
+        time.sleep(0.1)
+    return False
+
+
 def publish(topic, payload):
     with socket.socket(socket.AF_UNIX) as connection:
         connection.connect(sock)
@@ -87,6 +97,10 @@ try:
     check(value("status/probe") == "state=online", "a libkipp retain reaches kippsrv")
     publish("probe/ping", "v=1")
     check(hears("publish probe/ping 1"), "a libkipp subscription gets what matches it, parsed")
+    check(value("probe/held") == "v=1", "a second libkipp retain reaches kippsrv")
+    publish("probe/drop", "v=1")
+    check(hears("delete probe/held "), "a libkipp delete comes back to its subscriber as a delete")
+    check(gone("probe/held"), "a libkipp delete makes kippsrv forget the topic")
 
     stop_broker(broker)
     broker = start_broker()

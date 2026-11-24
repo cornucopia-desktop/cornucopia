@@ -1,5 +1,5 @@
-// libkipp as an app uses it. Retains status/probe on each connect, prints each message it gets as
-// `verb topic v`. Usage: helper <socket>.
+// libkipp as an app uses it. Retains status/probe and probe/held on each connect, deletes probe/held
+// on probe/drop, prints each message it gets as `verb topic v`. Usage: helper <socket>.
 package main
 
 import "core:fmt"
@@ -14,6 +14,7 @@ main :: proc() {
     for {
         if kipp.retry(&client) {
             kipp.retain(&client, "status/probe", "state=online")
+            kipp.retain(&client, "probe/held", "v=1")
         }
         descriptor := posix.pollfd{fd = client.socket, events = {.IN}}
         if client.socket < 0 {
@@ -29,6 +30,9 @@ main :: proc() {
         }
         for line in kipp.line_next(&client) {
             message := kipp.parse(line)
+            if message.verb == "publish" && message.topic == "probe/drop" {
+                kipp.delete_topic(&client, "probe/held")
+            }
             fmt.printf("%s %s %s\n", message.verb, message.topic, kipp.value(message.payload, "v"))
         }
         os.flush(os.stdout)

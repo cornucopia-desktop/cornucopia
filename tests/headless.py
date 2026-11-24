@@ -1,5 +1,5 @@
-"""Shared test helpers: check, and the fields helper build."""
-import os, subprocess, tempfile
+"""Shared test helpers: check, the fields helper build, and oranger on headless outputs."""
+import os, select, shutil, signal, socket, subprocess, tempfile, time
 
 
 failures = 0
@@ -18,3 +18,69 @@ def check(condition, requirement):
     global failures
     print(("ok   " if condition else "FAIL ") + requirement)
     failures += not condition
+
+
+class Oranger:
+    """oranger on headless outputs, with its facts read from oranger.sock."""
+
+    def __init__(self, binary, outputs):
+        self.scratch = tempfile.mkdtemp()
+        runtime = self.scratch + "/runtime"
+        os.mkdir(runtime, 0o700)
+        self.environment = {key: value for key, value in os.environ.items()
+                            if key not in ("DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY", "DISPLAY")}
+        self.environment.update(HOME=self.scratch, XDG_RUNTIME_DIR=runtime, XDG_CONFIG_HOME=self.scratch + "/config",
+                                WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_HEADLESS_OUTPUTS=str(outputs))
+        self.facts = {}
+        self.held = b""
+        self.processes = []
+        self.start([binary])
+        for _ in range(50):
+            if os.path.exists(runtime + "/oranger.sock"):
+                break
+            time.sleep(0.1)
+        self.environment["WAYLAND_DISPLAY"] = "wayland-0"
+        self.connection = socket.socket(socket.AF_UNIX)
+        self.connection.connect(runtime + "/oranger.sock")
+
+    def start(self, command):
+        self.processes.append(subprocess.Popen(command, env=self.environment, stdin=subprocess.DEVNULL,
+                                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                               start_new_session=True))
+
+    def read(self, seconds):
+        """Applies every retain and delete that arrives within seconds."""
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            if not select.select([self.connection], [], [], 0.05)[0]:
+                continue
+            self.held += self.connection.recv(65536)
+            while b"\n" in self.held:
+                line, _, self.held = self.held.partition(b"\n")
+                fields = line.decode().split("\t")
+                if fields[0] == "retain":
+                    self.facts[fields[1]] = "\t".join(fields[2:])
+                elif fields[0] == "delete":
+                    self.facts.pop(fields[1], None)
+
+    def wait_for(self, wanted, gone=(), timeout=5):
+        """True once every topic in wanted holds its payload and no topic in gone is held."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            self.read(0.1)
+            if all(self.facts.get(topic) == payload for topic, payload in wanted.items()) \
+                    and not any(topic in self.facts for topic in gone):
+                return True
+        print("     oranger holds:", self.facts)
+        return False
+
+    def publish(self, topic, *fields):
+        self.connection.sendall(("\t".join(["publish", topic, *fields]) + "\n").encode())
+
+    def stop(self):
+        for process in self.processes:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        shutil.rmtree(self.scratch, ignore_errors=True)

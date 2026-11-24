@@ -12,6 +12,7 @@ static void setformstate(Monitor *monitor, const MonitorForm *form, struct wlr_o
 static uint32_t lowesttag(uint32_t tags);
 static int tagelsewhere(Monitor *monitor, uint32_t tag);
 static int tagindex(uint32_t tag);
+static void takesize(Monitor *monitor, const MonitorForm *form);
 static void takeuptags(Monitor *monitor);
 
 /* the output each tag lived on before it was evacuated; sway's workspace output priority */
@@ -103,6 +104,7 @@ createmon(struct wl_listener *listener, void *data)
 	wlr_output_state_init(&state);
 	monitorform(wlr_output, &form);
 	monitor->assignedtags = form.tags;
+	takesize(monitor, &form);
 	monitor->tag = lowestfreetag(monitor);
 	setformstate(monitor, &form, &state);
 
@@ -165,9 +167,11 @@ configuremonitors(void)
 
 	wl_list_for_each(monitor, &monitors, link) {
 		monitor->assignedtags = 0;
+		monitor->hasmm = 0;
 		if (!monitorform(monitor->wlr_output, &form))
 			continue;
 		monitor->assignedtags = form.tags;
+		takesize(monitor, &form);
 		if (!monitor->wlr_output->enabled)
 			continue;
 		wlr_output_state_init(&state);
@@ -375,6 +379,17 @@ ordertags(void)
 		ordered[index]->tag = 1u << index;
 	free(ordered);
 	printstatus();
+}
+
+/* the form's :mm; a monitor with neither it nor its own size gets tray items two cells wide */
+static void
+takesize(Monitor *monitor, const MonitorForm *form)
+{
+	monitor->hasmm = form->hasmm;
+	monitor->mm = form->mm;
+	if (!monitor->hasmm && monitor->wlr_output->phys_width <= 0)
+		fprintf(stderr, "oranger: %s gives no size, so its tray items are two cells wide; "
+				"(monitor :mm WIDTH) gives one\n", monitor->wlr_output->name);
 }
 
 /* the scale, transform and mode the monitor's forms give: sway's, the highest refresh

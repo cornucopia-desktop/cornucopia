@@ -217,6 +217,8 @@ struct Monitor {
 	int showsall; /* every tag that lives here, mod+0 */
 	int gamma_table_changed;
 	int asleep;
+	int hasmm; /* its form's :mm, over the size the monitor gives */
+	int mm;
 };
 
 /* a (monitor ...) form, or the merge of every form matching one monitor */
@@ -235,6 +237,8 @@ typedef struct {
 	enum wl_output_transform transform;
 	int hastags;
 	uint32_t tags;
+	int hasmm;
+	int mm; /* the panel's width */
 } MonitorForm;
 
 typedef struct {
@@ -266,6 +270,7 @@ extern const char *fontpath;
 extern uint32_t cellheight; /* logical pixels; sc2's font size */
 extern double traywidths[2]; /* fractions of the monitor's width */
 extern int traytoggle;
+extern double trayfriction; /* the share of an item's speed lost each step */
 extern float rootcolor[4];
 extern float bordercolor[4];
 extern float focuscolor[4];
@@ -416,21 +421,33 @@ typedef struct {
 	uint32_t *pixels; /* ARGB8888 */
 	int width, height;
 } PixelBuffer;
+const icons_image *appicon(const char *appid, int32_t size);
+const icons_image *pathicon(const char *path, int32_t size);
+const icons_image *namedicon(const char *name, int32_t size);
+void forgeticons(void);
+void loadfont(Monitor *monitor);
 PixelBuffer *createpixels(struct wlr_box box, float scale);
 void showpixels(struct wlr_scene_buffer *node, PixelBuffer *buffer, struct wlr_box box);
 void fill(PixelBuffer *buffer, struct wlr_box box, uint32_t rgba);
 void drawglyph(PixelBuffer *buffer, const Font *font, int left, int top, uint32_t codepoint, uint32_t rgba);
 void drawimage(PixelBuffer *buffer, const icons_image *image, int left, int top);
+int labellength(const char *label);
 void drawlabel(PixelBuffer *buffer, const Font *font, const char *label, int left, int top, int columns, uint32_t rgba);
 
+/* items.c */
+void closeitems(void);
+void drawitems(Monitor *monitor, int side, PixelBuffer *buffer);
+void openitems(void);
+void pushitems(void);
+
 /* tray.c */
+void drawtrays(void);
 void placetrays(Monitor *monitor, struct wlr_box *area);
 void toggletray(const Arg *argument);
 
 /* tabrow.c */
 void drawtabrow(Monitor *monitor);
 void drawtabrows(void);
-void forgeticons(void);
 Client *tabunder(Monitor *monitor, double x);
 
 /* step.c */

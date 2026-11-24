@@ -4,3 +4,5 @@ void die(const char *format, ...);
 void *ecalloc(size_t count, size_t size);
 void *erealloc(void *pointer, size_t size);
 int fd_set_nonblock(int descriptor);
+char *readwhole(const char *path);
+void makeparents(char *path);

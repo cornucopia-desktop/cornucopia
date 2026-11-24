@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 
 #include "util.h"
 
@@ -56,4 +57,37 @@ fd_set_nonblock(int descriptor) {
 	}
 
 	return 0;
+}
+
+/* the whole file, \0 ended, or NULL */
+char *
+readwhole(const char *path)
+{
+	FILE *stream = fopen(path, "r");
+	char *text = NULL;
+	long size;
+
+	if (!stream)
+		return NULL;
+	if (fseek(stream, 0, SEEK_END) == 0 && (size = ftell(stream)) >= 0 && fseek(stream, 0, SEEK_SET) == 0) {
+		text = ecalloc((size_t)size + 1, 1);
+		if (fread(text, 1, (size_t)size, stream) != (size_t)size) {
+			free(text);
+			text = NULL;
+		}
+	}
+	fclose(stream);
+	return text;
+}
+
+/* each folder above path, made when missing */
+void
+makeparents(char *path)
+{
+	char *slash;
+	for (slash = strchr(path + 1, '/'); slash; slash = strchr(slash + 1, '/')) {
+		*slash = '\0';
+		mkdir(path, 0755);
+		*slash = '/';
+	}
 }

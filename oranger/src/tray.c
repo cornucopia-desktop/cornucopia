@@ -13,6 +13,7 @@ drawtray(Monitor *monitor, int side)
 		return;
 	buffer = createpixels(tray->box, monitor->wlr_output->scale);
 	fill(buffer, (struct wlr_box){ 0, 0, buffer->width, buffer->height }, scheme[0x1]);
+	drawitems(monitor, side, buffer);
 	showpixels(tray->buffer, buffer, tray->box);
 }
 
@@ -40,6 +41,20 @@ placetrays(Monitor *monitor, struct wlr_box *area)
 {
 	placetray(monitor, TrayLeft, area);
 	placetray(monitor, TrayRight, area);
+	pushitems();
+}
+
+void
+drawtrays(void)
+{
+	Monitor *monitor;
+	int side;
+	wl_list_for_each(monitor, &monitors, link) {
+		for (side = TrayLeft; side <= TrayRight; side++) {
+			if (monitor->wlr_output->enabled && !monitor->trays[side].hidden)
+				drawtray(monitor, side);
+		}
+	}
 }
 
 /* (:tray left): on the focused monitor, or on all of them by (tray :toggle) */

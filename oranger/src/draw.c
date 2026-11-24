@@ -35,6 +35,95 @@ static const struct wlr_buffer_impl pixelbufferimpl = {
 	.end_data_ptr_access = endpixelaccess,
 };
 
+typedef enum { IconByApp, IconByPath, IconByName } IconKind;
+
+typedef struct {
+	IconKind kind;
+	char *name;
+	int32_t size;
+	int found;
+	icons_image image;
+} CachedIcon;
+
+static CachedIcon *icons;
+static size_t iconcount;
+
+static int
+findicon(IconKind kind, const char *name, int32_t size, icons_image *image)
+{
+	switch (kind) {
+	case IconByApp:
+		return icons_by_app(name, size, image) || icons_by_name("application-x-executable", size, image);
+	case IconByPath:
+		return icons_by_path(name, size, image) || icons_by_name("text-x-generic", size, image);
+	case IconByName:
+		return icons_by_name(name, size, image);
+	}
+	return 0;
+}
+
+static const icons_image *
+cachedicon(IconKind kind, const char *name, int32_t size)
+{
+	CachedIcon *icon;
+	for (icon = icons; icon < icons + iconcount; icon++) {
+		if (icon->kind == kind && icon->size == size && !strcmp(icon->name, name))
+			return icon->found ? &icon->image : NULL;
+	}
+	icons = erealloc(icons, (iconcount + 1) * sizeof(*icons));
+	icon = &icons[iconcount++];
+	*icon = (CachedIcon){ .kind = kind, .name = strdup(name), .size = size };
+	icon->found = findicon(kind, name, size, &icon->image);
+	return icon->found ? &icon->image : NULL;
+}
+
+const icons_image *
+appicon(const char *appid, int32_t size)
+{
+	return cachedicon(IconByApp, appid, size);
+}
+
+const icons_image *
+pathicon(const char *path, int32_t size)
+{
+	return cachedicon(IconByPath, path, size);
+}
+
+const icons_image *
+namedicon(const char *name, int32_t size)
+{
+	return cachedicon(IconByName, name, size);
+}
+
+/* after a reload: the icon theme may have changed */
+void
+forgeticons(void)
+{
+	size_t index;
+	for (index = 0; index < iconcount; index++) {
+		free(icons[index].name);
+		if (icons[index].found)
+			icons_free(&icons[index].image);
+	}
+	free(icons);
+	icons = NULL;
+	iconcount = 0;
+}
+
+/* the monitor's font at its scale, for the tab row and the trays */
+void
+loadfont(Monitor *monitor)
+{
+	uint32_t scale = (uint32_t)(monitor->wlr_output->scale * 120 + 0.5f);
+	if (monitor->fontloaded && font_matches(&monitor->font, fontpath, cellheight, scale))
+		return;
+	if (monitor->fontloaded)
+		font_close(&monitor->font);
+	monitor->font = (Font){0};
+	if (!(monitor->fontloaded = font_load(&monitor->font, fontpath, cellheight, scale)))
+		fprintf(stderr, "oranger: %s: %s, so the tab row and the trays have no text\n", fontpath, monitor->font.problem);
+}
+
 static uint32_t
 argb(uint32_t rgba)
 {
@@ -118,24 +207,41 @@ drawimage(PixelBuffer *buffer, const icons_image *image, int left, int top)
 	}
 }
 
-/* The label in columns cells from left, cut with … at its start to fit. UTF-8 is read loosely:
- * a broken sequence draws as what it decodes to. */
-void
-drawlabel(PixelBuffer *buffer, const Font *font, const char *label, int left, int top, int columns, uint32_t rgba)
+/* UTF-8 read loosely: a broken sequence is what it decodes to. Returns the count, up to limit. */
+static int
+decode(const char *text, uint32_t *codepoints, int limit)
 {
-	uint32_t codepoints[512];
-	const unsigned char *at = (const unsigned char *)label;
-	int count = 0, first, index, extra;
+	const unsigned char *at = (const unsigned char *)text;
+	int count = 0, extra;
 
-	if (columns <= 0)
-		return;
-	while (*at && count < (int)LENGTH(codepoints)) {
+	while (*at && count < limit) {
 		extra = *at >= 0xf0 ? 3 : *at >= 0xe0 ? 2 : *at >= 0xc0 ? 1 : 0;
 		codepoints[count] = *at++ & (0x7f >> extra);
 		for (; extra > 0 && (*at & 0xc0) == 0x80; extra--)
 			codepoints[count] = codepoints[count] << 6 | (*at++ & 0x3f);
 		count++;
 	}
+	return count;
+}
+
+/* in cells */
+int
+labellength(const char *label)
+{
+	uint32_t codepoints[512];
+	return decode(label, codepoints, (int)LENGTH(codepoints));
+}
+
+/* the label in columns cells from left, cut with … at its start to fit */
+void
+drawlabel(PixelBuffer *buffer, const Font *font, const char *label, int left, int top, int columns, uint32_t rgba)
+{
+	uint32_t codepoints[512];
+	int count, first, index;
+
+	if (columns <= 0)
+		return;
+	count = decode(label, codepoints, (int)LENGTH(codepoints));
 	first = 0;
 	if (count > columns) {
 		drawglyph(buffer, font, left, top, 0x2026, rgba);

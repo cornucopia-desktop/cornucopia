@@ -4,37 +4,11 @@
 /* Each monitor's tab row: one sc2 cell tall, the tabs sharing its columns. A tab is a blank
  * column, the icon over two (a cell is 1:2), a blank, the title cut with … at its start, a blank. */
 
-typedef struct {
-	char *appid;
-	int32_t size;
-	int found;
-	icons_image image;
-} CachedIcon;
-
-static CachedIcon *icons;
-static size_t iconcount;
-
-static const icons_image *
-iconof(const char *appid, int32_t size)
-{
-	CachedIcon *icon;
-	for (icon = icons; icon < icons + iconcount; icon++) {
-		if (icon->size == size && !strcmp(icon->appid, appid))
-			return icon->found ? &icon->image : NULL;
-	}
-	icons = erealloc(icons, (iconcount + 1) * sizeof(*icons));
-	icon = &icons[iconcount++];
-	*icon = (CachedIcon){ .appid = strdup(appid), .size = size };
-	icon->found = icons_by_app(appid, size, &icon->image)
-			|| icons_by_name("application-x-executable", size, &icon->image);
-	return icon->found ? &icon->image : NULL;
-}
-
 /* the icon, centered in a square of the row's height */
 static void
 drawicon(PixelBuffer *buffer, const char *appid, int left)
 {
-	const icons_image *image = iconof(appid, buffer->height);
+	const icons_image *image = appicon(appid, buffer->height);
 	if (image)
 		drawimage(buffer, image, left + (buffer->height - image->width) / 2, (buffer->height - image->height) / 2);
 }
@@ -63,19 +37,6 @@ cellwidthof(Monitor *monitor)
 {
 	int height = (int)((float)monitor->tabrow.height * monitor->wlr_output->scale + 0.5f);
 	return MAX(1, monitor->fontloaded ? (int)monitor->font.cell_width : height / 2);
-}
-
-static void
-loadfont(Monitor *monitor)
-{
-	uint32_t scale = (uint32_t)(monitor->wlr_output->scale * 120 + 0.5f);
-	if (monitor->fontloaded && font_matches(&monitor->font, fontpath, cellheight, scale))
-		return;
-	if (monitor->fontloaded)
-		font_close(&monitor->font);
-	monitor->font = (Font){0};
-	if (!(monitor->fontloaded = font_load(&monitor->font, fontpath, cellheight, scale)))
-		fprintf(stderr, "oranger: %s: %s, so the tab row has no text\n", fontpath, monitor->font.problem);
 }
 
 void
@@ -155,19 +116,4 @@ tabunder(Monitor *monitor, double x)
 			return client;
 	}
 	return NULL;
-}
-
-/* after a reload: the icon theme may have changed */
-void
-forgeticons(void)
-{
-	size_t index;
-	for (index = 0; index < iconcount; index++) {
-		free(icons[index].appid);
-		if (icons[index].found)
-			icons_free(&icons[index].image);
-	}
-	free(icons);
-	icons = NULL;
-	iconcount = 0;
 }

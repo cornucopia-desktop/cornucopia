@@ -61,8 +61,8 @@ static const char *const knownkeys[][14] = {
 	{ "pointer", "tap-to-click", "tap-map", "tap-and-drag", "drag-lock", "natural-scrolling",
 		"disable-while-typing", "left-handed", "middle-emulation", "scroll", "click",
 		"acceleration", "speed", "events" },
-	{ "monitor", "match", "x", "y", "scale", "mode", "transform", "tags" },
-	{ "tray", "left", "right", "toggle" },
+	{ "monitor", "match", "x", "y", "scale", "mode", "transform", "tags", "mm" },
+	{ "tray", "left", "right", "toggle", "friction" },
 	{ "assign", "app", "title", "tag" },
 	{ "bind", "keys", "button" },
 };
@@ -114,6 +114,7 @@ const char *fontpath;
 uint32_t cellheight;
 double traywidths[2];
 int traytoggle;
+double trayfriction;
 float rootcolor[4];
 float bordercolor[4];
 float focuscolor[4];
@@ -466,6 +467,7 @@ readmonitor(const forms_value *form)
 	const forms_value *x = forms_field(userconfig, form, "x"), *y = forms_field(userconfig, form, "y");
 	const forms_value *scale = forms_field(userconfig, form, "scale"), *mode = forms_field(userconfig, form, "mode");
 	const forms_value *transform = forms_field(userconfig, form, "transform"), *tags = forms_field(userconfig, form, "tags");
+	const forms_value *mm = forms_field(userconfig, form, "mm");
 	const Choice *choice;
 	double refresh;
 	char *end;
@@ -528,6 +530,11 @@ readmonitor(const forms_value *form)
 			problem(form, ":tags needs a list of tags, like (1 2 3)");
 		}
 	}
+	if (mm) {
+		monitor.mm = mm->type == FORMS_LIST ? 0 : (int)strtol(mm->text, &end, 10);
+		if (!(monitor.hasmm = mm->type != FORMS_LIST && !*end && monitor.mm > 0))
+			problem(form, ":mm needs the panel's width in millimetres, above 0");
+	}
 	monitorforms = erealloc(monitorforms, (monitorformcount + 1) * sizeof(*monitorforms));
 	monitorforms[monitorformcount++] = monitor;
 }
@@ -581,6 +588,10 @@ monitorform(struct wlr_output *output, MonitorForm *form)
 				form->hastags = 1;
 				form->tags = other->tags;
 			}
+			if (other->hasmm) {
+				form->hasmm = 1;
+				form->mm = other->mm;
+			}
 		}
 	}
 	return matched;
@@ -602,27 +613,6 @@ findline(char *text, const char *prefix)
 			return line;
 	}
 	return NULL;
-}
-
-/* the whole file, \0 ended, or NULL */
-static char *
-readwhole(const char *path)
-{
-	FILE *stream = fopen(path, "r");
-	char *text = NULL;
-	long size;
-
-	if (!stream)
-		return NULL;
-	if (fseek(stream, 0, SEEK_END) == 0 && (size = ftell(stream)) >= 0 && fseek(stream, 0, SEEK_SET) == 0) {
-		text = ecalloc((size_t)size + 1, 1);
-		if (fread(text, 1, (size_t)size, stream) != (size_t)size) {
-			free(text);
-			text = NULL;
-		}
-	}
-	fclose(stream);
-	return text;
 }
 
 /* Written beside the file and renamed over it, so no crash leaves half a config; through a
@@ -731,7 +721,6 @@ static void
 locateconfig(void)
 {
 	const char *home = getenv("XDG_CONFIG_HOME");
-	char *slash;
 	FILE *stream;
 
 	if (home && home[0] == '/')
@@ -740,11 +729,7 @@ locateconfig(void)
 		snprintf(configpath, sizeof(configpath), "%s/.config/oranger/oranger.conf", getenv("HOME"));
 	if (access(configpath, F_OK) == 0)
 		return;
-	for (slash = strchr(configpath + 1, '/'); slash; slash = strchr(slash + 1, '/')) {
-		*slash = '\0';
-		mkdir(configpath, 0755);
-		*slash = '/';
-	}
+	makeparents(configpath);
 	if (!(stream = fopen(configpath, "w")) || fputs(defaultconfig, stream) == EOF)
 		problem(NULL, "cannot write the default config");
 	if (stream)
@@ -810,6 +795,7 @@ takeconfig(void)
 	traywidths[TrayLeft] = traywidth("left");
 	traywidths[TrayRight] = traywidth("right");
 	traytoggle = choose("tray", "toggle", toggles);
+	trayfriction = MIN(1, MAX(0, number("tray", "friction")));
 
 	followsmouse = choose("focus", "follows-mouse", yesno);
 	idlewhenhidden = choose("focus", "idle-when-hidden", yesno);

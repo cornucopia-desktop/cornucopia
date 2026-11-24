@@ -7,7 +7,8 @@ cd "$(dirname "$0")"
 
 # vendor/<name>  repo  commit  path in the repo
 pins='
-sc2      https://github.com/ItsNotPaths/sc2      5c70a75731e0e36fb4351b3dce5146da8857b7b1
+sc2      https://github.com/ItsNotPaths/sc2      d2697e5207b1897831ef6018d60fefbf3c558dd5
+freetype https://gitlab.freedesktop.org/freetype/freetype.git  37515cf56ba3349656049edbed89ffc6f6466f2d
 cl       https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/cl
 uni      https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/uni
 toml     https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/toml

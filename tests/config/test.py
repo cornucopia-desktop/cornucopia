@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """oranger's forms config (decision 17): the built-in file is written out, binds come from the
-user's file, and :reload takes a new one but keeps the running one when the new one is broken.
+user's file, :reload takes a new one but keeps the running one when the new one is broken, and
+the monitors plugged in are listed between the markers, only when the markers are there.
 Usage: test.py oranger/build/oranger. Needs wtype."""
 import os, sys
 
@@ -13,6 +14,14 @@ built_in = open(os.path.join(here, "..", "..", "oranger", "oranger.conf")).read(
 tag = "tag/HEADLESS-1/"
 
 
+def outside_list(text):
+    """The config without the lines between the detected-monitors markers."""
+    lines = text.splitlines(keepends=True)
+    begin = next(index for index, line in enumerate(lines) if line.startswith("; --! detected monitors"))
+    end = next(index for index, line in enumerate(lines) if line.startswith("; --! end !--"))
+    return "".join(lines[:begin + 1] + lines[end:]), "".join(lines[begin + 1:end])
+
+
 def shows(number):
     return oranger.wait_for({tag + str(number): "state=focused"})
 
@@ -20,8 +29,11 @@ def shows(number):
 oranger = headless.Oranger(sys.argv[1], outputs=1)
 try:
     oranger.read(1)
-    check(os.path.exists(oranger.config) and open(oranger.config).read() == built_in,
+    written, listed = outside_list(open(oranger.config).read())
+    check(written == outside_list(built_in)[0],
           "with no config, oranger writes its built-in oranger.conf to ~/.config/oranger/")
+    check('; (monitor :match "HEADLESS-1")\n' in listed,
+          "the monitors plugged in are listed between the markers, as forms to copy")
     oranger.type("-M", "logo", "3", "-m", "logo")
     check(shows(3), "the built-in binds work: mod+3, mod being super, shows tag 3")
 
@@ -46,6 +58,8 @@ try:
     oranger.read(1)
     oranger.type("-M", "logo", "6", "-m", "logo")
     check(shows(6), "at start, a file that does not parse gives the built-in binds")
+    check(open(oranger.config).read() == "(bind :keys \"mod+4\" (:tag 4)\n",
+          "a config without the markers is left as it is")
 finally:
     oranger.stop()
 

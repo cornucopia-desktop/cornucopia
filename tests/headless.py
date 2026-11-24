@@ -14,6 +14,18 @@ def fields_helper():
     return helper
 
 
+def pointer_helper():
+    """Builds tests/tabs/point.c, a virtual pointer; returns its path."""
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tabs")
+    folder = tempfile.mkdtemp()
+    protocol = os.path.join(here, "wlr-virtual-pointer-unstable-v1.xml")
+    subprocess.run(["wayland-scanner", "client-header", protocol, folder + "/wlr-virtual-pointer-unstable-v1-client-protocol.h"], check=True)
+    subprocess.run(["wayland-scanner", "private-code", protocol, folder + "/protocol.c"], check=True)
+    flags = subprocess.run(["pkg-config", "--cflags", "--libs", "wayland-client"], capture_output=True, text=True, check=True).stdout.split()
+    subprocess.run(["cc", "-std=c11", "-I", folder, os.path.join(here, "point.c"), folder + "/protocol.c", *flags, "-o", folder + "/point"], check=True)
+    return folder + "/point"
+
+
 def check(condition, requirement):
     global failures
     print(("ok   " if condition else "FAIL ") + requirement)
@@ -56,6 +68,10 @@ class Oranger:
     def type(self, *arguments):
         """Keys through the virtual keyboard: wtype's arguments, like -M logo 3 -m logo."""
         subprocess.run(["wtype", *arguments], env=self.environment, check=True)
+
+    def point(self, helper, *arguments):
+        """The virtual pointer to x, y on the 1920 by 1080 headless desktop; then click or wheel."""
+        subprocess.run([helper, "1920", "1080", *map(str, arguments)], env=self.environment)
 
     def start(self, command):
         self.processes.append(subprocess.Popen(command, env=self.environment, stdin=subprocess.DEVNULL,

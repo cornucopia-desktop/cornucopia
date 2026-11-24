@@ -54,4 +54,22 @@ try:
 finally:
     oranger.stop()
 
+# the tab row is the top cell, 20 pixels at the built-in :cells; tabs share its width
+point = headless.pointer_helper()
+oranger = headless.Oranger(sys.argv[1], outputs=1)
+oranger.environment.update(GDK_BACKEND="wayland", GSK_RENDERER="cairo")
+try:
+    oranger.read(1)
+    for name in ["one", "two"]:
+        oranger.start(["foot", f"--title={name}", "sleep", "1000"])
+        check(shows(name), f"a new tab ({name}) takes the focus")
+    oranger.point(point, 400, 10)
+    oranger.point(point, 400, 10, "click")
+    clicked = shows("one")
+    check(clicked, "the pointer over the tab row is harmless, and a click on a tab selects it")
+    oranger.point(point, 400, 10, "wheel")
+    check(clicked and shows("two"), "a wheel notch down over the tab row goes to the next tab")
+finally:
+    oranger.stop()
+
 sys.exit(1 if headless.failures else 0)

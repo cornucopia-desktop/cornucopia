@@ -13,7 +13,7 @@ have=$(docker image inspect "$image" --format '{{index .Config.Labels "fig.docke
 [ "$have" = "$want" ] || docker build -t "$image" --label "fig.dockerfile=$want" "$root/docker"
 
 # (hole iso-fig :tags build) oranger built here and started on tty1 by .bash_profile; the image should take fig's packages and start fig-session.
-PKGS="wlroots0.20 xcb-util-wm xorg-server-xwayland foot swaylock dbus elogind mesa-dri dejavu-fonts-ttf adwaita-icon-theme"
+PKGS="wlroots0.20 xcb-util-wm xorg-server-xwayland foot swaylock dbus elogind mesa-dri dejavu-fonts-ttf adwaita-icon-theme Thunar firefox"
 # (hole iso-dinit :tags build) the image currently boots Void's runit; fig system should use dinit as its service manager (user, 2026-11-23).
 SERVICES="dbus"  # elogind starts on demand; the live initramfs adds agetty-ttyS0 for console=ttyS0
 iso=fig-void-$(date +%Y%m%d)-x86_64.iso

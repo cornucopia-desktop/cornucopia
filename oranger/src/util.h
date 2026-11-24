@@ -6,3 +6,4 @@ void *erealloc(void *pointer, size_t size);
 int fd_set_nonblock(int descriptor);
 char *readwhole(const char *path);
 void makeparents(char *path);
+int replacefile(const char *path, const char *text);

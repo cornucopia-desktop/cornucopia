@@ -1,10 +1,13 @@
 /* See LICENSE.dwm file for copyright and license details. */
+#define _XOPEN_SOURCE 700 /* realpath */
+#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "util.h"
 
@@ -90,4 +93,31 @@ makeparents(char *path)
 		mkdir(path, 0755);
 		*slash = '/';
 	}
+}
+
+/* Written beside the file and renamed over it, so no crash leaves half a file; through a
+ * symlink to where it points, so the link stays, and with the old file's mode. */
+int
+replacefile(const char *path, const char *text)
+{
+	char target[PATH_MAX], temporary[PATH_MAX + 8];
+	struct stat status;
+	mode_t mode = 0644;
+	FILE *stream;
+	int written;
+
+	if (!realpath(path, target))
+		snprintf(target, sizeof(target), "%s", path); /* a new file */
+	else if (!stat(target, &status))
+		mode = status.st_mode & 07777;
+	snprintf(temporary, sizeof(temporary), "%s.new", target);
+	if (!(stream = fopen(temporary, "w")))
+		return 0;
+	written = fputs(text, stream) != EOF;
+	written &= fclose(stream) != EOF;
+	if (!written || chmod(temporary, mode) || rename(temporary, target)) {
+		unlink(temporary);
+		return 0;
+	}
+	return 1;
 }

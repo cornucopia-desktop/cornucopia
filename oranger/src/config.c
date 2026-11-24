@@ -615,29 +615,6 @@ findline(char *text, const char *prefix)
 	return NULL;
 }
 
-/* Written beside the file and renamed over it, so no crash leaves half a config; through a
- * symlink to where it points, so the link stays. */
-static void
-replacefile(const char *path, const char *text)
-{
-	char target[PATH_MAX], temporary[PATH_MAX + 8];
-	struct stat status;
-	FILE *stream;
-
-	if (!realpath(path, target) || stat(target, &status))
-		return;
-	snprintf(temporary, sizeof(temporary), "%s.new", target);
-	if (!(stream = fopen(temporary, "w"))) {
-		problem(NULL, "cannot write %s", temporary);
-		return;
-	}
-	if (fputs(text, stream) == EOF || fclose(stream) == EOF || chmod(temporary, status.st_mode & 07777)
-			|| rename(temporary, target)) {
-		problem(NULL, "cannot list the monitors in the config");
-		unlink(temporary);
-	}
-}
-
 /* each monitor as forms to copy, then its modes */
 static void
 listmonitor(FILE *stream, struct wlr_output *output)
@@ -708,7 +685,8 @@ listmonitors(void)
 		memcpy(new, old, before);
 		memcpy(new + before, listing, listinglength);
 		memcpy(new + before + listinglength, end, after);
-		replacefile(configpath, new);
+		if (!replacefile(configpath, new))
+			problem(NULL, "cannot list the monitors in the config");
 		free(new);
 	}
 	free(listing);

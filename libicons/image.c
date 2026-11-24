@@ -110,14 +110,15 @@ bool image_load(const char *path, int32_t size, icons_image *image) {
     const char *extension = strrchr(path, '.');
     if (extension && strcasecmp(extension, ".svg") == 0)
         return svg_load(path, size, image);
-    int width, height, channels;
-    return pixels_fit(stbi_load(path, &width, &height, &channels, 4), width, height, size, image);
+    int            width, height, channels;
+    unsigned char *pixels = stbi_load(path, &width, &height, &channels, 4);  // before width and height are read
+    return pixels_fit(pixels, width, height, size, image);
 }
 
 bool image_from_memory(const unsigned char *bytes, size_t length, int32_t size, icons_image *image) {
     if (size <= 0)
         return false;
-    int width, height, channels;
-    return pixels_fit(stbi_load_from_memory(bytes, (int)length, &width, &height, &channels, 4), width, height, size,
-                      image);
+    int            width, height, channels;
+    unsigned char *pixels = stbi_load_from_memory(bytes, (int)length, &width, &height, &channels, 4);
+    return pixels_fit(pixels, width, height, size, image);
 }

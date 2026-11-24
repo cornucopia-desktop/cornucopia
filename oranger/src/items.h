@@ -27,7 +27,10 @@ extern ItemList itemlists[2]; /* TrayLeft, TrayRight */
 void freeitems(ItemList *list);
 Item makeitem(const char *uri, double x, double y);
 void forgethold(int side);
+void removeitem(int side, size_t index);
+void renameitems(const char *oldpath, const char *newpath);
 void stoppush(void);
 
 /* itemfiles.c */
+void watchfolders(void);
 void writeitems(int side);

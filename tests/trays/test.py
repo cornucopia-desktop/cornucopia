@@ -3,7 +3,8 @@
 shows them on the focused monitor or on all, seen through tab clicks; tray items push each other
 apart, their places are kept in the state files, a click opens one and a drag moves it, drags
 come in from other apps and go out to them and to the other tray, a left drag moving and a right
-one copying (decision 10).
+one copying, and a path item follows its file renamed in its folder and leaves when it is moved
+elsewhere or deleted (decision 10).
 Usage: test.py oranger/build/oranger. Needs foot and Python GTK 4."""
 import os, re, sys, tempfile, time
 
@@ -232,8 +233,12 @@ try:
     oranger.read(1)
     folder = oranger.scratch + "/state/oranger"
     left, right = folder + "/tray-left.conf", folder + "/tray-right.conf"
+    a_file, b_file = oranger.scratch + "/a.pdf", oranger.scratch + "/b.pdf"
+    a_uri, b_uri = "file://" + a_file, "file://" + b_file
+    open(a_file, "w").close()
+    open(b_file, "w").close()
     with open(left, "w") as file:
-        file.write('(item :uri "file:///home/a.pdf" :x 0.5 :y 0.5)\n(item :uri "file:///home/b.pdf" :x 0.5 :y 0.8)\n')
+        file.write(f'(item :uri "{a_uri}" :x 0.5 :y 0.5)\n(item :uri "{b_uri}" :x 0.5 :y 0.8)\n')
     oranger.read(1)
     received = oranger.scratch + "/received"
     oranger.environment.update(GDK_BACKEND="wayland", GSK_RENDERER="cairo")
@@ -256,20 +261,39 @@ try:
     check(not os.path.exists(received) and not os.path.exists(right),
           "a drag let go over nothing, the tab row, changes nothing")
     oranger.point(point, 120, 540, "drag", 1800, 540)
-    check(uris(right, ["file:///home/a.pdf"]) == ["file:///home/a.pdf"] and uris(left, ["file:///home/b.pdf"]) == ["file:///home/b.pdf"],
+    check(uris(right, [a_uri]) == [a_uri] and uris(left, [b_uri]) == [b_uri],
           "a left drag from one tray to the other moves the item there")
     oranger.point(point, 1800, 540, "right-drag", 120, 540)
-    check(uris(left, ["file:///home/b.pdf", "file:///home/a.pdf"]) == ["file:///home/b.pdf", "file:///home/a.pdf"]
-          and uris(right, ["file:///home/a.pdf"]) == ["file:///home/a.pdf"],
+    check(uris(left, [b_uri, a_uri]) == [b_uri, a_uri]
+          and uris(right, [a_uri]) == [a_uri],
           "a right drag puts a copy in the other tray, and the item stays")
 
     oranger.point(point, 1800, 540, "right-drag", 960, 540)
-    check(got() == ["file:///home/a.pdf"], "a right drag out to an app hands it the item's URI")
-    check(uris(right, ["file:///home/a.pdf"]) == ["file:///home/a.pdf"], "and the item stays")
+    check(got() == [a_uri], "a right drag out to an app hands it the item's URI")
+    check(uris(right, [a_uri]) == [a_uri], "and the item stays")
     os.remove(received)
     oranger.point(point, 1800, 540, "drag", 960, 540)
-    check(got() == ["file:///home/a.pdf"], "a left drag out to an app that takes the move hands it the URI")
-    check(uris(right, []) == [], "and the item leaves its tray")
+    check(got() == [a_uri], "a left drag out to an app that takes the move hands it the URI")
+    oranger.read(1)
+    check([uri for uri, _, _ in items(right)] == [a_uri], "and the item stays, as the app left its file")
+    renamed = "file://" + oranger.scratch + "/a%20renamed.pdf"
+    os.rename(a_file, oranger.scratch + "/a renamed.pdf")
+    check(uris(right, [renamed]) == [renamed] and uris(left, [b_uri, renamed]) == [b_uri, renamed],
+          "a path item follows its file renamed in its folder, in both trays")
+    os.mkdir(oranger.scratch + "/elsewhere")
+    os.rename(oranger.scratch + "/a renamed.pdf", oranger.scratch + "/elsewhere/a.pdf")
+    check(uris(right, []) == [] and uris(left, [b_uri]) == [b_uri],
+          "a path item leaves, from both trays, when its file is moved to another folder")
+    os.remove(b_file)
+    check(uris(left, []) == [], "and when its file is deleted")
+
+    os.remove(received)
+    with open(right, "w") as file:
+        file.write('(item :uri "https://example.com/e" :x 0.5 :y 0.5)\n')
+    oranger.read(1)
+    oranger.point(point, 1800, 540, "drag", 960, 540)
+    check(got() == ["https://example.com/e"], "a left drag of a link out to an app hands it the URI")
+    check(uris(right, []) == [], "and the link leaves its tray, as it has no file to leave with")
 finally:
     oranger.stop()
 

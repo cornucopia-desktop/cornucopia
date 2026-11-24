@@ -451,6 +451,7 @@ void openitems(void);
 int pressitem(Monitor *monitor, int side, double x, double y, uint32_t button);
 void pushitems(void);
 void releaseitem(void);
+void removelink(int side, const char *uri);
 void removeuri(int side, const char *uri);
 int rightpressitem(Monitor *monitor, int side, double x, double y, uint32_t time);
 

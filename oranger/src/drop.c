@@ -8,7 +8,9 @@
  * takes the drop itself: it has the source write its text/uri-list into a pipe and ends the drag.
  * Each URI read becomes an item where it was let go. One drop is read at a time.
  * Out: a held item leaving its tray is a drag of oranger's own source, run by wlroots as a
- * client's: a left drag moves (the item leaves when the target takes the move), a right one copies. */
+ * client's: a left drag moves, a right one copies. A move taken by a tray, or a link's taken by an
+ * app, takes the item out; a path item an app took leaves with its file, as an app may take a
+ * move and leave the file where it is. */
 
 static struct {
 	enum { Idle, Reading } state;
@@ -23,6 +25,7 @@ static struct {
 
 static struct {
 	enum { NoDragOut, DragOut } state; /* DragOut: the source lives, until wlroots destroys it */
+	enum { OntoApp, OntoTray } onto;
 	struct wlr_data_source source;
 	int side;
 	char *uri;
@@ -116,6 +119,8 @@ droponto(Monitor *monitor, int side, double x, double y)
 	drop.side = side;
 	drop.x = (x - tray->x) / tray->width;
 	drop.y = (y - tray->y) / tray->height;
+	if (source == &dragout.source)
+		dragout.onto = OntoTray;
 
 	/* a move only from oranger's own left drag; an item let go back on its own tray moves within it */
 	action = source->compositor_action & source->actions & WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE
@@ -136,12 +141,15 @@ sendout(struct wlr_data_source *source, const char *type, int32_t descriptor)
 	close(descriptor);
 }
 
-/* a move taken: the item leaves its tray */
 static void
 finishout(struct wlr_data_source *source)
 {
-	if (source->current_dnd_action == WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE)
+	if (source->current_dnd_action != WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE)
+		return;
+	if (dragout.onto == OntoTray)
 		removeuri(dragout.side, dragout.uri);
+	else
+		removelink(dragout.side, dragout.uri);
 }
 
 /* wlroots frees the types; the source is ours to keep */
@@ -192,6 +200,7 @@ dragitemout(int side, const char *uri, uint32_t action, PixelBuffer *picture, fl
 	dragout.source.actions = WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY | action;
 	dragout.source.compositor_action = action;
 	dragout.state = DragOut;
+	dragout.onto = OntoApp;
 	dragout.side = side;
 	dragout.uri = strdup(uri);
 

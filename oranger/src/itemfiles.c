@@ -1,15 +1,33 @@
 /* See LICENSE file for copyright and license details. */
 #include <sys/inotify.h>
+#include <sys/stat.h>
 #include "oranger.h"
 #include "forms.h"
 #include "items.h"
 
 /* Each side's items and their settled places, as fractions of the tray, in
- * $XDG_STATE_HOME/oranger/tray-SIDE.conf, read at start and again when changed. */
+ * $XDG_STATE_HOME/oranger/tray-SIDE.conf, read at start and again when changed. The path items'
+ * folders are watched too: an item whose file is renamed in its folder follows it, and one whose
+ * file is deleted or moved away leaves. */
+
+#define FOLDEREVENTS (IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR | IN_MASK_ADD)
+
+typedef struct {
+	int watch;
+	char *folder; /* with its closing / */
+} FolderWatch;
 
 static const char *const sidenames[] = { "left", "right" };
-static int watchdescriptor = -1;
+static int watchdescriptor = -1, statewatch;
+static FolderWatch *folderwatches;
+static size_t foldercount;
 static struct wl_event_source *watchsource;
+static struct {
+	enum { NoMoveFrom, MovedFrom } state; /* MovedFrom: a rename's first half, waiting for its second */
+	int watch;
+	uint32_t cookie;
+	char name[NAME_MAX + 1];
+} movefrom;
 
 static int
 fraction(const char *text, double *value)
@@ -58,6 +76,7 @@ readitems(int side)
 	free(list->written);
 	list->written = text;
 	list->moved = 0;
+	watchfolders();
 	drawtrays();
 	pushitems();
 }
@@ -97,6 +116,99 @@ writeitems(int side)
 	list->moved = 0;
 }
 
+static FolderWatch *
+findwatch(FolderWatch *watches, size_t count, int watch)
+{
+	size_t index;
+	for (index = 0; index < count; index++) {
+		if (watches[index].watch == watch)
+			return &watches[index];
+	}
+	return NULL;
+}
+
+/* each path item's folder, the ones no item is in any more let go */
+void
+watchfolders(void)
+{
+	FolderWatch *former = folderwatches;
+	size_t formercount = foldercount, index;
+	int watch, side;
+	char folder[PATH_MAX];
+	const Item *item;
+
+	if (watchdescriptor < 0)
+		return;
+	folderwatches = NULL;
+	foldercount = 0;
+	for (side = TrayLeft; side <= TrayRight; side++) {
+		for (item = itemlists[side].items; item < itemlists[side].items + itemlists[side].count; item++) {
+			if (item->kind != ItemPath)
+				continue;
+			snprintf(folder, sizeof(folder), "%s", item->path);
+			strrchr(folder, '/')[1] = '\0';
+			watch = inotify_add_watch(watchdescriptor, folder, FOLDEREVENTS);
+			if (watch < 0 || watch == statewatch || findwatch(folderwatches, foldercount, watch))
+				continue;
+			folderwatches = erealloc(folderwatches, (foldercount + 1) * sizeof(*folderwatches));
+			folderwatches[foldercount++] = (FolderWatch){ .watch = watch, .folder = strdup(folder) };
+		}
+	}
+	for (index = 0; index < formercount; index++) {
+		if (!findwatch(folderwatches, foldercount, former[index].watch))
+			inotify_rm_watch(watchdescriptor, former[index].watch);
+		free(former[index].folder);
+	}
+	free(former);
+}
+
+static void
+followrename(const struct inotify_event *event)
+{
+	FolderWatch *folder = findwatch(folderwatches, foldercount, event->wd);
+	char oldpath[PATH_MAX], newpath[PATH_MAX];
+
+	if (!folder)
+		return;
+	snprintf(oldpath, sizeof(oldpath), "%s%s", folder->folder, movefrom.name);
+	snprintf(newpath, sizeof(newpath), "%s%s", folder->folder, event->name);
+	renameitems(oldpath, newpath);
+}
+
+/* path items whose path names nothing now leave */
+static void
+removegone(void)
+{
+	struct stat status;
+	size_t index;
+	int side;
+
+	for (side = TrayLeft; side <= TrayRight; side++) {
+		for (index = itemlists[side].count; index-- > 0;) {
+			if (itemlists[side].items[index].kind == ItemPath && lstat(itemlists[side].items[index].path, &status)
+					&& (errno == ENOENT || errno == ENOTDIR))
+				removeitem(side, index);
+		}
+	}
+}
+
+/* a rename in one folder followed; returns whether the event may have taken a file away */
+static int
+folderevent(const struct inotify_event *event)
+{
+	if (event->mask & IN_MOVED_FROM) {
+		movefrom.state = MovedFrom;
+		movefrom.watch = event->wd;
+		movefrom.cookie = event->cookie;
+		snprintf(movefrom.name, sizeof(movefrom.name), "%s", event->name);
+	} else if (event->mask & IN_MOVED_TO && movefrom.state == MovedFrom
+			&& movefrom.cookie == event->cookie && movefrom.watch == event->wd) {
+		movefrom.state = NoMoveFrom;
+		followrename(event);
+	}
+	return !(event->mask & IN_IGNORED);
+}
+
 static int
 changed(int descriptor, uint32_t mask, void *data)
 {
@@ -105,11 +217,15 @@ changed(int descriptor, uint32_t mask, void *data)
 	char name[32];
 	ssize_t length;
 	char *at;
-	int side;
+	int side, foldersmoved = 0;
 
 	while ((length = read(descriptor, events, sizeof(events))) > 0) {
 		for (at = events; at < events + length; at += sizeof(*event) + event->len) {
 			event = (const struct inotify_event *)at;
+			if (event->wd != statewatch) {
+				foldersmoved |= folderevent(event);
+				continue;
+			}
 			for (side = TrayLeft; side <= TrayRight; side++) {
 				snprintf(name, sizeof(name), "tray-%s.conf", sidenames[side]);
 				if (event->len && !strcmp(event->name, name))
@@ -117,6 +233,8 @@ changed(int descriptor, uint32_t mask, void *data)
 			}
 		}
 	}
+	if (foldersmoved)
+		removegone();
 	return 0;
 }
 
@@ -137,7 +255,7 @@ openitems(void)
 	makeparents(itemlists[TrayLeft].path);
 
 	watchdescriptor = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-	if (watchdescriptor >= 0 && inotify_add_watch(watchdescriptor, folder, IN_CLOSE_WRITE | IN_MOVED_TO) >= 0)
+	if (watchdescriptor >= 0 && (statewatch = inotify_add_watch(watchdescriptor, folder, IN_CLOSE_WRITE | IN_MOVED_TO)) >= 0)
 		watchsource = wl_event_loop_add_fd(event_loop, watchdescriptor, WL_EVENT_READABLE, changed, NULL);
 	else
 		fprintf(stderr, "oranger: cannot watch %s, so its tray files are read only at start\n", folder);
@@ -148,6 +266,7 @@ openitems(void)
 void
 closeitems(void)
 {
+	size_t index;
 	int side;
 	if (watchsource)
 		wl_event_source_remove(watchsource);
@@ -158,4 +277,9 @@ closeitems(void)
 		freeitems(&itemlists[side]);
 		free(itemlists[side].written);
 	}
+	for (index = 0; index < foldercount; index++)
+		free(folderwatches[index].folder);
+	free(folderwatches);
+	folderwatches = NULL;
+	foldercount = 0;
 }

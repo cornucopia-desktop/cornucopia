@@ -1,4 +1,5 @@
 /* See LICENSE file for copyright and license details. */
+#include <ctype.h>
 #include "oranger.h"
 #include "items.h"
 
@@ -64,6 +65,21 @@ percentdecode(const char *text)
 		}
 	}
 	return result;
+}
+
+static char *
+fileuri(const char *path)
+{
+	char *uri = ecalloc(strlen("file://") + 3 * strlen(path) + 1, 1);
+	char *out = uri + sprintf(uri, "file://");
+
+	for (; *path; path++) {
+		if (isalnum((unsigned char)*path) || strchr("/-._~", *path))
+			*out++ = *path;
+		else
+			out += sprintf(out, "%%%02X", (unsigned char)*path);
+	}
+	return uri;
 }
 
 /* a file:// URI is a path item, anything else a link item */
@@ -266,6 +282,7 @@ additem(int side, const char *uri, double x, double y)
 		list->items = erealloc(list->items, (list->count + 1) * sizeof(*list->items));
 		item = &list->items[list->count++];
 		*item = makeitem(uri, x, y);
+		watchfolders();
 	}
 	item->x = x;
 	item->y = y;
@@ -310,7 +327,7 @@ pressitem(Monitor *monitor, int side, double x, double y, uint32_t button)
 	return 1;
 }
 
-static void
+void
 removeitem(int side, size_t index)
 {
 	ItemList *list = &itemlists[side];
@@ -323,8 +340,19 @@ removeitem(int side, size_t index)
 	list->count--;
 	list->moved = 1;
 	forgethold(side);
+	watchfolders();
 	drawtrays();
 	pushitems();
+}
+
+static int
+findindex(int side, const char *uri, size_t *index)
+{
+	for (*index = 0; *index < itemlists[side].count; (*index)++) {
+		if (!strcmp(itemlists[side].items[*index].uri, uri))
+			return 1;
+	}
+	return 0;
 }
 
 /* the item of that URI, when the side has it */
@@ -332,12 +360,49 @@ void
 removeuri(int side, const char *uri)
 {
 	size_t index;
-	for (index = 0; index < itemlists[side].count; index++) {
-		if (!strcmp(itemlists[side].items[index].uri, uri)) {
-			removeitem(side, index);
-			return;
+	if (findindex(side, uri, &index))
+		removeitem(side, index);
+}
+
+/* the item of that URI, when the side has it as a link; a path item leaves with its file */
+void
+removelink(int side, const char *uri)
+{
+	size_t index;
+	if (findindex(side, uri, &index) && itemlists[side].items[index].kind == ItemLink)
+		removeitem(side, index);
+}
+
+/* Path items of the old path take the new one, where they lie; ones already at the new path
+ * leave, as the renamed file replaced theirs. */
+void
+renameitems(const char *oldpath, const char *newpath)
+{
+	char *uri = fileuri(newpath);
+	ItemList *list;
+	Item *item;
+	size_t index;
+	int side;
+
+	for (side = TrayLeft; side <= TrayRight; side++) {
+		list = &itemlists[side];
+		for (index = list->count; index-- > 0;) {
+			if (list->items[index].kind == ItemPath && !strcmp(list->items[index].path, newpath))
+				removeitem(side, index);
+		}
+		for (item = list->items; item < list->items + list->count; item++) {
+			if (item->kind != ItemPath || strcmp(item->path, oldpath))
+				continue;
+			free(item->uri);
+			free(item->path);
+			free(item->label);
+			*item = makeitem(uri, item->x, item->y);
+			list->moved = 1;
 		}
 	}
+	free(uri);
+	drawtrays();
+	pushitems();
 }
 
 /* The second right press on one item within DOUBLEMILLISECONDS removes it; returns whether it did. */

@@ -60,10 +60,15 @@ int main(int count, char **arguments) {
         zwlr_virtual_pointer_v1_button(pointer, now(), BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
         zwlr_virtual_pointer_v1_frame(pointer);
         wl_display_roundtrip(display);
-        zwlr_virtual_pointer_v1_motion_absolute(pointer, now(), atoi(arguments[6]), atoi(arguments[7]), atoi(arguments[1]),
-                                                atoi(arguments[2]));
-        zwlr_virtual_pointer_v1_frame(pointer);
-        wl_display_roundtrip(display);
+        // in steps, as a hand moves: a toolkit starts its drag only past a threshold, and that takes a moment
+        int fromx = atoi(arguments[3]), fromy = atoi(arguments[4]), tox = atoi(arguments[6]), toy = atoi(arguments[7]);
+        for (int step = 1; step <= 20; step++) {
+            zwlr_virtual_pointer_v1_motion_absolute(pointer, now(), fromx + (tox - fromx) * step / 20,
+                                                    fromy + (toy - fromy) * step / 20, atoi(arguments[1]), atoi(arguments[2]));
+            zwlr_virtual_pointer_v1_frame(pointer);
+            wl_display_roundtrip(display);
+            nanosleep(&(struct timespec){.tv_nsec = 20000000}, NULL);
+        }
         zwlr_virtual_pointer_v1_button(pointer, now(), BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
         zwlr_virtual_pointer_v1_frame(pointer);
     } else if (count > 5 && strcmp(arguments[5], "wheel") == 0) {

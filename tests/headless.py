@@ -72,7 +72,8 @@ class Oranger:
         subprocess.run(["wtype", *arguments], env=self.environment, check=True)
 
     def point(self, helper, *arguments):
-        """The virtual pointer to x, y, the desktop taken as 1920 by 1080 per output side by side; then click or wheel."""
+        """The virtual pointer to x, y, the desktop taken as 1920 by 1080 per output side by side; then click,
+        right (click), wheel, or drag to a second x, y."""
         subprocess.run([helper, str(1920 * self.outputs), "1080", *map(str, arguments)], env=self.environment)
 
     def start(self, command):

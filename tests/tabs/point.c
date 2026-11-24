@@ -1,7 +1,9 @@
-// A virtual pointer: moves to x, y on a width by height desktop, then clicks or turns the wheel
-// a notch down. Usage: point WIDTH HEIGHT X Y [click|wheel]
+// A virtual pointer: moves to x, y on a width by height desktop, then clicks, right-clicks, turns
+// the wheel a notch down, or drags. Usage: point WIDTH HEIGHT X Y [click|right|wheel|drag TOX TOY]
+#define _POSIX_C_SOURCE 200809L // clock_gettime
 #include <linux/input-event-codes.h>
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wayland-client.h>
@@ -18,11 +20,18 @@ static void global(void *data, struct wl_registry *registry, uint32_t name, cons
 static void global_remove(void *data, struct wl_registry *registry, uint32_t name) {
 }
 
+// events carry the time, so two clicks from two runs are as far apart as the runs were
+static uint32_t now(void) {
+    struct timespec clock;
+    clock_gettime(CLOCK_MONOTONIC, &clock);
+    return (uint32_t)(clock.tv_sec * 1000 + clock.tv_nsec / 1000000);
+}
+
 static const struct wl_registry_listener registry_listener = {global, global_remove};
 
 int main(int count, char **arguments) {
     if (count < 5) {
-        fprintf(stderr, "usage: point WIDTH HEIGHT X Y [click|wheel]\n");
+        fprintf(stderr, "usage: point WIDTH HEIGHT X Y [click|right|wheel|drag TOX TOY]\n");
         return 2;
     }
     struct wl_display *display = wl_display_connect(NULL);
@@ -33,17 +42,33 @@ int main(int count, char **arguments) {
     if (!manager)
         return 1;
     struct zwlr_virtual_pointer_v1 *pointer = zwlr_virtual_pointer_manager_v1_create_virtual_pointer(manager, NULL);
-    zwlr_virtual_pointer_v1_motion_absolute(pointer, 0, atoi(arguments[3]), atoi(arguments[4]), atoi(arguments[1]),
+    zwlr_virtual_pointer_v1_motion_absolute(pointer, now(), atoi(arguments[3]), atoi(arguments[4]), atoi(arguments[1]),
                                             atoi(arguments[2]));
     zwlr_virtual_pointer_v1_frame(pointer);
     if (count > 5 && strcmp(arguments[5], "click") == 0) {
-        zwlr_virtual_pointer_v1_button(pointer, 0, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
+        zwlr_virtual_pointer_v1_button(pointer, now(), BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
         zwlr_virtual_pointer_v1_frame(pointer);
-        zwlr_virtual_pointer_v1_button(pointer, 0, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
+        zwlr_virtual_pointer_v1_button(pointer, now(), BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
+        zwlr_virtual_pointer_v1_frame(pointer);
+    } else if (count > 5 && strcmp(arguments[5], "right") == 0) {
+        zwlr_virtual_pointer_v1_button(pointer, now(), BTN_RIGHT, WL_POINTER_BUTTON_STATE_PRESSED);
+        zwlr_virtual_pointer_v1_frame(pointer);
+        zwlr_virtual_pointer_v1_button(pointer, now(), BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED);
+        zwlr_virtual_pointer_v1_frame(pointer);
+    } else if (count > 7 && strcmp(arguments[5], "drag") == 0) {
+        /* one pointer throughout: one destroyed with its button down lets the button go */
+        zwlr_virtual_pointer_v1_button(pointer, now(), BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
+        zwlr_virtual_pointer_v1_frame(pointer);
+        wl_display_roundtrip(display);
+        zwlr_virtual_pointer_v1_motion_absolute(pointer, now(), atoi(arguments[6]), atoi(arguments[7]), atoi(arguments[1]),
+                                                atoi(arguments[2]));
+        zwlr_virtual_pointer_v1_frame(pointer);
+        wl_display_roundtrip(display);
+        zwlr_virtual_pointer_v1_button(pointer, now(), BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
         zwlr_virtual_pointer_v1_frame(pointer);
     } else if (count > 5 && strcmp(arguments[5], "wheel") == 0) {
         zwlr_virtual_pointer_v1_axis_source(pointer, WL_POINTER_AXIS_SOURCE_WHEEL);
-        zwlr_virtual_pointer_v1_axis_discrete(pointer, 0, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(15), 1);
+        zwlr_virtual_pointer_v1_axis_discrete(pointer, now(), WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(15), 1);
         zwlr_virtual_pointer_v1_frame(pointer);
     }
     wl_display_roundtrip(display);

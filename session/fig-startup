@@ -29,6 +29,7 @@ else
 	dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
 fi
 
+# (hole session-dinit :tags session) the services run under runsvdir; fig should run them with dinit (user, 2026-11-23).
 runsvdir "$services" </dev/null &
 supervisor=$!
 fig-autostart </dev/null &

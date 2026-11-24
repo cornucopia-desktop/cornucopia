@@ -99,6 +99,7 @@ createmon(struct wl_listener *listener, void *data)
 	wlr_output_state_init(&state);
 	/* Initialize monitor state using configured rules */
 	monitor->tag = lowestfreetag(monitor);
+	/* (hole monitor-forms :tags oranger :needs oranger-forms-config) (monitor :match ... :x :y :scale :mode) forms replace monitorrules (decision 16). */
 	for (rule = monitorrules; rule < monitorrules + monitorrulecount; rule++) {
 		if (!rule->name || strstr(wlr_output->name, rule->name)) {
 			monitor->geometry.x = rule->x;
@@ -303,6 +304,7 @@ requestmonstate(struct wl_listener *listener, void *data)
 	updatemons(NULL, NULL);
 }
 
+/* (hole tag-assignment :tags oranger :needs oranger-forms-config) a new monitor takes the lowest free tag; (tag N :monitor ...) forms should come first, and at start the monitors should take tags left to right by position (decision 16). */
 /* sway's workspace_next_name: the lowest tag that shows nowhere else and has no
  * windows elsewhere. With all nine in use, the monitor keeps what it has. */
 uint32_t

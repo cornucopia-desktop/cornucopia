@@ -43,6 +43,7 @@ class Oranger:
         self.environment = {key: value for key, value in os.environ.items()
                             if key not in ("DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY", "DISPLAY")}
         self.environment.update(HOME=self.scratch, XDG_RUNTIME_DIR=runtime, XDG_CONFIG_HOME=self.scratch + "/config",
+                                XDG_STATE_HOME=self.scratch + "/state",
                                 WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_HEADLESS_OUTPUTS=str(outputs))
         self.config = self.scratch + "/config/oranger/oranger.conf"
         self.outputs = outputs

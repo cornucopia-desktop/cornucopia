@@ -92,12 +92,15 @@ buttonpress(struct wl_listener *listener, void *data)
 				selecttab(client);
 			return;
 		}
+		/* then the press goes on to the seat, which has no surface here: a drag out needs it seen */
 		if (selectedmonitor && trayat(selectedmonitor, cursor->x, cursor->y, &side)) {
-			if (event->button == BTN_LEFT && pressitem(selectedmonitor, side, cursor->x, cursor->y))
+			if (event->button == BTN_RIGHT
+					&& rightpressitem(selectedmonitor, side, cursor->x, cursor->y, event->time_msec))
+				break;
+			if ((event->button == BTN_LEFT || event->button == BTN_RIGHT)
+					&& pressitem(selectedmonitor, side, cursor->x, cursor->y, event->button))
 				cursor_mode = CurItem;
-			else if (event->button == BTN_RIGHT)
-				rightpressitem(selectedmonitor, side, cursor->x, cursor->y, event->time_msec);
-			return;
+			break;
 		}
 
 		/* Change focus if the button was _pressed_ over a client */
@@ -126,7 +129,7 @@ buttonpress(struct wl_listener *listener, void *data)
 		if (cursor_mode == CurItem) {
 			cursor_mode = CurNormal;
 			releaseitem();
-			return;
+			break;
 		}
 		if (!locked && cursor_mode != CurNormal && cursor_mode != CurPressed) {
 			wlr_cursor_set_xcursor(cursor, cursor_manager, "default");
@@ -605,7 +608,8 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double deltax, doub
 
 	/* If we are currently grabbing the mouse, handle and return */
 	if (cursor_mode == CurItem) {
-		moveitem(cursor->x, cursor->y);
+		if (moveitem(cursor->x, cursor->y))
+			cursor_mode = CurPressed;
 		return;
 	} else if (cursor_mode == CurMove) {
 		/* Move the grabbed client to the new position. */

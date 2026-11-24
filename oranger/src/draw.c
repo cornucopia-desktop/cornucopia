@@ -153,6 +153,23 @@ createpixels(struct wlr_box box, float scale)
 	return buffer;
 }
 
+/* the image alone, see-through where it is: ARGB premultiplied, as wlroots reads it */
+PixelBuffer *
+imagepixels(const icons_image *image)
+{
+	PixelBuffer *buffer = createpixels((struct wlr_box){ .width = image->width, .height = image->height }, 1);
+	uint32_t rgba, alpha;
+	int index;
+
+	for (index = 0; index < image->width * image->height; index++) {
+		rgba = image->pixels[index]; /* R, G, B, A bytes */
+		alpha = rgba >> 24;
+		buffer->pixels[index] = alpha << 24 | ((rgba & 0xff) * alpha / 255) << 16
+				| ((rgba >> 8 & 0xff) * alpha / 255) << 8 | (rgba >> 16 & 0xff) * alpha / 255;
+	}
+	return buffer;
+}
+
 /* the node takes the buffer; the caller's reference is dropped */
 void
 showpixels(struct wlr_scene_buffer *node, PixelBuffer *buffer, struct wlr_box box)

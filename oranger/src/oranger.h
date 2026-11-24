@@ -430,6 +430,7 @@ const icons_image *namedicon(const char *name, int32_t size);
 void forgeticons(void);
 void loadfont(Monitor *monitor);
 PixelBuffer *createpixels(struct wlr_box box, float scale);
+PixelBuffer *imagepixels(const icons_image *image);
 void showpixels(struct wlr_scene_buffer *node, PixelBuffer *buffer, struct wlr_box box);
 void fill(PixelBuffer *buffer, struct wlr_box box, uint32_t rgba);
 void drawglyph(PixelBuffer *buffer, const Font *font, int left, int top, uint32_t codepoint, uint32_t rgba);
@@ -438,18 +439,20 @@ int labellength(const char *label);
 void drawlabel(PixelBuffer *buffer, const Font *font, const char *label, int left, int top, int columns, uint32_t rgba);
 
 /* drop.c */
+int dragitemout(int side, const char *uri, uint32_t action, PixelBuffer *picture, float scale);
 int droponto(Monitor *monitor, int side, double x, double y);
 
 /* items.c */
 void additem(int side, const char *uri, double x, double y);
 void closeitems(void);
 void drawitems(Monitor *monitor, int side, PixelBuffer *buffer);
-void moveitem(double x, double y);
+int moveitem(double x, double y);
 void openitems(void);
-int pressitem(Monitor *monitor, int side, double x, double y);
+int pressitem(Monitor *monitor, int side, double x, double y, uint32_t button);
 void pushitems(void);
 void releaseitem(void);
-void rightpressitem(Monitor *monitor, int side, double x, double y, uint32_t time);
+void removeuri(int side, const char *uri);
+int rightpressitem(Monitor *monitor, int side, double x, double y, uint32_t time);
 
 /* tray.c */
 void drawtrays(void);

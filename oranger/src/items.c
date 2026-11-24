@@ -21,6 +21,7 @@ static struct {
 	enum { Free, Pressed, Moving, Dropped } state; /* Dropped: let go, still pinned until the push settles */
 	int side;
 	size_t index;
+	uint32_t button; /* BTN_LEFT moves, BTN_RIGHT copies */
 	struct wlr_box tray; /* the pressed tray, layout-relative */
 	double startx, starty;
 } hold;
@@ -291,9 +292,9 @@ itemat(Monitor *monitor, int side, double x, double y, size_t *index)
 	return 0;
 }
 
-/* a left press on an item holds it; returns whether one was there */
+/* a press on an item holds it; returns whether one was there */
 int
-pressitem(Monitor *monitor, int side, double x, double y)
+pressitem(Monitor *monitor, int side, double x, double y, uint32_t button)
 {
 	size_t index;
 
@@ -302,6 +303,7 @@ pressitem(Monitor *monitor, int side, double x, double y)
 	hold.state = Pressed;
 	hold.side = side;
 	hold.index = index;
+	hold.button = button;
 	hold.tray = monitor->trays[side].box;
 	hold.startx = x;
 	hold.starty = y;
@@ -325,8 +327,21 @@ removeitem(int side, size_t index)
 	pushitems();
 }
 
-/* the second right press on one item within DOUBLEMILLISECONDS removes it */
+/* the item of that URI, when the side has it */
 void
+removeuri(int side, const char *uri)
+{
+	size_t index;
+	for (index = 0; index < itemlists[side].count; index++) {
+		if (!strcmp(itemlists[side].items[index].uri, uri)) {
+			removeitem(side, index);
+			return;
+		}
+	}
+}
+
+/* The second right press on one item within DOUBLEMILLISECONDS removes it; returns whether it did. */
+int
 rightpressitem(Monitor *monitor, int side, double x, double y, uint32_t time)
 {
 	size_t index;
@@ -337,30 +352,54 @@ rightpressitem(Monitor *monitor, int side, double x, double y, uint32_t time)
 			&& time - rightpress.time <= DOUBLEMILLISECONDS) {
 		rightpress.state = NoRightPress;
 		removeitem(side, index);
+		return 1;
 	} else {
 		rightpress.state = RightPressed;
 		rightpress.side = side;
 		rightpress.index = index;
 		rightpress.time = time;
 	}
+	return 0;
 }
 
-/* the held item follows the pointer once it has moved far enough, inside its tray */
-void
+/* the item's icon alone, at the monitor's item size, for the pointer to carry */
+static PixelBuffer *
+itempicture(Monitor *monitor, const Item *item)
+{
+	int size = itempixels(monitor);
+	const icons_image *image = item->kind == ItemPath ? pathicon(item->path, size) : namedicon("text-html", size);
+	return image ? imagepixels(image) : NULL;
+}
+
+/* Once the press has moved far enough, a left-held item follows the pointer inside its tray and
+ * leaves it as a drag that moves; a right-held one leaves at once, as a drag that copies. Returns
+ * whether the drag began, the pointer the seat's from then on. */
+int
 moveitem(double x, double y)
 {
 	Item *item;
 
 	if (hold.state == Free || (hold.state == Pressed
 			&& hypot(x - hold.startx, y - hold.starty) < DRAGPIXELS))
-		return;
-	hold.state = Moving;
+		return 0;
 	item = &itemlists[hold.side].items[hold.index];
+	if (hold.button == BTN_RIGHT || !wlr_box_contains_point(&hold.tray, x, y)) {
+		if (!selectedmonitor || !dragitemout(hold.side, item->uri, hold.button == BTN_RIGHT
+				? WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY : WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE,
+				itempicture(selectedmonitor, item), selectedmonitor->wlr_output->scale))
+			return 0;
+		rightpress.state = NoRightPress;
+		hold.state = Free;
+		pushitems();
+		return 1;
+	}
+	hold.state = Moving;
 	item->x = MIN(1, MAX(0, (x - hold.tray.x) / hold.tray.width));
 	item->y = MIN(1, MAX(0, (y - hold.tray.y) / hold.tray.height));
 	itemlists[hold.side].moved = 1;
 	drawtrays();
 	pushitems();
+	return 0;
 }
 
 /* by (tray :click): xdg-open, the socket's tray/open, or both */
@@ -373,11 +412,11 @@ clickitem(const Item *item, int side)
 		reporttrayopen(item->uri, side);
 }
 
-/* a held item never moved was clicked; a moved one stays where it is let go */
+/* a left-held item never moved was clicked; a moved one stays where it is let go */
 void
 releaseitem(void)
 {
-	if (hold.state == Pressed)
+	if (hold.state == Pressed && hold.button == BTN_LEFT)
 		clickitem(&itemlists[hold.side].items[hold.index], hold.side);
 	hold.state = hold.state == Moving ? Dropped : Free;
 	pushitems();

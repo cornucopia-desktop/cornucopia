@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """The trays take their width beside the tab row and the windows, and (:tray SIDE) hides and
 shows them on the focused monitor or on all, seen through tab clicks; tray items push each other
-apart, their places are kept in the state files, a click opens one and a drag moves it (decision 10).
+apart, their places are kept in the state files, a click opens one and a drag moves it, drags
+come in from other apps and go out to them and to the other tray, a left drag moving and a right
+one copying (decision 10).
 Usage: test.py oranger/build/oranger. Needs foot and Python GTK 4."""
 import os, re, sys, tempfile, time
 
@@ -221,6 +223,53 @@ try:
           "URIs dragged from another app and let go over a tray become its items")
     check(all(abs(y - 0.25) < 0.15 for uri, _, y in dropped if uri != "file:///home/b.pdf"),
           "dropped items land where they were let go, pushed apart")
+finally:
+    oranger.stop()
+
+# out: the left tray at 0 to 240 across, the right at 1680 to 1920, a window between
+oranger = headless.Oranger(sys.argv[1], outputs=1, config='(monitor :match "HEADLESS-1" :mode "1920x1080")\n')
+try:
+    oranger.read(1)
+    folder = oranger.scratch + "/state/oranger"
+    left, right = folder + "/tray-left.conf", folder + "/tray-right.conf"
+    with open(left, "w") as file:
+        file.write('(item :uri "file:///home/a.pdf" :x 0.5 :y 0.5)\n(item :uri "file:///home/b.pdf" :x 0.5 :y 0.8)\n')
+    oranger.read(1)
+    received = oranger.scratch + "/received"
+    oranger.environment.update(GDK_BACKEND="wayland", GSK_RENDERER="cairo")
+    oranger.start([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "droptarget.py"), received])
+    check(oranger.wait_for({"title/HEADLESS-1": "text=target"}), "the drop target opens")
+
+    def uris(path, wanted):
+        return [uri for uri, _, _ in until(path, lambda now: [uri for uri, _, _ in now] == wanted)]
+
+    def got(timeout=5):
+        deadline = time.time() + timeout
+        while time.time() < deadline and not os.path.exists(received):
+            time.sleep(0.1)
+        time.sleep(0.3)
+        return open(received).read().split() if os.path.exists(received) else []
+
+    # a right drag, which leaves the tray at once and so leaves the item where it is
+    oranger.point(point, 120, 540, "right-drag", 960, 10)
+    oranger.read(1)
+    check(not os.path.exists(received) and not os.path.exists(right),
+          "a drag let go over nothing, the tab row, changes nothing")
+    oranger.point(point, 120, 540, "drag", 1800, 540)
+    check(uris(right, ["file:///home/a.pdf"]) == ["file:///home/a.pdf"] and uris(left, ["file:///home/b.pdf"]) == ["file:///home/b.pdf"],
+          "a left drag from one tray to the other moves the item there")
+    oranger.point(point, 1800, 540, "right-drag", 120, 540)
+    check(uris(left, ["file:///home/b.pdf", "file:///home/a.pdf"]) == ["file:///home/b.pdf", "file:///home/a.pdf"]
+          and uris(right, ["file:///home/a.pdf"]) == ["file:///home/a.pdf"],
+          "a right drag puts a copy in the other tray, and the item stays")
+
+    oranger.point(point, 1800, 540, "right-drag", 960, 540)
+    check(got() == ["file:///home/a.pdf"], "a right drag out to an app hands it the item's URI")
+    check(uris(right, ["file:///home/a.pdf"]) == ["file:///home/a.pdf"], "and the item stays")
+    os.remove(received)
+    oranger.point(point, 1800, 540, "drag", 960, 540)
+    check(got() == ["file:///home/a.pdf"], "a left drag out to an app that takes the move hands it the URI")
+    check(uris(right, []) == [], "and the item leaves its tray")
 finally:
     oranger.stop()
 

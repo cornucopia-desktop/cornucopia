@@ -1,5 +1,0 @@
-[Desktop Entry]
-Name=oranger
-Comment=A Wayland compositor, soft-forked from dwl
-Exec=oranger
-Type=Application

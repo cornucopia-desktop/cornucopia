@@ -1,8 +1,8 @@
 .Dd January 8, 2021
-.Dt ORANGER 1
+.Dt DWL 1
 .Os
 .Sh NAME
-.Nm oranger
+.Nm dwl
 .Nd dwm for Wayland
 .Sh SYNOPSIS
 .Nm
@@ -39,14 +39,11 @@ When stopping, it sends
 .Dv SIGTERM
 to the child process group and waits for it to exit.
 .Pp
-Users customize
+Users are encouraged to customize
 .Nm
-in
-.Pa $XDG_CONFIG_HOME/oranger/oranger.lua .
-When no config loads, the compiled-in defaults in
-.Pa src/defaults.c
-apply.
-Their key bindings are as follows:
+by editing the sources, in particular
+.Pa config.h .
+The default key bindings are as follows:
 .Bl -tag -width 20n -offset indent -compact
 .It Mod-[1-9]
 Show only all windows with a tag.
@@ -57,8 +54,8 @@ Move window to a single tag.
 .It Mod-Ctrl-Shift-[1-9]
 Toggle tag for window.
 .It Mod-p
-Spawn figer under
-.Xr sc2host 1 .
+Spawn
+.Xr wmenu-run 1 .
 .It Mod-Shift-Return
 Spawn
 .Xr foot 1 .
@@ -192,7 +189,7 @@ Prints the symbol of the current layout.
 .Ss Examples
 When there is a selected window:
 .Bd -literal -offset indent
-HDMI\-A\-1 title \(ti/source/repos/dwl > man \-l oranger.1
+HDMI\-A\-1 title \(ti/source/repos/dwl > man \-l dwl.1
 HDMI\-A\-1 appid footclient
 HDMI\-A\-1 fullscreen 0
 HDMI\-A\-1 floating 0
@@ -251,11 +248,11 @@ server.
 Start
 .Nm
 with s6 in the background:
-.Dl oranger \-s \(aqs6\-svscan <&\-\(aq
+.Dl dwl \-s \(aqs6\-svscan <&\-\(aq
 .Sh SEE ALSO
 .Xr dwm 1 ,
 .Xr foot 1 ,
-.Xr sc2host 1 ,
+.Xr wmenu 1 ,
 .Xr xkeyboard-config 7
 .Sh BUGS
 All of them.

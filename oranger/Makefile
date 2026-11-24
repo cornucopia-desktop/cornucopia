@@ -1,46 +1,28 @@
 .POSIX:
+.SUFFIXES:
 
 include config.mk
 
-# everything the build makes
-BUILD = build
-# kipp's reference client, compiled in
-KIPP = ../vendor/kipp
-
 # flags for compiling
-DWLCPPFLAGS = -Isrc -I$(KIPP) -I$(BUILD)/wayland-gen -DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L \
-	-DVERSION=\"$(VERSION)\" -DSYSCONF=\"$(DATADIR)/oranger\" $(XWAYLAND)
+DWLCPPFLAGS = -I. -DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L \
+	-DVERSION=\"$(VERSION)\" $(XWAYLAND)
 DWLDEVCFLAGS = -g -Wpedantic -Wall -Wextra -Wdeclaration-after-statement \
 	-Wno-unused-parameter -Wshadow -Wunused-macros -Werror=strict-prototypes \
 	-Werror=implicit -Werror=return-type -Werror=incompatible-pointer-types \
 	-Wfloat-conversion
 
 # CFLAGS / LDFLAGS
-# pixman: opacity clears a surface's opaque region, and the region calls are
-# pixman's rather than wlroots'.
-PKGS      = wayland-server xkbcommon libinput pixman-1 $(LUA) $(XLIBS)
+PKGS      = wayland-server xkbcommon libinput $(XLIBS)
 DWLCFLAGS = `$(PKG_CONFIG) --cflags $(PKGS)` $(WLR_INCS) $(DWLCPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS)
 LDLIBS    = `$(PKG_CONFIG) --libs $(PKGS)` $(WLR_LIBS) -lm $(LIBS)
 
-# wayland-scanner output. Generated, gitignored, never edited.
-GEN = $(BUILD)/wayland-gen/cursor-shape-v1-protocol.h \
-	$(BUILD)/wayland-gen/pointer-constraints-unstable-v1-protocol.h \
-	$(BUILD)/wayland-gen/wlr-layer-shell-unstable-v1-protocol.h \
-	$(BUILD)/wayland-gen/wlr-output-power-management-unstable-v1-protocol.h \
-	$(BUILD)/wayland-gen/xdg-shell-protocol.h
-
-SRC = src/main.c src/output.c src/layer.c src/lock.c src/input.c src/client.c \
-	src/layout.c src/effect.c src/rule.c src/step.c src/bind.c src/config.c \
-	src/defaults.c src/report.c src/util.c
-OBJ = $(SRC:src/%.c=$(BUILD)/%.o) $(BUILD)/kipp.o
-
-all: $(BUILD)/oranger
-$(BUILD)/oranger: $(OBJ)
-	$(CC) $(OBJ) $(DWLCFLAGS) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD)/%.o: src/%.c src/oranger.h src/client.h src/util.h config.mk $(GEN)
-	$(CC) $(CPPFLAGS) $(DWLCFLAGS) -o $@ -c $<
-$(BUILD)/kipp.o: $(KIPP)/kipp.c $(KIPP)/kipp.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ -c $(KIPP)/kipp.c
+all: dwl
+dwl: dwl.o util.o
+	$(CC) dwl.o util.o $(DWLCFLAGS) $(LDFLAGS) $(LDLIBS) -o $@
+dwl.o: dwl.c client.h config.h config.mk cursor-shape-v1-protocol.h \
+	pointer-constraints-unstable-v1-protocol.h wlr-layer-shell-unstable-v1-protocol.h \
+	wlr-output-power-management-unstable-v1-protocol.h xdg-shell-protocol.h
+util.o: util.c util.h
 
 # wayland-scanner is a tool which generates C headers and rigging for Wayland
 # protocols, which are specified in XML. wlroots requires you to rig these up
@@ -48,52 +30,50 @@ $(BUILD)/kipp.o: $(KIPP)/kipp.c $(KIPP)/kipp.h
 WAYLAND_SCANNER   = `$(PKG_CONFIG) --variable=wayland_scanner wayland-scanner`
 WAYLAND_PROTOCOLS = `$(PKG_CONFIG) --variable=pkgdatadir wayland-protocols`
 
-$(BUILD)/wayland-gen/cursor-shape-v1-protocol.h:
-	mkdir -p $(BUILD)/wayland-gen
+cursor-shape-v1-protocol.h:
 	$(WAYLAND_SCANNER) enum-header \
 		$(WAYLAND_PROTOCOLS)/staging/cursor-shape/cursor-shape-v1.xml $@
-$(BUILD)/wayland-gen/pointer-constraints-unstable-v1-protocol.h:
-	mkdir -p $(BUILD)/wayland-gen
+pointer-constraints-unstable-v1-protocol.h:
 	$(WAYLAND_SCANNER) enum-header \
 		$(WAYLAND_PROTOCOLS)/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml $@
-$(BUILD)/wayland-gen/wlr-layer-shell-unstable-v1-protocol.h:
-	mkdir -p $(BUILD)/wayland-gen
+wlr-layer-shell-unstable-v1-protocol.h:
 	$(WAYLAND_SCANNER) enum-header \
 		protocols/wlr-layer-shell-unstable-v1.xml $@
-$(BUILD)/wayland-gen/wlr-output-power-management-unstable-v1-protocol.h:
-	mkdir -p $(BUILD)/wayland-gen
+wlr-output-power-management-unstable-v1-protocol.h:
 	$(WAYLAND_SCANNER) server-header \
 		protocols/wlr-output-power-management-unstable-v1.xml $@
-$(BUILD)/wayland-gen/xdg-shell-protocol.h:
-	mkdir -p $(BUILD)/wayland-gen
+xdg-shell-protocol.h:
 	$(WAYLAND_SCANNER) server-header \
 		$(WAYLAND_PROTOCOLS)/stable/xdg-shell/xdg-shell.xml $@
 
+config.h:
+	cp config.def.h $@
 clean:
-	rm -rf $(BUILD)
+	rm -f dwl *.o *-protocol.h
 
 dist: clean
-	mkdir -p oranger-$(VERSION)
-	cp -R LICENSE licenses Makefile README.md config.mk bldit.lua \
-		src protocols oranger.lua oranger.1 oranger.desktop oranger-$(VERSION)
-	tar -caf oranger-$(VERSION).tar.gz oranger-$(VERSION)
-	rm -rf oranger-$(VERSION)
+	mkdir -p dwl-$(VERSION)
+	cp -R LICENSE* Makefile CHANGELOG.md README.md client.h config.def.h \
+		config.mk protocols dwl.1 dwl.c util.c util.h dwl.desktop \
+		dwl-$(VERSION)
+	tar -caf dwl-$(VERSION).tar.gz dwl-$(VERSION)
+	rm -rf dwl-$(VERSION)
 
-install: $(BUILD)/oranger
+install: dwl
 	mkdir -p $(DESTDIR)$(PREFIX)/bin
-	rm -f $(DESTDIR)$(PREFIX)/bin/oranger
-	cp -f $(BUILD)/oranger $(DESTDIR)$(PREFIX)/bin
-	chmod 755 $(DESTDIR)$(PREFIX)/bin/oranger
+	rm -f $(DESTDIR)$(PREFIX)/bin/dwl
+	cp -f dwl $(DESTDIR)$(PREFIX)/bin
+	chmod 755 $(DESTDIR)$(PREFIX)/bin/dwl
 	mkdir -p $(DESTDIR)$(MANDIR)/man1
-	cp -f oranger.1 $(DESTDIR)$(MANDIR)/man1
-	chmod 644 $(DESTDIR)$(MANDIR)/man1/oranger.1
-	mkdir -p $(DESTDIR)$(DATADIR)/oranger
-	cp -f oranger.lua $(DESTDIR)$(DATADIR)/oranger/oranger.lua
-	chmod 644 $(DESTDIR)$(DATADIR)/oranger/oranger.lua
+	cp -f dwl.1 $(DESTDIR)$(MANDIR)/man1
+	chmod 644 $(DESTDIR)$(MANDIR)/man1/dwl.1
 	mkdir -p $(DESTDIR)$(DATADIR)/wayland-sessions
-	cp -f oranger.desktop $(DESTDIR)$(DATADIR)/wayland-sessions/oranger.desktop
-	chmod 644 $(DESTDIR)$(DATADIR)/wayland-sessions/oranger.desktop
+	cp -f dwl.desktop $(DESTDIR)$(DATADIR)/wayland-sessions/dwl.desktop
+	chmod 644 $(DESTDIR)$(DATADIR)/wayland-sessions/dwl.desktop
 uninstall:
-	rm -f $(DESTDIR)$(PREFIX)/bin/oranger $(DESTDIR)$(MANDIR)/man1/oranger.1 \
-		$(DESTDIR)$(DATADIR)/oranger/oranger.lua \
-		$(DESTDIR)$(DATADIR)/wayland-sessions/oranger.desktop
+	rm -f $(DESTDIR)$(PREFIX)/bin/dwl $(DESTDIR)$(MANDIR)/man1/dwl.1 \
+		$(DESTDIR)$(DATADIR)/wayland-sessions/dwl.desktop
+
+.SUFFIXES: .c .o
+.c.o:
+	$(CC) $(CPPFLAGS) $(DWLCFLAGS) -o $@ -c $<

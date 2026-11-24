@@ -187,6 +187,7 @@ typedef struct {
 
 enum { TrayLeft, TrayRight };
 enum { ToggleFocused, ToggleAll };
+enum { ClickOpen = 1, ClickRequest = 2 }; /* what a click on a tray item does; both may */
 
 typedef struct {
 	struct wlr_box box; /* layout-relative; kept while hidden */
@@ -271,6 +272,7 @@ extern uint32_t cellheight; /* logical pixels; sc2's font size */
 extern double traywidths[2]; /* fractions of the monitor's width */
 extern int traytoggle;
 extern double trayfriction; /* the share of an item's speed lost each step */
+extern int trayclick; /* ClickOpen, ClickRequest or both */
 extern float rootcolor[4];
 extern float bordercolor[4];
 extern float focuscolor[4];
@@ -414,6 +416,7 @@ Monitor *xytomon(double layoutx, double layouty);
 void report(void);
 void reportclose(void);
 void reportopen(void);
+void reporttrayopen(const char *uri, int side);
 
 /* draw.c */
 typedef struct {

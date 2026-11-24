@@ -287,6 +287,18 @@ report(void)
 	}
 }
 
+/* a click on a tray item, as an event: publish tray/open uri=URI side=left */
+void
+reporttrayopen(const char *uri, int side)
+{
+	struct kipp_record record;
+	kipp_begin(&record, "publish", "tray/open");
+	kipp_add(&record, "uri", "%s", uri);
+	kipp_add(&record, "side", "%s", side == TrayLeft ? "left" : "right");
+	if (kipp_text(&record))
+		broadcast(kipp_text(&record));
+}
+
 /* Another oranger already serving the path keeps it; this one serves nothing. */
 void
 reportopen(void)

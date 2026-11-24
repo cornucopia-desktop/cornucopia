@@ -62,7 +62,7 @@ static const char *const knownkeys[][14] = {
 		"disable-while-typing", "left-handed", "middle-emulation", "scroll", "click",
 		"acceleration", "speed", "events" },
 	{ "monitor", "match", "x", "y", "scale", "mode", "transform", "tags", "mm" },
-	{ "tray", "left", "right", "toggle", "friction" },
+	{ "tray", "left", "right", "toggle", "friction", "click" },
 	{ "assign", "app", "title", "tag" },
 	{ "bind", "keys", "button" },
 };
@@ -80,6 +80,8 @@ static const Choice drags[] = { { "move", CurMove }, { "resize", CurResize }, { 
 static const Choice *const argumentchoices[] = {
 	[ArgumentSide] = sides, [ArgumentTray] = traysides, [ArgumentDrag] = drags };
 static const Choice toggles[] = { { "focused", ToggleFocused }, { "all", ToggleAll }, { NULL, 0 } };
+static const Choice trayclicks[] = {
+	{ "open", ClickOpen }, { "request", ClickRequest }, { "both", ClickOpen | ClickRequest }, { NULL, 0 } };
 static const Choice tapmaps[] = {
 	{ "left-right-middle", LIBINPUT_CONFIG_TAP_MAP_LRM },
 	{ "left-middle-right", LIBINPUT_CONFIG_TAP_MAP_LMR }, { NULL, 0 } };
@@ -115,6 +117,7 @@ uint32_t cellheight;
 double traywidths[2];
 int traytoggle;
 double trayfriction;
+int trayclick;
 float rootcolor[4];
 float bordercolor[4];
 float focuscolor[4];
@@ -774,6 +777,7 @@ takeconfig(void)
 	traywidths[TrayRight] = traywidth("right");
 	traytoggle = choose("tray", "toggle", toggles);
 	trayfriction = MIN(1, MAX(0, number("tray", "friction")));
+	trayclick = choose("tray", "click", trayclicks);
 
 	followsmouse = choose("focus", "follows-mouse", yesno);
 	idlewhenhidden = choose("focus", "idle-when-hidden", yesno);

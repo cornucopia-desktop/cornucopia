@@ -224,4 +224,21 @@ try:
 finally:
     oranger.stop()
 
+os.remove(opened)
+oranger = headless.Oranger(sys.argv[1], outputs=1,
+                           config='(monitor :match "HEADLESS-1" :mode "1920x1080")\n(tray :click request)\n')
+try:
+    oranger.read(1)
+    left = oranger.scratch + "/state/oranger/tray-left.conf"
+    with open(left, "w") as file:
+        file.write('(item :uri "file:///home/a.pdf" :x 0 :y 0.5)\n')
+    until(left, lambda now: len(now) == 1)
+    oranger.point(point, 40, 540, "click")
+    oranger.read(1)
+    check(["tray/open", "uri=file:///home/a.pdf", "side=left"] in oranger.events,
+          "with (tray :click request), a click publishes tray/open on the socket")
+    check(opened_now(timeout=0.5) == [], "and runs no xdg-open")
+finally:
+    oranger.stop()
+
 sys.exit(1 if headless.failures else 0)

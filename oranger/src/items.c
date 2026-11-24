@@ -363,12 +363,22 @@ moveitem(double x, double y)
 	pushitems();
 }
 
-/* a held item never moved was clicked: it opens; a moved one stays where it is let go */
+/* by (tray :click): xdg-open, the socket's tray/open, or both */
+static void
+clickitem(const Item *item, int side)
+{
+	if (trayclick & ClickOpen)
+		spawn(&(Arg){ .pointer = (const char *[]){ "xdg-open", item->uri, NULL } });
+	if (trayclick & ClickRequest)
+		reporttrayopen(item->uri, side);
+}
+
+/* a held item never moved was clicked; a moved one stays where it is let go */
 void
 releaseitem(void)
 {
 	if (hold.state == Pressed)
-		spawn(&(Arg){ .pointer = (const char *[]){ "xdg-open", itemlists[hold.side].items[hold.index].uri, NULL } });
+		clickitem(&itemlists[hold.side].items[hold.index], hold.side);
 	hold.state = hold.state == Moving ? Dropped : Free;
 	pushitems();
 }

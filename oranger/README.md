@@ -18,6 +18,11 @@ wlroots 0.20, wayland, xkbcommon, libinput, and xcb for XWayland.
 
 ## State
 
-oranger prints dwl's status lines to its `-s` child.
+oranger prints dwl's status lines to its `-s` child, and serves kipp on
+`$XDG_RUNTIME_DIR/oranger.sock`: a reader gets a `version` line and every current fact (`focus`,
+`tag/<output>/<n>`, `layout/<output>`, `title/<output>`, `app/<output>`), then each change as a
+`retain` or a `delete`. Requests come in on the same connection: `publish oranger/tag tag=N`,
+`oranger/tab tab=+1|-1`, `oranger/close`, `oranger/quit`. A reader whose socket buffer fills is
+dropped. `make install` puts `wm-oranger.lua` in kippsrv's `sources.d`, so kippsrv relays it all.
 
 [dwl]: https://codeberg.org/dwl/dwl

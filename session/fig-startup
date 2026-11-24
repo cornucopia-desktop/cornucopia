@@ -1,6 +1,7 @@
 #!/bin/sh
 # oranger's -s child. WAYLAND_DISPLAY is set and oranger's status lines arrive on stdin;
-# oranger reports to kippsrv itself, so they are only read to see oranger go.
+# oranger serves kipp on its own socket, which kippsrv reads through wm-oranger.lua, so they
+# are only read to see oranger go.
 # Starts the services and the autostart entries, and stops the services when oranger goes.
 
 services="$XDG_RUNTIME_DIR/fig/service"

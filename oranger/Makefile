@@ -4,9 +4,11 @@ include config.mk
 
 # everything the build makes
 BUILD = build
+# kipp's reference client, compiled in
+KIPP = ../vendor/kipp
 
 # flags for compiling
-DWLCPPFLAGS = -Isrc -I$(BUILD) -I$(BUILD)/wayland-gen -DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L \
+DWLCPPFLAGS = -Isrc -I$(KIPP) -I$(BUILD) -I$(BUILD)/wayland-gen -DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L \
 	-DVERSION=\"$(VERSION)\" $(XWAYLAND)
 DWLDEVCFLAGS = -g -Wpedantic -Wall -Wextra -Wdeclaration-after-statement \
 	-Wno-unused-parameter -Wshadow -Wunused-macros -Werror=strict-prototypes \
@@ -26,14 +28,17 @@ GEN = $(BUILD)/wayland-gen/cursor-shape-v1-protocol.h \
 	$(BUILD)/wayland-gen/xdg-shell-protocol.h
 
 SRC = src/main.c src/output.c src/layer.c src/lock.c src/input.c src/client.c \
-	src/layout.c src/step.c src/config.c src/util.c
-OBJ = $(SRC:src/%.c=$(BUILD)/%.o)
+	src/layout.c src/step.c src/config.c src/report.c src/util.c
+OBJ = $(SRC:src/%.c=$(BUILD)/%.o) $(BUILD)/kipp.o
 
 all: $(BUILD)/oranger
 $(BUILD)/oranger: $(OBJ)
 	$(CC) $(OBJ) $(DWLCFLAGS) $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD)/%.o: src/%.c src/oranger.h src/client.h src/util.h $(BUILD)/config.h config.mk $(GEN)
 	$(CC) $(CPPFLAGS) $(DWLCFLAGS) -o $@ -c $<
+
+$(BUILD)/kipp.o: $(KIPP)/kipp.c $(KIPP)/kipp.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ -c $(KIPP)/kipp.c
 
 $(BUILD)/config.h:
 	mkdir -p $(BUILD)
@@ -72,7 +77,7 @@ clean:
 dist: clean
 	mkdir -p oranger-$(VERSION)
 	cp -R LICENSE LICENSE.dwm LICENSE.sway LICENSE.tinywl Makefile README.md config.mk \
-		src protocols oranger.1 oranger.desktop oranger-$(VERSION)
+		src protocols oranger.1 oranger.desktop wm-oranger.lua oranger-$(VERSION)
 	tar -caf oranger-$(VERSION).tar.gz oranger-$(VERSION)
 	rm -rf oranger-$(VERSION)
 
@@ -87,6 +92,10 @@ install: $(BUILD)/oranger
 	mkdir -p $(DESTDIR)$(DATADIR)/wayland-sessions
 	cp -f oranger.desktop $(DESTDIR)$(DATADIR)/wayland-sessions/oranger.desktop
 	chmod 644 $(DESTDIR)$(DATADIR)/wayland-sessions/oranger.desktop
+	mkdir -p $(DESTDIR)$(DATADIR)/kippsrv/sources.d
+	cp -f wm-oranger.lua $(DESTDIR)$(DATADIR)/kippsrv/sources.d/wm-oranger.lua
+	chmod 644 $(DESTDIR)$(DATADIR)/kippsrv/sources.d/wm-oranger.lua
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/oranger $(DESTDIR)$(MANDIR)/man1/oranger.1 \
-		$(DESTDIR)$(DATADIR)/wayland-sessions/oranger.desktop
+		$(DESTDIR)$(DATADIR)/wayland-sessions/oranger.desktop \
+		$(DESTDIR)$(DATADIR)/kippsrv/sources.d/wm-oranger.lua

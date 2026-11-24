@@ -95,6 +95,7 @@ void
 cleanup(void)
 {
 	cleanuplisteners();
+	reportclose();
 #ifdef XWAYLAND
 	wlr_xwayland_destroy(xwayland);
 	xwayland = NULL;
@@ -189,7 +190,6 @@ handlesig(int signalnumber)
 		quit(NULL);
 }
 
-/* (hole oranger-socket :tags oranger) no socket; besides printstatus, serve kipp on $XDG_RUNTIME_DIR/oranger.sock and take the oranger requests, with wm-oranger.lua shipped as a passthrough (decision 8). */
 void
 printstatus(void)
 {
@@ -226,6 +226,7 @@ printstatus(void)
 		printf("%s layout %s\n", monitor->wlr_output->name, monitor->layoutsymbol);
 	}
 	fflush(stdout);
+	report();
 }
 
 void
@@ -236,6 +237,7 @@ run(char *startup_command)
 	if (!socket)
 		die("startup: display_add_socket_auto");
 	setenv("WAYLAND_DISPLAY", socket, 1);
+	reportopen();
 
 	/* Start the backend. This will enumerate outputs and inputs, become the DRM
 	 * master, etc */

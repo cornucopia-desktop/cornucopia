@@ -382,6 +382,11 @@ void powermgrsetmode(struct wl_listener *listener, void *data);
 void updatemons(struct wl_listener *listener, void *data);
 Monitor *xytomon(double layoutx, double layouty);
 
+/* report.c */
+void report(void);
+void reportclose(void);
+void reportopen(void);
+
 /* step.c */
 void chvt(const Arg *argument);
 void focusmon(const Arg *argument);

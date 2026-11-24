@@ -1,0 +1,330 @@
+/* See LICENSE file for copyright and license details. */
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+
+#include "kipp.h"
+#include "oranger.h"
+
+#define FACTLIMIT 256
+
+typedef struct {
+	char topic[256];
+	char line[KIPP_MAX_LINE];
+	int seen;
+} Fact;
+
+typedef struct {
+	struct wl_list link;
+	int descriptor;
+	struct wl_event_source *source;
+	char input[KIPP_MAX_LINE];
+	int length;
+} Reader;
+
+static void broadcast(const char *line);
+static void dropreader(Reader *reader);
+static void factset(const char *topic, struct kipp_record *record);
+static int fitting(const char *text, int room);
+static void obey(const struct kipp_message *message);
+static int readerarrive(int descriptor, uint32_t mask, void *data);
+static int readerspeak(int descriptor, uint32_t mask, void *data);
+static int sendline(Reader *reader, const char *line);
+
+static Fact facts[FACTLIMIT];
+static int factcount;
+static struct wl_list readers = {&readers, &readers};
+static int listendescriptor = -1;
+static struct wl_event_source *listensource;
+static struct sockaddr_un address = {.sun_family = AF_UNIX};
+
+void
+broadcast(const char *line)
+{
+	Reader *reader, *next;
+	wl_list_for_each_safe(reader, next, &readers, link) {
+		if (!sendline(reader, line))
+			dropreader(reader);
+	}
+}
+
+void
+dropreader(Reader *reader)
+{
+	wl_event_source_remove(reader->source);
+	close(reader->descriptor);
+	wl_list_remove(&reader->link);
+	free(reader);
+}
+
+/* A changed or new fact goes out; an unchanged one is silence. */
+void
+factset(const char *topic, struct kipp_record *record)
+{
+	const char *line = kipp_text(record);
+	int index;
+
+	if (!line)
+		return;
+	for (index = 0; index < factcount; index++) {
+		if (strcmp(facts[index].topic, topic) != 0)
+			continue;
+		facts[index].seen = 1;
+		if (strcmp(facts[index].line, line) != 0) {
+			strcpy(facts[index].line, line);
+			broadcast(line);
+		}
+		return;
+	}
+	if (factcount == FACTLIMIT)
+		return;
+	snprintf(facts[factcount].topic, sizeof(facts[factcount].topic), "%s", topic);
+	strcpy(facts[factcount].line, line);
+	facts[factcount].seen = 1;
+	factcount++;
+	broadcast(line);
+}
+
+/* The longest start of text within room bytes, cut between UTF-8 characters. */
+int
+fitting(const char *text, int room)
+{
+	int length = (int)strlen(text);
+
+	if (length <= room)
+		return length;
+	length = room;
+	while (length > 0 && ((unsigned char)text[length] & 0xC0) == 0x80)
+		length--;
+	return length;
+}
+
+void
+obey(const struct kipp_message *message)
+{
+	const char *value;
+	int tag;
+
+	if (strcmp(message->verb, "publish") != 0)
+		return;
+	if (!strcmp(message->topic, "oranger/tag") && (value = kipp_value(message, "tag"))) {
+		tag = atoi(value);
+		if (tag >= 1 && tag <= TAGCOUNT)
+			view(&(Arg){.unsignedinteger = 1u << (tag - 1)});
+	} else if (!strcmp(message->topic, "oranger/tab") && (value = kipp_value(message, "tab"))) {
+		/* (hole oranger-tabs) tab=N selects nothing yet; it should select the Nth tab. */
+		if (!strcmp(value, "+1"))
+			focusstack(&(Arg){.integer = +1});
+		else if (!strcmp(value, "-1"))
+			focusstack(&(Arg){.integer = -1});
+	} else if (!strcmp(message->topic, "oranger/close")) {
+		killclient(NULL);
+	} else if (!strcmp(message->topic, "oranger/move")) {
+		/* (hole oranger-tabs) move tab=N does nothing; it should move the focused tab to place N. */
+	} else if (!strcmp(message->topic, "oranger/tray")) {
+		/* (hole oranger-trays) tray side=left|right does nothing; it should toggle that tray. */
+	} else if (!strcmp(message->topic, "oranger/quit")) {
+		quit(NULL);
+	}
+}
+
+/* A new reader gets the greeting and every current fact, then the changes. */
+int
+readerarrive(int descriptor, uint32_t mask, void *data)
+{
+	Reader *reader;
+	int index;
+	int accepted = accept(descriptor, NULL, NULL);
+
+	if (accepted < 0)
+		return 0;
+	if (fd_set_nonblock(accepted) < 0 || fcntl(accepted, F_SETFD, FD_CLOEXEC) < 0) {
+		close(accepted);
+		return 0;
+	}
+	reader = ecalloc(1, sizeof(*reader));
+	reader->descriptor = accepted;
+	reader->source = wl_event_loop_add_fd(event_loop, accepted, WL_EVENT_READABLE, readerspeak, reader);
+	wl_list_insert(&readers, &reader->link);
+	if (!sendline(reader, "version\t2\tbroker=oranger")) {
+		dropreader(reader);
+		return 0;
+	}
+	for (index = 0; index < factcount; index++) {
+		if (!sendline(reader, facts[index].line)) {
+			dropreader(reader);
+			return 0;
+		}
+	}
+	return 0;
+}
+
+/* Requests, one line each. A request can change facts, and a broadcast can drop
+ * this very reader, so the lines are copied out before any is obeyed. */
+int
+readerspeak(int descriptor, uint32_t mask, void *data)
+{
+	Reader *reader = data;
+	struct kipp_message message;
+	char lines[KIPP_MAX_LINE + 1];
+	char *line, *end;
+	ssize_t count;
+	int used;
+
+	if (mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) {
+		dropreader(reader);
+		return 0;
+	}
+	count = recv(descriptor, reader->input + reader->length, sizeof(reader->input) - (size_t)reader->length, 0);
+	if (count <= 0) {
+		dropreader(reader);
+		return 0;
+	}
+	reader->length += (int)count;
+	for (end = reader->input + reader->length - 1; end >= reader->input && *end != '\n'; end--)
+		;
+	if (end < reader->input) {
+		if (reader->length == (int)sizeof(reader->input))
+			dropreader(reader);   /* a line over the limit */
+		return 0;
+	}
+	used = (int)(end - reader->input) + 1;
+	memcpy(lines, reader->input, (size_t)used);
+	lines[used] = '\0';
+	memmove(reader->input, reader->input + used, (size_t)(reader->length - used));
+	reader->length -= used;
+
+	for (line = strtok(lines, "\n"); line; line = strtok(NULL, "\n")) {
+		if (kipp_parse(&message, line) == 0)
+			obey(&message);
+	}
+	return 0;
+}
+
+/* Whole or not at all: a reader whose buffer is full is dropped, never sent half a line. */
+int
+sendline(Reader *reader, const char *line)
+{
+	char text[KIPP_MAX_LINE + 1];
+	int length = snprintf(text, sizeof(text), "%s\n", line);
+
+	return send(reader->descriptor, text, (size_t)length, MSG_NOSIGNAL | MSG_DONTWAIT) == length;
+}
+
+void
+report(void)
+{
+	Monitor *monitor;
+	Client *client;
+	struct kipp_record record;
+	char topic[KIPP_MAX_LINE], state[64];
+	const char *name, *title;
+	uint32_t occupiedtags, urgenttags, visibletags;
+	int index, tag, room;
+
+	for (index = 0; index < factcount; index++)
+		facts[index].seen = 0;
+
+	wl_list_for_each(monitor, &monitors, link) {
+		name = monitor->wlr_output->name;
+		occupiedtags = urgenttags = 0;
+		wl_list_for_each(client, &clients, link) {
+			if (client->monitor != monitor)
+				continue;
+			occupiedtags |= client->tags;
+			if (client->isurgent)
+				urgenttags |= client->tags;
+		}
+		visibletags = monitor->tagset[monitor->selectedtags];
+
+		if ((client = focustop(monitor))) {
+			snprintf(topic, sizeof(topic), "title/%s", name);
+			kipp_begin(&record, "retain", topic);
+			title = client_get_title(client);
+			room = (int)sizeof(record.buffer) - 1 - record.length - (int)strlen("\ttext=");
+			kipp_add(&record, "text", "%.*s", fitting(title, room), title);
+			factset(topic, &record);
+
+			snprintf(topic, sizeof(topic), "app/%s", name);
+			kipp_begin(&record, "retain", topic);
+			kipp_add(&record, "id", "%s", client_get_appid(client));
+			factset(topic, &record);
+		}
+
+		for (tag = 1; tag <= TAGCOUNT; tag++) {
+			snprintf(state, sizeof(state), "%s%s%s",
+				visibletags & 1u << (tag - 1) ? ",focused" : "",
+				occupiedtags & 1u << (tag - 1) ? ",occupied" : "",
+				urgenttags & 1u << (tag - 1) ? ",urgent" : "");
+			if (!state[0])
+				continue;
+			snprintf(topic, sizeof(topic), "tag/%s/%d", name, tag);
+			kipp_begin(&record, "retain", topic);
+			kipp_add(&record, "state", "%s", state + 1);
+			factset(topic, &record);
+		}
+
+		snprintf(topic, sizeof(topic), "layout/%s", name);
+		kipp_begin(&record, "retain", topic);
+		kipp_add(&record, "name", "%s", monitor->layoutsymbol);
+		factset(topic, &record);
+
+		if (monitor == selectedmonitor) {
+			kipp_begin(&record, "retain", "focus");
+			kipp_add(&record, "mon", "%s", name);
+			factset("focus", &record);
+		}
+	}
+
+	/* what was not seen this time is gone */
+	for (index = factcount - 1; index >= 0; index--) {
+		if (facts[index].seen)
+			continue;
+		kipp_begin(&record, "delete", facts[index].topic);
+		if (kipp_text(&record))
+			broadcast(kipp_text(&record));
+		facts[index] = facts[--factcount];
+	}
+}
+
+/* Another oranger already serving the path keeps it; this one serves nothing. */
+void
+reportopen(void)
+{
+	int probe;
+
+	snprintf(address.sun_path, sizeof(address.sun_path), "%s/oranger.sock", getenv("XDG_RUNTIME_DIR"));
+	probe = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (connect(probe, (struct sockaddr *)&address, sizeof(address)) == 0) {
+		close(probe);
+		fprintf(stderr, "oranger: %s is served by another oranger; not serving it\n", address.sun_path);
+		return;
+	}
+	close(probe);
+	unlink(address.sun_path);
+
+	listendescriptor = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+	if (bind(listendescriptor, (struct sockaddr *)&address, sizeof(address)) < 0
+			|| listen(listendescriptor, 8) < 0) {
+		fprintf(stderr, "oranger: cannot serve %s: %s\n", address.sun_path, strerror(errno));
+		close(listendescriptor);
+		listendescriptor = -1;
+		return;
+	}
+	listensource = wl_event_loop_add_fd(event_loop, listendescriptor, WL_EVENT_READABLE, readerarrive, NULL);
+}
+
+void
+reportclose(void)
+{
+	Reader *reader, *next;
+
+	wl_list_for_each_safe(reader, next, &readers, link)
+		dropreader(reader);
+	if (listendescriptor < 0)
+		return;
+	wl_event_source_remove(listensource);
+	close(listendescriptor);
+	unlink(address.sun_path);
+}

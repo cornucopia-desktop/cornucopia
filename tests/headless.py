@@ -50,6 +50,7 @@ class Oranger:
         if config is not None:
             self.write_config(config)
         self.facts = {}
+        self.events = []
         self.held = b""
 
         self.processes = []
@@ -82,7 +83,7 @@ class Oranger:
                                                start_new_session=True))
 
     def read(self, seconds):
-        """Applies every retain and delete that arrives within seconds."""
+        """Applies every retain and delete that arrives within seconds; keeps each publish in events."""
         deadline = time.time() + seconds
         while time.time() < deadline:
             if not select.select([self.connection], [], [], 0.05)[0]:
@@ -95,6 +96,8 @@ class Oranger:
                     self.facts[fields[1]] = "\t".join(fields[2:])
                 elif fields[0] == "delete":
                     self.facts.pop(fields[1], None)
+                elif fields[0] == "publish":
+                    self.events.append(fields[1:])
 
     def wait_for(self, wanted, gone=(), timeout=5):
         """True once every topic in wanted holds its payload and no topic in gone is held."""

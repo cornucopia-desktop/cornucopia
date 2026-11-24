@@ -7,11 +7,13 @@ static void commitnotify(struct wl_listener *listener, void *data);
 static void commitpopup(struct wl_listener *listener, void *data);
 static void destroydecoration(struct wl_listener *listener, void *data);
 static void destroynotify(struct wl_listener *listener, void *data);
+static void adopt(Client *client, Client *parent);
 static void focusintab(Client *client);
 static void fullscreennotify(struct wl_listener *listener, void *data);
 static void mapnotify(struct wl_listener *listener, void *data);
 static void maximizenotify(struct wl_listener *listener, void *data);
 static void requestdecorationmode(struct wl_listener *listener, void *data);
+static void setparent(struct wl_listener *listener, void *data);
 static void unmapnotify(struct wl_listener *listener, void *data);
 static void updatetitle(struct wl_listener *listener, void *data);
 #ifdef XWAYLAND
@@ -21,6 +23,20 @@ static void configurex11(struct wl_listener *listener, void *data);
 static void dissociatex11(struct wl_listener *listener, void *data);
 static void sethints(struct wl_listener *listener, void *data);
 #endif
+
+/* a child sits centered over its parent's tab, at its own size */
+void
+adopt(Client *client, Client *parent)
+{
+	struct wlr_box *area;
+	if ((area = parent->monitor ? &parent->monitor->windowarea : NULL)) {
+		client->geometry.x = area->x + (area->width - MIN(client->geometry.width, area->width)) / 2;
+		client->geometry.y = area->y + (area->height - MIN(client->geometry.height, area->height)) / 2;
+	}
+	client->tag = parent->tag; /* setmon sets it only on a new monitor */
+	setmon(client, parent->monitor, parent->tag);
+	resize(client, client->geometry);
+}
 
 /* inside the area, and at least one pixel past the borders */
 void
@@ -161,6 +177,7 @@ createnotify(struct wl_listener *listener, void *data)
 	LISTEN(&toplevel->events.request_fullscreen, &client->fullscreen, fullscreennotify);
 	LISTEN(&toplevel->events.request_maximize, &client->maximize, maximizenotify);
 	LISTEN(&toplevel->events.set_title, &client->set_title, updatetitle);
+	LISTEN(&toplevel->events.set_parent, &client->set_parent, setparent);
 }
 
 void
@@ -188,6 +205,7 @@ destroynotify(struct wl_listener *listener, void *data)
 	Client *client = wl_container_of(listener, client, destroy);
 	wl_list_remove(&client->destroy.link);
 	wl_list_remove(&client->set_title.link);
+	wl_list_remove(&client->set_parent.link);
 	wl_list_remove(&client->fullscreen.link);
 #ifdef XWAYLAND
 	if (client->type != XDGShell) {
@@ -331,7 +349,6 @@ mapnotify(struct wl_listener *listener, void *data)
 {
 	/* Called when the surface is mapped, or ready to display on-screen. */
 	Client *parent, *client = wl_container_of(listener, client, map);
-	struct wlr_box *area;
 	int index;
 
 	/* Create scene tree for this client and its border */
@@ -372,16 +389,10 @@ mapnotify(struct wl_listener *listener, void *data)
 	wl_list_insert(clients.prev, &client->link);
 	wl_list_insert(&focusorder, &client->focuslink);
 
-	/* a child opens centered over its parent's tab, at its own size */
-	if ((parent = client_get_parent(client))) {
-		if ((area = parent->monitor ? &parent->monitor->windowarea : NULL)) {
-			client->geometry.x = area->x + (area->width - MIN(client->geometry.width, area->width)) / 2;
-			client->geometry.y = area->y + (area->height - MIN(client->geometry.height, area->height)) / 2;
-		}
-		setmon(client, parent->monitor, parent->tag);
-	} else {
+	if ((parent = client_get_parent(client)))
+		adopt(client, parent);
+	else
 		applyrules(client);
-	}
 	printstatus();
 }
 
@@ -470,6 +481,21 @@ setfullscreen(Client *client, int fullscreen)
 		resize(client, client->previous);
 	}
 	arrange(client->monitor);
+	printstatus();
+}
+
+/* a parent can come or go after map: xdg-foreign, WM_TRANSIENT_FOR, a parent closing */
+void
+setparent(struct wl_listener *listener, void *data)
+{
+	Client *parent, *client = wl_container_of(listener, client, set_parent);
+	if (!client_surface(client) || !client_surface(client)->mapped || client_is_unmanaged(client))
+		return;
+	if ((parent = client_get_parent(client)))
+		adopt(client, parent);
+	focusclient(focustop(selectedmonitor));
+	if (client->monitor)
+		arrange(client->monitor);
 	printstatus();
 }
 
@@ -613,6 +639,7 @@ createnotifyx11(struct wl_listener *listener, void *data)
 	LISTEN(&xwayland_surface->events.request_fullscreen, &client->fullscreen, fullscreennotify);
 	LISTEN(&xwayland_surface->events.set_hints, &client->set_hints, sethints);
 	LISTEN(&xwayland_surface->events.set_title, &client->set_title, updatetitle);
+	LISTEN(&xwayland_surface->events.set_parent, &client->set_parent, setparent);
 }
 
 void

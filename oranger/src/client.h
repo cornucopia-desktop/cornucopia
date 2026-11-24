@@ -165,7 +165,6 @@ client_get_geometry(Client *client, struct wlr_box *geometry)
 	*geometry = client->surface.xdg->geometry;
 }
 
-/* (hole xdg-foreign :tags oranger) parents come only from the xdg toplevel and XWayland; portal dialogs need xdg-foreign. */
 static inline Client *
 client_get_parent(Client *client)
 {

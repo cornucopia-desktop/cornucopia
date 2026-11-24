@@ -23,6 +23,7 @@ static struct wlr_compositor *compositor;
 struct wlr_session *session;
 
 static struct wlr_xdg_shell *xdg_shell;
+static struct wlr_xdg_foreign_registry *foreign_registry;
 static struct wlr_xdg_activation_v1 *activation;
 static struct wlr_xdg_decoration_manager_v1 *xdg_decoration_manager;
 struct wl_list clients; /* tiling order */
@@ -404,6 +405,11 @@ setup(void)
 	xdg_shell = wlr_xdg_shell_create(display, 6);
 	wl_signal_add(&xdg_shell->events.new_toplevel, &new_xdg_toplevel);
 	wl_signal_add(&xdg_shell->events.new_popup, &new_xdg_popup);
+
+	/* portal dialogs name their parent in another process */
+	foreign_registry = wlr_xdg_foreign_registry_create(display);
+	wlr_xdg_foreign_v1_create(display, foreign_registry);
+	wlr_xdg_foreign_v2_create(display, foreign_registry);
 
 	layer_shell = wlr_layer_shell_v1_create(display, 3);
 	wl_signal_add(&layer_shell->events.new_surface, &new_layer_surface);

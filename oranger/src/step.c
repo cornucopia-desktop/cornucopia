@@ -104,7 +104,7 @@ tag(const Arg *argument)
 }
 
 /* The monitor a tag lives on: the one showing it, else the one holding its
- * windows. A tag with neither is free. */
+ * windows, else the one whose :tags has it. A tag with none is free. */
 Monitor *
 taghome(uint32_t tag)
 {
@@ -118,6 +118,10 @@ taghome(uint32_t tag)
 	wl_list_for_each(client, &clients, link) {
 		if (client->tag == tag && client->monitor)
 			return client->monitor;
+	}
+	wl_list_for_each(monitor, &monitors, link) {
+		if (monitor->wlr_output->enabled && (monitor->assignedtags & tag))
+			return monitor;
 	}
 	return NULL;
 }

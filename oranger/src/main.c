@@ -226,6 +226,7 @@ printstatus(void)
 	}
 	fflush(stdout);
 	report();
+	drawtabrows();
 }
 
 void
@@ -242,6 +243,7 @@ run(char *startup_command)
 	 * master, etc */
 	if (!wlr_backend_start(backend))
 		die("startup: backend_start");
+	ordertags();
 
 	/* Now that the socket exists and the backend is started, run the startup command */
 	if (startup_command) {

@@ -47,7 +47,18 @@ axisnotify(struct wl_listener *listener, void *data)
 	/* This event is forwarded by the cursor when a pointer emits an axis event,
 	 * for example when you move the scroll wheel. */
 	struct wlr_pointer_axis_event *event = data;
+	Monitor *monitor = xytomon(cursor->x, cursor->y);
 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
+
+	/* a wheel notch over a tab row steps through its tabs, as in i3 */
+	if (!locked && monitor && wlr_box_contains_point(&monitor->tabrow, cursor->x, cursor->y)) {
+		if (event->source == WL_POINTER_AXIS_SOURCE_WHEEL && event->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL
+				&& event->delta != 0) {
+			selectedmonitor = monitor;
+			focustab(&(Arg){.integer = event->delta > 0 ? +1 : -1});
+		}
+		return;
+	}
 	/* TODO: allow usage of scroll wheel for mousebindings, it can be implemented
 	 * by checking the event's orientation and the delta of the event */
 	/* Notify the client with pointer focus of the axis event. */
@@ -73,6 +84,12 @@ buttonpress(struct wl_listener *listener, void *data)
 		selectedmonitor = xytomon(cursor->x, cursor->y);
 		if (locked)
 			break;
+
+		if (selectedmonitor && wlr_box_contains_point(&selectedmonitor->tabrow, cursor->x, cursor->y)) {
+			if ((client = tabunder(selectedmonitor, cursor->x)))
+				selecttab(client);
+			return;
+		}
 
 		/* Change focus if the button was _pressed_ over a client */
 		xytonode(cursor->x, cursor->y, NULL, &client, NULL, NULL, NULL);
@@ -767,6 +784,7 @@ xytonode(double layoutx, double layouty, struct wlr_surface **foundsurface,
 		Client **foundclient, LayerSurface **foundlayer, double *nodex, double *nodey)
 {
 	struct wlr_scene_node *node, *ancestor;
+	struct wlr_scene_surface *scenesurface;
 	struct wlr_surface *surface = NULL;
 	Client *client = NULL;
 	LayerSurface *layersurface = NULL;
@@ -776,9 +794,12 @@ xytonode(double layoutx, double layouty, struct wlr_surface **foundsurface,
 		if (!(node = wlr_scene_node_at(&layers[layer]->node, layoutx, layouty, nodex, nodey)))
 			continue;
 
-		if (node->type == WLR_SCENE_NODE_BUFFER)
-			surface = wlr_scene_surface_try_from_buffer(
-					wlr_scene_buffer_from_node(node))->surface;
+		if (node->type == WLR_SCENE_NODE_BUFFER) {
+			/* a buffer that is no surface is oranger's own, the tab row: nothing under it is found */
+			if (!(scenesurface = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node))))
+				break;
+			surface = scenesurface->surface;
+		}
 		/* Walk the tree to find a node that knows the client */
 		for (ancestor = node; ancestor && !client; ancestor = &ancestor->parent->node)
 			client = ancestor->data;

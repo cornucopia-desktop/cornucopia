@@ -8,9 +8,13 @@ BUILD = build
 KIPP = ../vendor/kipp
 FORMS = ../libforms
 BASE16 = ../libbase16
+ICONS = ../libicons
+# sc2's cell font, and the FreeType it is built with, so glyphs match sc2's
+SC2HOST = ../vendor/sc2/host
+FREETYPE = ../vendor/freetype
 
 # flags for compiling
-DWLCPPFLAGS = -Isrc -I$(KIPP) -I$(FORMS) -I$(BASE16) -I$(BUILD) -I$(BUILD)/wayland-gen -DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L \
+DWLCPPFLAGS = -Isrc -I$(KIPP) -I$(FORMS) -I$(BASE16) -I$(ICONS) -I$(SC2HOST) -I$(FREETYPE)/include -I$(BUILD) -I$(BUILD)/wayland-gen -DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L \
 	-DVERSION=\"$(VERSION)\" $(XWAYLAND)
 DWLDEVCFLAGS = -g -Wpedantic -Wall -Wextra -Wdeclaration-after-statement \
 	-Wno-unused-parameter -Wshadow -Wunused-macros -Werror=strict-prototypes \
@@ -30,8 +34,15 @@ GEN = $(BUILD)/wayland-gen/cursor-shape-v1-protocol.h \
 	$(BUILD)/wayland-gen/xdg-shell-protocol.h
 
 SRC = src/main.c src/output.c src/layer.c src/lock.c src/input.c src/client.c \
-	src/layout.c src/step.c src/config.c src/report.c src/util.c
-OBJ = $(SRC:src/%.c=$(BUILD)/%.o) $(BUILD)/kipp.o $(BUILD)/forms.o $(BUILD)/base16.o
+	src/layout.c src/step.c src/config.c src/report.c src/tabrow.c src/util.c
+# FreeType's unity files for the modules in $(SC2HOST)/freetype_modules.h, as sc2's build.sh lists them
+FREETYPEFILES = base/ftsystem.c base/ftinit.c base/ftdebug.c base/ftbase.c base/ftbitmap.c base/ftsynth.c \
+	base/ftmm.c gzip/ftgzip.c sfnt/sfnt.c truetype/truetype.c cff/cff.c psaux/psaux.c psnames/psnames.c \
+	pshinter/pshinter.c autofit/autofit.c smooth/smooth.c
+FREETYPEOBJ = $(FREETYPEFILES:%.c=$(BUILD)/freetype/%.o)
+ICONSOBJ = $(BUILD)/icons/icons.o $(BUILD)/icons/path.o $(BUILD)/icons/image.o
+OBJ = $(SRC:src/%.c=$(BUILD)/%.o) $(BUILD)/kipp.o $(BUILD)/forms.o $(BUILD)/base16.o $(BUILD)/font.o \
+	$(ICONSOBJ) $(FREETYPEOBJ)
 
 all: $(BUILD)/oranger
 $(BUILD)/oranger: $(OBJ)
@@ -47,6 +58,15 @@ $(BUILD)/forms.o: $(FORMS)/forms.c $(FORMS)/forms.h
 	$(CC) -std=c23 -D_GNU_SOURCE $(CPPFLAGS) $(CFLAGS) -o $@ -c $(FORMS)/forms.c
 $(BUILD)/base16.o: $(BASE16)/base16.c $(BASE16)/base16.h
 	$(CC) -std=c23 -D_GNU_SOURCE $(CPPFLAGS) $(CFLAGS) -o $@ -c $(BASE16)/base16.c
+$(BUILD)/font.o: $(SC2HOST)/font.c $(SC2HOST)/font.h
+	$(CC) -std=c23 -I$(FREETYPE)/include $(CPPFLAGS) $(CFLAGS) -o $@ -c $(SC2HOST)/font.c
+$(BUILD)/icons/%.o: $(ICONS)/%.c $(ICONS)/icons.h $(ICONS)/common.h
+	mkdir -p $(BUILD)/icons
+	$(CC) -std=c23 -D_GNU_SOURCE -isystem ../vendor/stb -isystem ../vendor/nanosvg $(CPPFLAGS) $(CFLAGS) -o $@ -c $<
+$(BUILD)/freetype/%.o: $(FREETYPE)/src/%.c
+	mkdir -p $(@D)
+	$(CC) -DFT2_BUILD_LIBRARY -DFT_CONFIG_MODULES_H='"freetype_modules.h"' -I$(FREETYPE)/include -I$(SC2HOST) \
+		$(CPPFLAGS) $(CFLAGS) -o $@ -c $<
 
 # wayland-scanner is a tool which generates C headers and rigging for Wayland
 # protocols, which are specified in XML. wlroots requires you to rig these up

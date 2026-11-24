@@ -1,4 +1,6 @@
 /* See LICENSE file for copyright and license details. */
+#define _XOPEN_SOURCE 700 /* realpath */
+#include <fnmatch.h>
 #include <limits.h>
 #include <stdarg.h>
 #include <sys/stat.h>
@@ -6,6 +8,7 @@
 #include "oranger.h"
 #include "base16.h"
 #include "forms.h"
+#include "icons.h"
 
 /* a file built into the binary, \0 ended; the path is from the Makefile's folder */
 #define EMBED(NAME, PATH) \
@@ -51,12 +54,13 @@ static const Action actions[] = {
 
 /* each kind, then its keys */
 static const char *const knownkeys[][14] = {
-	{ "look", "theme", "border" },
+	{ "look", "theme", "border", "font", "cells", "icons" },
 	{ "focus", "follows-mouse", "idle-when-hidden" },
 	{ "keyboard", "mod", "layout", "variant", "options", "model", "repeat-rate", "repeat-delay" },
 	{ "pointer", "tap-to-click", "tap-map", "tap-and-drag", "drag-lock", "natural-scrolling",
 		"disable-while-typing", "left-handed", "middle-emulation", "scroll", "click",
 		"acceleration", "speed", "events" },
+	{ "monitor", "match", "x", "y", "scale", "mode", "transform", "tags" },
 	{ "assign", "app", "title", "tag" },
 	{ "bind", "keys", "button" },
 };
@@ -84,17 +88,24 @@ static const Choice clicks[] = {
 static const Choice accelerations[] = {
 	{ "adaptive", LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE },
 	{ "flat", LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT }, { NULL, 0 } };
+static const Choice transforms[] = {
+	{ "normal", WL_OUTPUT_TRANSFORM_NORMAL }, { "90", WL_OUTPUT_TRANSFORM_90 },
+	{ "180", WL_OUTPUT_TRANSFORM_180 }, { "270", WL_OUTPUT_TRANSFORM_270 },
+	{ "flipped", WL_OUTPUT_TRANSFORM_FLIPPED }, { "flipped-90", WL_OUTPUT_TRANSFORM_FLIPPED_90 },
+	{ "flipped-180", WL_OUTPUT_TRANSFORM_FLIPPED_180 }, { "flipped-270", WL_OUTPUT_TRANSFORM_FLIPPED_270 },
+	{ NULL, 0 } };
 static const Choice eventmodes[] = {
 	{ "on", LIBINPUT_CONFIG_SEND_EVENTS_ENABLED }, { "off", LIBINPUT_CONFIG_SEND_EVENTS_DISABLED },
 	{ "off-with-mouse", LIBINPUT_CONFIG_SEND_EVENTS_DISABLED_ON_EXTERNAL_MOUSE }, { NULL, 0 } };
 
 const float fullscreen_background[] = {0.0f, 0.0f, 0.0f, 1.0f};
-const MonitorRule monitorrules[] = { { NULL, 1, WL_OUTPUT_TRANSFORM_NORMAL, -1, -1 } };
-const size_t monitorrulecount = LENGTH(monitorrules);
 
 int followsmouse;
 int idlewhenhidden;
 unsigned int borderpixels;
+uint32_t scheme[16];
+const char *fontpath;
+uint32_t cellheight;
 float rootcolor[4];
 float bordercolor[4];
 float focuscolor[4];
@@ -122,6 +133,12 @@ size_t buttoncount;
 Rule *rules;
 size_t rulecount;
 
+/* the lines between these two in the user's config list the monitors plugged in */
+static const char listbegin[] = "; --! detected monitors";
+static const char listend[] = "; --! end !--";
+
+static MonitorForm *monitorforms;
+static size_t monitorformcount;
 static forms_file *defaults;   /* the built-in oranger.conf */
 static forms_file *userconfig; /* its text backs xkb_rules, rules and run's programs */
 static char configpath[PATH_MAX];
@@ -421,6 +438,274 @@ readassign(const forms_value *form)
 	}
 }
 
+/* (monitor :match "GLOB" :x N :y N :scale N :mode "WxH@HZ" :transform NAME :tags (N ...)) */
+static void
+readmonitor(const forms_value *form)
+{
+	MonitorForm monitor = { .match = forms_field_text(userconfig, form, "match") };
+	const forms_value *x = forms_field(userconfig, form, "x"), *y = forms_field(userconfig, form, "y");
+	const forms_value *scale = forms_field(userconfig, form, "scale"), *mode = forms_field(userconfig, form, "mode");
+	const forms_value *transform = forms_field(userconfig, form, "transform"), *tags = forms_field(userconfig, form, "tags");
+	const Choice *choice;
+	double refresh;
+	char *end;
+	long number;
+	uint32_t index;
+	int consumed = 0;
+
+	if (!*monitor.match) {
+		problem(form, "needs :match");
+		return;
+	}
+	monitor.haswildcard = strpbrk(monitor.match, "*?[") != NULL;
+	if (!x != !y || (x && (x->type == FORMS_LIST || y->type == FORMS_LIST))) {
+		problem(form, ":x and :y go together, as numbers");
+	} else if (x) {
+		monitor.x = (int)strtol(x->text, &end, 10);
+		monitor.hasposition = !*end;
+		monitor.y = (int)strtol(y->text, &end, 10);
+		monitor.hasposition &= !*end;
+		if (!monitor.hasposition)
+			problem(form, ":x and :y go together, as numbers");
+	}
+	if (scale) {
+		monitor.scale = scale->type == FORMS_LIST ? 0 : strtof(scale->text, &end);
+		if (!(monitor.hasscale = scale->type != FORMS_LIST && !*end && monitor.scale > 0))
+			problem(form, ":scale needs a number above 0");
+	}
+	if (mode) {
+		monitor.hasmode = mode->type != FORMS_LIST
+				&& sscanf(mode->text, "%dx%d%n", &monitor.width, &monitor.height, &consumed) == 2
+				&& monitor.width > 0 && monitor.height > 0;
+		if (monitor.hasmode && mode->text[consumed] == '@') {
+			refresh = strtod(mode->text + consumed + 1, &end);
+			monitor.hasrefresh = !*end && refresh > 0;
+			monitor.hasmode = monitor.hasrefresh;
+			monitor.refresh = (int)(refresh * 1000);
+		} else if (monitor.hasmode && mode->text[consumed]) {
+			monitor.hasmode = 0;
+		}
+		if (!monitor.hasmode)
+			problem(form, ":mode needs \"WIDTHxHEIGHT\" or \"WIDTHxHEIGHT@HZ\"");
+	}
+	if (transform) {
+		if (transform->type != FORMS_LIST && (choice = findchoice(transforms, transform->text))) {
+			monitor.hastransform = 1;
+			monitor.transform = (enum wl_output_transform)choice->value;
+		} else {
+			problem(form, ":transform is not one of its choices");
+		}
+	}
+	if (tags) {
+		monitor.hastags = tags->type == FORMS_LIST;
+		for (index = 0; monitor.hastags && index < tags->length; index++) {
+			number = tags->items[index].type == FORMS_LIST ? 0 : strtol(tags->items[index].text, &end, 10);
+			if ((monitor.hastags = number >= 1 && number <= TAGCOUNT && !*end))
+				monitor.tags |= 1u << (number - 1);
+		}
+		if (!monitor.hastags) {
+			monitor.tags = 0;
+			problem(form, ":tags needs a list of tags, like (1 2 3)");
+		}
+	}
+	monitorforms = erealloc(monitorforms, (monitorformcount + 1) * sizeof(*monitorforms));
+	monitorforms[monitorformcount++] = monitor;
+}
+
+static void
+identify(struct wlr_output *output, char *identifier, size_t size)
+{
+	snprintf(identifier, size, "%s %s %s", output->make ? output->make : "Unknown",
+			output->model ? output->model : "Unknown", output->serial ? output->serial : "Unknown");
+}
+
+/* Every form matching the output, by connector or by "make model serial", merged:
+ * wildcard forms first, so a form without one overrides them, and a later form an earlier one.
+ * Returns how many matched. */
+int
+monitorform(struct wlr_output *output, MonitorForm *form)
+{
+	char identifier[256];
+	const MonitorForm *other;
+	int pass, matched = 0;
+
+	identify(output, identifier, sizeof(identifier));
+	*form = (MonitorForm){0};
+	for (pass = 1; pass >= 0; pass--) {
+		for (other = monitorforms; other < monitorforms + monitorformcount; other++) {
+			if (other->haswildcard != pass || (fnmatch(other->match, output->name, 0)
+					&& fnmatch(other->match, identifier, 0)))
+				continue;
+			matched++;
+			if (other->hasposition) {
+				form->hasposition = 1;
+				form->x = other->x;
+				form->y = other->y;
+			}
+			if (other->hasscale) {
+				form->hasscale = 1;
+				form->scale = other->scale;
+			}
+			if (other->hasmode) {
+				form->hasmode = 1;
+				form->width = other->width;
+				form->height = other->height;
+				form->hasrefresh = other->hasrefresh;
+				form->refresh = other->refresh;
+			}
+			if (other->hastransform) {
+				form->hastransform = 1;
+				form->transform = other->transform;
+			}
+			if (other->hastags) {
+				form->hastags = 1;
+				form->tags = other->tags;
+			}
+		}
+	}
+	return matched;
+}
+
+static int
+comparenames(const void *first, const void *second)
+{
+	return strcmp((*(Monitor *const *)first)->wlr_output->name, (*(Monitor *const *)second)->wlr_output->name);
+}
+
+/* a line of text starting with prefix, or NULL */
+static char *
+findline(char *text, const char *prefix)
+{
+	char *line;
+	for (line = text; line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL) {
+		if (!strncmp(line, prefix, strlen(prefix)))
+			return line;
+	}
+	return NULL;
+}
+
+/* the whole file, \0 ended, or NULL */
+static char *
+readwhole(const char *path)
+{
+	FILE *stream = fopen(path, "r");
+	char *text = NULL;
+	long size;
+
+	if (!stream)
+		return NULL;
+	if (fseek(stream, 0, SEEK_END) == 0 && (size = ftell(stream)) >= 0 && fseek(stream, 0, SEEK_SET) == 0) {
+		text = ecalloc((size_t)size + 1, 1);
+		if (fread(text, 1, (size_t)size, stream) != (size_t)size) {
+			free(text);
+			text = NULL;
+		}
+	}
+	fclose(stream);
+	return text;
+}
+
+/* Written beside the file and renamed over it, so no crash leaves half a config; through a
+ * symlink to where it points, so the link stays. */
+static void
+replacefile(const char *path, const char *text)
+{
+	char target[PATH_MAX], temporary[PATH_MAX + 8];
+	struct stat status;
+	FILE *stream;
+
+	if (!realpath(path, target) || stat(target, &status))
+		return;
+	snprintf(temporary, sizeof(temporary), "%s.new", target);
+	if (!(stream = fopen(temporary, "w"))) {
+		problem(NULL, "cannot write %s", temporary);
+		return;
+	}
+	if (fputs(text, stream) == EOF || fclose(stream) == EOF || chmod(temporary, status.st_mode & 07777)
+			|| rename(temporary, target)) {
+		problem(NULL, "cannot list the monitors in the config");
+		unlink(temporary);
+	}
+}
+
+/* each monitor as forms to copy, then its modes */
+static void
+listmonitor(FILE *stream, struct wlr_output *output)
+{
+	struct wlr_output_mode *mode, *earlier;
+	char identifier[256];
+	int column = 10, length, repeated;
+
+	identify(output, identifier, sizeof(identifier));
+	fprintf(stream, "; (monitor :match \"%s\")\n", output->name);
+	if (output->make || output->model || output->serial)
+		fprintf(stream, "; (monitor :match \"%s\")\n", identifier);
+	fputs(";   modes:", stream);
+	wl_list_for_each(mode, &output->modes, link) {
+		repeated = 0;
+		wl_list_for_each(earlier, &output->modes, link) {
+			if (earlier == mode)
+				break;
+			repeated |= earlier->width == mode->width && earlier->height == mode->height
+					&& (earlier->refresh + 500) / 1000 == (mode->refresh + 500) / 1000;
+		}
+		if (repeated)
+			continue;
+		length = snprintf(NULL, 0, " %dx%d@%d", mode->width, mode->height, (mode->refresh + 500) / 1000);
+		if (column + length > 96) {
+			fputs("\n;         ", stream);
+			column = 10;
+		}
+		fprintf(stream, " %dx%d@%d", mode->width, mode->height, (mode->refresh + 500) / 1000);
+		column += length;
+	}
+	if (wl_list_empty(&output->modes))
+		fputs(" none listed, so any \"WIDTHxHEIGHT\"", stream);
+	fputc('\n', stream);
+}
+
+/* The monitors plugged in now, written between the markers in the user's config when they
+ * changed. A config without the markers is left alone. */
+void
+listmonitors(void)
+{
+	char *old = readwhole(configpath), *begin, *end, *listing = NULL, *new;
+	size_t listinglength = 0, before, after;
+	Monitor *monitor, **sorted;
+	FILE *stream;
+	int count = 0, index = 0;
+
+	if (!old || !(begin = findline(old, listbegin)) || !(begin = strchr(begin, '\n'))
+			|| !(end = findline(++begin, listend))) {
+		free(old);
+		return;
+	}
+	wl_list_for_each(monitor, &monitors, link)
+		count++;
+	sorted = ecalloc((size_t)count + 1, sizeof(*sorted));
+	wl_list_for_each(monitor, &monitors, link)
+		sorted[index++] = monitor;
+	qsort(sorted, (size_t)count, sizeof(*sorted), comparenames);
+	if ((stream = open_memstream(&listing, &listinglength))) {
+		for (index = 0; index < count; index++)
+			listmonitor(stream, sorted[index]->wlr_output);
+		fclose(stream);
+	}
+	before = (size_t)(begin - old);
+	after = strlen(end);
+	if (listing && ((size_t)(end - begin) != listinglength || memcmp(begin, listing, listinglength))) {
+		new = ecalloc(before + listinglength + after + 1, 1);
+		memcpy(new, old, before);
+		memcpy(new + before, listing, listinglength);
+		memcpy(new + before + listinglength, end, after);
+		replacefile(configpath, new);
+		free(new);
+	}
+	free(listing);
+	free(sorted);
+	free(old);
+}
+
 /* $XDG_CONFIG_HOME/oranger/oranger.conf, made from the built-in one when missing */
 static void
 locateconfig(void)
@@ -461,10 +746,12 @@ freeconfig(void)
 	free(keys);
 	free(buttons);
 	free(rules);
+	free(monitorforms);
 	keys = NULL;
 	buttons = NULL;
 	rules = NULL;
-	keycount = buttoncount = rulecount = 0;
+	monitorforms = NULL;
+	keycount = buttoncount = rulecount = monitorformcount = 0;
 }
 
 /* Reads a config file. A file that does not parse at all is no config, so it is closed. */
@@ -484,18 +771,21 @@ static void
 takeconfig(void)
 {
 	const forms_value *all = forms_all(userconfig);
-	const char *scheme = text("look", "theme");
-	uint32_t palette[16], index;
+	const char *schemepath = text("look", "theme");
+	uint32_t index;
 
-	if (!base16_read(scheme, palette)) {
-		problem(NULL, "cannot read the scheme %s, so gruvbox-dark, built in, is used", scheme);
-		base16_read_text(defaultscheme, palette);
+	if (!base16_read(schemepath, scheme)) {
+		problem(NULL, "cannot read the scheme %s, so gruvbox-dark, built in, is used", schemepath);
+		base16_read_text(defaultscheme, scheme);
 	}
-	setcolor(rootcolor, palette[0x0]);
-	setcolor(bordercolor, palette[0x3]);
-	setcolor(urgentcolor, palette[0x8]);
-	setcolor(focuscolor, palette[0xD]);
+	setcolor(rootcolor, scheme[0x0]);
+	setcolor(bordercolor, scheme[0x3]);
+	setcolor(urgentcolor, scheme[0x8]);
+	setcolor(focuscolor, scheme[0xD]);
 	borderpixels = (unsigned int)MAX(0, (int)number("look", "border"));
+	fontpath = text("look", "font");
+	cellheight = (uint32_t)MIN(200, MAX(6, (int)number("look", "cells")));
+	icons_theme(text("look", "icons"));
 
 	followsmouse = choose("focus", "follows-mouse", yesno);
 	idlewhenhidden = choose("focus", "idle-when-hidden", yesno);
@@ -530,6 +820,8 @@ takeconfig(void)
 			readbind(&all->items[index]);
 		else if (!strcmp(forms_kind(&all->items[index]), "assign"))
 			readassign(&all->items[index]);
+		else if (!strcmp(forms_kind(&all->items[index]), "monitor"))
+			readmonitor(&all->items[index]);
 	}
 }
 
@@ -567,7 +859,11 @@ reload(const Arg *argument)
 				: client == focused ? focuscolor : bordercolor);
 		resize(client, client->geometry);
 	}
-	wl_list_for_each(monitor, &monitors, link)
+	forgeticons();
+	wl_list_for_each(monitor, &monitors, link) {
+		arrangelayers(monitor);
 		arrange(monitor);
+	}
 	configureinput();
+	configuremonitors();
 }

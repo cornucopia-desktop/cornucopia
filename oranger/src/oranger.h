@@ -70,6 +70,7 @@
 #endif
 
 #include "xdg-shell-protocol.h"
+#include "font.h"
 #include "util.h"
 
 /* macros */
@@ -195,19 +196,35 @@ struct Monitor {
 	struct wlr_session_lock_surface_v1 *lock_surface;
 	struct wlr_box geometry; /* monitor area, layout-relative */
 	struct wlr_box windowarea; /* window area, layout-relative */
+	struct wlr_box tabrow; /* layout-relative, the cell row above windowarea */
+	struct wlr_scene_buffer *tabrowbuffer;
+	Font font; /* the tab row's, at this monitor's scale */
+	int fontloaded;
 	struct wl_list layers[4]; /* LayerSurface.link */
 	uint32_t tag; /* the tag it shows, one bit */
+	uint32_t assignedtags; /* its form's :tags */
 	int showsall; /* every tag that lives here, mod+0 */
 	int gamma_table_changed;
 	int asleep;
 };
 
+/* a (monitor ...) form, or the merge of every form matching one monitor */
 typedef struct {
-	const char *name;
-	float scale;
-	enum wl_output_transform transform;
+	const char *match;
+	int haswildcard;
+	int hasposition;
 	int x, y;
-} MonitorRule;
+	int hasscale;
+	float scale;
+	int hasmode;
+	int width, height;
+	int hasrefresh;
+	int refresh; /* mHz */
+	int hastransform;
+	enum wl_output_transform transform;
+	int hastags;
+	uint32_t tags;
+} MonitorForm;
 
 typedef struct {
 	struct wlr_pointer_constraint_v1 *constraint;
@@ -233,6 +250,9 @@ typedef struct {
 extern int followsmouse;
 extern int idlewhenhidden;
 extern unsigned int borderpixels;
+extern uint32_t scheme[16]; /* RGBA, base00 to base0F */
+extern const char *fontpath;
+extern uint32_t cellheight; /* logical pixels; sc2's font size */
 extern float rootcolor[4];
 extern float bordercolor[4];
 extern float focuscolor[4];
@@ -240,8 +260,6 @@ extern float urgentcolor[4];
 extern const float fullscreen_background[];
 extern Rule *rules;
 extern size_t rulecount;
-extern const MonitorRule monitorrules[];
-extern const size_t monitorrulecount;
 extern struct xkb_rule_names xkb_rules;
 extern int repeat_rate;
 extern int repeat_delay;
@@ -262,6 +280,8 @@ extern Key *keys;
 extern size_t keycount;
 extern Button *buttons;
 extern size_t buttoncount;
+int monitorform(struct wlr_output *output, MonitorForm *form);
+void listmonitors(void);
 void readconfig(void);
 void reload(const Arg *argument);
 
@@ -314,7 +334,9 @@ void createlayersurface(struct wl_listener *listener, void *data);
 /* layout.c */
 void arrange(Monitor *monitor);
 void focustab(const Arg *argument);
+int istab(Client *client, Monitor *monitor);
 void movetab(const Arg *argument);
+void selecttab(Client *tab);
 void shifttab(const Arg *argument);
 void showtab(const Arg *argument);
 void togglefullscreen(const Arg *argument);
@@ -360,9 +382,11 @@ extern struct wlr_xwayland *xwayland;
 void printstatus(void);
 
 /* output.c */
+void configuremonitors(void);
 void createmon(struct wl_listener *listener, void *data);
 Monitor *dirtomon(enum wlr_direction direction);
 void outputmgrapply(struct wl_listener *listener, void *data);
+void ordertags(void);
 void outputmgrtest(struct wl_listener *listener, void *data);
 void powermgrsetmode(struct wl_listener *listener, void *data);
 void updatemons(struct wl_listener *listener, void *data);
@@ -372,6 +396,12 @@ Monitor *xytomon(double layoutx, double layouty);
 void report(void);
 void reportclose(void);
 void reportopen(void);
+
+/* tabrow.c */
+void drawtabrow(Monitor *monitor);
+void drawtabrows(void);
+void forgeticons(void);
+Client *tabunder(Monitor *monitor, double x);
 
 /* step.c */
 void chvt(const Arg *argument);

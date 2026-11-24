@@ -6,7 +6,9 @@ static void closemon(Monitor *monitor);
 static void outputmgrapplyortest(struct wlr_output_configuration_v1 *configuration, int test);
 static void rendermon(struct wl_listener *listener, void *data);
 static void requestmonstate(struct wl_listener *listener, void *data);
+static int comparepositions(const void *first, const void *second);
 static uint32_t lowestfreetag(Monitor *monitor);
+static void setformstate(Monitor *monitor, const MonitorForm *form, struct wlr_output_state *state);
 static uint32_t lowesttag(uint32_t tags);
 static int tagelsewhere(Monitor *monitor, uint32_t tag);
 static int tagindex(uint32_t tag);
@@ -37,6 +39,9 @@ cleanupmon(struct wl_listener *listener, void *data)
 	monitor->wlr_output->data = NULL;
 	wlr_output_layout_remove(output_layout, monitor->wlr_output);
 	wlr_scene_output_destroy(monitor->scene_output);
+	wlr_scene_node_destroy(&monitor->tabrowbuffer->node);
+	if (monitor->fontloaded)
+		font_close(&monitor->font);
 
 	closemon(monitor);
 	wlr_scene_node_destroy(&monitor->fullscreen_background->node);
@@ -79,9 +84,9 @@ createmon(struct wl_listener *listener, void *data)
 	/* This event is raised by the backend when a new output (aka a display or
 	 * monitor) becomes available. */
 	struct wlr_output *wlr_output = data;
-	const MonitorRule *rule;
 	size_t index;
 	struct wlr_output_state state;
+	MonitorForm form;
 	Monitor *monitor;
 
 	if (!wlr_output_init_render(wlr_output, allocator, renderer))
@@ -94,24 +99,10 @@ createmon(struct wl_listener *listener, void *data)
 		wl_list_init(&monitor->layers[index]);
 
 	wlr_output_state_init(&state);
-	/* Initialize monitor state using configured rules */
+	monitorform(wlr_output, &form);
+	monitor->assignedtags = form.tags;
 	monitor->tag = lowestfreetag(monitor);
-	/* (hole monitor-forms :tags oranger) (monitor :match ... :x :y :scale :mode) forms replace monitorrules (decision 16). */
-	for (rule = monitorrules; rule < monitorrules + monitorrulecount; rule++) {
-		if (!rule->name || strstr(wlr_output->name, rule->name)) {
-			monitor->geometry.x = rule->x;
-			monitor->geometry.y = rule->y;
-			wlr_output_state_set_scale(&state, rule->scale);
-			wlr_output_state_set_transform(&state, rule->transform);
-			break;
-		}
-	}
-
-	/* The mode is a tuple of (width, height, refresh rate), and each
-	 * monitor supports only a specific set of modes. We just pick the
-	 * monitor's preferred mode; a more sophisticated compositor would let
-	 * the user configure it. */
-	wlr_output_state_set_mode(&state, wlr_output_preferred_mode(wlr_output));
+	setformstate(monitor, &form, &state);
 
 	/* Set up event listeners */
 	LISTEN(&wlr_output->events.frame, &monitor->frame, rendermon);
@@ -135,6 +126,7 @@ createmon(struct wl_listener *listener, void *data)
 	 */
 	/* updatemons() will resize and set correct position */
 	monitor->fullscreen_background = wlr_scene_rect_create(layers[LyrFS], 0, 0, fullscreen_background);
+	monitor->tabrowbuffer = wlr_scene_buffer_create(layers[LyrBottom], NULL);
 	wlr_scene_node_set_enabled(&monitor->fullscreen_background->node, 0);
 
 	/* Adds this to the output layout in the order it was configured.
@@ -144,10 +136,44 @@ createmon(struct wl_listener *listener, void *data)
 	 * output (such as DPI, scale factor, manufacturer, etc).
 	 */
 	monitor->scene_output = wlr_scene_output_create(scene, wlr_output);
-	if (monitor->geometry.x == -1 && monitor->geometry.y == -1)
-		wlr_output_layout_add_auto(output_layout, wlr_output);
+	if (form.hasposition)
+		wlr_output_layout_add(output_layout, wlr_output, form.x, form.y);
 	else
-		wlr_output_layout_add(output_layout, wlr_output, monitor->geometry.x, monitor->geometry.y);
+		wlr_output_layout_add_auto(output_layout, wlr_output);
+}
+
+int
+comparepositions(const void *first, const void *second)
+{
+	const Monitor *one = *(Monitor *const *)first, *other = *(Monitor *const *)second;
+	if (one->geometry.x != other->geometry.x)
+		return one->geometry.x < other->geometry.x ? -1 : 1;
+	return one->geometry.y < other->geometry.y ? -1 : one->geometry.y > other->geometry.y;
+}
+
+/* :reload. Monitors no form matches keep what they have, which kanshi or wlr-randr may have set. */
+void
+configuremonitors(void)
+{
+	struct wlr_output_state state;
+	MonitorForm form;
+	Monitor *monitor;
+
+	wl_list_for_each(monitor, &monitors, link) {
+		monitor->assignedtags = 0;
+		if (!monitorform(monitor->wlr_output, &form))
+			continue;
+		monitor->assignedtags = form.tags;
+		if (!monitor->wlr_output->enabled)
+			continue;
+		wlr_output_state_init(&state);
+		setformstate(monitor, &form, &state);
+		wlr_output_commit_state(monitor->wlr_output, &state);
+		wlr_output_state_finish(&state);
+		if (form.hasposition)
+			wlr_output_layout_add(output_layout, monitor->wlr_output, form.x, form.y);
+	}
+	updatemons(NULL, NULL);
 }
 
 Monitor *
@@ -261,7 +287,6 @@ powermgrsetmode(struct wl_listener *listener, void *data)
 	updatemons(NULL, NULL);
 }
 
-/* (hole oranger-tab-row :tags oranger) no tab row; icon and title per tab in sc2 font.c glyph boxes, in the scheme colors (decision 10). */
 void
 rendermon(struct wl_listener *listener, void *data)
 {
@@ -296,19 +321,83 @@ requestmonstate(struct wl_listener *listener, void *data)
 	updatemons(NULL, NULL);
 }
 
-/* (hole tag-assignment :tags oranger) a new monitor takes the lowest free tag; (tag N :monitor ...) forms should come first, and at start the monitors should take tags left to right by position (decision 16). */
-/* sway's workspace_next_name: the lowest tag that shows nowhere else and has no
- * windows elsewhere. With all nine in use, the monitor keeps what it has. */
+/* sway's workspace_next_name: the monitor's own :tags first, then the lowest tag that
+ * shows nowhere else, has no windows elsewhere and is assigned to no other monitor here.
+ * With all nine in use, the monitor keeps what it has. */
 uint32_t
 lowestfreetag(Monitor *monitor)
 {
+	Monitor *other;
+	uint32_t assignedelsewhere = 0, tag;
 	int index;
 
+	wl_list_for_each(other, &monitors, link) {
+		if (other != monitor && other->wlr_output->enabled)
+			assignedelsewhere |= other->assignedtags;
+	}
 	for (index = 0; index < TAGCOUNT; index++) {
-		if (!tagelsewhere(monitor, 1u << index))
-			return 1u << index;
+		tag = 1u << index;
+		if ((monitor->assignedtags & tag) && !tagelsewhere(monitor, tag))
+			return tag;
+	}
+	for (index = 0; index < TAGCOUNT; index++) {
+		tag = 1u << index;
+		if (!(assignedelsewhere & tag) && !tagelsewhere(monitor, tag))
+			return tag;
 	}
 	return monitor->tag;
+}
+
+/* At start, with no :tags anywhere, the monitors take tags 1, 2, ... left to right. */
+void
+ordertags(void)
+{
+	Monitor *monitor, **ordered;
+	int count = 0, index;
+
+	wl_list_for_each(monitor, &monitors, link) {
+		if (monitor->assignedtags)
+			return;
+		count += monitor->wlr_output->enabled;
+	}
+	ordered = ecalloc((size_t)count, sizeof(*ordered));
+	index = 0;
+	wl_list_for_each(monitor, &monitors, link) {
+		if (monitor->wlr_output->enabled)
+			ordered[index++] = monitor;
+	}
+	qsort(ordered, (size_t)count, sizeof(*ordered), comparepositions);
+	for (index = 0; index < count && index < TAGCOUNT; index++)
+		ordered[index]->tag = 1u << index;
+	free(ordered);
+	printstatus();
+}
+
+/* the scale, transform and mode the monitor's forms give: sway's, the highest refresh
+ * when the mode names none, and a custom mode when the monitor lists no such one */
+void
+setformstate(Monitor *monitor, const MonitorForm *form, struct wlr_output_state *state)
+{
+	struct wlr_output_mode *mode, *chosen = NULL;
+
+	wlr_output_state_set_scale(state, form->hasscale ? form->scale : 1);
+	wlr_output_state_set_transform(state, form->hastransform ? form->transform : WL_OUTPUT_TRANSFORM_NORMAL);
+	if (!form->hasmode) {
+		wlr_output_state_set_mode(state, wlr_output_preferred_mode(monitor->wlr_output));
+		return;
+	}
+	wl_list_for_each(mode, &monitor->wlr_output->modes, link) {
+		if (mode->width != form->width || mode->height != form->height)
+			continue;
+		if (!chosen || (form->hasrefresh
+				? abs(mode->refresh - form->refresh) < abs(chosen->refresh - form->refresh)
+				: mode->refresh > chosen->refresh))
+			chosen = mode;
+	}
+	if (chosen)
+		wlr_output_state_set_mode(state, chosen);
+	else
+		wlr_output_state_set_custom_mode(state, form->width, form->height, form->hasrefresh ? form->refresh : 0);
 }
 
 uint32_t
@@ -353,8 +442,9 @@ tagindex(uint32_t tag)
 	return 0;
 }
 
-/* sway's restore_workspaces: the tags that lived here come back, and the monitor
- * shows the lowest of them. A monitor whose tag lives elsewhere takes a free one. */
+/* sway's restore_workspaces: the tags that lived here, and its :tags that live
+ * elsewhere, come back, and the monitor shows the lowest of them. A monitor whose
+ * tag lives elsewhere takes a free one. */
 void
 takeuptags(Monitor *monitor)
 {
@@ -364,10 +454,11 @@ takeuptags(Monitor *monitor)
 	int index;
 
 	for (index = 0; index < TAGCOUNT; index++) {
-		if (strcmp(tagoutput[index], monitor->wlr_output->name) != 0)
-			continue;
-		tagoutput[index][0] = '\0';
 		tag = 1u << index;
+		if (!strcmp(tagoutput[index], monitor->wlr_output->name))
+			tagoutput[index][0] = '\0';
+		else if (!(monitor->assignedtags & tag) || !tagelsewhere(monitor, tag))
+			continue;
 		restored |= tag;
 		wl_list_for_each(client, &clients, link) {
 			if (client->tag == tag && client->monitor != monitor)
@@ -494,6 +585,7 @@ updatemons(struct wl_listener *listener, void *data)
 	wlr_cursor_move(cursor, NULL, 0, 0);
 
 	wlr_output_manager_v1_set_configuration(output_manager, configuration);
+	listmonitors();
 }
 
 Monitor *

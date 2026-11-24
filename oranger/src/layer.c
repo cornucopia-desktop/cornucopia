@@ -30,7 +30,7 @@ arrangelayer(Monitor *monitor, struct wl_list *list, struct wlr_box *usable_area
 	}
 }
 
-/* (hole oranger-trays :tags oranger :needs oranger-tab-row) no trays; left and right path lists from ~/.local/state/oranger/, sized by a width fraction, with drops and a toggle bind (decision 10). */
+/* (hole oranger-trays :tags oranger) no trays; left and right path lists from ~/.local/state/oranger/, sized by a width fraction, with drops and a toggle bind (decision 10). */
 void
 arrangelayers(Monitor *monitor)
 {
@@ -47,6 +47,13 @@ arrangelayers(Monitor *monitor)
 	/* Arrange exclusive surfaces from top->bottom */
 	for (index = 3; index >= 0; index--)
 		arrangelayer(monitor, &monitor->layers[index], &usable_area, 1);
+
+	/* the tab row takes the top cell of what the bar leaves */
+	monitor->tabrow = usable_area;
+	monitor->tabrow.height = MIN((int)cellheight, usable_area.height);
+	usable_area.y += monitor->tabrow.height;
+	usable_area.height -= monitor->tabrow.height;
+	drawtabrow(monitor);
 
 	if (!wlr_box_equal(&usable_area, &monitor->windowarea)) {
 		monitor->windowarea = usable_area;

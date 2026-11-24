@@ -1,9 +1,7 @@
 /* See LICENSE file for copyright and license details. */
 #include "oranger.h"
 
-static int istab(Client *client, Monitor *monitor);
 static unsigned int layerof(Client *client);
-static void selecttab(Client *tab);
 static Client *tabat(Monitor *monitor, int place);
 
 /* Tabs fill the area. Only the tab of the focused window draws, with its children. */

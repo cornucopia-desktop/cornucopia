@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Windows are tabs and children (decision 9), read from oranger.sock.
+"""Windows are tabs and children (decision 9), with parents from xdg-foreign too, read from oranger.sock.
 Usage: test.py oranger/build/oranger. Needs foot and Python GTK 4."""
 import os, sys
 
@@ -42,6 +42,15 @@ try:
 
     oranger.publish("oranger/close")
     check(shows("three"), "closing a child gives the focus to its parent, not to another tab")
+
+    oranger.start([sys.executable, os.path.join(here, "foreign.py")])
+    check(shows("portal"), "a dialog whose parent is in another process (xdg-foreign) opens with the focus")
+    oranger.publish("oranger/tab", "tab=-1")
+    check(shows("two"), "tab -1 from that dialog skips its parent's tab: the dialog is a child of the window that asked")
+
+    oranger.processes[-1].kill()  # four's process only; the dialog's process stays
+    oranger.publish("oranger/tab", "tab=4")
+    check(shows("portal"), "when the window that asked closes, its dialog stays, as a tab of its own")
 finally:
     oranger.stop()
 

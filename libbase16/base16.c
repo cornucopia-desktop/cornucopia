@@ -12,10 +12,7 @@ static int digit_value(char character) {
 }
 
 // Each color is a line `base0X: "#rrggbb"`, anywhere in the file; indent, quotes and # are optional.
-bool base16_read(const char *path, uint32_t colors[16]) {
-    FILE *stream = fopen(path, "r");
-    if (!stream)
-        return false;
+static bool stream_read(FILE *stream, uint32_t colors[16]) {
     uint32_t found[16], seen = 0;
     char     line[512];
     while (fgets(line, sizeof line, stream)) {
@@ -33,9 +30,26 @@ bool base16_read(const char *path, uint32_t colors[16]) {
             seen |= 1u << index;
         }
     }
-    fclose(stream);
     if (seen != 0xffff)
         return false;
     memcpy(colors, found, sizeof found);
     return true;
+}
+
+bool base16_read(const char *path, uint32_t colors[16]) {
+    FILE *stream = fopen(path, "r");
+    if (!stream)
+        return false;
+    bool read = stream_read(stream, colors);
+    fclose(stream);
+    return read;
+}
+
+bool base16_read_text(const char *text, uint32_t colors[16]) {
+    FILE *stream = fmemopen((void *)text, strlen(text), "r");
+    if (!stream)
+        return false;
+    bool read = stream_read(stream, colors);
+    fclose(stream);
+    return read;
 }

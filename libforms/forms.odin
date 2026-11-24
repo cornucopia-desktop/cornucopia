@@ -19,6 +19,7 @@ File :: struct {}
 @(default_calling_convention = "c", link_prefix = "forms_")
 foreign library {
     read :: proc(path: cstring) -> ^File ---
+    read_text :: proc(name: cstring, text: cstring) -> ^File ---
     all :: proc(file: ^File) -> ^Value ---
     kind :: proc(form: ^Value) -> cstring ---
     field :: proc(file: ^File, form: ^Value, key: cstring) -> ^Value ---

@@ -212,11 +212,8 @@ static char *file_load(const char *path, size_t *length) {
     return bytes;
 }
 
-// The source at path, read once and listed even when it cannot be read, so a watch covers it.
-static const Source *source_read(forms_file *file, const char *path) {
-    for (Source *source = file->sources; source; source = source->next)
-        if (strcmp(source->path, path) == 0)
-            return source;
+// A new, empty source, last in the file's list.
+static Source *source_add(forms_file *file, const char *path) {
     Source *source = take(file, sizeof *source);
     char   *copy = text_copy(file, path, strlen(path));
     if (!source || !copy)
@@ -226,15 +223,30 @@ static const Source *source_read(forms_file *file, const char *path) {
     while (*last)
         last = &(*last)->next;
     *last = source;
+    return source;
+}
+
+static void source_parse(forms_file *file, Source *source, const char *bytes, size_t length) {
+    Reader reader = {.file = file, .path = source->path, .at = bytes, .end = bytes + length, .line = 1};
+    if (!items_read(&reader, 0, &source->all))
+        source->all = (forms_value){.type = FORMS_LIST};
+}
+
+// The source at path, read once and listed even when it cannot be read, so a watch covers it.
+static const Source *source_read(forms_file *file, const char *path) {
+    for (Source *source = file->sources; source; source = source->next)
+        if (strcmp(source->path, path) == 0)
+            return source;
+    Source *source = source_add(file, path);
+    if (!source)
+        return nullptr;
     size_t length;
     char  *bytes = file_load(path, &length);
     if (!bytes) {
         problem_set(file, path, 0, "cannot read the file");
         return source;
     }
-    Reader reader = {.file = file, .path = copy, .at = bytes, .end = bytes + length, .line = 1};
-    if (!items_read(&reader, 0, &source->all))
-        source->all = (forms_value){.type = FORMS_LIST};
+    source_parse(file, source, bytes, length);
     free(bytes);
     return source;
 }
@@ -243,6 +255,14 @@ forms_file *forms_read(const char *path) {
     forms_file *file = calloc(1, sizeof *file);
     if (file)
         source_read(file, path);
+    return file;
+}
+
+forms_file *forms_read_text(const char *name, const char *text) {
+    forms_file *file = calloc(1, sizeof *file);
+    Source     *source;
+    if (file && (source = source_add(file, name)))
+        source_parse(file, source, text, strlen(text));
     return file;
 }
 

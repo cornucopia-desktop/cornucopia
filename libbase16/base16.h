@@ -12,6 +12,7 @@ extern "C" {
 
 // Fills colors and returns true, or returns false and leaves colors as they were.
 bool base16_read(const char *path, uint32_t colors[16]);
+bool base16_read_text(const char *text, uint32_t colors[16]);  // a scheme's text in place of a file
 
 #ifdef __cplusplus
 }

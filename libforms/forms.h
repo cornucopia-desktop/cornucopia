@@ -26,6 +26,7 @@ typedef struct forms_file forms_file;
 
 // Always returns a file, 0 only when out of memory; what it could not read is in forms_problem.
 forms_file        *forms_read(const char *path);
+forms_file        *forms_read_text(const char *name, const char *text);  // text in place of a file; name stands for its path
 const forms_value *forms_all(const forms_file *file);  // a list of every form
 const char        *forms_kind(const forms_value *form);  // its first symbol; "" when none
 // Field reads follow from, so they take the file, which keeps what from read.

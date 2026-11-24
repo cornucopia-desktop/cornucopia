@@ -138,7 +138,7 @@ typedef struct {
 #endif
 	unsigned int borderwidth;
 	uint32_t tag; /* one bit */
-	int isfloating, isurgent, isfullscreen;
+	int isurgent, isfullscreen;
 	uint32_t resize; /* configure serial of a pending resize */
 } Client;
 
@@ -179,11 +179,6 @@ typedef struct {
 	struct wl_listener surface_commit;
 } LayerSurface;
 
-typedef struct {
-	const char *symbol;
-	void (*arrange)(Monitor *);
-} Layout;
-
 struct Monitor {
 	struct wl_list link;
 	struct wlr_output *wlr_output;
@@ -197,23 +192,15 @@ struct Monitor {
 	struct wlr_box geometry; /* monitor area, layout-relative */
 	struct wlr_box windowarea; /* window area, layout-relative */
 	struct wl_list layers[4]; /* LayerSurface.link */
-	const Layout *layout[2];
 	uint32_t tag; /* the tag it shows, one bit */
 	int showsall; /* every tag that lives here, mod+0 */
-	unsigned int selectedlayout;
-	float masterfactor;
 	int gamma_table_changed;
-	int mastercount;
-	char layoutsymbol[16];
 	int asleep;
 };
 
 typedef struct {
 	const char *name;
-	float masterfactor;
-	int mastercount;
 	float scale;
-	const Layout *layout;
 	enum wl_output_transform transform;
 	int x, y;
 } MonitorRule;
@@ -227,7 +214,6 @@ typedef struct {
 	const char *id;
 	const char *title;
 	uint32_t tags;
-	int isfloating;
 	int monitor;
 } Rule;
 
@@ -251,7 +237,6 @@ extern const float urgentcolor[];
 extern const float fullscreen_background[];
 extern int log_level;
 extern const Rule rules[];
-extern const Layout layouts[];
 extern const MonitorRule monitorrules[];
 extern const struct xkb_rule_names xkb_rules;
 extern const int repeat_rate;
@@ -272,7 +257,6 @@ extern const enum libinput_config_tap_button_map button_map;
 extern const Key keys[];
 extern const Button buttons[];
 extern const size_t rulecount;
-extern const size_t layoutcount;
 extern const size_t monitorrulecount;
 extern const size_t keycount;
 extern const size_t buttoncount;
@@ -281,11 +265,11 @@ extern const size_t buttoncount;
 void createdecoration(struct wl_listener *listener, void *data);
 void createnotify(struct wl_listener *listener, void *data);
 void createpopup(struct wl_listener *listener, void *data);
-void focusclient(Client *client, int lift);
+void focusclient(Client *client);
 Client *focustop(Monitor *monitor);
 void killclient(const Arg *argument);
-void resize(Client *client, struct wlr_box geometry, int interact);
-void setfloating(Client *client, int floating);
+void resize(Client *client, struct wlr_box geometry);
+Client *rootof(Client *client);
 void setfullscreen(Client *client, int fullscreen);
 void setmon(Client *client, Monitor *monitor, uint32_t tag);
 void urgent(struct wl_listener *listener, void *data);
@@ -324,15 +308,10 @@ void createlayersurface(struct wl_listener *listener, void *data);
 
 /* layout.c */
 void arrange(Monitor *monitor);
-void focusstack(const Arg *argument);
-void incnmaster(const Arg *argument);
-void monocle(Monitor *monitor);
-void setlayout(const Arg *argument);
-void setmfact(const Arg *argument);
-void tile(Monitor *monitor);
-void togglefloating(const Arg *argument);
+void focustab(const Arg *argument);
+void movetab(const Arg *argument);
+void showtab(const Arg *argument);
 void togglefullscreen(const Arg *argument);
-void zoom(const Arg *argument);
 
 /* lock.c */
 void destroylocksurface(struct wl_listener *listener, void *data);
@@ -349,7 +328,7 @@ extern struct wlr_scene_tree *drag_icon;
 extern struct wlr_renderer *renderer;
 extern struct wlr_allocator *allocator;
 extern struct wlr_session *session;
-extern struct wl_list clients; /* tiling order */
+extern struct wl_list clients; /* tab order */
 extern struct wl_list focusorder;  /* focus order */
 extern struct wlr_idle_notifier_v1 *idle_notifier;
 extern struct wlr_idle_inhibit_manager_v1 *idle_inhibit_manager;

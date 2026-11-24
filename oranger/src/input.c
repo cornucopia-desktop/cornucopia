@@ -56,7 +56,7 @@ buttonpress(struct wl_listener *listener, void *data)
 		/* Change focus if the button was _pressed_ over a client */
 		xytonode(cursor->x, cursor->y, NULL, &client, NULL, NULL, NULL);
 		if (client && (!client_is_unmanaged(client) || client_wants_focus(client)))
-			focusclient(client, 1);
+			focusclient(client);
 
 		keyboard = wlr_seat_get_keyboard(seat);
 		modifiers = keyboard ? wlr_keyboard_get_modifiers(keyboard) : 0;
@@ -258,7 +258,7 @@ void
 destroydragicon(struct wl_listener *listener, void *data)
 {
 	/* Focus enter isn't sent during drag, so refocus the focused node. */
-	focusclient(focustop(selectedmonitor), 1);
+	focusclient(focustop(selectedmonitor));
 	motionnotify(0, NULL, 0, 0, 0, 0);
 	wl_list_remove(&listener->link);
 	free(listener);
@@ -509,11 +509,11 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double deltax, doub
 	if (cursor_mode == CurMove) {
 		/* Move the grabbed client to the new position. */
 		resize(grabclient, (struct wlr_box){.x = (int)round(cursor->x) - grabx, .y = (int)round(cursor->y) - graby,
-			.width = grabclient->geometry.width, .height = grabclient->geometry.height}, 1);
+			.width = grabclient->geometry.width, .height = grabclient->geometry.height});
 		return;
 	} else if (cursor_mode == CurResize) {
 		resize(grabclient, (struct wlr_box){.x = grabclient->geometry.x, .y = grabclient->geometry.y,
-			.width = (int)round(cursor->x) - grabclient->geometry.x, .height = (int)round(cursor->y) - grabclient->geometry.y}, 1);
+			.width = (int)round(cursor->x) - grabclient->geometry.x, .height = (int)round(cursor->y) - grabclient->geometry.y});
 		return;
 	}
 
@@ -547,11 +547,10 @@ moveresize(const Arg *argument)
 	if (cursor_mode != CurNormal && cursor_mode != CurPressed)
 		return;
 	xytonode(cursor->x, cursor->y, NULL, &grabclient, NULL, NULL, NULL);
-	if (!grabclient || client_is_unmanaged(grabclient) || grabclient->isfullscreen)
+	/* only a child moves; a tab fills the area */
+	if (!grabclient || client_is_unmanaged(grabclient) || grabclient->isfullscreen || !client_get_parent(grabclient))
 		return;
 
-	/* Float the window and tell motionnotify to grab it */
-	setfloating(grabclient, 1);
 	switch (cursor_mode = argument->unsignedinteger) {
 	case CurMove:
 		grabx = (int)round(cursor->x) - grabclient->geometry.x;
@@ -577,7 +576,7 @@ pointerfocus(Client *client, struct wlr_surface *surface, double surfacex, doubl
 
 	if (surface != seat->pointer_state.focused_surface &&
 			sloppyfocus && time && client && !client_is_unmanaged(client))
-		focusclient(client, 0);
+		focusclient(client);
 
 	/* If surface is NULL, clear pointer focus */
 	if (!surface) {

@@ -63,7 +63,7 @@ arrangelayers(Monitor *monitor)
 			if (locked || !layer->layer_surface->current.keyboard_interactive || !layer->mapped)
 				continue;
 			/* Deactivate the focused client. */
-			focusclient(NULL, 0);
+			focusclient(NULL);
 			exclusive_focus = layer;
 			client_notify_enter(layer->layer_surface->surface, wlr_seat_get_keyboard(seat));
 			return;
@@ -164,6 +164,6 @@ unmaplayersurfacenotify(struct wl_listener *listener, void *data)
 	if (layer->layer_surface->output && (layer->monitor = layer->layer_surface->output->data))
 		arrangelayers(layer->monitor);
 	if (layer->layer_surface->surface == seat->keyboard_state.focused_surface)
-		focusclient(focustop(selectedmonitor), 1);
+		focusclient(focustop(selectedmonitor));
 	motionnotify(0, NULL, 0, 0, 0, 0);
 }

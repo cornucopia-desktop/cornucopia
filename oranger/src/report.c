@@ -113,15 +113,16 @@ obey(const struct kipp_message *message)
 		if (tag >= 1 && tag <= TAGCOUNT)
 			view(&(Arg){.unsignedinteger = 1u << (tag - 1)});
 	} else if (!strcmp(message->topic, "oranger/tab") && (value = kipp_value(message, "tab"))) {
-		/* (hole oranger-tabs) tab=N selects nothing yet; it should select the Nth tab. */
 		if (!strcmp(value, "+1"))
-			focusstack(&(Arg){.integer = +1});
+			focustab(&(Arg){.integer = +1});
 		else if (!strcmp(value, "-1"))
-			focusstack(&(Arg){.integer = -1});
+			focustab(&(Arg){.integer = -1});
+		else
+			showtab(&(Arg){.integer = atoi(value)});
 	} else if (!strcmp(message->topic, "oranger/close")) {
 		killclient(NULL);
-	} else if (!strcmp(message->topic, "oranger/move")) {
-		/* (hole oranger-tabs) move tab=N does nothing; it should move the focused tab to place N. */
+	} else if (!strcmp(message->topic, "oranger/move") && (value = kipp_value(message, "tab"))) {
+		movetab(&(Arg){.integer = atoi(value)});
 	} else if (!strcmp(message->topic, "oranger/tray")) {
 		/* (hole oranger-trays) tray side=left|right does nothing; it should toggle that tray. */
 	} else if (!strcmp(message->topic, "oranger/quit")) {
@@ -264,11 +265,6 @@ report(void)
 			kipp_add(&record, "state", "%s", state + 1);
 			factset(topic, &record);
 		}
-
-		snprintf(topic, sizeof(topic), "layout/%s", name);
-		kipp_begin(&record, "retain", topic);
-		kipp_add(&record, "name", "%s", monitor->layoutsymbol);
-		factset(topic, &record);
 
 		if (monitor == selectedmonitor) {
 			kipp_begin(&record, "retain", "focus");

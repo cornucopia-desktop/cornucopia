@@ -1,170 +1,129 @@
 /* See LICENSE file for copyright and license details. */
 #include "oranger.h"
 
+static int istab(Client *client, Monitor *monitor);
+static unsigned int layerof(Client *client);
+static void selecttab(Client *tab);
+static Client *tabat(Monitor *monitor, int place);
+
+/* Tabs fill the area. Only the tab of the focused window draws, with its children. */
 void
 arrange(Monitor *monitor)
 {
-	Client *client;
+	Client *client, *shown;
+	int drawn;
 
 	if (!monitor->wlr_output->enabled)
 		return;
 
+	shown = (client = focustop(monitor)) ? rootof(client) : NULL;
 	wl_list_for_each(client, &clients, link) {
-		if (client->monitor == monitor) {
-			wlr_scene_node_set_enabled(&client->scene->node, VISIBLEON(client, monitor));
-			client_set_suspended(client, !VISIBLEON(client, monitor));
-		}
+		if (client->monitor != monitor)
+			continue;
+		drawn = VISIBLEON(client, monitor) && rootof(client) == shown;
+		wlr_scene_node_reparent(&client->scene->node, layers[layerof(client)]);
+		wlr_scene_node_set_enabled(&client->scene->node, drawn);
+		client_set_suspended(client, !drawn);
+		if (istab(client, monitor) && !client->isfullscreen)
+			resize(client, monitor->windowarea);
 	}
 
 	wlr_scene_node_set_enabled(&monitor->fullscreen_background->node,
 			(client = focustop(monitor)) && client->isfullscreen);
 
-	strncpy(monitor->layoutsymbol, monitor->layout[monitor->selectedlayout]->symbol, LENGTH(monitor->layoutsymbol));
-
-	/* We move all clients (except fullscreen and unmanaged) to LyrTile while
-	 * in floating layout to avoid "real" floating clients be always on top */
-	wl_list_for_each(client, &clients, link) {
-		if (client->monitor != monitor || client->scene->node.parent == layers[LyrFS])
-			continue;
-
-		wlr_scene_node_reparent(&client->scene->node,
-				(!monitor->layout[monitor->selectedlayout]->arrange && client->isfloating)
-						? layers[LyrTile]
-						: (monitor->layout[monitor->selectedlayout]->arrange && client->isfloating)
-								? layers[LyrFloat]
-								: client->scene->node.parent);
-	}
-
-	if (monitor->layout[monitor->selectedlayout]->arrange)
-		monitor->layout[monitor->selectedlayout]->arrange(monitor);
 	motionnotify(0, NULL, 0, 0, 0, 0);
 	checkidleinhibitor(NULL);
 }
 
+/* the next or previous tab on the focused monitor, wrapping */
 void
-focusstack(const Arg *argument)
+focustab(const Arg *argument)
 {
-	/* Focus the next or previous client (in tiling order) on selmon */
 	Client *client, *selected = focustop(selectedmonitor);
-	if (!selected || (selected->isfullscreen && !client_has_children(selected)))
+	if (!selected)
 		return;
+	selected = rootof(selected);
 	if (argument->integer > 0) {
 		wl_list_for_each(client, &selected->link, link) {
 			if (&client->link == &clients)
 				continue; /* wrap past the sentinel node */
-			if (VISIBLEON(client, selectedmonitor))
-				break; /* found it */
+			if (istab(client, selectedmonitor))
+				break;
 		}
 	} else {
 		wl_list_for_each_reverse(client, &selected->link, link) {
 			if (&client->link == &clients)
 				continue; /* wrap past the sentinel node */
-			if (VISIBLEON(client, selectedmonitor))
-				break; /* found it */
+			if (istab(client, selectedmonitor))
+				break;
 		}
 	}
-	/* If only one client is visible on selmon, then c == sel */
-	focusclient(client, 1);
+	selecttab(client);
 }
 
-void
-incnmaster(const Arg *argument)
+int
+istab(Client *client, Monitor *monitor)
 {
-	if (!argument || !selectedmonitor)
+	return VISIBLEON(client, monitor) && !client_get_parent(client);
+}
+
+unsigned int
+layerof(Client *client)
+{
+	if (client->isfullscreen || rootof(client)->isfullscreen)
+		return LyrFS;
+	return client_get_parent(client) ? LyrFloat : LyrTile;
+}
+
+/* the focused tab moves to place N, counted from 1 */
+void
+movetab(const Arg *argument)
+{
+	Client *selected = focustop(selectedmonitor), *target;
+	int place = argument->integer;
+
+	if (!selected || !(target = tabat(selectedmonitor, place)) || target == rootof(selected))
 		return;
-	selectedmonitor->mastercount = MAX(selectedmonitor->mastercount + argument->integer, 0);
-	arrange(selectedmonitor);
-}
-
-void
-monocle(Monitor *monitor)
-{
-	Client *client;
-	int count = 0;
-
-	wl_list_for_each(client, &clients, link) {
-		if (!VISIBLEON(client, monitor) || client->isfloating || client->isfullscreen)
-			continue;
-		resize(client, monitor->windowarea, 0);
-		count++;
-	}
-	if (count)
-		snprintf(monitor->layoutsymbol, LENGTH(monitor->layoutsymbol), "[%d]", count);
-	if ((client = focustop(monitor)))
-		wlr_scene_node_raise_to_top(&client->scene->node);
-}
-
-void
-setlayout(const Arg *argument)
-{
-	if (!selectedmonitor)
-		return;
-	if (!argument || !argument->pointer || argument->pointer != selectedmonitor->layout[selectedmonitor->selectedlayout])
-		selectedmonitor->selectedlayout ^= 1;
-	if (argument && argument->pointer)
-		selectedmonitor->layout[selectedmonitor->selectedlayout] = (Layout *)argument->pointer;
-	strncpy(selectedmonitor->layoutsymbol, selectedmonitor->layout[selectedmonitor->selectedlayout]->symbol, LENGTH(selectedmonitor->layoutsymbol));
-	arrange(selectedmonitor);
+	selected = rootof(selected);
+	wl_list_remove(&selected->link);
+	if ((target = tabat(selectedmonitor, place)))
+		wl_list_insert(target->link.prev, &selected->link);
+	else
+		wl_list_insert(&tabat(selectedmonitor, place - 1)->link, &selected->link);
 	printstatus();
 }
 
-/* arg > 1.0 will set mfact absolutely */
+/* the tab's window focused last, the tab itself or one of its children */
 void
-setmfact(const Arg *argument)
+selecttab(Client *tab)
 {
-	float factor;
-
-	if (!argument || !selectedmonitor || !selectedmonitor->layout[selectedmonitor->selectedlayout]->arrange)
-		return;
-	factor = argument->fraction < 1.0f ? argument->fraction + selectedmonitor->masterfactor : argument->fraction - 1.0f;
-	if (factor < 0.1 || factor > 0.9)
-		return;
-	selectedmonitor->masterfactor = factor;
-	arrange(selectedmonitor);
-}
-
-/* (hole oranger-tabs :tags oranger) windows tile; a window with no parent should fill the area as a tab, and only the selected tab is drawn (decision 9). */
-void
-tile(Monitor *monitor)
-{
-	unsigned int masterwidth, masteroffset, stackoffset;
-	int index, count = 0;
 	Client *client;
-
-	wl_list_for_each(client, &clients, link)
-		if (VISIBLEON(client, monitor) && !client->isfloating && !client->isfullscreen)
-			count++;
-	if (count == 0)
-		return;
-
-	if (count > monitor->mastercount)
-		masterwidth = monitor->mastercount ? (int)roundf(monitor->windowarea.width * monitor->masterfactor) : 0;
-	else
-		masterwidth = monitor->windowarea.width;
-	index = masteroffset = stackoffset = 0;
-	wl_list_for_each(client, &clients, link) {
-		if (!VISIBLEON(client, monitor) || client->isfloating || client->isfullscreen)
-			continue;
-		if (index < monitor->mastercount) {
-			resize(client, (struct wlr_box){.x = monitor->windowarea.x, .y = monitor->windowarea.y + masteroffset, .width = masterwidth,
-				.height = (monitor->windowarea.height - masteroffset) / (MIN(count, monitor->mastercount) - index)}, 0);
-			masteroffset += client->geometry.height;
-		} else {
-			resize(client, (struct wlr_box){.x = monitor->windowarea.x + masterwidth, .y = monitor->windowarea.y + stackoffset,
-				.width = monitor->windowarea.width - masterwidth, .height = (monitor->windowarea.height - stackoffset) / (count - index)}, 0);
-			stackoffset += client->geometry.height;
+	wl_list_for_each(client, &focusorder, focuslink) {
+		if (rootof(client) == tab) {
+			focusclient(client);
+			return;
 		}
-		index++;
 	}
 }
 
+/* tab N on the focused monitor, counted from 1 */
 void
-togglefloating(const Arg *argument)
+showtab(const Arg *argument)
 {
-	Client *selected = focustop(selectedmonitor);
-	/* return if fullscreen */
-	if (selected && !selected->isfullscreen)
-		setfloating(selected, !selected->isfloating);
+	Client *tab = tabat(selectedmonitor, argument->integer);
+	if (tab)
+		selecttab(tab);
+}
+
+Client *
+tabat(Monitor *monitor, int place)
+{
+	Client *client;
+	wl_list_for_each(client, &clients, link) {
+		if (istab(client, monitor) && --place == 0)
+			return client;
+	}
+	return NULL;
 }
 
 void
@@ -173,37 +132,4 @@ togglefullscreen(const Arg *argument)
 	Client *selected = focustop(selectedmonitor);
 	if (selected)
 		setfullscreen(selected, !selected->isfullscreen);
-}
-
-void
-zoom(const Arg *argument)
-{
-	Client *client, *selected = focustop(selectedmonitor);
-
-	if (!selected || !selectedmonitor || !selectedmonitor->layout[selectedmonitor->selectedlayout]->arrange || selected->isfloating)
-		return;
-
-	/* Search for the first tiled window that is not sel, marking sel as
-	 * NULL if we pass it along the way */
-	wl_list_for_each(client, &clients, link) {
-		if (VISIBLEON(client, selectedmonitor) && !client->isfloating) {
-			if (client != selected)
-				break;
-			selected = NULL;
-		}
-	}
-
-	/* Return if no other tiled window was found */
-	if (&client->link == &clients)
-		return;
-
-	/* If we passed sel, move c to the front; otherwise, move sel to the
-	 * front */
-	if (!selected)
-		selected = client;
-	wl_list_remove(&selected->link);
-	wl_list_insert(&clients, &selected->link);
-
-	focusclient(selected, 1);
-	arrange(selectedmonitor);
 }

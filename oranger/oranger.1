@@ -57,27 +57,11 @@ Spawn
 Spawn
 .Xr foot 1 .
 .It Mod-[jk]
-Move focus down/up the stack.
-.It Mod-[id]
-Increase/decrease number of windows in master area.
-.It Mod-[hl]
-Decrease/increase master area.
-.It Mod-Return
-Move window on top of stack or switch top of stack with second window.
+Show the next/previous tab.
 .It Mod-Tab
 Show the tag focused before the last switch.
 .It Mod-Shift-c
 Close window.
-.It Mod-t
-Switch to tabbed layout.
-.It Mod-f
-Switch to floating layout.
-.It Mod-m
-Switch to monocle layout.
-.It Mod-Space
-Switch to previous layout.
-.It Mod-Shift-Space
-Toggle floating state of window.
 .It Mod-e
 Toggle fullscreen state of window.
 .It Mod-0
@@ -98,13 +82,9 @@ These might differ depending on your keyboard layout.
 .Ss Mouse commands
 .Bl -tag -width 20n -offset indent -compact
 .It Mod-Button1
-Move focused window while dragging.
-Tiled windows will be toggled to the floating state.
-.It Mod-Button2
-Toggle focused window between floating and tiled state.
+Move a child window while dragging.
 .It Mod-Button3
-Resize focused window while dragging.
-Tiled windows will be toggled to the floating state.
+Resize a child window while dragging.
 .El
 .Sh STATUS INFORMATION
 .Nm
@@ -129,10 +109,8 @@ is one of (in order)
 .Em title ,
 .Em appid ,
 .Em fullscreen ,
-.Em floating ,
 .Em selmon ,
-.Em tags ,
-.Em layout .
+.Em tags .
 .It Ar <data>
 changes depending on
 .Ar <component> .
@@ -149,11 +127,6 @@ or nothing if there is no focused window.
 Prints 1 if the focused window on
 .Ar <monitor>
 is in fullscreen state, otherwise prints 0. If there is no focused
-window it prints nothing.
-.It Em floating
-Prints 1 if the focused window on
-.Ar <monitor>
-is in floating state, otherwise prints 0. If there is no focused
 window it prints nothing.
 .It Em selmon
 Prints 1 if
@@ -177,8 +150,6 @@ Tags where a window on
 requested activation or has urgency hints.
 .El
 The bitmasks are 32-bit unsigned decimal integers.
-.It Em layout
-Prints the symbol of the current layout.
 .El
 .El
 .Ss Examples
@@ -187,10 +158,8 @@ When there is a selected window:
 HDMI\-A\-1 title \(ti/source/repos/oranger > man \-l oranger.1
 HDMI\-A\-1 appid footclient
 HDMI\-A\-1 fullscreen 0
-HDMI\-A\-1 floating 0
 HDMI\-A\-1 selmon 1
 HDMI\-A\-1 tags 271 4 4 0
-HDMI\-A\-1 layout [T]
 .Ed
 .Pp
 When there is no selected window:
@@ -198,10 +167,8 @@ When there is no selected window:
 HDMI\-A\-1 title
 HDMI\-A\-1 appid
 HDMI\-A\-1 fullscreen
-HDMI\-A\-1 floating
 HDMI\-A\-1 selmon 1
 HDMI\-A\-1 tags 271 512 0 0
-HDMI\-A\-1 layout [T]
 .Ed
 .Sh ENVIRONMENT
 These environment variables are used by

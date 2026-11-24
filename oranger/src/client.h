@@ -165,7 +165,7 @@ client_get_geometry(Client *client, struct wlr_box *geometry)
 	*geometry = client->surface.xdg->geometry;
 }
 
-/* (hole xdg-foreign :tags oranger :needs oranger-tabs) parents come only from the xdg toplevel and XWayland; portal dialogs need xdg-foreign. */
+/* (hole xdg-foreign :tags oranger) parents come only from the xdg toplevel and XWayland; portal dialogs need xdg-foreign. */
 static inline Client *
 client_get_parent(Client *client)
 {
@@ -182,18 +182,6 @@ client_get_parent(Client *client)
 	return parent;
 }
 
-static inline int
-client_has_children(Client *client)
-{
-#ifdef XWAYLAND
-	if (client_is_x11(client))
-		return !wl_list_empty(&client->surface.xwayland->children);
-#endif
-	/* surface.xdg->link is never empty because it always contains at least the
-	 * surface itself. */
-	return wl_list_length(&client->surface.xdg->link) > 1;
-}
-
 static inline const char *
 client_get_title(Client *client)
 {
@@ -202,39 +190,6 @@ client_get_title(Client *client)
 		return client->surface.xwayland->title ? client->surface.xwayland->title : "broken";
 #endif
 	return client->surface.xdg->toplevel->title ? client->surface.xdg->toplevel->title : "broken";
-}
-
-static inline int
-client_is_float_type(Client *client)
-{
-	struct wlr_xdg_toplevel *toplevel;
-	struct wlr_xdg_toplevel_state state;
-
-#ifdef XWAYLAND
-	if (client_is_x11(client)) {
-		struct wlr_xwayland_surface *surface = client->surface.xwayland;
-		xcb_size_hints_t *size_hints = surface->size_hints;
-		if (surface->modal)
-			return 1;
-
-		if (wlr_xwayland_surface_has_window_type(surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DIALOG)
-				|| wlr_xwayland_surface_has_window_type(surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_SPLASH)
-				|| wlr_xwayland_surface_has_window_type(surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_TOOLBAR)
-				|| wlr_xwayland_surface_has_window_type(surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_UTILITY)) {
-			return 1;
-		}
-
-		return size_hints && size_hints->min_width > 0 && size_hints->min_height > 0
-			&& (size_hints->max_width == size_hints->min_width
-				|| size_hints->max_height == size_hints->min_height);
-	}
-#endif
-
-	toplevel = client->surface.xdg->toplevel;
-	state = toplevel->current;
-	return toplevel->parent || (state.min_width != 0 && state.min_height != 0
-		&& (state.min_width == state.max_width
-			|| state.min_height == state.max_height));
 }
 
 static inline int

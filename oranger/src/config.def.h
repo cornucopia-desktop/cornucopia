@@ -21,18 +21,9 @@ const float fullscreen_background[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You c
 int log_level = WLR_ERROR;
 
 const Rule rules[] = {
-	/* app_id             title       tags mask     isfloating   monitor */
-	{ "Gimp_EXAMPLE",     NULL,       0,            1,           -1 }, /* Start on currently visible tags floating, not tiled */
-	{ "firefox_EXAMPLE",  NULL,       1 << 8,       0,           -1 }, /* Start on ONLY tag "9" */
+	/* app_id             title       tags mask     monitor */
+	{ "firefox_EXAMPLE",  NULL,       1 << 8,       -1 }, /* Start on ONLY tag "9" */
     /* default/example rule: can be changed but cannot be eliminated; at least one rule must exist */
-};
-
-/* layout(s) */
-const Layout layouts[] = {
-	/* symbol     arrange function */
-	{ "[]=",      tile },
-	{ "><>",      NULL },    /* no layout function means floating behavior */
-	{ "[M]",      monocle },
 };
 
 /* monitors */
@@ -40,10 +31,10 @@ const Layout layouts[] = {
  * WARNING: negative values other than (-1, -1) cause problems with Xwayland clients due to
  * https://gitlab.freedesktop.org/xorg/xserver/-/issues/899 */
 const MonitorRule monitorrules[] = {
-   /* name        mfact  nmaster scale layout       rotate/reflect                x    y
+   /* name        scale rotate/reflect                x    y
     * example of a HiDPI laptop monitor:
-    { "eDP-1",    0.5f,  1,      2,    &layouts[0], WL_OUTPUT_TRANSFORM_NORMAL,   -1,  -1 }, */
-	{ NULL,       0.55f, 1,      1,    &layouts[0], WL_OUTPUT_TRANSFORM_NORMAL,   -1,  -1 },
+    { "eDP-1",    2,    WL_OUTPUT_TRANSFORM_NORMAL,   -1,  -1 }, */
+	{ NULL,       1,    WL_OUTPUT_TRANSFORM_NORMAL,   -1,  -1 },
 	/* default monitor rule: can be changed but cannot be eliminated; at least one monitor rule must exist */
 };
 
@@ -121,20 +112,10 @@ const Key keys[] = {
 	/* modifier                  key                  function          argument */
 	{ MODKEY,                    XKB_KEY_p,           spawn,            {.pointer = menucommand} },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_Return,      spawn,            {.pointer = terminalcommand} },
-	{ MODKEY,                    XKB_KEY_j,           focusstack,       {.integer = +1} },
-	{ MODKEY,                    XKB_KEY_k,           focusstack,       {.integer = -1} },
-	{ MODKEY,                    XKB_KEY_i,           incnmaster,       {.integer = +1} },
-	{ MODKEY,                    XKB_KEY_d,           incnmaster,       {.integer = -1} },
-	{ MODKEY,                    XKB_KEY_h,           setmfact,         {.fraction = -0.05f} },
-	{ MODKEY,                    XKB_KEY_l,           setmfact,         {.fraction = +0.05f} },
-	{ MODKEY,                    XKB_KEY_Return,      zoom,             {0} },
+	{ MODKEY,                    XKB_KEY_j,           focustab,         {.integer = +1} },
+	{ MODKEY,                    XKB_KEY_k,           focustab,         {.integer = -1} },
 	{ MODKEY,                    XKB_KEY_Tab,         viewprevious,     {0} },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_c,           killclient,       {0} },
-	{ MODKEY,                    XKB_KEY_t,           setlayout,        {.pointer = &layouts[0]} },
-	{ MODKEY,                    XKB_KEY_f,           setlayout,        {.pointer = &layouts[1]} },
-	{ MODKEY,                    XKB_KEY_m,           setlayout,        {.pointer = &layouts[2]} },
-	{ MODKEY,                    XKB_KEY_space,       setlayout,        {0} },
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_space,       togglefloating,   {0} },
 	{ MODKEY,                    XKB_KEY_e,           togglefullscreen, {0} },
 	{ MODKEY,                    XKB_KEY_0,           viewall,          {0} },
 	{ MODKEY,                    XKB_KEY_comma,       focusmon,         {.integer = WLR_DIRECTION_LEFT} },
@@ -164,6 +145,5 @@ const Key keys[] = {
 
 const Button buttons[] = {
 	{ MODKEY, BTN_LEFT,   moveresize,     {.unsignedinteger = CurMove} },
-	{ MODKEY, BTN_MIDDLE, togglefloating, {0} },
 	{ MODKEY, BTN_RIGHT,  moveresize,     {.unsignedinteger = CurResize} },
 };

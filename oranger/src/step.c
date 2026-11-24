@@ -40,7 +40,7 @@ focusmonitor(Monitor *monitor)
 
 	selectedmonitor = monitor;
 	client = focustop(monitor);
-	focusclient(client, 1);
+	focusclient(client);
 	if (wlr_box_contains_point(&monitor->geometry, cursor->x, cursor->y))
 		return;
 	if (client)
@@ -97,7 +97,7 @@ tag(const Arg *argument)
 		setmon(selected, home, tag);
 	} else {
 		selected->tag = tag;
-		focusclient(focustop(selectedmonitor), 1);
+		focusclient(focustop(selectedmonitor));
 		arrange(selectedmonitor);
 	}
 	printstatus();
@@ -148,7 +148,7 @@ viewall(const Arg *argument)
 	if (!selectedmonitor)
 		return;
 	selectedmonitor->showsall = 1;
-	focusclient(focustop(selectedmonitor), 1);
+	focusclient(focustop(selectedmonitor));
 	arrange(selectedmonitor);
 	printstatus();
 }

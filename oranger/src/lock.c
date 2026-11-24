@@ -36,7 +36,7 @@ destroylock(SessionLock *lock, int unlock)
 
 	wlr_scene_node_set_enabled(&locked_background->node, 0);
 
-	focusclient(focustop(selectedmonitor), 0);
+	focusclient(focustop(selectedmonitor));
 	motionnotify(0, NULL, 0, 0, 0, 0);
 
 destroy:
@@ -65,7 +65,7 @@ destroylocksurface(struct wl_listener *listener, void *data)
 		surface = wl_container_of(current_lock->surfaces.next, surface, link);
 		client_notify_enter(surface->surface, wlr_seat_get_keyboard(seat));
 	} else if (!locked) {
-		focusclient(focustop(selectedmonitor), 1);
+		focusclient(focustop(selectedmonitor));
 	} else {
 		wlr_seat_keyboard_clear_focus(seat);
 	}
@@ -89,7 +89,7 @@ locksession(struct wl_listener *listener, void *data)
 		return;
 	}
 	lock = session_lock->data = ecalloc(1, sizeof(*lock));
-	focusclient(NULL, 0);
+	focusclient(NULL);
 
 	lock->scene = wlr_scene_tree_create(layers[LyrBlock]);
 	current_lock = lock->lock = session_lock;

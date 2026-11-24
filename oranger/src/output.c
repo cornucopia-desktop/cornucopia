@@ -62,9 +62,6 @@ closemon(Monitor *monitor)
 	}
 
 	wl_list_for_each(client, &clients, link) {
-		if (client->isfloating && client->geometry.x > monitor->geometry.width)
-			resize(client, (struct wlr_box){.x = client->geometry.x - monitor->windowarea.width, .y = client->geometry.y,
-					.width = client->geometry.width, .height = client->geometry.height}, 0);
 		if (client->monitor != monitor)
 			continue;
 		/* sway's output_evacuate: the tag remembers where it lived */
@@ -72,7 +69,7 @@ closemon(Monitor *monitor)
 			snprintf(tagoutput[tagindex(client->tag)], sizeof(tagoutput[0]), "%s", monitor->wlr_output->name);
 		setmon(client, selectedmonitor, client->tag);
 	}
-	focusclient(focustop(selectedmonitor), 1);
+	focusclient(focustop(selectedmonitor));
 	printstatus();
 }
 
@@ -104,11 +101,6 @@ createmon(struct wl_listener *listener, void *data)
 		if (!rule->name || strstr(wlr_output->name, rule->name)) {
 			monitor->geometry.x = rule->x;
 			monitor->geometry.y = rule->y;
-			monitor->masterfactor = rule->masterfactor;
-			monitor->mastercount = rule->mastercount;
-			monitor->layout[0] = rule->layout;
-			monitor->layout[1] = &layouts[layoutcount > 1 && rule->layout != &layouts[1]];
-			strncpy(monitor->layoutsymbol, monitor->layout[monitor->selectedlayout]->symbol, LENGTH(monitor->layoutsymbol));
 			wlr_output_state_set_scale(&state, rule->scale);
 			wlr_output_state_set_transform(&state, rule->transform);
 			break;
@@ -269,7 +261,7 @@ powermgrsetmode(struct wl_listener *listener, void *data)
 	updatemons(NULL, NULL);
 }
 
-/* (hole oranger-tab-row :tags oranger :needs (oranger-tabs oranger-forms-config)) no tab row; icon and title per tab in sc2 font.c glyph boxes, in the scheme colors (decision 10). */
+/* (hole oranger-tab-row :tags oranger :needs oranger-forms-config) no tab row; icon and title per tab in sc2 font.c glyph boxes, in the scheme colors (decision 10). */
 void
 rendermon(struct wl_listener *listener, void *data)
 {
@@ -283,7 +275,7 @@ rendermon(struct wl_listener *listener, void *data)
 	/* Render if no XDG clients have an outstanding resize and are visible on
 	 * this monitor. */
 	wl_list_for_each(client, &clients, link) {
-		if (client->resize && !client->isfloating && client_is_rendered_on_mon(client, monitor) && !client_is_stopped(client))
+		if (client->resize && !client_get_parent(client) && client_is_rendered_on_mon(client, monitor) && !client_is_stopped(client))
 			goto skip;
 	}
 
@@ -462,7 +454,7 @@ updatemons(struct wl_listener *listener, void *data)
 		arrange(monitor);
 		/* make sure fullscreen clients have the right size */
 		if ((client = focustop(monitor)) && client->isfullscreen)
-			resize(client, monitor->geometry, 0);
+			resize(client, monitor->geometry);
 
 		/* Try to re-set the gamma LUT when updating monitors,
 		 * it's only really needed when enabling a disabled output, but meh. */
@@ -486,7 +478,7 @@ updatemons(struct wl_listener *listener, void *data)
 			if (!client->monitor && client_surface(client)->mapped)
 				setmon(client, selectedmonitor, client->tag);
 		}
-		focusclient(focustop(selectedmonitor), 1);
+		focusclient(focustop(selectedmonitor));
 		if (selectedmonitor->lock_surface) {
 			client_notify_enter(selectedmonitor->lock_surface->surface,
 					wlr_seat_get_keyboard(seat));

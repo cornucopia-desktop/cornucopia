@@ -210,20 +210,17 @@ printstatus(void)
 			printf("%s title %s\n", monitor->wlr_output->name, client_get_title(client));
 			printf("%s appid %s\n", monitor->wlr_output->name, client_get_appid(client));
 			printf("%s fullscreen %d\n", monitor->wlr_output->name, client->isfullscreen);
-			printf("%s floating %d\n", monitor->wlr_output->name, client->isfloating);
 			selectedtags = client->tag;
 		} else {
 			printf("%s title \n", monitor->wlr_output->name);
 			printf("%s appid \n", monitor->wlr_output->name);
 			printf("%s fullscreen \n", monitor->wlr_output->name);
-			printf("%s floating \n", monitor->wlr_output->name);
 			selectedtags = 0;
 		}
 
 		printf("%s selmon %u\n", monitor->wlr_output->name, monitor == selectedmonitor);
 		printf("%s tags %"PRIu32" %"PRIu32" %"PRIu32" %"PRIu32"\n",
 			monitor->wlr_output->name, occupiedtags, visibletags(monitor), selectedtags, urgenttags);
-		printf("%s layout %s\n", monitor->wlr_output->name, monitor->layoutsymbol);
 	}
 	fflush(stdout);
 	report();

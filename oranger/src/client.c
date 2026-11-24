@@ -7,6 +7,7 @@ static void commitnotify(struct wl_listener *listener, void *data);
 static void commitpopup(struct wl_listener *listener, void *data);
 static void destroydecoration(struct wl_listener *listener, void *data);
 static void destroynotify(struct wl_listener *listener, void *data);
+static void focusintab(Client *client);
 static void fullscreennotify(struct wl_listener *listener, void *data);
 static void mapnotify(struct wl_listener *listener, void *data);
 static void maximizenotify(struct wl_listener *listener, void *data);
@@ -21,21 +22,14 @@ static void dissociatex11(struct wl_listener *listener, void *data);
 static void sethints(struct wl_listener *listener, void *data);
 #endif
 
+/* inside the area, and at least one pixel past the borders */
 void
 applybounds(Client *client, struct wlr_box *boundingbox)
 {
-	/* set minimum possible */
-	client->geometry.width = MAX(1 + 2 * (int)client->borderwidth, client->geometry.width);
-	client->geometry.height = MAX(1 + 2 * (int)client->borderwidth, client->geometry.height);
-
-	if (client->geometry.x >= boundingbox->x + boundingbox->width)
-		client->geometry.x = boundingbox->x + boundingbox->width - client->geometry.width;
-	if (client->geometry.y >= boundingbox->y + boundingbox->height)
-		client->geometry.y = boundingbox->y + boundingbox->height - client->geometry.height;
-	if (client->geometry.x + client->geometry.width <= boundingbox->x)
-		client->geometry.x = boundingbox->x;
-	if (client->geometry.y + client->geometry.height <= boundingbox->y)
-		client->geometry.y = boundingbox->y;
+	client->geometry.width = MAX(1 + 2 * (int)client->borderwidth, MIN(client->geometry.width, boundingbox->width));
+	client->geometry.height = MAX(1 + 2 * (int)client->borderwidth, MIN(client->geometry.height, boundingbox->height));
+	client->geometry.x = MAX(boundingbox->x, MIN(client->geometry.x, boundingbox->x + boundingbox->width - client->geometry.width));
+	client->geometry.y = MAX(boundingbox->y, MIN(client->geometry.y, boundingbox->y + boundingbox->height - client->geometry.height));
 }
 
 void
@@ -54,7 +48,6 @@ applyrules(Client *client)
 	for (rule = rules; rule < rules + rulecount; rule++) {
 		if ((!rule->title || strstr(title, rule->title))
 				&& (!rule->id || strstr(appid, rule->id))) {
-			client->isfloating = rule->isfloating;
 			if (ONETAG(rule->tags))
 				ruletag = rule->tags;
 			index = 0;
@@ -65,7 +58,6 @@ applyrules(Client *client)
 		}
 	}
 
-	client->isfloating |= client_is_float_type(client);
 	/* a tag lives on one monitor, so a rule's tag outranks its monitor */
 	if (ruletag && (home = taghome(ruletag)))
 		target = home;
@@ -100,7 +92,7 @@ commitnotify(struct wl_listener *listener, void *data)
 		return;
 	}
 
-	resize(client, client->geometry, (client->isfloating && !client->isfullscreen));
+	resize(client, client->geometry);
 
 	/* mark a pending resize as completed */
 	if (client->resize && client->resize <= client->surface.xdg->current.configure_serial)
@@ -216,18 +208,17 @@ destroynotify(struct wl_listener *listener, void *data)
 }
 
 void
-focusclient(Client *client, int lift)
+focusclient(Client *client)
 {
 	struct wlr_surface *old = seat->keyboard_state.focused_surface;
 	int unused_layoutx, unused_layouty, old_client_type;
-	Client *old_client = NULL;
+	Client *old_client = NULL, *shown;
 	LayerSurface *old_layer = NULL;
 
 	if (locked)
 		return;
 
-	/* Raise client in stacking order if requested */
-	if (client && lift)
+	if (client)
 		wlr_scene_node_raise_to_top(&client->scene->node);
 
 	if (client && client_surface(client) == old)
@@ -241,10 +232,13 @@ focusclient(Client *client, int lift)
 
 	/* Put the new client atop the focus stack and select its monitor */
 	if (client && !client_is_unmanaged(client)) {
+		shown = focustop(client->monitor);
 		wl_list_remove(&client->focuslink);
 		wl_list_insert(&focusorder, &client->focuslink);
 		selectedmonitor = client->monitor;
 		client->isurgent = 0;
+		if (client->monitor && (!shown || rootof(shown) != rootof(client)))
+			arrange(client->monitor);
 
 		/* Don't change border color if there is an exclusive focus or we are
 		 * handling a drag operation */
@@ -289,6 +283,20 @@ focusclient(Client *client, int lift)
 	client_activate_surface(client_surface(client), 1);
 }
 
+/* the window focused last in the closing window's tab goes first, so the focus stays in that tab */
+void
+focusintab(Client *client)
+{
+	Client *other, *root = rootof(client);
+	wl_list_for_each(other, &focusorder, focuslink) {
+		if (other != client && rootof(other) == root) {
+			wl_list_remove(&other->focuslink);
+			wl_list_insert(&focusorder, &other->focuslink);
+			return;
+		}
+	}
+}
+
 /* We probably should change the name of this: it sounds like it
  * will focus the topmost client of this mon, when actually will
  * only return that client */
@@ -322,9 +330,8 @@ void
 mapnotify(struct wl_listener *listener, void *data)
 {
 	/* Called when the surface is mapped, or ready to display on-screen. */
-	Client *parent = NULL;
-	Client *other, *client = wl_container_of(listener, client, map);
-	Monitor *monitor;
+	Client *parent, *client = wl_container_of(listener, client, map);
+	struct wlr_box *area;
 	int index;
 
 	/* Create scene tree for this client and its border */
@@ -340,15 +347,14 @@ mapnotify(struct wl_listener *listener, void *data)
 
 	/* Handle unmanaged clients first so we can return prior create borders */
 	if (client_is_unmanaged(client)) {
-		/* Unmanaged clients always are floating */
 		wlr_scene_node_reparent(&client->scene->node, layers[LyrFloat]);
 		wlr_scene_node_set_position(&client->scene->node, client->geometry.x, client->geometry.y);
 		client_set_size(client, client->geometry.width, client->geometry.height);
 		if (client_wants_focus(client)) {
-			focusclient(client, 1);
+			focusclient(client);
 			exclusive_focus = client;
 		}
-		goto unset_fullscreen;
+		return;
 	}
 
 	for (index = 0; index < 4; index++) {
@@ -362,29 +368,21 @@ mapnotify(struct wl_listener *listener, void *data)
 	client->geometry.width += 2 * client->borderwidth;
 	client->geometry.height += 2 * client->borderwidth;
 
-	/* Insert this client into client lists. */
-	wl_list_insert(&clients, &client->link);
+	/* new tabs go last */
+	wl_list_insert(clients.prev, &client->link);
 	wl_list_insert(&focusorder, &client->focuslink);
 
-	/* (hole oranger-tabs) a child floats by dwl rules; it should open centered at its own size, capped to the area, drag with mod, stay inside the area and raise on focus. */
-	/* Set initial monitor, tags, floating status, and focus:
-	 * we always consider floating, clients that have parent and thus
-	 * we set the same tags and monitor as its parent.
-	 * If there is no parent, apply rules */
+	/* a child opens centered over its parent's tab, at its own size */
 	if ((parent = client_get_parent(client))) {
-		client->isfloating = 1;
+		if ((area = parent->monitor ? &parent->monitor->windowarea : NULL)) {
+			client->geometry.x = area->x + (area->width - MIN(client->geometry.width, area->width)) / 2;
+			client->geometry.y = area->y + (area->height - MIN(client->geometry.height, area->height)) / 2;
+		}
 		setmon(client, parent->monitor, parent->tag);
 	} else {
 		applyrules(client);
 	}
 	printstatus();
-
-unset_fullscreen:
-	monitor = client->monitor ? client->monitor : xytomon(client->geometry.x, client->geometry.y);
-	wl_list_for_each(other, &clients, link) {
-		if (other != client && other != parent && other->isfullscreen && monitor == other->monitor && other->tag == client->tag)
-			setfullscreen(other, 0);
-	}
 }
 
 void
@@ -415,19 +413,17 @@ requestdecorationmode(struct wl_listener *listener, void *data)
 }
 
 void
-resize(Client *client, struct wlr_box geometry, int interact)
+resize(Client *client, struct wlr_box geometry)
 {
-	struct wlr_box *boundingbox;
 	struct wlr_box clip;
 
 	if (!client->monitor || !client_surface(client)->mapped)
 		return;
 
-	boundingbox = interact ? &screengeometry : &client->monitor->windowarea;
-
 	client_set_bounds(client, geometry.width, geometry.height);
 	client->geometry = geometry;
-	applybounds(client, boundingbox);
+	if (!client->isfullscreen)
+		applybounds(client, &client->monitor->windowarea);
 
 	/* Update scene-graph, including borders */
 	wlr_scene_node_set_position(&client->scene->node, client->geometry.x, client->geometry.y);
@@ -447,19 +443,14 @@ resize(Client *client, struct wlr_box geometry, int interact)
 	wlr_scene_subsurface_tree_set_clip(&client->scene_surface->node, &clip);
 }
 
-void
-setfloating(Client *client, int floating)
+/* the tab a window belongs to: itself, or its topmost parent */
+Client *
+rootof(Client *client)
 {
-	Client *parent = client_get_parent(client);
-	client->isfloating = floating;
-	/* If in floating layout do not change the client's layer */
-	if (!client->monitor || !client_surface(client)->mapped || !client->monitor->layout[client->monitor->selectedlayout]->arrange)
-		return;
-	wlr_scene_node_reparent(&client->scene->node, layers[client->isfullscreen ||
-			(parent && parent->isfullscreen) ? LyrFS
-			: client->isfloating ? LyrFloat : LyrTile]);
-	arrange(client->monitor);
-	printstatus();
+	Client *parent;
+	while ((parent = client_get_parent(client)))
+		client = parent;
+	return client;
 }
 
 void
@@ -470,16 +461,13 @@ setfullscreen(Client *client, int fullscreen)
 		return;
 	client->borderwidth = fullscreen ? 0 : borderpixels;
 	client_set_fullscreen(client, fullscreen);
-	wlr_scene_node_reparent(&client->scene->node, layers[client->isfullscreen
-			? LyrFS : client->isfloating ? LyrFloat : LyrTile]);
 
 	if (fullscreen) {
 		client->previous = client->geometry;
-		resize(client, client->monitor->geometry, 0);
+		resize(client, client->monitor->geometry);
 	} else {
-		/* restore previous size instead of arrange for floating windows since
-		 * client positions are set by the user and cannot be recalculated */
-		resize(client, client->previous, 0);
+		/* a child goes back where it was; arrange refills a tab */
+		resize(client, client->previous);
 	}
 	arrange(client->monitor);
 	printstatus();
@@ -500,12 +488,11 @@ setmon(Client *client, Monitor *monitor, uint32_t tag)
 		arrange(oldmonitor);
 	if (monitor) {
 		/* Make sure window actually overlaps with the monitor */
-		resize(client, client->geometry, 0);
+		resize(client, client->geometry);
 		client->tag = tag;
 		setfullscreen(client, client->isfullscreen); /* This will call arrange(c->mon) */
-		setfloating(client, client->isfloating);
 	}
-	focusclient(focustop(selectedmonitor), 1);
+	focusclient(focustop(selectedmonitor));
 }
 
 void
@@ -521,9 +508,11 @@ unmapnotify(struct wl_listener *listener, void *data)
 	if (client_is_unmanaged(client)) {
 		if (client == exclusive_focus) {
 			exclusive_focus = NULL;
-			focusclient(focustop(selectedmonitor), 1);
+			focusclient(focustop(selectedmonitor));
 		}
 	} else {
+		if (client == focustop(client->monitor))
+			focusintab(client);
 		wl_list_remove(&client->link);
 		setmon(client, NULL, 0);
 		wl_list_remove(&client->focuslink);
@@ -594,10 +583,10 @@ configurex11(struct wl_listener *listener, void *data)
 				event->x, event->y, event->width, event->height);
 		return;
 	}
-	if ((client->isfloating && client != grabclient) || !client->monitor->layout[client->monitor->selectedlayout]->arrange) {
+	if (client_get_parent(client) && client != grabclient) {
 		resize(client, (struct wlr_box){.x = event->x - client->borderwidth,
 				.y = event->y - client->borderwidth, .width = event->width + client->borderwidth * 2,
-				.height = event->height + client->borderwidth * 2}, 0);
+				.height = event->height + client->borderwidth * 2});
 	} else {
 		arrange(client->monitor);
 	}

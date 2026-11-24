@@ -71,6 +71,7 @@
 
 #include "xdg-shell-protocol.h"
 #include "font.h"
+#include "icons.h"
 #include "util.h"
 
 /* macros */
@@ -396,6 +397,19 @@ Monitor *xytomon(double layoutx, double layouty);
 void report(void);
 void reportclose(void);
 void reportopen(void);
+
+/* draw.c */
+typedef struct {
+	struct wlr_buffer base;
+	uint32_t *pixels; /* ARGB8888 */
+	int width, height;
+} PixelBuffer;
+PixelBuffer *createpixels(struct wlr_box box, float scale);
+void showpixels(struct wlr_scene_buffer *node, PixelBuffer *buffer, struct wlr_box box);
+void fill(PixelBuffer *buffer, struct wlr_box box, uint32_t rgba);
+void drawglyph(PixelBuffer *buffer, const Font *font, int left, int top, uint32_t codepoint, uint32_t rgba);
+void drawimage(PixelBuffer *buffer, const icons_image *image, int left, int top);
+void drawlabel(PixelBuffer *buffer, const Font *font, const char *label, int left, int top, int columns, uint32_t rgba);
 
 /* tabrow.c */
 void drawtabrow(Monitor *monitor);

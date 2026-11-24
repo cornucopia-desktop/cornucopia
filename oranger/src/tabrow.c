@@ -1,17 +1,8 @@
 /* See LICENSE file for copyright and license details. */
-#include <drm_fourcc.h>
-#include <wlr/interfaces/wlr_buffer.h>
 #include "oranger.h"
-#include "icons.h"
 
 /* Each monitor's tab row: one sc2 cell tall, the tabs sharing its columns. A tab is a blank
  * column, the icon over two (a cell is 1:2), a blank, the title cut with … at its start, a blank. */
-
-typedef struct {
-	struct wlr_buffer base;
-	uint32_t *pixels; /* ARGB8888 */
-	int width, height;
-} PixelBuffer;
 
 typedef struct {
 	char *appid;
@@ -22,81 +13,6 @@ typedef struct {
 
 static CachedIcon *icons;
 static size_t iconcount;
-
-static void
-destroypixels(struct wlr_buffer *buffer)
-{
-	PixelBuffer *pixels = wl_container_of(buffer, pixels, base);
-	wlr_buffer_finish(buffer);
-	free(pixels->pixels);
-	free(pixels);
-}
-
-static bool
-beginpixelaccess(struct wlr_buffer *buffer, uint32_t flags, void **data, uint32_t *format, size_t *stride)
-{
-	PixelBuffer *pixels = wl_container_of(buffer, pixels, base);
-	*data = pixels->pixels;
-	*format = DRM_FORMAT_ARGB8888;
-	*stride = (size_t)pixels->width * 4;
-	return true;
-}
-
-static void
-endpixelaccess(struct wlr_buffer *buffer)
-{
-}
-
-static const struct wlr_buffer_impl pixelbufferimpl = {
-	.destroy = destroypixels,
-	.begin_data_ptr_access = beginpixelaccess,
-	.end_data_ptr_access = endpixelaccess,
-};
-
-/* base16's RGBA as ARGB */
-static uint32_t
-argb(uint32_t rgba)
-{
-	return rgba >> 8 | (rgba & 0xff) << 24;
-}
-
-static uint32_t
-blend(uint32_t under, uint32_t over, uint32_t alpha)
-{
-	uint32_t result = 0xff000000, shift, channel;
-	for (shift = 0; shift < 24; shift += 8) {
-		channel = (((over >> shift) & 0xff) * alpha + ((under >> shift) & 0xff) * (255 - alpha)) / 255;
-		result |= channel << shift;
-	}
-	return result;
-}
-
-static void
-fill(PixelBuffer *buffer, int left, int width, uint32_t color)
-{
-	int x, y;
-	for (y = 0; y < buffer->height; y++) {
-		for (x = MAX(0, left); x < MIN(buffer->width, left + width); x++)
-			buffer->pixels[y * buffer->width + x] = color;
-	}
-}
-
-static void
-drawglyph(PixelBuffer *buffer, const Font *font, int left, uint32_t codepoint, uint32_t color)
-{
-	uint8_t coverage[font->cell_width * font->cell_height];
-	uint32_t *pixel;
-	int x, y;
-
-	memset(coverage, 0, sizeof(coverage));
-	font_draw(font, codepoint & GLYPH_CODEPOINT_MASK, coverage);
-	for (y = 0; y < (int)font->cell_height && y < buffer->height; y++) {
-		for (x = 0; x < (int)font->cell_width && left + x < buffer->width; x++) {
-			pixel = &buffer->pixels[y * buffer->width + left + x];
-			*pixel = blend(*pixel, color, coverage[y * font->cell_width + x]);
-		}
-	}
-}
 
 static const icons_image *
 iconof(const char *appid, int32_t size)
@@ -119,48 +35,8 @@ static void
 drawicon(PixelBuffer *buffer, const char *appid, int left)
 {
 	const icons_image *image = iconof(appid, buffer->height);
-	int x, y, top, inset;
-	uint32_t rgba, *pixel;
-
-	if (!image)
-		return;
-	inset = (buffer->height - image->width) / 2;
-	top = (buffer->height - image->height) / 2;
-	for (y = 0; y < image->height; y++) {
-		for (x = 0; x < image->width && left + inset + x < buffer->width; x++) {
-			rgba = image->pixels[y * image->width + x];   /* R, G, B, A bytes */
-			pixel = &buffer->pixels[(top + y) * buffer->width + left + inset + x];
-			*pixel = blend(*pixel, 0xff000000 | (rgba & 0xff) << 16 | (rgba & 0xff00) | (rgba >> 16 & 0xff),
-					rgba >> 24);
-		}
-	}
-}
-
-/* The title from the column given, cut with … at its start to fit. UTF-8 is read loosely:
- * a broken sequence draws as what it decodes to. */
-static void
-drawtitle(PixelBuffer *buffer, const Font *font, const char *title, int column, int columns, uint32_t color)
-{
-	uint32_t codepoints[512];
-	const unsigned char *at = (const unsigned char *)title;
-	int count = 0, first, index, extra;
-
-	while (*at && count < (int)LENGTH(codepoints)) {
-		extra = *at >= 0xf0 ? 3 : *at >= 0xe0 ? 2 : *at >= 0xc0 ? 1 : 0;
-		codepoints[count] = *at++ & (0x7f >> extra);
-		for (; extra > 0 && (*at & 0xc0) == 0x80; extra--)
-			codepoints[count] = codepoints[count] << 6 | (*at++ & 0x3f);
-		count++;
-	}
-	if (columns <= 0)
-		return;
-	first = 0;
-	if (count > columns) {
-		drawglyph(buffer, font, column++ * (int)font->cell_width, 0x2026, color);
-		first = count - (columns - 1);
-	}
-	for (index = first; index < count; index++)
-		drawglyph(buffer, font, column++ * (int)font->cell_width, codepoints[index], color);
+	if (image)
+		drawimage(buffer, image, left + (buffer->height - image->width) / 2, (buffer->height - image->height) / 2);
 }
 
 static int
@@ -179,6 +55,14 @@ tabspan(int index, int count, int columns, int *start, int *end)
 {
 	*start = index * columns / count;
 	*end = (index + 1) * columns / count;
+}
+
+/* with no font, half the row's height: a cell is 1:2 */
+static int
+cellwidthof(Monitor *monitor)
+{
+	int height = (int)((float)monitor->tabrow.height * monitor->wlr_output->scale + 0.5f);
+	return MAX(1, monitor->fontloaded ? (int)monitor->font.cell_width : height / 2);
 }
 
 static void
@@ -201,21 +85,16 @@ drawtabrow(Monitor *monitor)
 	PixelBuffer *buffer;
 	uint32_t background, text;
 	int count, columns, index = 0, start, end, column, cellwidth;
-	float scale = monitor->wlr_output->scale;
 
 	if (!monitor->tabrowbuffer || !monitor->tabrow.width || !monitor->tabrow.height)
 		return;
 	loadfont(monitor);
-	buffer = ecalloc(1, sizeof(*buffer));
-	buffer->width = (int)((float)monitor->tabrow.width * scale + 0.5f);
-	buffer->height = (int)((float)monitor->tabrow.height * scale + 0.5f);
-	buffer->pixels = ecalloc((size_t)buffer->width * (size_t)buffer->height, sizeof(*buffer->pixels));
-	wlr_buffer_init(&buffer->base, &pixelbufferimpl, buffer->width, buffer->height);
-	fill(buffer, 0, buffer->width, argb(scheme[0x1]));
+	buffer = createpixels(monitor->tabrow, monitor->wlr_output->scale);
+	fill(buffer, (struct wlr_box){ 0, 0, buffer->width, buffer->height }, scheme[0x1]);
 
 	count = tabcount(monitor);
-	cellwidth = monitor->fontloaded ? (int)monitor->font.cell_width : buffer->height / 2;
-	columns = buffer->width / MAX(1, cellwidth);
+	cellwidth = cellwidthof(monitor);
+	columns = buffer->width / cellwidth;
 	wl_list_for_each(client, &clients, link) {
 		if (!istab(client, monitor))
 			continue;
@@ -231,20 +110,18 @@ drawtabrow(Monitor *monitor)
 			background = scheme[0x8];
 			text = scheme[0x0];
 		}
-		fill(buffer, start * cellwidth, (end - start) * cellwidth, argb(background));
+		fill(buffer, (struct wlr_box){ start * cellwidth, 0, (end - start) * cellwidth, buffer->height }, background);
 		column = start + 1;
 		if (end - start >= 6) {
 			drawicon(buffer, client_get_appid(client), column * cellwidth);
 			column += 3;
 		}
 		if (monitor->fontloaded)
-			drawtitle(buffer, &monitor->font, client_get_title(client), column, end - 1 - column, argb(text));
+			drawlabel(buffer, &monitor->font, client_get_title(client), column * cellwidth, 0, end - 1 - column,
+					text);
 	}
 
-	wlr_scene_buffer_set_buffer(monitor->tabrowbuffer, &buffer->base);
-	wlr_scene_buffer_set_dest_size(monitor->tabrowbuffer, monitor->tabrow.width, monitor->tabrow.height);
-	wlr_scene_node_set_position(&monitor->tabrowbuffer->node, monitor->tabrow.x, monitor->tabrow.y);
-	wlr_buffer_drop(&buffer->base);
+	showpixels(monitor->tabrowbuffer, buffer, monitor->tabrow);
 }
 
 void
@@ -267,10 +144,9 @@ tabunder(Monitor *monitor, double x)
 
 	if (!count)
 		return NULL;
-	cellwidth = monitor->fontloaded ? (int)monitor->font.cell_width
-			: (int)((float)monitor->tabrow.height * scale + 0.5f) / 2;
-	columns = (int)((float)monitor->tabrow.width * scale + 0.5f) / MAX(1, cellwidth);
-	column = (int)((x - monitor->tabrow.x) * scale) / MAX(1, cellwidth);
+	cellwidth = cellwidthof(monitor);
+	columns = (int)((float)monitor->tabrow.width * scale + 0.5f) / cellwidth;
+	column = (int)((x - monitor->tabrow.x) * scale) / cellwidth;
 	wl_list_for_each(client, &clients, link) {
 		if (!istab(client, monitor))
 			continue;

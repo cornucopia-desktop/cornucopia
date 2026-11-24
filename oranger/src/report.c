@@ -124,7 +124,10 @@ obey(const struct kipp_message *message)
 	} else if (!strcmp(message->topic, "oranger/move") && (value = kipp_value(message, "tab"))) {
 		movetab(&(Arg){.integer = atoi(value)});
 	} else if (!strcmp(message->topic, "oranger/tray")) {
-		/* (hole oranger-trays) tray side=left|right does nothing; it should toggle that tray. */
+		if ((value = kipp_value(message, "side")) && !strcmp(value, "left"))
+			toggletray(&(Arg){.unsignedinteger = TrayLeft});
+		else if (value && !strcmp(value, "right"))
+			toggletray(&(Arg){.unsignedinteger = TrayRight});
 	} else if (!strcmp(message->topic, "oranger/quit")) {
 		quit(NULL);
 	}

@@ -20,7 +20,7 @@ EMBED(defaultconfig, "oranger.conf");
 /* for when the configured scheme cannot be read */
 EMBED(defaultscheme, "../vendor/base16/gruvbox-dark.yaml");
 
-enum { ArgumentNone, ArgumentProgram, ArgumentTag, ArgumentPlace, ArgumentSide, ArgumentConsole, ArgumentDrag };
+enum { ArgumentNone, ArgumentProgram, ArgumentTag, ArgumentPlace, ArgumentSide, ArgumentTray, ArgumentConsole, ArgumentDrag };
 
 typedef struct {
 	const char *name;
@@ -46,6 +46,7 @@ static const Action actions[] = {
 	{ "move",         movetab,          shifttab,  ArgumentPlace },
 	{ "monitor",      focusmon,         NULL,      ArgumentSide },
 	{ "send-monitor", tagmon,           NULL,      ArgumentSide },
+	{ "tray",         toggletray,       NULL,      ArgumentTray },
 	{ "vt",           chvt,             NULL,      ArgumentConsole },
 	{ "reload",       reload,           NULL,      ArgumentNone },
 	{ "quit",         quit,             NULL,      ArgumentNone },
@@ -61,6 +62,7 @@ static const char *const knownkeys[][14] = {
 		"disable-while-typing", "left-handed", "middle-emulation", "scroll", "click",
 		"acceleration", "speed", "events" },
 	{ "monitor", "match", "x", "y", "scale", "mode", "transform", "tags" },
+	{ "tray", "left", "right", "toggle" },
 	{ "assign", "app", "title", "tag" },
 	{ "bind", "keys", "button" },
 };
@@ -73,7 +75,11 @@ static const Choice buttonnames[] = {
 	{ "left", BTN_LEFT }, { "right", BTN_RIGHT }, { "middle", BTN_MIDDLE }, { NULL, 0 } };
 static const Choice sides[] = {
 	{ "left", WLR_DIRECTION_LEFT }, { "right", WLR_DIRECTION_RIGHT }, { NULL, 0 } };
+static const Choice traysides[] = { { "left", TrayLeft }, { "right", TrayRight }, { NULL, 0 } };
 static const Choice drags[] = { { "move", CurMove }, { "resize", CurResize }, { NULL, 0 } };
+static const Choice *const argumentchoices[] = {
+	[ArgumentSide] = sides, [ArgumentTray] = traysides, [ArgumentDrag] = drags };
+static const Choice toggles[] = { { "focused", ToggleFocused }, { "all", ToggleAll }, { NULL, 0 } };
 static const Choice tapmaps[] = {
 	{ "left-right-middle", LIBINPUT_CONFIG_TAP_MAP_LRM },
 	{ "left-middle-right", LIBINPUT_CONFIG_TAP_MAP_LMR }, { NULL, 0 } };
@@ -106,6 +112,8 @@ unsigned int borderpixels;
 uint32_t scheme[16];
 const char *fontpath;
 uint32_t cellheight;
+double traywidths[2];
+int traytoggle;
 float rootcolor[4];
 float bordercolor[4];
 float focuscolor[4];
@@ -209,6 +217,17 @@ number(const char *kind, const char *key)
 	if (value)
 		problem(NULL, "(%s :%s ...) is not a number", kind, key);
 	return strtod(field(defaults, kind, key)->text, NULL);
+}
+
+/* (tray :left W): the user's when a fraction above 0 and below 0.5, else the built-in one */
+static double
+traywidth(const char *key)
+{
+	double width = number("tray", key);
+	if (width > 0 && width < 0.5)
+		return width;
+	problem(NULL, "(tray :%s ...) needs a fraction above 0 and below 0.5", key);
+	return strtod(field(defaults, "tray", key)->text, NULL);
 }
 
 /* the user's text, else the built-in one; NULL when neither has the key */
@@ -350,8 +369,9 @@ readaction(const forms_value *form, const forms_value *list, void (**function)(c
 		argument->integer = (int)value;
 		return action;
 	case ArgumentSide:
+	case ArgumentTray:
 	case ArgumentDrag:
-		if (!(choice = findchoice(action->argument == ArgumentSide ? sides : drags, word)))
+		if (!(choice = findchoice(argumentchoices[action->argument], word)))
 			break;
 		argument->unsignedinteger = (uint32_t)choice->value;
 		return action;
@@ -786,6 +806,10 @@ takeconfig(void)
 	fontpath = text("look", "font");
 	cellheight = (uint32_t)MIN(200, MAX(6, (int)number("look", "cells")));
 	icons_theme(text("look", "icons"));
+
+	traywidths[TrayLeft] = traywidth("left");
+	traywidths[TrayRight] = traywidth("right");
+	traytoggle = choose("tray", "toggle", toggles);
 
 	followsmouse = choose("focus", "follows-mouse", yesno);
 	idlewhenhidden = choose("focus", "idle-when-hidden", yesno);

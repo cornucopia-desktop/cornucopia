@@ -40,6 +40,8 @@ cleanupmon(struct wl_listener *listener, void *data)
 	wlr_output_layout_remove(output_layout, monitor->wlr_output);
 	wlr_scene_output_destroy(monitor->scene_output);
 	wlr_scene_node_destroy(&monitor->tabrowbuffer->node);
+	wlr_scene_node_destroy(&monitor->trays[TrayLeft].buffer->node);
+	wlr_scene_node_destroy(&monitor->trays[TrayRight].buffer->node);
 	if (monitor->fontloaded)
 		font_close(&monitor->font);
 
@@ -127,6 +129,8 @@ createmon(struct wl_listener *listener, void *data)
 	/* updatemons() will resize and set correct position */
 	monitor->fullscreen_background = wlr_scene_rect_create(layers[LyrFS], 0, 0, fullscreen_background);
 	monitor->tabrowbuffer = wlr_scene_buffer_create(layers[LyrBottom], NULL);
+	monitor->trays[TrayLeft].buffer = wlr_scene_buffer_create(layers[LyrBottom], NULL);
+	monitor->trays[TrayRight].buffer = wlr_scene_buffer_create(layers[LyrBottom], NULL);
 	wlr_scene_node_set_enabled(&monitor->fullscreen_background->node, 0);
 
 	/* Adds this to the output layout in the order it was configured.

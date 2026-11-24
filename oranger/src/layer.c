@@ -48,7 +48,8 @@ arrangelayers(Monitor *monitor)
 	for (index = 3; index >= 0; index--)
 		arrangelayer(monitor, &monitor->layers[index], &usable_area, 1);
 
-	/* the tab row takes the top cell of what the bar leaves */
+	placetrays(monitor, &usable_area);
+	/* the tab row takes the top cell of what the bar and the trays leave */
 	monitor->tabrow = usable_area;
 	monitor->tabrow.height = MIN((int)cellheight, usable_area.height);
 	usable_area.y += monitor->tabrow.height;

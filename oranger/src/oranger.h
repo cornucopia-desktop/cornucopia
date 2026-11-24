@@ -185,6 +185,15 @@ typedef struct {
 	struct wl_listener surface_commit;
 } LayerSurface;
 
+enum { TrayLeft, TrayRight };
+enum { ToggleFocused, ToggleAll };
+
+typedef struct {
+	struct wlr_box box; /* layout-relative; kept while hidden */
+	struct wlr_scene_buffer *buffer;
+	int hidden;
+} Tray;
+
 struct Monitor {
 	struct wl_list link;
 	struct wlr_output *wlr_output;
@@ -199,6 +208,7 @@ struct Monitor {
 	struct wlr_box windowarea; /* window area, layout-relative */
 	struct wlr_box tabrow; /* layout-relative, the cell row above windowarea */
 	struct wlr_scene_buffer *tabrowbuffer;
+	Tray trays[2]; /* TrayLeft, TrayRight */
 	Font font; /* the tab row's, at this monitor's scale */
 	int fontloaded;
 	struct wl_list layers[4]; /* LayerSurface.link */
@@ -254,6 +264,8 @@ extern unsigned int borderpixels;
 extern uint32_t scheme[16]; /* RGBA, base00 to base0F */
 extern const char *fontpath;
 extern uint32_t cellheight; /* logical pixels; sc2's font size */
+extern double traywidths[2]; /* fractions of the monitor's width */
+extern int traytoggle;
 extern float rootcolor[4];
 extern float bordercolor[4];
 extern float focuscolor[4];
@@ -410,6 +422,10 @@ void fill(PixelBuffer *buffer, struct wlr_box box, uint32_t rgba);
 void drawglyph(PixelBuffer *buffer, const Font *font, int left, int top, uint32_t codepoint, uint32_t rgba);
 void drawimage(PixelBuffer *buffer, const icons_image *image, int left, int top);
 void drawlabel(PixelBuffer *buffer, const Font *font, const char *label, int left, int top, int columns, uint32_t rgba);
+
+/* tray.c */
+void placetrays(Monitor *monitor, struct wlr_box *area);
+void toggletray(const Arg *argument);
 
 /* tabrow.c */
 void drawtabrow(Monitor *monitor);

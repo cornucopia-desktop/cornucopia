@@ -12,6 +12,7 @@ import "core:slice"
 import "core:strconv"
 import "core:strings"
 import "core:time"
+import "core:unicode/utf8"
 import kipp "../libkipp"
 import forms "../libforms"
 import ui "../libsc2ui"
@@ -329,7 +330,7 @@ piece_width :: proc(figbar: ^Figbar, piece: Piece) -> i32 {
         case .MARK: return ui.text_width(nil, mark_text(figbar))
         }
     case Action:
-        return ui.text_width(nil, piece.glyph) + 2
+        return 2
     }
     return 0
 }
@@ -350,9 +351,9 @@ piece_draw :: proc(figbar: ^Figbar, piece: Piece, column: i32) {
             label(figbar, "mark", column, mark_text(figbar), unread ? colors[ATTENTION] : colors[DIM], colors[BAR])
         }
     case Action:
-        lit := figbar.lit[piece.running] or_else false
-        ink, background := lit ? colors[BACKGROUND] : colors[TEXT], lit ? colors[ACCENT] : colors[BAR]
-        if .LEFT in label(figbar, piece.name, column, fmt.tprintf(" %s ", piece.glyph), ink, background) {
+        glyph, _ := utf8.decode_rune_in_string(piece.glyph)
+        mu.layout_set_next(figbar.ctx, {column, 0, 2, 1}, false)
+        if .SUBMIT in ui.glyph_button(figbar, glyph, lit = figbar.lit[piece.running] or_else false) {
             ui.shell_detach(piece.run)
         }
     }

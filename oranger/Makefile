@@ -50,7 +50,7 @@ $(BUILD)/oranger: $(OBJ)
 $(BUILD)/%.o: src/%.c src/oranger.h src/client.h src/items.h src/util.h config.mk $(GEN)
 	$(CC) $(CPPFLAGS) $(DWLCFLAGS) -o $@ -c $<
 # config.c embeds these
-$(BUILD)/config.o: oranger.conf ../vendor/base16/gruvbox-dark.yaml $(FORMS)/forms.h $(BASE16)/base16.h
+$(BUILD)/config.o: oranger.conf ../global.conf ../vendor/base16/gruvbox-dark.yaml $(FORMS)/forms.h $(BASE16)/base16.h
 
 $(BUILD)/kipp.o: $(KIPP)/kipp.c $(KIPP)/kipp.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ -c $(KIPP)/kipp.c

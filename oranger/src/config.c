@@ -19,6 +19,8 @@
 EMBED(defaultconfig, "oranger.conf");
 /* for when the configured scheme cannot be read */
 EMBED(defaultscheme, "../vendor/base16/gruvbox-dark.yaml");
+/* fig's global.conf: the look when neither file gives one, as when ~/.config/fig/global.conf is missing */
+EMBED(defaultlook, "../global.conf");
 
 enum { ArgumentNone, ArgumentProgram, ArgumentTag, ArgumentPlace, ArgumentSide, ArgumentTray, ArgumentConsole, ArgumentDrag };
 
@@ -152,6 +154,8 @@ static const char listend[] = "; --! end !--";
 static MonitorForm *monitorforms;
 static size_t monitorformcount;
 static forms_file *defaults;   /* the built-in oranger.conf */
+static forms_file *look;       /* the built-in global.conf */
+static int starting;           /* readconfig is running, so a built-in look is said */
 static forms_file *userconfig; /* its text backs xkb_rules, rules and run's programs */
 static char configpath[PATH_MAX];
 static uint32_t modkey;
@@ -181,6 +185,20 @@ field(forms_file *file, const char *kind, const char *key)
 			return value;
 	}
 	return NULL;
+}
+
+/* The built-in oranger.conf's value, else fig's global.conf's, which oranger.conf's look takes
+ * from; that one is said on stdout when oranger starts. */
+static const forms_value *
+builtin(const char *kind, const char *key)
+{
+	const forms_value *value = field(defaults, kind, key);
+	if (value)
+		return value;
+	value = field(look, kind, key);
+	if (value && starting)
+		printf("oranger: no :%s, so %s, from the built-in global.conf\n", key, value->text);
+	return value;
 }
 
 static const Choice *
@@ -220,7 +238,7 @@ number(const char *kind, const char *key)
 	}
 	if (value)
 		problem(NULL, "(%s :%s ...) is not a number", kind, key);
-	return strtod(field(defaults, kind, key)->text, NULL);
+	return strtod(builtin(kind, key)->text, NULL);
 }
 
 /* (tray :left W): the user's when a fraction above 0 and below 0.5, else the built-in one */
@@ -240,7 +258,7 @@ text(const char *kind, const char *key)
 {
 	const forms_value *value = field(userconfig, kind, key);
 	if (!value || value->type == FORMS_LIST)
-		value = field(defaults, kind, key);
+		value = builtin(kind, key);
 	return value && value->type != FORMS_LIST ? value->text : NULL;
 }
 
@@ -822,10 +840,14 @@ void
 readconfig(void)
 {
 	defaults = forms_read_text("the built-in oranger.conf", defaultconfig);
+	look = forms_read_text("the built-in global.conf", defaultlook);
 	locateconfig();
 	if (!(userconfig = readfile(configpath)))
 		userconfig = forms_read_text("the built-in oranger.conf", defaultconfig);
+	starting = 1;
 	takeconfig();
+	starting = 0;
+	fflush(stdout);
 }
 
 /* :reload. A config that does not parse leaves the running one as it is. */

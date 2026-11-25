@@ -2,7 +2,8 @@
 // comments; nothing is evaluated. A form is a kind, then `:key value` pairs:
 //     (button :icon "󰔎" :run "bar-actions nightlight")
 // A value may be (from "PATH" :key): the value of :key in the first form of PATH that has one.
-// PATH is full or starts with ~/.
+// PATH is full or starts with ~/. A file that is not there holds no forms and is no problem, so a
+// from naming one is a missing value.
 #ifndef FORMS_H
 #define FORMS_H
 

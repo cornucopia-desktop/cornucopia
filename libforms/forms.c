@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -20,6 +21,7 @@ struct Source {
     Source     *next;
     const char *path;
     forms_value all;
+    bool        missing;  // no file at path: no forms, and no problem
 };
 
 struct forms_file {
@@ -243,7 +245,9 @@ static const Source *source_read(forms_file *file, const char *path) {
     size_t length;
     char  *bytes = file_load(path, &length);
     if (!bytes) {
-        problem_set(file, path, 0, "cannot read the file");
+        source->missing = errno == ENOENT;
+        if (!source->missing)
+            problem_set(file, path, 0, "cannot read the file");
         return source;
     }
     source_parse(file, source, bytes, length);
@@ -315,7 +319,7 @@ static const forms_value *from_follow(forms_file *file, const forms_value *value
             return nullptr;
         }
         const Source *source = source_read(file, expanded);
-        if (!source)
+        if (!source || source->missing)
             return nullptr;
         if (!(value = first_field(&source->all, key + 1)))
             problem_set(file, expanded, 0, "no form has %s", key);

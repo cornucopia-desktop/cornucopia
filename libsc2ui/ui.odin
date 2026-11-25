@@ -74,7 +74,7 @@ run :: proc(app: ^App) -> int {
         screen.font_size = state.theme.size
         images_begin(&state.images, app)
         inbox_take(app)
-        colors_from_palette(ctx, state.theme.themed ? state.theme.palette : screen.host_palette)
+        colors_from_palette(ctx, palette(app))
         mu.begin(ctx)
         window := mu.Rect{0, 0, i32(screen.columns), i32(screen.rows)}
         mu.get_container(ctx, "main").rect = window

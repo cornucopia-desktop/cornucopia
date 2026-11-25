@@ -10,30 +10,54 @@ import forms "../libforms"
 import icons "../libicons"
 import mu "../vendor/microui"
 
-THEME_DEFAULT :: "/usr/share/fig/base16/gruvbox-dark.yaml"
+// fig's global.conf: the look when the app's config gives none, as when the user has no
+// ~/.config/fig/global.conf for its from to read.
+LOOK_BUILT_IN :: #load("../global.conf", cstring)
 
 // The app's <app_id>.conf. Each value is taken from the first form that has its key:
-//     :theme "/usr/share/fig/base16/nord.yaml"  a base16 scheme; THEME_DEFAULT when none
+//     :theme "/usr/share/fig/base16/nord.yaml"  a base16 scheme
 //     :cells 18                                 sc2's font size, which sizes cells and so buttons
 //     :font "/usr/share/fonts/..."              the font glyph images take; they fill their cells
 //     :icons Adwaita                            the icon theme items take their icons from
-// Found in the config home, else where the distro ships it. When the scheme cannot be read the app
-// follows the host's palette. The folders of the config, the files it takes from and the scheme
-// are watched, and a change reloads.
+// Found in the config home, else where the distro ships it. A key it lacks takes the built-in
+// global.conf's, and the app says which on stdout when it starts. When the scheme cannot be read
+// the app follows the host's palette. The folders of the config, the files it takes from and the
+// scheme are watched, and a change reloads.
 Theme :: struct {
-    app_id:  string,
-    palette: [16]u32,  // RGBA, base00 to base0F
-    themed:  bool,
-    size:    u16,  // 0 for the host's
-    font:    string,  // "" for the app's
-    watch:   Watch,
+    app_id:   string,
+    palette:  [16]u32,  // RGBA, base00 to base0F
+    themed:   bool,
+    size:     u16,
+    font:     string,
+    watch:    Watch,
+    built_in: ^forms.File,
+    missing:  bit_set[Look_Key],  // the keys the last load took built in
+}
+
+Look_Key :: enum {
+    THEME,
+    CELLS,
+    FONT,
+    ICONS,
+}
+
+LOOK_NAMES := [Look_Key]cstring {
+    .THEME = "theme",
+    .CELLS = "cells",
+    .FONT  = "font",
+    .ICONS = "icons",
 }
 
 theme_open :: proc(theme: ^Theme, app_id: string) {
     theme.app_id = app_id
+    theme.built_in = forms.read_text("the built-in global.conf", LOOK_BUILT_IN)
     watch_open(&theme.watch)
     watch_add(&theme.watch, fmt.tprintf("%s/%s", config_home(), app_id))
     theme_load(theme)
+    for key in theme.missing {
+        name := LOOK_NAMES[key]
+        fmt.printfln("%s: no :%s in %s.conf, so %s, from the built-in global.conf", app_id, name, app_id, forms.find_text(theme.built_in, name))
+    }
 }
 
 config_home :: proc() -> string {
@@ -74,23 +98,37 @@ theme_load :: proc(theme: ^Theme) {
     for index: u32 = 0; path != "" && forms.source(file, index) != nil; index += 1 {
         watch_add(&theme.watch, filepath.dir(string(forms.source(file, index))))
     }
-    scheme := string(forms.find_text(file, "theme"))
-    scheme = scheme != "" ? scheme : THEME_DEFAULT
+    theme.missing = {}
+    look :: proc(theme: ^Theme, file: ^forms.File, key: Look_Key) -> string {
+        if forms.find(file, LOOK_NAMES[key]) != nil {
+            return string(forms.find_text(file, LOOK_NAMES[key]))
+        }
+        theme.missing += {key}
+        return string(forms.find_text(theme.built_in, LOOK_NAMES[key]))
+    }
+    scheme := look(theme, file, .THEME)
     watch_add(&theme.watch, filepath.dir(scheme))
     theme.themed = base16.read(strings.clone_to_cstring(scheme, context.temp_allocator), &theme.palette)
-    size, _ := strconv.parse_int(string(forms.find_text(file, "cells")))
+    size, _ := strconv.parse_int(look(theme, file, .CELLS))
     theme.size = u16(clamp(size, 0, 200))
     delete(theme.font)
-    theme.font = strings.clone(string(forms.find_text(file, "font")))
-    icons.theme(forms.find_text(file, "icons"))
+    theme.font = strings.clone(look(theme, file, .FONT))
+    icons.theme(strings.clone_to_cstring(look(theme, file, .ICONS), context.temp_allocator))
+}
+
+// The colors the app draws in, RGBA in base16 order: the scheme's, else the host's.
+palette :: proc(app: ^App) -> [16]u32 {
+    theme := &container_of(app.ctx, State, "ctx").theme
+    return theme.themed ? theme.palette : app.screen.host_palette
+}
+
+color :: proc(word: u32) -> mu.Color {
+    return {u8(word >> 24), u8(word >> 16), u8(word >> 8), u8(word)}
 }
 
 // Base16's roles: 00 the background, 01 bars and popups, 02 selections, 03 the selected entry,
 // 05 the text, 06 bright text.
 colors_from_palette :: proc(ctx: ^mu.Context, palette: [16]u32) {
-    color :: proc(word: u32) -> mu.Color {
-        return {u8(word >> 24), u8(word >> 16), u8(word >> 8), u8(word)}
-    }
     ctx.style.colors = {
         .TEXT         = color(palette[5]),
         .SELECTION_BG = color(palette[2]),

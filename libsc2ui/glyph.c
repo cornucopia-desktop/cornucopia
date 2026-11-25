@@ -24,33 +24,63 @@ static bool face_load(const char *path) {
     return true;
 }
 
-// Renders codepoint as large as fits width by height, centred on its ink: one coverage byte per
-// pixel, written over coverage. False when the font or the glyph is missing.
-bool sc2ui_glyph(const char *path, uint32_t codepoint, int width, int height, uint8_t *coverage) {
-    if (!face_load(path) || !FT_Get_Char_Index(face, codepoint))
-        return false;
-    // Size by height, then shrink once if the ink is wider or taller than the box.
-    FT_UInt size = (FT_UInt)height;
-    for (int attempt = 0; attempt < 2; attempt++) {
-        if (FT_Set_Pixel_Sizes(face, 0, size) || FT_Load_Char(face, codepoint, FT_LOAD_RENDER))
-            return false;
-        FT_Bitmap *bitmap = &face->glyph->bitmap;
-        int ink_width = (int)bitmap->width, ink_height = (int)bitmap->rows;
-        if (ink_width <= width && ink_height <= height)
-            break;
-        int by_width = (int)size * width / (ink_width ? ink_width : 1);
-        int by_height = (int)size * height / (ink_height ? ink_height : 1);
-        size = (FT_UInt)(by_width < by_height ? by_width : by_height);
-        if (size == 0)
-            return false;
-    }
-    FT_Bitmap *bitmap = &face->glyph->bitmap;
-    int left = (width - (int)bitmap->width) / 2, top = (height - (int)bitmap->rows) / 2;
+static FT_Bitmap *rendered(uint32_t codepoint, FT_UInt size) {
+    if (FT_Set_Pixel_Sizes(face, 0, size) || FT_Load_Char(face, codepoint, FT_LOAD_RENDER))
+        return nullptr;
+    return &face->glyph->bitmap;
+}
+
+static bool inked(const FT_Bitmap *bitmap, int column, int row) {
+    return column >= 0 && row >= 0 && column < (int)bitmap->width && row < (int)bitmap->rows &&
+           bitmap->buffer[row * bitmap->pitch + column] >= 128;
+}
+
+// How much of the ink is inside the glyph rather than at its edge, in thirds: 0 for strokes, 2 for
+// a solid shape, which looks larger than strokes of the same size.
+static int solidity(const FT_Bitmap *bitmap) {
+    int ink = 0, interior = 0;
     for (int row = 0; row < (int)bitmap->rows; row++)
         for (int column = 0; column < (int)bitmap->width; column++) {
-            int x = left + column, y = top + row;
-            if (x >= 0 && x < width && y >= 0 && y < height)
-                coverage[y * width + x] = bitmap->buffer[row * bitmap->pitch + column];
+            if (!inked(bitmap, column, row))
+                continue;
+            ink++;
+            interior += inked(bitmap, column - 1, row) && inked(bitmap, column + 1, row) &&
+                        inked(bitmap, column, row - 1) && inked(bitmap, column, row + 1);
         }
+    return interior * 3 > ink * 2 ? 2 : interior * 3 > ink ? 1 : 0;
+}
+
+static bool fits(const FT_Bitmap *bitmap, int width, int height) {
+    return bitmap && (int)bitmap->width <= width && (int)bitmap->rows <= height;
+}
+
+// Renders codepoint on a box width by height whose border is line pixels wide: its ink as large as
+// fits inside the border and a padding of one to three border widths, the more the solider, and
+// centred. One coverage byte per pixel of the box, written over coverage. False when the font or
+// the glyph is missing.
+bool sc2ui_glyph(const char *path, uint32_t codepoint, int width, int height, int line, uint8_t *coverage) {
+    if (!face_load(path) || !FT_Get_Char_Index(face, codepoint))
+        return false;
+    FT_Bitmap *bitmap = rendered(codepoint, (FT_UInt)height);
+    if (!bitmap || !bitmap->width || !bitmap->rows)
+        return false;
+    int margin = line * (2 + solidity(bitmap));
+    int inner_width = width - margin * 2, inner_height = height - margin * 2;
+    if (inner_width <= 0 || inner_height <= 0)
+        return false;
+    // A guess scaled from the first ink, then down until the ink fits and up while it still does.
+    double by_width = (double)inner_width / bitmap->width, by_height = (double)inner_height / bitmap->rows;
+    FT_UInt size = (FT_UInt)(height * (by_width < by_height ? by_width : by_height));
+    while (size > 1 && !fits(rendered(codepoint, size), inner_width, inner_height))
+        size--;
+    while (fits(rendered(codepoint, size + 1), inner_width, inner_height))
+        size++;
+    if (!fits(bitmap = rendered(codepoint, size), inner_width, inner_height))
+        return false;
+    memset(coverage, 0, (size_t)width * (size_t)height);
+    int left = (width - (int)bitmap->width) / 2, top = (height - (int)bitmap->rows) / 2;
+    for (int row = 0; row < (int)bitmap->rows; row++)
+        for (int column = 0; column < (int)bitmap->width; column++)
+            coverage[(top + row) * width + left + column] = bitmap->buffer[row * bitmap->pitch + column];
     return true;
 }

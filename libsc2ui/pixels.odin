@@ -13,7 +13,7 @@ foreign import glyph_library "build/libsc2ui.a"
 
 @(default_calling_convention = "c")
 foreign glyph_library {
-    sc2ui_glyph :: proc(path: cstring, codepoint: u32, width, height: i32, coverage: [^]u8) -> bool ---
+    sc2ui_glyph :: proc(path: cstring, codepoint: u32, width, height, line: i32, coverage: [^]u8) -> bool ---
 }
 
 FONT :: "/usr/share/fonts/TTF/DejaVuSansMono.ttf"  // sc2's default, when the app names none
@@ -26,7 +26,7 @@ Box :: shapes.Box
 // What an image shows, at its size in pixels; equal keys share one image.
 Image_Key :: struct {
     box:           Box,
-    glyph:         rune,  // 0 for none; drawn as large as fits inside the border
+    glyph:         rune,  // 0 for none; its ink as large as fits inside the border
     ink:           u32,   // the glyph's RGBA
     width, height: int,
     line:          int,   // border width in pixels
@@ -120,23 +120,15 @@ box_paint :: proc(pixels: []u32, key: Image_Key) {
     }
 }
 
-// The glyph inside the border with a border's width of space around it, blended in by coverage.
+// The glyph over the box, blended in by coverage; glyph.c places it inside the border.
 glyph_paint :: proc(pixels: []u32, key: Image_Key, font: string) {
-    margin := key.line * 2
-    width, height := key.width - margin * 2, key.height - margin * 2
-    if width <= 0 || height <= 0 {
+    coverage := make([]u8, key.width * key.height, context.temp_allocator)
+    path := strings.clone_to_cstring(font, context.temp_allocator)
+    if !sc2ui_glyph(path, u32(key.glyph), i32(key.width), i32(key.height), i32(key.line), raw_data(coverage)) {
         return
     }
-    coverage := make([]u8, width * height, context.temp_allocator)
-    if !sc2ui_glyph(strings.clone_to_cstring(font, context.temp_allocator), u32(key.glyph), i32(width), i32(height), raw_data(coverage)) {
-        return
-    }
-    for row in 0 ..< height {
-        for column in 0 ..< width {
-            amount := coverage[row * width + column]
-            target := &pixels[(row + margin) * key.width + column + margin]
-            target^ = pixel(shapes.mix(pixel(target^), key.ink, i32(amount), 255))
-        }
+    for &target, index in pixels {
+        target = pixel(shapes.mix(pixel(target), key.ink, i32(coverage[index]), 255))
     }
 }
 

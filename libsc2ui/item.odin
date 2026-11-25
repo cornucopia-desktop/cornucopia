@@ -58,6 +58,11 @@ label_cut :: proc(text: string, columns: int) -> string {
     return columns > 0 ? strings.concatenate({"…", rest}, context.temp_allocator) : ""
 }
 
+// One icon in rect, ICON_COLUMNS wide, over background (RGBA; 0 for none).
+icon :: proc(app: ^App, shown: Icon, rect: mu.Rect, background: u32) {
+    icon_draw(container_of(app.ctx, State, "ctx"), shown, rect, background)
+}
+
 icon_draw :: proc(state: ^State, icon: Icon, rect: mu.Rect, background: u32) {
     images := &state.images
     if state.app.screen.cell_width == 0 {

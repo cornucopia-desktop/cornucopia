@@ -6,9 +6,12 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import ui "../libsc2ui"
+import "../libsc2ui/sc2"
 
 DEFAULT_HOME :: "apps"
 COMMAND_ROWS :: 3
+COLUMNS :: 100
+ROWS :: 30
 
 // One file in this folder: a :name that owns the area while it heads the query. The file's
 // @(init) proc appends it to homes.
@@ -34,7 +37,8 @@ Figer :: struct {
 
 main :: proc() {
     slice.sort_by(homes[:], proc(first, second: Home) -> bool { return first.name < second.name })
-    figer := Figer{app = {app_id = "figer", frame = frame}}
+    surface := ui.Surface{kind = sc2.SURFACE_POPUP, position = sc2.POSITION_CENTER, columns = COLUMNS, rows = ROWS}
+    figer := Figer{app = {app_id = "figer", surface = surface, frame = frame}}
     os.exit(ui.run(&figer))
 }
 

@@ -1,9 +1,8 @@
 #!/bin/sh
-# Steps aside when this login already runs one, as systemd user units do.
+# Steps aside when this login already has one: running, or set up by systemd's user instance.
 program=${PWD##*/}
-if pgrep -u "$(id -u)" -x "$program" >/dev/null; then
-	sv down .
-	exit
-fi
-exec 2>&1
+pgrep -u "$(id -u)" -x "$program" >/dev/null && exit 0
+for unit in "$program.socket" "$program.service"; do
+	systemctl --user -q is-enabled "$unit" 2>/dev/null && exit 0
+done
 exec "$program"

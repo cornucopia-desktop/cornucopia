@@ -40,6 +40,8 @@ service("share", "replaced", f"echo shipped > {marks}/replaced\nexec sleep 1000"
 service("config", "replaced", f"echo user > {marks}/replaced\nexec sleep 1000")
 service("share", "kept", f"echo started > {marks}/kept\nexec sleep 1000")
 write(f"{scratch}/share/fig/service/kept/down", "")
+service("share", "failing", f'echo run >> {marks}/failing\n[ "$(wc -l < {marks}/failing)" -ge 2 ] && exec sleep 1000\nexit 1')
+service("share", "finished", f"echo run >> {marks}/finished")
 write(f"{scratch}/share/fig/global.conf", "(look :cells 18)\n")
 write(f"{scratch}/share/fig/actions.conf", "(action :name shipped)\n")
 write(f"{scratch}/config/fig/actions.conf", "(action :name mine)\n")
@@ -82,6 +84,9 @@ try:
     check(display and bus, "a shipped service starts with the display and the session bus")
     check(read("replaced") == "user\n", "a user's service replaces the shipped one of its name")
     check(read("kept", timeout=1) is None, "a down file keeps a service off")
+    time.sleep(1.5)
+    check(read("failing") == "run\nrun\n", "a service that fails is started again")
+    check(read("finished") == "run\n", "a service that exits cleanly is not started again")
     check(read("autostart") == f"{display}\n", "an autostart entry starts once, with the display")
     with open(f"{scratch}/config/fig/global.conf") as written, open(f"{scratch}/config/fig/actions.conf") as kept:
         check(written.read() == "(look :cells 18)\n" and kept.read() == "(action :name mine)\n",

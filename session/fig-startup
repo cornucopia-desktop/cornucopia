@@ -4,19 +4,17 @@
 # are only read to see oranger go.
 # Starts the services and the autostart entries, and stops the services when oranger goes.
 
-services="$XDG_RUNTIME_DIR/fig/service"
+logs="${XDG_STATE_HOME:-$HOME/.local/state}/fig/log"
+mkdir -p "$logs"
 
-# A user's service replaces a shipped one of the same name. runsv writes its state into this copy.
-rm -rf "$services"
-mkdir -p "$services"
-IFS=:
-for directory in "${XDG_CONFIG_HOME:-$HOME/.config}" ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
-	for service in "$directory"/fig/service/*/; do
-		name=$(basename "$service")
-		[ -d "$service" ] && [ ! -e "$services/$name" ] && cp -R "$service" "$services/$name"
+# Runs a service again after a failure, never after a clean exit.
+supervise() {
+	log="$logs/$(basename "$1").log"
+	[ -f "$log" ] && mv "$log" "$log.old"
+	while ! (cd "$1" && exec ./run) </dev/null >>"$log" 2>&1; do
+		sleep 1
 	done
-done
-unset IFS
+}
 
 # kippsrv ships its notify source off; fig has no other notification daemon.
 sources="${XDG_DATA_HOME:-$HOME/.local/share}/kippsrv/sources.d"
@@ -30,14 +28,27 @@ else
 	dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
 fi
 
-# (hole session-dinit :tags session) the services run under runsvdir; fig should run them with dinit (user, 2026-11-23).
-runsvdir "$services" </dev/null &
-supervisor=$!
+# A user's service replaces a shipped one of the same name; a down file keeps it off.
+seen=" "
+IFS=:
+for directory in "${XDG_CONFIG_HOME:-$HOME/.config}" ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
+	for service in "$directory"/fig/service/*/; do
+		[ -d "$service" ] || continue
+		service=${service%/}
+		name=${service##*/}
+		case $seen in *" $name "*) continue ;; esac
+		seen="$seen$name "
+		[ -e "$service/down" ] || supervise "$service" &
+	done
+done
+unset IFS
 fig-autostart </dev/null &
 
-# oranger sends TERM when it quits; stdin closes when it crashes.
+# oranger sends TERM when it quits; stdin closes when it crashes. oranger starts this in a
+# process group of its own, so the group is the services and their supervisors.
 stop() {
-	kill -HUP "$supervisor" 2>/dev/null
+	trap '' TERM
+	kill -TERM 0
 	exit 0
 }
 trap stop TERM

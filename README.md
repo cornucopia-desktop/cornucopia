@@ -8,7 +8,7 @@ the old fig repo.
 | Folder | What |
 |---|---|
 | `oranger/` | the WM, a dwl fork that speaks kipp |
-| `session/` | `fig-session`, the session root, and its runit services |
+| `session/` | `fig-session`, the session root, and the services it runs |
 | `figer/` | launcher and configurer |
 | `libsc2ui/` | UI library on sc2, and the theme reader |
 | `libsc2fields/` | the fields memfd, both sides |

@@ -71,7 +71,10 @@ drawtabrow(Monitor *monitor)
 			background = scheme[0x8];
 			text = scheme[0x0];
 		}
-		fill(buffer, (struct wlr_box){ start * cellwidth, 0, (end - start) * cellwidth, buffer->height }, background);
+		/* the last box takes the pixels short of a whole cell, so the row ends at the edge; text stays on cells */
+		fillbox(buffer, (struct wlr_box){ start * cellwidth, 0,
+				(end == columns ? buffer->width : end * cellwidth) - start * cellwidth, buffer->height },
+				shapes_button(background, text));
 		column = start + 1;
 		if (end - start >= 6) {
 			drawicon(buffer, client_get_appid(client), column * cellwidth);

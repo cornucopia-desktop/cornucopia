@@ -191,6 +191,20 @@ fill(PixelBuffer *buffer, struct wlr_box box, uint32_t rgba)
 	}
 }
 
+/* libshapes' box, as sc2 apps draw their buttons; its cut corners keep what is under them */
+void
+fillbox(PixelBuffer *buffer, struct wlr_box box, shapes_box look)
+{
+	int line = shapes_line(buffer->height), x, y;
+	uint32_t color;
+	for (y = MAX(0, box.y); y < MIN(buffer->height, box.y + box.height); y++) {
+		for (x = MAX(0, box.x); x < MIN(buffer->width, box.x + box.width); x++) {
+			if (shapes_box_pixel(look, box.width, box.height, line, x - box.x, y - box.y, &color))
+				buffer->pixels[y * buffer->width + x] = argb(color);
+		}
+	}
+}
+
 void
 drawglyph(PixelBuffer *buffer, const Font *font, int left, int top, uint32_t codepoint, uint32_t rgba)
 {

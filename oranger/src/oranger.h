@@ -72,6 +72,7 @@
 #include "xdg-shell-protocol.h"
 #include "font.h"
 #include "icons.h"
+#include "shapes.h"
 #include "util.h"
 
 /* macros */
@@ -436,6 +437,7 @@ PixelBuffer *createpixels(struct wlr_box box, float scale);
 PixelBuffer *imagepixels(const icons_image *image);
 void showpixels(struct wlr_scene_buffer *node, PixelBuffer *buffer, struct wlr_box box);
 void fill(PixelBuffer *buffer, struct wlr_box box, uint32_t rgba);
+void fillbox(PixelBuffer *buffer, struct wlr_box box, shapes_box look);
 void drawglyph(PixelBuffer *buffer, const Font *font, int left, int top, uint32_t codepoint, uint32_t rgba);
 void drawimage(PixelBuffer *buffer, const icons_image *image, int left, int top);
 int labellength(const char *label);

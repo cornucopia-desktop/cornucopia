@@ -8,7 +8,6 @@ cd "$(dirname "$0")"
 # vendor/<name>  repo  commit  path in the repo
 pins='
 sc2      https://github.com/ItsNotPaths/sc2      2322eed28df9bb3474e80491ca84eb8e55f6e99c
-freetype https://gitlab.freedesktop.org/freetype/freetype.git  37515cf56ba3349656049edbed89ffc6f6466f2d
 cl       https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/cl
 uni      https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/uni
 toml     https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/toml
@@ -18,6 +17,7 @@ void-mklive  https://github.com/void-linux/void-mklive  3aa194bdea9c83de0b5d78fb
 base16   https://github.com/tinted-theming/schemes  dc265204c014922f11e2cbea72b8fc40aba4f8ee  base16
 nanosvg  https://github.com/memononen/nanosvg       239e102ec2c691f2902e20ace2ed36ee4a35cfe6  src
 stb      https://github.com/nothings/stb            6b5799bae8a1fe3792691ef4b72ae26434c3e799
+wlroots  https://gitlab.freedesktop.org/wlroots/wlroots.git  d783533489e1f75d6886c2ab5c5960090ef268f8
 '
 
 clones=$(mktemp -d)

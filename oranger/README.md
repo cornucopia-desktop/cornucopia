@@ -5,13 +5,12 @@ The window manager of the fig desktop. A hard fork of [dwl] (9b11a49) on wlroots
 
 ## Build
 
-wlroots 0.20, wayland, xkbcommon, libinput, and xcb for XWayland; `../libforms`, `../libbase16`
-and `../vendor` (kipp, the base16 schemes) from the fig tree.
+wlroots 0.20, wayland, xkbcommon, libinput, and xcb for XWayland; from the fig tree, `../vendor`
+(sc2 built, kipp, the base16 schemes) and the libs it links, each built by its own `build.sh`.
 
-    make            # builds build/oranger
-    make install
+    ./build.sh      # builds build/oranger
 
-`make XWAYLAND= XLIBS=` builds without XWayland.
+`../install.sh` installs it with the rest of fig.
 
 ## Config
 
@@ -28,6 +27,6 @@ oranger prints dwl's status lines to its `-s` child, and serves kipp on
 `tag/<output>/<n>`, `title/<output>`, `app/<output>`), then each change as a
 `retain` or a `delete`. Requests come in on the same connection: `publish oranger/tag tag=N`,
 `oranger/tab tab=N|+1|-1`, `oranger/move tab=N`, `oranger/close`, `oranger/quit`. A reader whose socket buffer fills is
-dropped. `make install` puts `wm-oranger.lua` in kippsrv's `sources.d`, so kippsrv relays it all.
+dropped. `../install.sh` puts `wm-oranger.lua` in kippsrv's `sources.d`, so kippsrv relays it all.
 
 [dwl]: https://codeberg.org/dwl/dwl

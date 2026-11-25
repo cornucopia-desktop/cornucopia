@@ -33,6 +33,8 @@ echo "$pins" | while read -r name repo commit path; do
 	for change in patches/"$name"/*.patch; do
 		if [ -e "$change" ]; then patch -s -p1 -d "vendor/$name" < "$change"; fi
 	done
+	# A repo that fills its own vendor/, as sc2 does, fills it here too.
+	if [ -e "vendor/$name/download-deps.sh" ]; then "vendor/$name/download-deps.sh" </dev/null; fi
 	echo "vendor/$name  $commit"
 done
 

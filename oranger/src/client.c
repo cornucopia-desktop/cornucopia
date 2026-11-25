@@ -24,6 +24,8 @@ static void dissociatex11(struct wl_listener *listener, void *data);
 static void sethints(struct wl_listener *listener, void *data);
 #endif
 
+static unsigned int lastnumber;
+
 /* a child sits centered over its parent's tab, at its own size */
 void
 adopt(Client *client, Client *parent)
@@ -378,6 +380,7 @@ mapnotify(struct wl_listener *listener, void *data)
 
 	/* new tabs go last */
 	wl_list_insert(clients.prev, &client->link);
+	client->number = ++lastnumber;
 	wl_list_insert(&focusorder, &client->focuslink);
 
 	if ((parent = client_get_parent(client)))

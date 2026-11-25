@@ -225,7 +225,7 @@ report(void)
 	char topic[KIPP_MAX_LINE], state[64];
 	const char *name, *title;
 	uint32_t occupiedtags, urgenttags, shown;
-	int index, tag, room;
+	int index, tag, room, position;
 
 	for (index = 0; index < factcount; index++)
 		facts[index].seen = 0;
@@ -233,12 +233,21 @@ report(void)
 	wl_list_for_each(monitor, &monitors, link) {
 		name = monitor->wlr_output->name;
 		occupiedtags = urgenttags = 0;
+		position = 0;
 		wl_list_for_each(client, &clients, link) {
 			if (client->monitor != monitor)
 				continue;
 			occupiedtags |= client->tag;
 			if (client->isurgent)
 				urgenttags |= client->tag;
+
+			snprintf(topic, sizeof(topic), "client/%u", client->number);
+			kipp_begin(&record, "retain", topic);
+			kipp_add(&record, "monitor", "%s", name);
+			kipp_add(&record, "tag", "%d", __builtin_ctz(client->tag) + 1);
+			kipp_add(&record, "position", "%d", position++);
+			kipp_add(&record, "app", "%s", client_get_appid(client));
+			factset(topic, &record);
 		}
 		shown = visibletags(monitor);
 

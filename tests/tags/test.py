@@ -30,6 +30,8 @@ try:
     oranger.start(["foot", "--app-id=probe", "--title=probe", "sleep", "1000"])
     check(oranger.wait_for({f"tag/{second}/{second_tag}": "state=focused,occupied", f"title/{second}": "text=probe"}),
           "a new window opens on the focused monitor's tag")
+    check(oranger.wait_for({"client/1": f"monitor={second}\ttag={second_tag}\tposition=0\tapp=probe"}),
+          "each window is a client fact naming its monitor, tag and app, which the bar's tag icons read")
 
     oranger.publish("oranger/tag", "tag=3")
     check(oranger.wait_for({"focus": f"mon={second}", f"tag/{second}/3": "state=focused",
@@ -43,6 +45,9 @@ try:
     check(oranger.wait_for({"focus": f"mon={second}", f"tag/{second}/{second_tag}": "state=focused,occupied"},
                            gone=[f"tag/{first}/{second_tag}"]),
           "a hidden tag with windows is shown on the monitor it lives on, not pulled to the focused one")
+
+    os.killpg(oranger.processes[-1].pid, 15)
+    check(oranger.wait_for({}, gone=["client/1"]), "a closed window's client fact is deleted")
 finally:
     oranger.stop()
 

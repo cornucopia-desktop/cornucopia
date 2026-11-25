@@ -144,6 +144,7 @@ typedef struct {
 #endif
 	unsigned int borderwidth;
 	uint32_t tag; /* one bit */
+	unsigned int number; /* names its client/NUMBER fact; set when mapped */
 	int isurgent, isfullscreen;
 	uint32_t resize; /* configure serial of a pending resize */
 } Client;

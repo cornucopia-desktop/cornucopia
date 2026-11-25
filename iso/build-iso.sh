@@ -7,13 +7,15 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 [ -f "$root/vendor/void-mklive/mklive.sh" ] || {
 	echo "build-iso.sh: no vendor/void-mklive. Run ./download-deps.sh." >&2; exit 1; }
 
+# (hole build-floor :tags build) fig is built in this Void image, whose glibc is newer than most distros'; it should be built in a Debian 12 image (glibc 2.36, user 2026-11-25), with a newer clang for C23 and an Odin that runs on that glibc. This image keeps mklive and xbps-create.
 image=fig-void-glibc
 want=$(sha256sum "$root/docker/Dockerfile" | cut -c1-16)
 have=$(docker image inspect "$image" --format '{{index .Config.Labels "fig.dockerfile"}}' 2>/dev/null || true)
 [ "$have" = "$want" ] || docker build -t "$image" --label "fig.dockerfile=$want" "$root/docker"
 
-# (hole iso-fig :tags build) oranger, sc2host, figbar and formjecter are built here and copied into the overlay; the image should take fig's packages.
+# (hole iso-fig :tags build :needs xbps-package) oranger, sc2host, figbar and formjecter are built here and copied into the overlay; the image should take fig's packages.
 # Lines: session, sc2host's Vulkan (lavapipe for QEMU), actions.conf's tools, apps.
+# (hole deps-list :tags build) Void names in one list; the runtime deps and actions.conf's tools should be listed by role for the package and the README. Apps and lavapipe stay the ISO's.
 PKGS="wlroots0.20 xcb-util-wm xorg-server-xwayland dbus elogind mesa-dri pipewire wireplumber
 	vulkan-loader mesa-vulkan-lavapipe mesa-vulkan-radeon mesa-vulkan-intel
 	wlsunset wf-recorder grim slurp wl-clipboard

@@ -1,3 +1,4 @@
+# (hole oranger-build-script :tags build) dwl's Makefile, the one make in a sh repo (user, 2026-11-25: not half shell, half make); it should become oranger/build.sh like the libs'.
 .POSIX:
 
 include config.mk

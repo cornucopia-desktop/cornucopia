@@ -16,6 +16,7 @@ foreign glyph_library {
     sc2ui_glyph :: proc(path: cstring, codepoint: u32, width, height, line: i32, coverage: [^]u8) -> bool ---
 }
 
+// (hole font-default :tags (ui build) :sev gap) /usr/share/fonts/TTF is Void's and Arch's folder, not Debian's; this and sc2's host/settings.c should default to the Iosevka fig installs.
 FONT :: "/usr/share/fonts/TTF/DejaVuSansMono.ttf"  // sc2's default, when the app names none
 
 PIXEL_BUDGET :: 256 * 1024 * 1024  // bytes of sc2's pixel area handed out before the cache starts over

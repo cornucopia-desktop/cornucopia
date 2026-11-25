@@ -8,6 +8,7 @@ PREFIX = /usr/local
 MANDIR = $(PREFIX)/share/man
 DATADIR = $(PREFIX)/share
 
+# (hole wlroots-static :tags build) links the distro's shared wlroots-0.20, whose ABI changes each minor version; wlroots should be pinned in download-deps.sh and linked static.
 WLR_INCS = `$(PKG_CONFIG) --cflags wlroots-0.20`
 WLR_LIBS = `$(PKG_CONFIG) --libs wlroots-0.20`
 

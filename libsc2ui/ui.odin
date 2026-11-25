@@ -8,6 +8,7 @@ import "sc2"
 
 App :: struct {
     app_id:   string,
+    surface:  Surface,              // where sc2host shows the app; the zero value is a window
     frame:    proc(app: ^App),  // the app's widgets, inside the full window; runs each tick
     commands: []Command,        // what its `:` line and plumer's :send can run
     font:     string,           // the font file glyph images use; empty for sc2's default
@@ -15,6 +16,12 @@ App :: struct {
     ctx:      ^mu.Context,
     screen:   ^sc2.Screen,
     fields:   ^fields.Fields,   // nil when unused or the memfd could not be made
+}
+
+// sc2's placement fields, read once at the first commit; vendor/sc2/include/contract.md has the rules.
+Surface :: struct {
+    kind, position:  u8,   // sc2.SURFACE_, sc2.POSITION_
+    columns, rows:   u16,
 }
 
 // The lib's own state. microui's callbacks get only ctx, and find the rest from it.
@@ -35,6 +42,8 @@ run :: proc(app: ^App) -> int {
         return 1
     }
     copy(screen.app_id[:len(screen.app_id) - 1], app.app_id)  // before the first tick, for window rules
+    screen.surface_kind, screen.surface_position = app.surface.kind, app.surface.position
+    screen.surface_columns, screen.surface_rows = app.surface.columns, app.surface.rows
     state := new(State)
     state.app = app
     ctx := &state.ctx

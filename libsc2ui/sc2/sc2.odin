@@ -49,6 +49,20 @@ MOUSE_TASK :: 7
 
 MOUSE_OUTSIDE :: 255
 
+SURFACE_WINDOW :: 0
+SURFACE_PANEL :: 1
+SURFACE_POPUP :: 2
+
+POSITION_CENTER :: 0
+POSITION_TOP :: 1
+POSITION_BOTTOM :: 2
+POSITION_LEFT :: 3
+POSITION_RIGHT :: 4
+POSITION_TOP_LEFT :: 5
+POSITION_TOP_RIGHT :: 6
+POSITION_BOTTOM_LEFT :: 7
+POSITION_BOTTOM_RIGHT :: 8
+
 Node :: struct {
     storage_offset:                u32,
     sequence:                      u32,
@@ -89,20 +103,27 @@ Screen :: struct {
 
     styles:                  [STYLE_CAPACITY]Style,
     nodes:                   [255]Node,
+
     title:                   [256]u8,
     app_id:                  [64]u8,
+    font_size:               u16,
+    surface_columns:         u16,
+    surface_rows:            u16,
+    surface_kind:            u8,
+    surface_position:        u8,
+
     paste_request:           u32,
     copy_sequence:           u32,
     copy_length:             u32,
-    tick_rate:               u16,
-    idle_tick_rate:          u16,
-    font_size:               u16,
     paste_request_data:      u8,
     copy_data:               u8,
+
+    tick_rate:               u16,
+    idle_tick_rate:          u16,
 }
 
 MAGIC :: 0x322a6373
-VERSION :: 2
+VERSION :: 3
 
 Header :: struct {
     magic, version:  u32,

@@ -99,6 +99,7 @@ cleanup(void)
 	cleanuplisteners();
 	reportclose();
 	closeitems();
+	closeconfig();
 #ifdef XWAYLAND
 	wlr_xwayland_destroy(xwayland);
 	xwayland = NULL;
@@ -240,6 +241,7 @@ run(char *startup_command)
 	setenv("WAYLAND_DISPLAY", socket, 1);
 	reportopen();
 	openitems();
+	watchconfig();
 
 	/* Start the backend. This will enumerate outputs and inputs, become the DRM
 	 * master, etc */

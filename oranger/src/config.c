@@ -3,6 +3,7 @@
 #include <fnmatch.h>
 #include <limits.h>
 #include <stdarg.h>
+#include <sys/inotify.h>
 #include <sys/stat.h>
 #include <linux/input-event-codes.h>
 #include "oranger.h"
@@ -160,7 +161,20 @@ static forms_file *look;       /* the built-in global.conf */
 static int starting;           /* readconfig is running, so a built-in look is said */
 static forms_file *userconfig; /* its text backs xkb_rules, rules and run's programs */
 static char configpath[PATH_MAX];
+static char *configwritten;    /* what listmonitors last wrote, so that write is no reload */
 static uint32_t modkey;
+
+/* a file the config read, in the folder its watch is on; a symbolic link's target */
+typedef struct {
+	int watch;
+	int isconfig; /* listmonitors writes it */
+	char path[PATH_MAX];
+} WatchedFile;
+
+static int configwatch = -1;
+static struct wl_event_source *configwatchsource;
+static WatchedFile *watchedfiles;
+static size_t watchedcount;
 
 static void
 problem(const forms_value *form, const char *format, ...)
@@ -742,9 +756,13 @@ listmonitors(void)
 		memcpy(new, old, before);
 		memcpy(new + before, listing, listinglength);
 		memcpy(new + before + listinglength, end, after);
-		if (!replacefile(configpath, new))
+		if (replacefile(configpath, new)) {
+			free(configwritten);
+			configwritten = new;
+		} else {
 			problem(NULL, "cannot list the monitors in the config");
-		free(new);
+			free(new);
+		}
 	}
 	free(listing);
 	free(sorted);
@@ -916,4 +934,113 @@ reload(const Arg *argument)
 	}
 	configureinput();
 	configuremonitors();
+	watchconfig();
+}
+
+static void
+unwatch(void)
+{
+	if (configwatchsource)
+		wl_event_source_remove(configwatchsource);
+	if (configwatch >= 0)
+		close(configwatch);
+	configwatchsource = NULL;
+	configwatch = -1;
+	watchedcount = 0;
+}
+
+/* whether the event is a change to a watched file, other than listmonitors' own write */
+static int
+watchedchange(const struct inotify_event *event)
+{
+	const WatchedFile *file;
+	char *text;
+	int own;
+
+	if (!event->len)
+		return 0;
+	for (file = watchedfiles; file < watchedfiles + watchedcount; file++) {
+		if (file->watch != event->wd || strcmp(strrchr(file->path, '/') + 1, event->name))
+			continue;
+		if (!file->isconfig || !configwritten || !(text = readwhole(file->path)))
+			return 1;
+		own = !strcmp(text, configwritten);
+		free(text);
+		return !own;
+	}
+	return 0;
+}
+
+static int
+configchanged(int descriptor, uint32_t mask, void *data)
+{
+	char events[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
+	const struct inotify_event *event;
+	ssize_t length;
+	char *at;
+	int changed = 0;
+
+	while ((length = read(descriptor, events, sizeof(events))) > 0) {
+		for (at = events; at < events + length; at += sizeof(*event) + event->len) {
+			event = (const struct inotify_event *)at;
+			changed |= watchedchange(event);
+		}
+	}
+	if (changed)
+		reload(NULL);
+	return 0;
+}
+
+static void
+watchfile(const char *path, int isconfig)
+{
+	WatchedFile file = { .isconfig = isconfig };
+	char folder[PATH_MAX];
+	size_t index;
+
+	if (path[0] != '/')
+		return; /* a built-in file's name */
+	if (!realpath(path, file.path))
+		snprintf(file.path, sizeof(file.path), "%s", path);
+	for (index = 0; index < watchedcount; index++) {
+		if (!strcmp(watchedfiles[index].path, file.path))
+			return;
+	}
+	snprintf(folder, sizeof(folder), "%s", file.path);
+	strrchr(folder, '/')[1] = '\0';
+	/* a missing folder is a missing file, which is no problem */
+	if ((file.watch = inotify_add_watch(configwatch, folder, IN_CLOSE_WRITE | IN_MOVED_TO | IN_ONLYDIR)) < 0) {
+		if (errno != ENOENT)
+			fprintf(stderr, "oranger: cannot watch %s, so a change to %s needs :reload\n", folder, path);
+		return;
+	}
+	watchedfiles = erealloc(watchedfiles, (watchedcount + 1) * sizeof(*watchedfiles));
+	watchedfiles[watchedcount++] = file;
+}
+
+/* The config file and every file it read with from: a change to one is a :reload. Watched
+ * again after each reload, since the files a from names may have changed. */
+void
+watchconfig(void)
+{
+	const char *source;
+	uint32_t index;
+
+	unwatch();
+	if ((configwatch = inotify_init1(IN_NONBLOCK | IN_CLOEXEC)) < 0) {
+		problem(NULL, "cannot watch it, so only :reload reads it again");
+		return;
+	}
+	watchfile(configpath, 1);
+	for (index = 0; (source = forms_source(userconfig, index)); index++)
+		watchfile(source, 0);
+	configwatchsource = wl_event_loop_add_fd(event_loop, configwatch, WL_EVENT_READABLE, configchanged, NULL);
+}
+
+void
+closeconfig(void)
+{
+	unwatch();
+	free(watchedfiles);
+	free(configwritten);
 }

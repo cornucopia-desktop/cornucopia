@@ -18,7 +18,8 @@ and `../vendor` (kipp, the base16 schemes) from the fig tree.
 `oranger.conf`, built into the binary. On start oranger writes it to
 `~/.config/oranger/oranger.conf` when none is there, then reads that file; a key it leaves out
 takes the built-in value. Every option is listed and explained in the file. The bind
-`(:reload)` reads it again. Problems go to stderr.
+`(:reload)` reads it again, and so does a change to it or to a file it takes from. Problems go
+to stderr.
 
 ## State
 

@@ -305,6 +305,8 @@ int monitorform(struct wlr_output *output, MonitorForm *form);
 void listmonitors(void);
 void readconfig(void);
 void reload(const Arg *argument);
+void watchconfig(void);
+void closeconfig(void);
 
 /* client.c */
 void createdecoration(struct wl_listener *listener, void *data);

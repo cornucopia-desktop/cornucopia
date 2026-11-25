@@ -96,4 +96,27 @@ try:
 finally:
     oranger.stop()
 
+# a change to the config, or to a file it takes from, is read with no :reload, and what oranger
+# shows stays as it was
+markers = "; --! detected monitors\n; --! end !--\n"
+oranger = headless.Oranger(sys.argv[1], outputs=1, config=markers + '(from "~/.config/actions.conf" :action)\n'
+                                                                    '(bind :keys "mod+a" (:action mark))\n'
+                                                                    '(bind :keys "mod+3" (:tag 3))\n')
+try:
+    oranger.read(1)
+    oranger.type("-M", "logo", "3", "-m", "logo")
+    shows(3)
+    with open(oranger.scratch + "/config/actions.conf", "w") as file:
+        file.write('(action :name mark :run "touch ~/mine")\n')
+    time.sleep(0.5)
+    oranger.type("-M", "logo", "a", "-m", "logo")
+    check(appears(oranger.scratch + "/mine"), "a file the config takes from is read again when it changes")
+    check(shows(3), "a reload keeps the tag shown")
+    oranger.write_config(markers + '(bind :keys "mod+b" (:tag 5))\n')
+    time.sleep(0.5)
+    oranger.type("-M", "logo", "b", "-m", "logo")
+    check(shows(5), "the config is read again when it changes")
+finally:
+    oranger.stop()
+
 sys.exit(1 if headless.failures else 0)

@@ -1,10 +1,41 @@
 #!/bin/sh
 # Run by runit at the end of boot.
 
-# run-qemu.sh --save shares the host's iso/out/save as "save"; it becomes the live user's
-# ~/Pictures, where screenshots go.
 . /etc/default/live.conf
 install -d -o "$USERNAME" -g "$(id -gn "$USERNAME")" "/home/$USERNAME/Pictures"
-# a virtio 9P device is device id 9; with none, nothing is tried, so the kernel says nothing
-grep -qsx 0x0009 /sys/bus/virtio/devices/*/device &&
-	mount -t 9p -o trans=virtio,version=9p2000.L save "/home/$USERNAME/Pictures"
+
+# Whether the host shares a 9P folder with this tag; the tag file ends in a NUL. With no virtio
+# 9P device nothing is tried, so the kernel says nothing.
+shared() {
+	for tag in /sys/bus/virtio/devices/*/mount_tag; do
+		[ "$(tr -d '\0' < "$tag" 2>/dev/null)" = "$1" ] && return 0
+	done
+	return 1
+}
+
+# run-qemu.sh --save shares the host's iso/out/save as "save"; it becomes the live user's
+# ~/Pictures, where screenshots go.
+shared save && mount -t 9p -o trans=virtio,version=9p2000.L save "/home/$USERNAME/Pictures"
+
+# tests/iso shares "check": once the session is up and kippsrv relays oranger, or after two
+# minutes, the verdict and the session log go there, and the machine powers off.
+if shared check; then
+	mkdir -p /mnt/check
+	mount -t 9p -o trans=virtio,version=9p2000.L check /mnt/check
+	(
+		state="/run/user/$(id -u "$USERNAME")/kippsrv.state"
+		verdict=timeout
+		for second in $(seq 120); do
+			if grep -qs "^retain	status/oranger	.*state=online" "$state" && grep -qs "^retain	tag/" "$state"; then
+				verdict=ok
+				break
+			fi
+			sleep 1
+		done
+		cp "$state" /mnt/check/kippsrv.state 2>/dev/null
+		cp "/home/$USERNAME/.local/state/fig/session.log" /mnt/check/ 2>/dev/null
+		echo "$verdict" > /mnt/check/verdict
+		umount /mnt/check
+		poweroff
+	) &
+fi

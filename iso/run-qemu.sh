@@ -17,7 +17,6 @@ if [ "$save" = yes ]; then
 	set -- -virtfs "local,path=$out/save,mount_tag=save,security_model=none"
 fi
 
-# (hole iso-check :tags (build test) :needs iso-fig) no check; ttyS0 should show the session up and a kippsrv reader seeing oranger (Workstream A).
 exec qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m 4G \
 	-vga std -display gtk \
 	-serial mon:stdio \

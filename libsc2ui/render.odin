@@ -56,7 +56,9 @@ text_height :: proc(font: mu.Font) -> i32 {
 render :: proc(picture: ^Picture, ctx: ^mu.Context, screen: ^sc2.Screen, images: ^Images) {
     clear(&picture.layers)
     open := make([dynamic]int, context.temp_allocator)  // the layers being drawn into, innermost last
-    append(&open, layer_open(picture, {0, 0, i32(screen.columns), i32(screen.rows)}, {}, -1))
+    // A column and a row past the screen, which sc2 cuts at the window's edge: they cover the
+    // pixels short of a whole cell, where the host's own background would show.
+    append(&open, layer_open(picture, {0, 0, i32(screen.columns) + 1, i32(screen.rows) + 1}, {}, -1))
     clip := mu.Rect{0, 0, i32(screen.columns), i32(screen.rows)}
     command: ^mu.Command
     for mu.next_command(ctx, &command) {
@@ -82,7 +84,22 @@ render :: proc(picture: ^Picture, ctx: ^mu.Context, screen: ^sc2.Screen, images:
         case ^mu.Command_Jump:
         }
     }
+    edges_pad(&picture.layers[0])
     cells_commit(picture, screen)
+}
+
+// The padding column and row take the background of the cell beside them, with no glyph.
+edges_pad :: proc(layer: ^Layer) {
+    if layer.columns < 2 || layer.rows < 2 {
+        return
+    }
+    last_column, last_row := layer.columns - 1, layer.rows - 1
+    for row in 0 ..< layer.rows {
+        layer.backgrounds[row * layer.columns + last_column] = layer.backgrounds[row * layer.columns + last_column - 1]
+    }
+    for column in 0 ..< layer.columns {
+        layer.backgrounds[last_row * layer.columns + column] = layer.backgrounds[(last_row - 1) * layer.columns + column]
+    }
 }
 
 layer_open :: proc(picture: ^Picture, shown: mu.Rect, eighths: mu.Vec2, parent: int) -> int {

@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 
 # vendor/<name>  repo  commit  path in the repo
 pins='
-sc2      https://github.com/ItsNotPaths/sc2      eca785db7379b46300f32ff448f32d4439b607bb
+sc2      https://github.com/ItsNotPaths/sc2      2322eed28df9bb3474e80491ca84eb8e55f6e99c
 freetype https://gitlab.freedesktop.org/freetype/freetype.git  37515cf56ba3349656049edbed89ffc6f6466f2d
 cl       https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/cl
 uni      https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/uni
@@ -43,3 +43,13 @@ mkdir -p vendor/kippsrv
 curl -fsSL "https://github.com/ItsNotPaths/kippsrv/releases/download/$kippsrv/kippsrv-$kippsrv-linux-x86_64.tar.gz" |
 	tar -xz -C vendor/kippsrv
 echo "vendor/kippsrv  $kippsrv"
+
+# Fonts: Nerd Fonts' IosevkaTerm, Mono for the cell grid. Its archive holds 81 faces; these four
+# are the ones a terminal draws.
+nerd=v3.5.1
+rm -rf vendor/fonts
+mkdir -p vendor/fonts
+curl -fsSL -o "$clones/iosevka.tar.xz" "https://github.com/ryanoasis/nerd-fonts/releases/download/$nerd/IosevkaTerm.tar.xz"
+tar -xJf "$clones/iosevka.tar.xz" -C vendor/fonts IosevkaTermNerdFontMono-Regular.ttf IosevkaTermNerdFontMono-Bold.ttf \
+	IosevkaTermNerdFontMono-Italic.ttf IosevkaTermNerdFontMono-BoldItalic.ttf
+echo "vendor/fonts  IosevkaTerm $nerd"

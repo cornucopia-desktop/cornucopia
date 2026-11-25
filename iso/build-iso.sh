@@ -12,13 +12,16 @@ want=$(sha256sum "$root/docker/Dockerfile" | cut -c1-16)
 have=$(docker image inspect "$image" --format '{{index .Config.Labels "fig.dockerfile"}}' 2>/dev/null || true)
 [ "$have" = "$want" ] || docker build -t "$image" --label "fig.dockerfile=$want" "$root/docker"
 
-# (hole iso-fig :tags build :needs xbps-package) oranger, sc2host, figbar and formjecter are built here and copied into the overlay; the image should take fig's packages.
-# Lines: session, sc2host's Vulkan (lavapipe for QEMU), actions.conf's tools, apps.
-# (hole deps-list :tags build) Void names in one list; the runtime deps and actions.conf's tools should be listed by role for the package and the README. Apps and lavapipe stay the ISO's.
-PKGS="wlroots0.20 xcb-util-wm xorg-server-xwayland dbus elogind mesa-dri pipewire wireplumber
-	vulkan-loader mesa-vulkan-lavapipe mesa-vulkan-radeon mesa-vulkan-intel
+# (hole iso-fig :tags build) fig is built here and installed into the overlay; the image should take the release tarball, so the ISO ships the build everyone else gets.
+# Lines, as the README's run list: oranger's libraries, the session, GL and Vulkan (lavapipe for
+# QEMU), fig's defaults, actions.conf's tools, then the ISO's own apps.
+PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-libudev libseat
+	libdisplay-info libliftoff libxcb xcb-util-wm xcb-util-renderutil xorg-server-xwayland
+	dbus elogind pipewire wireplumber xdg-utils procps-ng util-linux
+	mesa-dri vulkan-loader mesa-vulkan-lavapipe mesa-vulkan-radeon mesa-vulkan-intel
+	foot adwaita-icon-theme
 	wlsunset wf-recorder grim slurp wl-clipboard
-	foot micro swaylock dejavu-fonts-ttf adwaita-icon-theme Thunar firefox"
+	micro swaylock dejavu-fonts-ttf Thunar firefox"
 # (hole iso-dinit :tags build) the image currently boots Void's runit; fig system should use dinit as its service manager (user, 2026-11-23).
 SERVICES="dbus"  # elogind starts on demand; the live initramfs adds agetty-ttyS0 for console=ttyS0
 iso=fig-void-$(date +%Y%m%d)-x86_64.iso

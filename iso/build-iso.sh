@@ -27,33 +27,16 @@ mkdir -p "$root/iso/out"
 
 # The container's /dev is fixed at start, so loop nodes are made up front. /fig is read-only, so the
 # tree is copied to /tmp/fig without the host's build folders, whose glibc may be newer than Void's.
-# kippsrv runs only the sources the bar reads; its other shipped ones poll tools the image lacks.
 inner='
 set -eu
 for i in 0 1 2 3 4 5 6 7; do [ -e /dev/loop$i ] || mknod /dev/loop$i b 7 $i; done
 mkdir /tmp/fig
 tar -C /fig --exclude=./.git --exclude=./iso/out --exclude=build -cf - . | tar -C /tmp/fig -xf -
 cd /tmp/fig
-make -s -C oranger BUILD=/tmp/oranger
-vendor/sc2/build.sh release
-for library in libsc2ui libsc2fields libforms libbase16 libicons libshapes; do $library/build.sh; done
-odin build figbar -out:/tmp/figbar -o:speed -vet -strict-style
-formjecter/build.sh
+./build.sh
 cp -a iso/overlay /tmp/overlay
 overlay=/tmp/overlay
-install -Dm755 /tmp/oranger/oranger $overlay/usr/bin/oranger
-install -Dm755 vendor/sc2/build/sc2host $overlay/usr/bin/sc2host
-install -Dm755 /tmp/figbar $overlay/usr/bin/figbar
-install -Dm755 formjecter/build/formjecter $overlay/usr/bin/formjecter
-install -Dm755 vendor/kippsrv/bin/kippsrv vendor/kippsrv/bin/kippbus \
-	session/fig-session session/fig-startup session/fig-autostart -t $overlay/usr/bin
-install -Dm644 vendor/kippsrv/share/kippsrv/sources.d/tray-snw.lua oranger/wm-oranger.lua \
-	-t $overlay/usr/share/kippsrv/sources.d
-install -Dm644 global.conf actions.conf session/foot.ini -t $overlay/usr/share/fig
-install -Dm644 vendor/fonts/*.ttf -t $overlay/usr/share/fonts/TTF
-cp -a session/service $overlay/usr/share/fig/service
-mkdir -p $overlay/usr/share/fig/base16
-cp vendor/base16/*.yaml $overlay/usr/share/fig/base16/
+DESTDIR=$overlay ./install.sh
 # for testing in QEMU, which does not pass super through: mod is alt
 mkdir -p /tmp/overlay/etc/skel/.config/oranger
 sed "s/^  :mod super$/  :mod alt/" oranger/oranger.conf > /tmp/overlay/etc/skel/.config/oranger/oranger.conf

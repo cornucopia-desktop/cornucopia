@@ -1,4 +1,3 @@
-# (hole install-script) never installed; install.sh should put it in share/wayland-sessions/, so a display manager offers fig.
 [Desktop Entry]
 Name=fig
 Comment=The fig desktop environment

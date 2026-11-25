@@ -1,0 +1,8 @@
+#!/bin/sh
+# Run by runit at the end of boot.
+
+# run-qemu.sh --save shares the host's iso/out/save as "save"; it becomes the live user's
+# ~/Pictures, where screenshots go. Without the flag there is no such share and nothing mounts.
+. /etc/default/live.conf
+install -d -o "$USERNAME" -g "$(id -gn "$USERNAME")" "/home/$USERNAME/Pictures"
+mount -t 9p -o trans=virtio,version=9p2000.L save "/home/$USERNAME/Pictures" 2>/dev/null || true

@@ -9,3 +9,4 @@ __pycache__/
 # The ISO build, kept local for now.
 docker/
 *.iso
+iso/out/save/

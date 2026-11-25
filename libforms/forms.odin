@@ -28,6 +28,7 @@ foreign library {
     find_text :: proc(file: ^File, key: cstring) -> cstring ---
     problem :: proc(file: ^File) -> cstring ---
     source :: proc(file: ^File, index: u32) -> cstring ---
+    path :: proc(path: cstring, expanded: [^]u8, size: uint) -> bool ---
     close :: proc(file: ^File) ---
 }
 

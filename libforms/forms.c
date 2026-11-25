@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -181,27 +182,28 @@ static bool value_read(Reader *reader, forms_value *value) {
     return true;
 }
 
-// ~/ is the home folder, but ~/.config/ is $XDG_CONFIG_HOME when that is set; anything else must
-// be a full path.
+bool forms_path(const char *path, char *expanded, size_t size) {
+    const char *base = "", *rest = path;
+    if (path[0] != '/') {
+        if (path[0] != '~' || path[1] != '/')
+            return false;
+        const char *config = getenv("XDG_CONFIG_HOME");
+        base = getenv("HOME");
+        rest = path + 1;
+        if (config && config[0] == '/' && strncmp(rest, "/.config/", strlen("/.config/")) == 0) {
+            base = config;
+            rest += strlen("/.config");
+        }
+        if (!base)
+            return false;
+    }
+    int length = snprintf(expanded, size, "%s%s", base, rest);
+    return length >= 0 && (size_t)length < size;
+}
+
 static char *path_expand(forms_file *file, const char *path) {
-    if (path[0] == '/')
-        return text_copy(file, path, strlen(path));
-    if (path[0] != '~' || path[1] != '/')
-        return nullptr;
-    const char *base = getenv("HOME"), *config = getenv("XDG_CONFIG_HOME"), *rest = path + 1;
-    if (config && config[0] == '/' && strncmp(rest, "/.config/", strlen("/.config/")) == 0) {
-        base = config;
-        rest += strlen("/.config");
-    }
-    if (!base)
-        return nullptr;
-    size_t base_length = strlen(base), rest_length = strlen(rest);
-    char  *expanded = take(file, base_length + rest_length + 1);
-    if (expanded) {
-        memcpy(expanded, base, base_length);
-        memcpy(expanded + base_length, rest, rest_length + 1);
-    }
-    return expanded;
+    char expanded[PATH_MAX];
+    return forms_path(path, expanded, sizeof expanded) ? text_copy(file, expanded, strlen(expanded)) : nullptr;
 }
 
 static char *file_load(const char *path, size_t *length) {

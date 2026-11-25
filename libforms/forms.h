@@ -10,6 +10,8 @@
 #ifndef FORMS_H
 #define FORMS_H
 
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -41,6 +43,8 @@ const forms_value *forms_find(forms_file *file, const char *key);       // 0 whe
 const char        *forms_find_text(forms_file *file, const char *key);  // a symbol or text; "" otherwise
 const char        *forms_problem(const forms_file *file);  // "PATH:LINE: what"; the first one, 0 when none
 const char        *forms_source(const forms_file *file, uint32_t index);  // the files read so far, path first; 0 past the end
+// PATH as from takes it, full; false when it is neither full nor ~/, or does not fit in size.
+bool               forms_path(const char *path, char *expanded, size_t size);
 void               forms_close(forms_file *file);
 
 #ifdef __cplusplus

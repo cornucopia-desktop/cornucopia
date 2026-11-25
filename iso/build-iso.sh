@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds a Void live ISO with void-mklive in the fig-void-glibc container, into iso/out/.
-# oranger is built in the container and started on tty1; fig's packages do not exist yet.
+# oranger, sc2host and figbar are built in the container; tty1 starts fig-session. fig's packages do not exist yet.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -12,28 +12,48 @@ want=$(sha256sum "$root/docker/Dockerfile" | cut -c1-16)
 have=$(docker image inspect "$image" --format '{{index .Config.Labels "fig.dockerfile"}}' 2>/dev/null || true)
 [ "$have" = "$want" ] || docker build -t "$image" --label "fig.dockerfile=$want" "$root/docker"
 
-# (hole iso-fig :tags build) oranger built here and started on tty1 by .bash_profile; the image should take fig's packages and start fig-session.
-PKGS="wlroots0.20 xcb-util-wm xorg-server-xwayland foot swaylock dbus elogind mesa-dri dejavu-fonts-ttf adwaita-icon-theme Thunar firefox"
+# (hole iso-fig :tags build) oranger, sc2host and figbar are built here and copied into the overlay; the image should take fig's packages.
+# Lines: session, sc2host's Vulkan (lavapipe for QEMU), apps.
+PKGS="wlroots0.20 xcb-util-wm xorg-server-xwayland dbus elogind mesa-dri pipewire wireplumber
+	vulkan-loader mesa-vulkan-lavapipe mesa-vulkan-radeon mesa-vulkan-intel
+	foot swaylock dejavu-fonts-ttf adwaita-icon-theme Thunar firefox"
 # (hole iso-dinit :tags build) the image currently boots Void's runit; fig system should use dinit as its service manager (user, 2026-11-23).
 SERVICES="dbus"  # elogind starts on demand; the live initramfs adds agetty-ttyS0 for console=ttyS0
 iso=fig-void-$(date +%Y%m%d)-x86_64.iso
 mkdir -p "$root/iso/out"
 
-# The container's /dev is fixed at start, so loop nodes are made up front. oranger builds from the
-# read-only /fig into /tmp; the overlay takes it and the base16 schemes its default config names.
+# The container's /dev is fixed at start, so loop nodes are made up front. /fig is read-only, so the
+# tree is copied to /tmp/fig without the host's build folders, whose glibc may be newer than Void's.
+# kippsrv runs only the sources the bar reads; its other shipped ones poll tools the image lacks.
 inner='
 set -eu
 for i in 0 1 2 3 4 5 6 7; do [ -e /dev/loop$i ] || mknod /dev/loop$i b 7 $i; done
-make -s -C /fig/oranger BUILD=/tmp/oranger
-cp -a /fig/iso/overlay /tmp/overlay
-install -Dm755 /tmp/oranger/oranger /tmp/overlay/usr/bin/oranger
-mkdir -p /tmp/overlay/usr/share/fig/base16
-cp /fig/vendor/base16/*.yaml /tmp/overlay/usr/share/fig/base16/
+mkdir /tmp/fig
+tar -C /fig --exclude=./.git --exclude=./iso/out --exclude=build -cf - . | tar -C /tmp/fig -xf -
+cd /tmp/fig
+make -s -C oranger BUILD=/tmp/oranger
+vendor/sc2/build.sh release
+for library in libsc2ui libsc2fields libforms libbase16 libicons; do $library/build.sh; done
+odin build figbar -out:/tmp/figbar -o:speed -vet -strict-style
+cp -a iso/overlay /tmp/overlay
+overlay=/tmp/overlay
+install -Dm755 /tmp/oranger/oranger $overlay/usr/bin/oranger
+install -Dm755 vendor/sc2/build/sc2host $overlay/usr/bin/sc2host
+install -Dm755 /tmp/figbar $overlay/usr/bin/figbar
+install -Dm755 vendor/kippsrv/bin/kippsrv vendor/kippsrv/bin/kippbus \
+	session/fig-session session/fig-startup session/fig-autostart -t $overlay/usr/bin
+install -Dm644 vendor/kippsrv/share/kippsrv/sources.d/tray-snw.lua oranger/wm-oranger.lua \
+	-t $overlay/usr/share/kippsrv/sources.d
+install -Dm644 figbar/figbar.conf -t $overlay/usr/share/figbar
+install -Dm644 global.conf -t $overlay/usr/share/fig
+cp -a session/service $overlay/usr/share/fig/service
+mkdir -p $overlay/usr/share/fig/base16
+cp vendor/base16/*.yaml $overlay/usr/share/fig/base16/
 # for testing in QEMU, which does not pass super through: mod is alt
 mkdir -p /tmp/overlay/etc/skel/.config/oranger
-sed "s/^  :mod super$/  :mod alt/" /fig/oranger/oranger.conf > /tmp/overlay/etc/skel/.config/oranger/oranger.conf
+sed "s/^  :mod super$/  :mod alt/" oranger/oranger.conf > /tmp/overlay/etc/skel/.config/oranger/oranger.conf
 grep -q "^  :mod alt$" /tmp/overlay/etc/skel/.config/oranger/oranger.conf
-cp -a /fig/vendor/void-mklive /tmp/mklive
+cp -a vendor/void-mklive /tmp/mklive
 cd /tmp/mklive
 ./mklive.sh -a x86_64 -c /cache -p "$PKGS" -S "$SERVICES" -I /tmp/overlay \
 	-T fig -C "live.user=fig live.autologin console=tty0 console=ttyS0,115200" \

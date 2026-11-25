@@ -1,10 +1,10 @@
 # figer
 
 Launcher and configurer: a query row, an area that a home or the terminal fills, and a CL. One
-sc2 program on libsc2ui, one binary, no config files.
+sc2 program on libsc2ui, one binary. Its one config, `figer.conf`, is the look, taken from fig's
+`global.conf`; figer writes it to `~/.config/figer/` when none is there.
 
-    ../vendor/sc2/build.sh && ../libsc2ui/build.sh
-    ../libforms/build.sh && ../libbase16/build.sh && ../libicons/build.sh && ../libshapes/build.sh
+    ../build.sh                                  # once, for sc2 and the libs
     odin build . -out:build/figer -vet -strict-style
     ../vendor/sc2/build/sc2host build/figer
 

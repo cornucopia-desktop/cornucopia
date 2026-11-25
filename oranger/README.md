@@ -1,13 +1,17 @@
 # oranger
 
 The window manager of the fig desktop. A hard fork of [dwl] (9b11a49) on wlroots 0.20, with
-`dwl.c` split by job into `src/`.
+`dwl.c` split by job into `src/`. A window with no parent is a tab and fills the area under
+oranger's tab row; a window with a parent floats in its root's tab. Tags 1 to 9 are shared by all
+monitors, with sway's rules. Left and right trays hold files and links.
 
 ## Build
 
-wlroots 0.20, wayland, xkbcommon, libinput, and xcb for XWayland; from the fig tree, `../vendor`
-(sc2 built, kipp, the base16 schemes) and the libs it links, each built by its own `build.sh`.
+wlroots 0.20, built static from `../vendor/wlroots`; wayland, xkbcommon, libinput, and xcb for
+XWayland; from the fig tree, sc2's font and FreeType objects and libforms, libbase16, libshapes
+and libicons.
 
+    ../build.sh     # once, for wlroots, sc2 and the libs
     ./build.sh      # builds build/oranger
 
 `../install.sh` installs it with the rest of fig.
@@ -24,9 +28,11 @@ to stderr.
 
 oranger prints dwl's status lines to its `-s` child, and serves kipp on
 `$XDG_RUNTIME_DIR/oranger.sock`: a reader gets a `version` line and every current fact (`focus`,
-`tag/<output>/<n>`, `title/<output>`, `app/<output>`), then each change as a
-`retain` or a `delete`. Requests come in on the same connection: `publish oranger/tag tag=N`,
-`oranger/tab tab=N|+1|-1`, `oranger/move tab=N`, `oranger/close`, `oranger/quit`. A reader whose socket buffer fills is
-dropped. `../install.sh` puts `wm-oranger.lua` in kippsrv's `sources.d`, so kippsrv relays it all.
+`tag/<output>/<n>`, `title/<output>`, `app/<output>`, `client/<id>`), then each change as a
+`retain` or a `delete`, and a click on a tray item as `publish tray/open uri= side=`. Requests
+come in on the same connection: `publish oranger/tag tag=N`, `oranger/tab tab=N|+1|-1`,
+`oranger/move tab=N`, `oranger/tray side=left|right`, `oranger/close`, `oranger/quit`. A reader
+whose socket buffer fills is dropped. `wm-oranger.lua` is a kippsrv source file, not oranger's:
+`../install.sh` puts it in kippsrv's `sources.d`, so kippsrv relays the socket as it is.
 
 [dwl]: https://codeberg.org/dwl/dwl

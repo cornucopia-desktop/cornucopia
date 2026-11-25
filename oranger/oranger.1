@@ -1,9 +1,9 @@
-.Dd January 8, 2021
+.Dd November 25, 2026
 .Dt ORANGER 1
 .Os
 .Sh NAME
 .Nm oranger
-.Nd dwm for Wayland
+.Nd the fig desktop's window manager
 .Sh SYNOPSIS
 .Nm
 .Op Fl v
@@ -11,10 +11,10 @@
 .Op Fl s Ar startup command
 .Sh DESCRIPTION
 .Nm
-is a Wayland compositor based on wlroots.
-It is intended to fill the same space in the Wayland world that
-.Nm dwm
-does for X11.
+is a Wayland compositor based on wlroots, a hard fork of dwl.
+A window with no parent is a tab and fills the area under the tab row;
+a window with a parent floats over its root's tab.
+Tags 1 to 9 are shared by all monitors, as sway's workspaces are.
 .Pp
 When given the
 .Fl v
@@ -38,47 +38,53 @@ when starting.
 When stopping, it sends
 .Dv SIGTERM
 to the child process group and waits for it to exit.
-.Pp
-Users are encouraged to customize
+.Sh CONFIGURATION
 .Nm
-by editing the sources, in particular
-.Pa config.h .
-The default key bindings are as follows:
+reads
+.Pa ~/.config/oranger/oranger.conf ,
+writing its built-in one there when none is there.
+The file lists and explains every option, the binds among them,
+and is read again when it changes.
+Mod is super unless the file's
+.Cm :mod
+says otherwise.
+The built-in key bindings are sway's:
 .Bl -tag -width 20n -offset indent -compact
-.It Mod-[1-9]
-Show a tag. Tags are shared by all monitors: a tag that lives on another
-monitor is shown there, and that monitor takes the focus.
-.It Mod-Shift-[1-9]
-Move window to a tag, on whichever monitor the tag lives.
-.It Mod-p
-Spawn
-.Xr wmenu-run 1 .
-.It Mod-Shift-Return
-Spawn
+.It Mod-Return
+Start
 .Xr foot 1 .
-.It Mod-[jk]
-Show the next/previous tab.
-.It Mod-Tab
-Show the tag focused before the last switch.
-.It Mod-Shift-c
-Close window.
-.It Mod-e
-Toggle fullscreen state of window.
+.It Mod-d
+Start figer.
+.It Mod-[hl], Mod-Left/Right
+Show the previous/next tab.
+.It Mod-Shift-[hl], Mod-Shift-Left/Right
+Move the tab back/forward.
+.It Mod-[1-9]
+Show a tag, on whichever monitor it lives.
+.It Mod-Shift-[1-9]
+Send the window to a tag.
 .It Mod-0
 Show every tag that lives on the focused monitor.
-.It Mod-,
-Move focus to previous monitor.
-.It Mod-.
-Move focus to next monitor.
-.It Mod-Shift-,
-Move window to previous monitor.
-.It Mod-Shift-.
-Move window to next monitor.
+.It Mod-Tab
+Show the tag focused before the last switch.
+.It Mod-, / Mod-.
+Focus the monitor to the left/right.
+.It Mod-Shift-, / Mod-Shift-.
+Send the window to the monitor to the left/right.
+.It Mod-[ / Mod-]
+Show or hide the left/right tray.
+.It Mod-f
+Toggle fullscreen.
 .It Mod-Shift-q
+Close the window.
+.It Mod-Shift-r
+Read the config again.
+.It Mod-Shift-e, Ctrl-Alt-BackSpace
 Quit
 .Nm .
+.It Ctrl-Alt-F[1-12]
+Switch to that virtual terminal.
 .El
-These might differ depending on your keyboard layout.
 .Ss Mouse commands
 .Bl -tag -width 20n -offset indent -compact
 .It Mod-Button1
@@ -207,14 +213,10 @@ tell how to connect to the
 server.
 .El
 .Sh EXAMPLES
-Start
-.Nm
-with s6 in the background:
-.Dl oranger \-s \(aqs6\-svscan <&\-\(aq
+fig's session starts it with its services and autostart entries as the child:
+.Dl oranger \-s fig\-startup
 .Sh SEE ALSO
-.Xr dwm 1 ,
 .Xr foot 1 ,
-.Xr wmenu 1 ,
 .Xr xkeyboard-config 7
 .Sh BUGS
 All of them.

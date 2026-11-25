@@ -1,14 +1,37 @@
 # fig
 
-The fig desktop: oranger, kippsrv and figer. fig system (the Void overlay and ISO) is built from
-the old fig repo.
+The fig desktop: oranger, kippsrv and figer. fig system, the Void live ISO, is built by
+`iso/build-iso.sh`.
 
     ./download-deps.sh
+    ./build.sh                  # in the build container (docker/), not on the host
+    sudo ./install.sh           # into /usr; DESTDIR=... to stage it
+
+A release, `fig-X.Y.Z-linux-x86_64.tar.gz` on GitHub, is a `/usr` tree:
+`sudo tar -C / -xzf fig-X.Y.Z-linux-x86_64.tar.gz`. `./build.sh --public --version X.Y.Z --notes
+"..."` makes one from the pushed commit.
+
+## Run
+
+What fig takes from the distro, by upstream name. `iso/build-iso.sh` lists Void's names.
+
+- **oranger:** wayland, libinput, libxkbcommon, libdrm, pixman, Mesa (EGL, GLES, GBM), the
+  Vulkan loader, lcms2, libudev, libseat (with seatd, elogind or systemd-logind),
+  libdisplay-info, libliftoff, libxcb with xcb-util-wm and xcb-util-renderutil, and Xwayland.
+  wlroots is built in.
+- **sc2host:** wayland, libxkbcommon, the Vulkan loader and a Vulkan driver.
+- **The session:** dbus, PipeWire and WirePlumber (stepped over when the login already runs
+  them), xdg-utils (tray clicks), procps (`pgrep`), util-linux (`setsid`).
+- **fig's defaults:** foot (mod+Return and terminal autostart entries), the Adwaita icon theme.
+- **`actions.conf`:** wlsunset, wf-recorder, grim, slurp, wl-clipboard.
+
+kippsrv and kippbus are static builds and need nothing.
 
 | Folder | What |
 |---|---|
 | `oranger/` | the WM, a dwl fork that speaks kipp |
 | `session/` | `fig-session`, the session root, and the services it runs |
+| `figbar/` | the status bar |
 | `figer/` | launcher and configurer |
 | `libsc2ui/` | UI library on sc2, and the theme reader |
 | `libsc2fields/` | the fields memfd, both sides |
@@ -19,4 +42,7 @@ the old fig repo.
 | `libshapes/` | the box shape and looks sc2 apps and oranger share |
 | `libicons/` | freedesktop icons and thumbnails as RGBA |
 | `tests/` | tests across pieces |
-| `vendor/` | sc2, kippsrv, kipp, oket's packages, microui, base16 schemes, nanosvg and stb, filled by `./download-deps.sh` at pinned commits |
+| `iso/` | fig system's live ISO and a QEMU runner |
+| `docker/` | the Void build container; its glibc is fig's floor |
+| `patches/` | our changes to foreign code, applied by `./download-deps.sh` |
+| `vendor/` | sc2, kippsrv, kipp, oket's packages, microui, base16 schemes, nanosvg, stb and wlroots, filled by `./download-deps.sh` at pinned commits |

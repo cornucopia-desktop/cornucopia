@@ -120,8 +120,15 @@ static bool inject(forms_file *config, const forms_value *form) {
     char        path[PATH_MAX], real[PATH_MAX];
     struct stat status;
     char       *text = nullptr;
-    if (!forms_path(file, path, sizeof path) || !realpath(path, real) || stat(real, &status) != 0 ||
-        !(text = file_load(real))) {
+    if (!forms_path(file, path, sizeof path)) {
+        printf("formjecter: %s: :file needs a full path or ~/\n", file);
+        return false;
+    }
+    if (access(path, F_OK) != 0) {
+        printf("formjecter: %s: no such file, so nothing to inject into\n", file);
+        return false;
+    }
+    if (!realpath(path, real) || stat(real, &status) != 0 || !(text = file_load(real))) {
         printf("formjecter: %s: cannot read it\n", file);
         return false;
     }

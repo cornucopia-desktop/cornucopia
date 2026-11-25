@@ -4,8 +4,9 @@
 // A value may be (from "PATH" :key): the value of :key in the first form of PATH that has one.
 // A form (from "PATH" :kind) is every form of that kind in PATH, in its place:
 //     (from "~/.config/fig/actions.conf" :action)
-// PATH is full or starts with ~/. A file that is not there holds no forms and is no problem, so a
-// from naming one is a missing value, or no forms.
+// PATH is full or starts with ~/, and ~/.config/ is $XDG_CONFIG_HOME when that is set. A file that
+// is not there holds no forms and is no problem, so a from naming one is a missing value, or no
+// forms.
 #ifndef FORMS_H
 #define FORMS_H
 

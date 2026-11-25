@@ -81,8 +81,8 @@ oranger = headless.Oranger(sys.argv[1], outputs=1, config='(from "~/.config/fig/
                                                          '(bind :keys "mod+b" (:action other))\n')
 try:
     oranger.read(1)
-    os.makedirs(oranger.scratch + "/.config/fig")
-    with open(oranger.scratch + "/.config/fig/actions.conf", "w") as file:
+    os.makedirs(oranger.scratch + "/config/fig")
+    with open(oranger.scratch + "/config/fig/actions.conf", "w") as file:
         file.write('(action :name mark :run "touch ~/mine")\n')
     with open(oranger.scratch + "/shipped.conf", "w") as file:
         file.write('(action :name mark :run "touch ~/shipped")\n(action :name other :run "touch ~/other")\n')

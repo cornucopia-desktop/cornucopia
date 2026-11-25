@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:strings"
 import "core:unicode/utf8"
 import icons "../libicons"
+import shapes "../libshapes"
 import mu "../vendor/microui"
 import uni "../vendor/uni"
 
@@ -120,7 +121,7 @@ icon_paint :: proc(state: ^State, icon: Icon, background: u32) -> Image {
             color := pixel(found.pixels[row * int(found.width) + column])
             target := &pixels[(top + row) * width + left + column]
             if background != 0 {
-                color = mix(background, color | 0xff, int(color & 0xff), 255)
+                color = shapes.mix(background, color | 0xff, i32(color & 0xff), 255)
             }
             target^ = pixel(color)
         }

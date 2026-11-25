@@ -34,7 +34,7 @@ tar -C /fig --exclude=./.git --exclude=./iso/out --exclude=build -cf - . | tar -
 cd /tmp/fig
 make -s -C oranger BUILD=/tmp/oranger
 vendor/sc2/build.sh release
-for library in libsc2ui libsc2fields libforms libbase16 libicons; do $library/build.sh; done
+for library in libsc2ui libsc2fields libforms libbase16 libicons libshapes; do $library/build.sh; done
 odin build figbar -out:/tmp/figbar -o:speed -vet -strict-style
 formjecter/build.sh
 cp -a iso/overlay /tmp/overlay

@@ -16,6 +16,7 @@ the old fig repo.
 | `libforms/` | `.conf` forms reader |
 | `formjecter/` | puts global.conf's values into other programs' config lines |
 | `libbase16/` | base16 scheme reader |
+| `libshapes/` | the box shape and looks sc2 apps and oranger share |
 | `libicons/` | freedesktop icons and thumbnails as RGBA |
 | `tests/` | tests across pieces |
 | `vendor/` | sc2, kippsrv, kipp, oket's packages, microui, base16 schemes, nanosvg and stb, filled by `./download-deps.sh` at pinned commits |

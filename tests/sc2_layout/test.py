@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The Odin bindings match the C headers to the byte. Usage: test.py. Needs vendor/sc2,
-libsc2fields, libforms and libicons built. Both printers are generated from the headers, so a field or constant the
+libsc2fields, libforms, libicons and libshapes built. Both printers are generated from the headers, so a field or constant the
 header gains and the binding lacks fails to compile."""
 import os, re, subprocess, sys, tempfile
 
@@ -15,6 +15,7 @@ BINDINGS = {
     "libsc2fields/sc2_fields.h": ("sc2_fields", "fig:libsc2fields/odin", "sc2_"),
     "libforms/forms.h": ("forms", "fig:libforms", "forms_"),
     "libicons/icons.h": ("icons", "fig:libicons", "icons_"),
+    "libshapes/shapes.h": ("shapes", "fig:libshapes", "shapes_"),
 }
 OPAQUE = {"sc2_fields"}  # kept opaque in Odin, so only its constants are mirrored
 

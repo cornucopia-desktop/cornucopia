@@ -2,6 +2,7 @@ package ui
 
 import "core:math/bits"
 import "core:strings"
+import shapes "../libshapes"
 import mu "../vendor/microui"
 import "sc2"
 
@@ -20,9 +21,7 @@ FONT :: "/usr/share/fonts/TTF/DejaVuSansMono.ttf"  // sc2's default, when the ap
 PIXEL_BUDGET :: 256 * 1024 * 1024  // bytes of sc2's pixel area handed out before the cache starts over
 
 // A box: a vertical gradient from top to bottom, a border, and its corners cut.
-Box :: struct {
-    top, bottom, border: u32,  // RGBA
-}
+Box :: shapes.Box
 
 // What an image shows, at its size in pixels; equal keys share one image.
 Image_Key :: struct {
@@ -78,7 +77,7 @@ box :: proc(state: ^State, rect: mu.Rect, look: Box, glyph: rune = 0, ink: u32 =
         box = look, glyph = glyph, ink = ink,
         width = int(rect.w) * int(screen.cell_width),
         height = int(rect.h) * int(screen.cell_height),
-        line = max(1, int(screen.cell_height) / 20),
+        line = int(shapes.line(i32(screen.cell_height))),
     }
     image, known := images.stored[key]
     if !known {
@@ -109,15 +108,14 @@ image_store :: proc(images: ^Images, screen: ^sc2.Screen, width, height: int) ->
     return image, ([^]u32)(&screen.pixels[image.offset])[:width * height], true
 }
 
+// A cut corner is see-through.
 box_paint :: proc(pixels: []u32, key: Image_Key) {
-    width, height, line := key.width, key.height, key.line
-    border := pixel(key.box.border)
+    width, height := i32(key.width), i32(key.height)
     for row in 0 ..< height {
-        fill := pixel(mix(key.box.top, key.box.bottom, row, max(height - 1, 1)))
         for column in 0 ..< width {
-            side := column < line || column >= width - line
-            end := row < line || row >= height - line
-            pixels[row * width + column] = side && end ? 0 : side || end ? border : fill
+            color: u32
+            shown := shapes.box_pixel(key.box, width, height, i32(key.line), column, row, &color)
+            pixels[row * width + column] = shown ? pixel(color) : 0
         }
     }
 }
@@ -135,9 +133,9 @@ glyph_paint :: proc(pixels: []u32, key: Image_Key, font: string) {
     }
     for row in 0 ..< height {
         for column in 0 ..< width {
-            amount := int(coverage[row * width + column])
+            amount := coverage[row * width + column]
             target := &pixels[(row + margin) * key.width + column + margin]
-            target^ = pixel(mix(pixel(target^), key.ink, amount, 255))
+            target^ = pixel(shapes.mix(pixel(target^), key.ink, i32(amount), 255))
         }
     }
 }
@@ -177,23 +175,16 @@ button_control :: proc(ctx: ^mu.Context, id: mu.Id, lit, selected: bool) -> (res
         result += {.SUBMIT}
     }
     colorid := ctx.focus_id == id ? mu.Color_Type.BUTTON_FOCUS : ctx.hover_id == id || selected ? .BUTTON_HOVER : .BUTTON
-    look, ink = button_look(ctx, colorid), ctx.style.colors[.TEXT]
+    color, text := color_word(ctx.style.colors[colorid]), color_word(ctx.style.colors[.TEXT])
+    look, ink = shapes.button(color, text), ctx.style.colors[.TEXT]
     if lit {
-        text := color_word(ink)
-        look = {top = text, bottom = mix(text, look.bottom, 1, 4), border = text}
+        look = shapes.lit(color, text)
         ink = ctx.style.colors[.WINDOW_BG]
     }
     return
 }
 
-button_look :: proc(ctx: ^mu.Context, colorid: mu.Color_Type) -> Box {
-    color, text := color_word(ctx.style.colors[colorid]), color_word(ctx.style.colors[.TEXT])
-    return {top = mix(color, text, 1, 4), bottom = color, border = mix(color, text, 1, 2)}
-}
-
-// microui draws every control's background here: buttons and inputs become boxes. Highlights and
-// borders lean toward the text color, which stands out from the background in any theme; inputs
-// lean toward the window color at the top, so they look sunken.
+// microui draws every control's background here: buttons and inputs become boxes.
 draw_frame :: proc(ctx: ^mu.Context, rect: mu.Rect, colorid: mu.Color_Type) {
     state := container_of(ctx, State, "ctx")
     color := color_word(ctx.style.colors[colorid])
@@ -201,22 +192,12 @@ draw_frame :: proc(ctx: ^mu.Context, rect: mu.Rect, colorid: mu.Color_Type) {
     window := color_word(ctx.style.colors[.WINDOW_BG])
     #partial switch colorid {
     case .BUTTON, .BUTTON_HOVER, .BUTTON_FOCUS:
-        box(state, rect, button_look(ctx, colorid))
+        box(state, rect, shapes.button(color, text))
     case .BASE, .BASE_HOVER, .BASE_FOCUS:
-        box(state, rect, {top = mix(color, window, 1, 2), bottom = color, border = mix(color, text, 1, 3)})
+        box(state, rect, shapes.field(color, text, window))
     case:
         mu.draw_rect(ctx, rect, ctx.style.colors[colorid])
     }
-}
-
-// first, part of the way to second: numerator over denominator.
-mix :: proc(first, second: u32, numerator, denominator: int) -> u32 {
-    result: u32
-    for shift := u32(0); shift < 32; shift += 8 {
-        from, to := int(first >> shift & 0xff), int(second >> shift & 0xff)
-        result |= u32(from + (to - from) * numerator / denominator) << shift
-    }
-    return result
 }
 
 // 0xRRGGBBAA to sc2's pixel: R, G, B, A in memory.

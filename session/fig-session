@@ -23,7 +23,20 @@ log="$state/session.log"
 mkdir -p "$state"
 [ -f "$log" ] && mv "$log" "$log.old"
 
-if ! oranger -s fig-startup >"$log" 2>&1; then
+# The configs fig ships, each in share/fig/ by its file name, written when missing, like each app
+# writes its own. Before oranger, so it reads them from its start.
+config="${XDG_CONFIG_HOME:-$HOME/.config}"
+for name in fig/global.conf fig/actions.conf foot/foot.ini; do
+	mkdir -p "$config/${name%/*}"
+	IFS=:
+	for directory in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
+		[ -e "$config/$name" ] || [ ! -f "$directory/fig/${name#*/}" ] || cp "$directory/fig/${name#*/}" "$config/$name"
+	done
+	unset IFS
+done
+formjecter >"$log" 2>&1
+
+if ! oranger -s fig-startup >>"$log" 2>&1; then
 	echo "fig-session: oranger failed; see $log" >&2
 	fall_back 1
 fi

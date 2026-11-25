@@ -43,6 +43,7 @@ write(f"{scratch}/share/fig/service/kept/down", "")
 write(f"{scratch}/share/fig/global.conf", "(look :cells 18)\n")
 write(f"{scratch}/share/fig/actions.conf", "(action :name shipped)\n")
 write(f"{scratch}/config/fig/actions.conf", "(action :name mine)\n")
+write(f"{scratch}/share/fig/foot.ini", "[main]\n")
 write(f"{scratch}/autostart.sh", f'#!/bin/sh\necho "$WAYLAND_DISPLAY" >> {marks}/autostart\n', executable=True)
 write(f"{scratch}/config/autostart/probe.desktop", f"[Desktop Entry]\nType=Application\nExec={scratch}/autostart.sh\n")
 
@@ -85,6 +86,8 @@ try:
     with open(f"{scratch}/config/fig/global.conf") as written, open(f"{scratch}/config/fig/actions.conf") as kept:
         check(written.read() == "(look :cells 18)\n" and kept.read() == "(action :name mine)\n",
               "fig's global.conf and actions.conf are written to the config home when missing, never over the user's")
+    with open(f"{scratch}/config/foot/foot.ini") as written:
+        check(written.read() == "[main]\n", "fig's foot.ini is written to the config home when missing")
     check(stop(sessions[-1], signal.SIGTERM), "when oranger quits, the services stop and the session ends")
 
     sessions.append(start())

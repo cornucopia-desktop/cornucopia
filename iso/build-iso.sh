@@ -47,7 +47,7 @@ install -Dm755 vendor/kippsrv/bin/kippsrv vendor/kippsrv/bin/kippbus \
 	session/fig-session session/fig-startup session/fig-autostart -t $overlay/usr/bin
 install -Dm644 vendor/kippsrv/share/kippsrv/sources.d/tray-snw.lua oranger/wm-oranger.lua \
 	-t $overlay/usr/share/kippsrv/sources.d
-install -Dm644 global.conf actions.conf -t $overlay/usr/share/fig
+install -Dm644 global.conf actions.conf session/foot.ini -t $overlay/usr/share/fig
 install -Dm644 vendor/fonts/*.ttf -t $overlay/usr/share/fonts/TTF
 cp -a session/service $overlay/usr/share/fig/service
 mkdir -p $overlay/usr/share/fig/base16

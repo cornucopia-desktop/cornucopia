@@ -1,9 +1,33 @@
 #!/bin/sh
 # Builds a Void live ISO with void-mklive in the fig-void-glibc container, into iso/out/.
-# oranger, sc2host, figbar and formjecter are built in the container; tty1 starts fig-session. fig's packages do not exist yet.
+# fig goes into the overlay from a release tarball, or from this tree built the same way; tty1
+# starts fig-session.
+#     build-iso.sh --release X.Y.Z    the release's tarball, from GitHub
+#     build-iso.sh --tree             this tree, built and installed in the container
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+usage() {
+	echo "usage: build-iso.sh --release X.Y.Z | --tree" >&2
+	exit 1
+}
+mkdir -p "$root/iso/out"
+case "${1:-}" in
+	--release)
+		version=${2:-}
+		[ -n "$version" ] || usage
+		tarball=fig-$version-linux-x86_64.tar.gz
+		# gh, not curl: it also reads a private repo's releases.
+		[ -f "$root/iso/out/$tarball" ] || gh release download "$version" -R ItsNotPaths/fig \
+			-p "$tarball" -D "$root/iso/out"
+		# The release's own oranger.conf, for the QEMU copy below.
+		git -C "$root" fetch -q origin tag "$version"
+		git -C "$root" show "$version:oranger/oranger.conf" > "$root/iso/out/oranger-$version.conf"
+		source=release ;;
+	--tree)
+		source=tree ;;
+	*) usage ;;
+esac
 [ -f "$root/vendor/void-mklive/mklive.sh" ] || {
 	echo "build-iso.sh: no vendor/void-mklive. Run ./download-deps.sh." >&2; exit 1; }
 
@@ -12,7 +36,6 @@ want=$(sha256sum "$root/docker/Dockerfile" | cut -c1-16)
 have=$(docker image inspect "$image" --format '{{index .Config.Labels "fig.dockerfile"}}' 2>/dev/null || true)
 [ "$have" = "$want" ] || docker build -t "$image" --label "fig.dockerfile=$want" "$root/docker"
 
-# (hole iso-fig :tags build) fig is built here and installed into the overlay; the image should take the release tarball, so the ISO ships the build everyone else gets.
 # Lines, as the README's run list: oranger's libraries, the session, GL and Vulkan (lavapipe for
 # QEMU), fig's defaults, actions.conf's tools, then the ISO's own apps.
 PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-libudev libseat
@@ -25,7 +48,6 @@ PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-li
 # (hole iso-dinit :tags build) the image currently boots Void's runit; fig system should use dinit as its service manager (user, 2026-11-23).
 SERVICES="dbus"  # elogind starts on demand; the live initramfs adds agetty-ttyS0 for console=ttyS0
 iso=fig-void-$(date +%Y%m%d)-x86_64.iso
-mkdir -p "$root/iso/out"
 
 # The container's /dev is fixed at start, so loop nodes are made up front. /fig is read-only, so the
 # tree is copied to /tmp/fig without the host's build folders, whose glibc may be newer than Void's.
@@ -35,13 +57,18 @@ for i in 0 1 2 3 4 5 6 7; do [ -e /dev/loop$i ] || mknod /dev/loop$i b 7 $i; don
 mkdir /tmp/fig
 tar -C /fig --exclude=./.git --exclude=./iso/out --exclude=build -cf - . | tar -C /tmp/fig -xf -
 cd /tmp/fig
-./build.sh
 cp -a iso/overlay /tmp/overlay
-overlay=/tmp/overlay
-DESTDIR=$overlay ./install.sh
+if [ "$SOURCE" = tree ]; then
+	./build.sh
+	DESTDIR=/tmp/overlay ./install.sh
+	conf=oranger/oranger.conf
+else
+	tar -C /tmp/overlay -xzf "/out/$TARBALL"
+	conf="/out/oranger-$VERSION.conf"
+fi
 # for testing in QEMU, which does not pass super through: mod is alt
 mkdir -p /tmp/overlay/etc/skel/.config/oranger
-sed "s/^  :mod super$/  :mod alt/" oranger/oranger.conf > /tmp/overlay/etc/skel/.config/oranger/oranger.conf
+sed "s/^  :mod super$/  :mod alt/" "$conf" > /tmp/overlay/etc/skel/.config/oranger/oranger.conf
 grep -q "^  :mod alt$" /tmp/overlay/etc/skel/.config/oranger/oranger.conf
 cp -a vendor/void-mklive /tmp/mklive
 cd /tmp/mklive
@@ -56,6 +83,7 @@ docker run --rm --privileged \
 	-v "$root/iso/out:/out" \
 	-v fig-void-cache:/cache \
 	-e PKGS="$PKGS" -e SERVICES="$SERVICES" -e ISO="$iso" \
+	-e SOURCE="$source" -e TARBALL="${tarball:-}" -e VERSION="${version:-}" \
 	-e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
 	"$image" bash -c "$inner"
 

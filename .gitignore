@@ -6,6 +6,5 @@ ws.md
 vendor/
 __pycache__/
 
-# The ISO's output.
-*.iso
-iso/out/save/
+# The ISO's output, and the release tarballs it takes.
+iso/out/

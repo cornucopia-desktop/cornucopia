@@ -119,6 +119,7 @@ Figbar :: struct {
     checked:   time.Tick,         // when /proc was last read
     taken:     [dynamic]mu.Rect,  // the pieces drawn this tick, which later ones may not cover
     tags:      [TAG_COUNT + 1]Tag,
+    tag_label: Tag_Label,         // this tick's: :label, or numbers when that does not fit
 }
 
 Tag :: struct {
@@ -251,6 +252,7 @@ frame :: proc(app: ^ui.App) {
     source_take(&figbar.source)
     processes_check(figbar)
     figbar.tags = tags_read(figbar.source.facts)
+    figbar.tag_label = figbar.settings.tag_label
     clear(&figbar.taken)
     columns := i32(app.screen.columns)
     mu.draw_rect(app.ctx, {0, 0, columns, 1}, ui.color(ui.palette(app)[BAR]))
@@ -261,8 +263,8 @@ frame :: proc(app: ^ui.App) {
     centre := run_width(figbar, .CENTRE)
     centre_start := (columns - centre) / 2
     run_draw(figbar, .CENTRE, centre_start, +1)
-    run_draw(figbar, .INNER_LEFT, centre_start, -1)
-    run_draw(figbar, .INNER_RIGHT, centre_start + centre, +1)
+    run_draw(figbar, .INNER_LEFT, centre_start - 1, -1)
+    run_draw(figbar, .INNER_RIGHT, centre_start + centre + 1, +1)
     run_draw(figbar, .OUTER_LEFT, columns / 4 - run_width(figbar, .OUTER_LEFT) / 2, +1)
     run_draw(figbar, .OUTER_RIGHT, columns * 3 / 4 - run_width(figbar, .OUTER_RIGHT) / 2, +1)
     run_draw(figbar, .LEFT, 1, +1)
@@ -280,25 +282,30 @@ fill :: proc(figbar: ^Figbar, columns: i32) {
     }
 }
 
+// Its pieces with a blank cell between each two.
 run_width :: proc(figbar: ^Figbar, slot: Slot) -> (width: i32) {
-    for piece in figbar.settings.slots[slot] {
-        width += piece_width(figbar, piece)
+    for piece, index in figbar.settings.slots[slot] {
+        width += piece_width(figbar, piece) + (index > 0 ? 1 : 0)
     }
     return
 }
 
-// A slot's pieces from column: rightward for +1, leftward (ending there) for -1.
+// A slot's pieces from column, a blank cell apart: rightward for +1, leftward (ending there) for
+// -1. Tags that do not fit with their icons try again as numbers.
 run_draw :: proc(figbar: ^Figbar, slot: Slot, column: i32, direction: i32) {
     pieces := figbar.settings.slots[slot]
     column := column
     for index in 0 ..< len(pieces) {
         piece := pieces[direction > 0 ? index : len(pieces) - 1 - index]
-        width := piece_width(figbar, piece)
-        start := direction > 0 ? column : column - width
-        rect := mu.Rect{start, 0, width, 1}
-        if start < 1 || start + width > i32(figbar.screen.columns) - 1 || covers(figbar, rect) {
+        rect := piece_rect(figbar, piece, column, direction)
+        if builtin, is_builtin := piece.(Builtin); is_builtin && builtin == .TAGS && !fits(figbar, rect) {
+            figbar.tag_label = .NUMBER
+            rect = piece_rect(figbar, piece, column, direction)
+        }
+        if !fits(figbar, rect) {
             return
         }
+        start, width := rect.x, rect.w
         // one blank cell either side, so the fill never touches a piece
         for blank in ([]i32{start - 1, start + width}) {
             if !covers(figbar, {blank, 0, 1, 1}) {
@@ -307,8 +314,18 @@ run_draw :: proc(figbar: ^Figbar, slot: Slot, column: i32, direction: i32) {
         }
         piece_draw(figbar, piece, start)
         append(&figbar.taken, rect)
-        column += direction * width
+        column += direction * (width + 1)
     }
+}
+
+piece_rect :: proc(figbar: ^Figbar, piece: Piece, column: i32, direction: i32) -> mu.Rect {
+    width := piece_width(figbar, piece)
+    return {direction > 0 ? column : column - width, 0, width, 1}
+}
+
+// Inside the bar's edge cells and over no piece drawn before it.
+fits :: proc(figbar: ^Figbar, rect: mu.Rect) -> bool {
+    return rect.x >= 1 && rect.x + rect.w <= i32(figbar.screen.columns) - 1 && !covers(figbar, rect)
 }
 
 covers :: proc(figbar: ^Figbar, rect: mu.Rect) -> bool {
@@ -488,14 +505,14 @@ tag_shown :: proc(figbar: ^Figbar, tag: Tag) -> bool {
     return figbar.settings.tag_show == .ALL || tag.occupied || tag.shown_here || tag.shown_elsewhere
 }
 
-// " 1 ", " ▢ ▢ " or " 1 ▢ ▢ "; a tag with no windows shows its number either way.
+// " 1 ", " ▢▢ " or " 1 ▢▢ "; a tag with no windows shows its number either way.
 tag_width :: proc(figbar: ^Figbar, number: int) -> i32 {
     apps := i32(len(figbar.tags[number].apps))
-    if figbar.settings.tag_label == .NUMBER || apps == 0 {
+    if figbar.tag_label == .NUMBER || apps == 0 {
         return 3
     }
-    icons := apps * (ui.ICON_COLUMNS + 1)
-    return figbar.settings.tag_label == .ICONS ? 1 + icons : 3 + icons
+    icons := apps * ui.ICON_COLUMNS + 1
+    return figbar.tag_label == .ICONS ? 1 + icons : 3 + icons
 }
 
 tags_width :: proc(figbar: ^Figbar) -> (width: i32) {
@@ -527,13 +544,13 @@ tags_draw :: proc(figbar: ^Figbar, column: i32) {
         rect := mu.Rect{column, 0, width, 1}
         mu.draw_rect(figbar.ctx, rect, ui.color(background))
         icons_at := column + 1
-        if figbar.settings.tag_label != .ICONS || len(tag.apps) == 0 {
+        if figbar.tag_label != .ICONS || len(tag.apps) == 0 {
             mu.draw_text(figbar.ctx, nil, fmt.tprintf("%d", number), {column + 1, 0}, ui.color(ink))
             icons_at += 2
         }
-        if figbar.settings.tag_label != .NUMBER {
+        if figbar.tag_label != .NUMBER {
             for app, index in tag.apps {
-                at := icons_at + i32(index) * (ui.ICON_COLUMNS + 1)
+                at := icons_at + i32(index) * ui.ICON_COLUMNS
                 ui.icon(figbar, ui.Icon_App(app), {at, 0, ui.ICON_COLUMNS, 1}, background)
             }
         }

@@ -3,7 +3,7 @@
 user's file, :reload takes a new one but keeps the running one when the new one is broken, and
 the monitors plugged in are listed between the markers, only when the markers are there.
 Usage: test.py oranger/build/oranger. Needs wtype."""
-import os, sys
+import os, sys, time
 
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(here, ".."))
@@ -39,7 +39,7 @@ try:
 
     oranger.write_config('(keyboard :mod alt)\n(bind :keys "mod+x" (:tag 5))\n(bind :keys "mod+z" (:tag 8))\n'
                          '(bind :keys "ctrl+r" (:reload))\n')
-    oranger.type("-M", "logo", "-M", "shift", "c", "-m", "shift", "-m", "logo")
+    oranger.type("-M", "logo", "-M", "shift", "r", "-m", "shift", "-m", "logo")
     oranger.type("-M", "alt", "x", "-m", "alt")
     check(shows(5), "after :reload the new file's binds work, with mod as the new :mod")
     oranger.type("-M", "alt", "2", "-m", "alt")
@@ -60,6 +60,39 @@ try:
     check(shows(6), "at start, a file that does not parse gives the built-in binds")
     check(open(oranger.config).read() == "(bind :keys \"mod+4\" (:tag 4)\n",
           "a config without the markers is left as it is")
+finally:
+    oranger.stop()
+
+
+
+def appears(path):
+    for _ in range(30):
+        if os.path.exists(path):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+# fig's actions come in by (from PATH :action), the user's file first, so its action of a name wins
+oranger = headless.Oranger(sys.argv[1], outputs=1, config='(from "~/.config/fig/actions.conf" :action)\n'
+                                                         '(from "~/shipped.conf" :action)\n'
+                                                         '(bind :keys "ctrl+r" (:reload))\n'
+                                                         '(bind :keys "mod+a" (:action mark))\n'
+                                                         '(bind :keys "mod+b" (:action other))\n')
+try:
+    oranger.read(1)
+    os.makedirs(oranger.scratch + "/.config/fig")
+    with open(oranger.scratch + "/.config/fig/actions.conf", "w") as file:
+        file.write('(action :name mark :run "touch ~/mine")\n')
+    with open(oranger.scratch + "/shipped.conf", "w") as file:
+        file.write('(action :name mark :run "touch ~/shipped")\n(action :name other :run "touch ~/other")\n')
+    oranger.type("-M", "ctrl", "r", "-m", "ctrl")
+    oranger.read(1)
+    oranger.type("-M", "logo", "a", "-m", "logo")
+    oranger.type("-M", "logo", "b", "-m", "logo")
+    check(appears(oranger.scratch + "/mine") and appears(oranger.scratch + "/other")
+          and not os.path.exists(oranger.scratch + "/shipped"),
+          "(:action NAME) runs that action's :run with sh, taken in by from; the user's file wins a name")
 finally:
     oranger.stop()
 

@@ -22,7 +22,7 @@ EMBED(defaultscheme, "../vendor/base16/gruvbox-dark.yaml");
 /* fig's global.conf: the look when neither file gives one, as when ~/.config/fig/global.conf is missing */
 EMBED(defaultlook, "../global.conf");
 
-enum { ArgumentNone, ArgumentProgram, ArgumentTag, ArgumentPlace, ArgumentSide, ArgumentTray, ArgumentConsole, ArgumentDrag };
+enum { ArgumentNone, ArgumentProgram, ArgumentAction, ArgumentTag, ArgumentPlace, ArgumentSide, ArgumentTray, ArgumentConsole, ArgumentDrag };
 
 typedef struct {
 	const char *name;
@@ -38,6 +38,7 @@ typedef struct {
 
 static const Action actions[] = {
 	{ "run",          spawn,            NULL,      ArgumentProgram },
+	{ "action",       spawn,            NULL,      ArgumentAction },
 	{ "close",        killclient,       NULL,      ArgumentNone },
 	{ "fullscreen",   togglefullscreen, NULL,      ArgumentNone },
 	{ "tag",          view,             NULL,      ArgumentTag },
@@ -67,6 +68,7 @@ static const char *const knownkeys[][14] = {
 	{ "tray", "left", "right", "toggle", "friction", "click" },
 	{ "assign", "app", "title", "tag" },
 	{ "bind", "keys", "button" },
+	{ "action", "name", "glyph", "run", "running" },
 };
 
 static const Choice yesno[] = { { "no", 0 }, { "yes", 1 }, { NULL, 0 } };
@@ -323,12 +325,26 @@ readchord(const forms_value *form, const char *chord, uint32_t *modifiers, const
 	return 1;
 }
 
+/* The first (action :name NAME) form; NULL when there is none. */
+static const forms_value *
+actionfind(const char *name)
+{
+	const forms_value *all = forms_all(userconfig);
+	uint32_t index;
+	for (index = 0; index < all->length; index++) {
+		if (!strcmp(forms_kind(&all->items[index]), "action")
+				&& !strcmp(forms_field_text(userconfig, &all->items[index], "name"), name))
+			return &all->items[index];
+	}
+	return NULL;
+}
+
 /* An action list, (:tab +1): the action, the function its argument picks, and the argument. */
 static const Action *
 readaction(const forms_value *form, const forms_value *list, void (**function)(const Arg *), Arg *argument)
 {
 	const Action *action;
-	const forms_value *items = list->items;
+	const forms_value *items = list->items, *found;
 	const Choice *choice;
 	const char *word, **program;
 	char *end;
@@ -363,6 +379,26 @@ readaction(const forms_value *form, const forms_value *list, void (**function)(c
 		program = ecalloc(list->length, sizeof(*program));
 		for (index = 1; index < list->length; index++)
 			program[index - 1] = items[index].text;
+		argument->pointer = program;
+		return action;
+	}
+	if (action->argument == ArgumentAction) {
+		if (list->length != 2 || items[1].type == FORMS_LIST) {
+			problem(form, "%s takes an action's name", items[0].text);
+			return NULL;
+		}
+		if (!(found = actionfind(items[1].text))) {
+			problem(form, "no action named %s", items[1].text);
+			return NULL;
+		}
+		if (!*(word = forms_field_text(userconfig, found, "run"))) {
+			problem(found, "%s has no :run", items[1].text);
+			return NULL;
+		}
+		program = ecalloc(4, sizeof(*program));
+		program[0] = "sh";
+		program[1] = "-c";
+		program[2] = word;
 		argument->pointer = program;
 		return action;
 	}
@@ -456,7 +492,7 @@ readbind(const forms_value *form)
 		}
 		problem(form, "no such button %s in \"%s\"", name, buttonchord);
 	}
-	if (action->argument == ArgumentProgram)
+	if (function == spawn)
 		free((void *)argument.pointer);
 }
 

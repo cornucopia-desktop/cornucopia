@@ -228,9 +228,13 @@ static Source *source_add(forms_file *file, const char *path) {
     return source;
 }
 
+static void froms_splice(forms_file *file, Source *source);
+
 static void source_parse(forms_file *file, Source *source, const char *bytes, size_t length) {
     Reader reader = {.file = file, .path = source->path, .at = bytes, .end = bytes + length, .line = 1};
-    if (!items_read(&reader, 0, &source->all))
+    if (items_read(&reader, 0, &source->all))
+        froms_splice(file, source);
+    else
         source->all = (forms_value){.type = FORMS_LIST};
 }
 
@@ -253,6 +257,63 @@ static const Source *source_read(forms_file *file, const char *path) {
     source_parse(file, source, bytes, length);
     free(bytes);
     return source;
+}
+
+static bool form_append(forms_value **forms, uint32_t *count, uint32_t *capacity, const forms_value *form) {
+    if (*count == *capacity) {
+        uint32_t     grown_capacity = *capacity ? *capacity * 2 : 8;
+        forms_value *grown = realloc(*forms, grown_capacity * sizeof **forms);
+        if (!grown)
+            return false;
+        *forms = grown;
+        *capacity = grown_capacity;
+    }
+    (*forms)[(*count)++] = *form;
+    return true;
+}
+
+// The forms of the file a form (from "PATH" :kind) names; 0 when it is missing or the form is wrong.
+static const forms_value *from_file_forms(forms_file *file, const char *within, const forms_value *form) {
+    const forms_value *items = form->items;
+    if (form->length != 3 || items[1].type != FORMS_TEXT || items[2].type != FORMS_SYMBOL || items[2].text[0] != ':') {
+        problem_set(file, within, 0, "a from form takes (from \"PATH\" :kind)");
+        return nullptr;
+    }
+    char *expanded = path_expand(file, items[1].text);
+    if (!expanded) {
+        problem_set(file, items[1].text, 0, "from takes a full path or ~/");
+        return nullptr;
+    }
+    const Source *source = source_read(file, expanded);
+    return source && !source->missing ? &source->all : nullptr;
+}
+
+// Each top-level (from "PATH" :kind) becomes, in its place, every form of that kind in PATH.
+static void froms_splice(forms_file *file, Source *source) {
+    forms_value *forms = nullptr;
+    uint32_t     count = 0, capacity = 0;
+    bool         spliced = false, ok = true;
+    for (uint32_t index = 0; ok && index < source->all.length; index++) {
+        const forms_value *form = &source->all.items[index];
+        if (strcmp(forms_kind(form), "from") != 0) {
+            ok = form_append(&forms, &count, &capacity, form);
+            continue;
+        }
+        spliced = true;
+        const forms_value *included = from_file_forms(file, source->path, form);
+        for (uint32_t other = 0; ok && included && other < included->length; other++)
+            if (strcmp(forms_kind(&included->items[other]), form->items[2].text + 1) == 0)
+                ok = form_append(&forms, &count, &capacity, &included->items[other]);
+    }
+    forms_value *kept = ok && spliced && count ? take(file, count * sizeof *forms) : nullptr;
+    if (!ok || (spliced && count && !kept))
+        problem_set(file, source->path, 0, "out of memory");
+    else if (spliced) {
+        if (count)
+            memcpy(kept, forms, count * sizeof *forms);
+        source->all = (forms_value){.type = FORMS_LIST, .length = count, .items = kept};
+    }
+    free(forms);
 }
 
 forms_file *forms_read(const char *path) {

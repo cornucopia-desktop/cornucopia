@@ -2,7 +2,9 @@
 # Run by runit at the end of boot.
 
 # run-qemu.sh --save shares the host's iso/out/save as "save"; it becomes the live user's
-# ~/Pictures, where screenshots go. Without the flag there is no such share and nothing mounts.
+# ~/Pictures, where screenshots go.
 . /etc/default/live.conf
 install -d -o "$USERNAME" -g "$(id -gn "$USERNAME")" "/home/$USERNAME/Pictures"
-mount -t 9p -o trans=virtio,version=9p2000.L save "/home/$USERNAME/Pictures" 2>/dev/null || true
+# a virtio 9P device is device id 9; with none, nothing is tried, so the kernel says nothing
+grep -qsx 0x0009 /sys/bus/virtio/devices/*/device &&
+	mount -t 9p -o trans=virtio,version=9p2000.L save "/home/$USERNAME/Pictures"

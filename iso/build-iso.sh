@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds a Void live ISO with void-mklive in the fig-void-glibc container, into iso/out/.
-# oranger, sc2host and figbar are built in the container; tty1 starts fig-session. fig's packages do not exist yet.
+# oranger, sc2host, figbar and formjecter are built in the container; tty1 starts fig-session. fig's packages do not exist yet.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -12,7 +12,7 @@ want=$(sha256sum "$root/docker/Dockerfile" | cut -c1-16)
 have=$(docker image inspect "$image" --format '{{index .Config.Labels "fig.dockerfile"}}' 2>/dev/null || true)
 [ "$have" = "$want" ] || docker build -t "$image" --label "fig.dockerfile=$want" "$root/docker"
 
-# (hole iso-fig :tags build) oranger, sc2host and figbar are built here and copied into the overlay; the image should take fig's packages.
+# (hole iso-fig :tags build) oranger, sc2host, figbar and formjecter are built here and copied into the overlay; the image should take fig's packages.
 # Lines: session, sc2host's Vulkan (lavapipe for QEMU), actions.conf's tools, apps.
 PKGS="wlroots0.20 xcb-util-wm xorg-server-xwayland dbus elogind mesa-dri pipewire wireplumber
 	vulkan-loader mesa-vulkan-lavapipe mesa-vulkan-radeon mesa-vulkan-intel
@@ -36,11 +36,13 @@ make -s -C oranger BUILD=/tmp/oranger
 vendor/sc2/build.sh release
 for library in libsc2ui libsc2fields libforms libbase16 libicons; do $library/build.sh; done
 odin build figbar -out:/tmp/figbar -o:speed -vet -strict-style
+formjecter/build.sh
 cp -a iso/overlay /tmp/overlay
 overlay=/tmp/overlay
 install -Dm755 /tmp/oranger/oranger $overlay/usr/bin/oranger
 install -Dm755 vendor/sc2/build/sc2host $overlay/usr/bin/sc2host
 install -Dm755 /tmp/figbar $overlay/usr/bin/figbar
+install -Dm755 formjecter/build/formjecter $overlay/usr/bin/formjecter
 install -Dm755 vendor/kippsrv/bin/kippsrv vendor/kippsrv/bin/kippbus \
 	session/fig-session session/fig-startup session/fig-autostart -t $overlay/usr/bin
 install -Dm644 vendor/kippsrv/share/kippsrv/sources.d/tray-snw.lua oranger/wm-oranger.lua \

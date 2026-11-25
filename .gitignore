@@ -6,7 +6,6 @@ ws.md
 vendor/
 __pycache__/
 
-# The ISO build, kept local for now.
-docker/
+# The ISO's output.
 *.iso
 iso/out/save/

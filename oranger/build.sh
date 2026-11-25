@@ -9,7 +9,7 @@ sc2=../vendor/sc2
 export PKG_CONFIG_PATH="../vendor/wlroots/build/meson-uninstalled${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 packages="wlroots-0.20 wayland-server xkbcommon libinput xcb xcb-icccm"
 protocols=$(pkg-config --variable=pkgdatadir wayland-protocols)
-version=$(git describe --tags --dirty 2>/dev/null || echo 0.8-dev)
+version=0.8.0
 mkdir -p build/wayland-gen
 
 # scan KIND XML: one protocol header into build/wayland-gen.

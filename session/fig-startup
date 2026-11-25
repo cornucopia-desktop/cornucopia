@@ -28,6 +28,7 @@ for name in global.conf actions.conf; do
 	done
 	unset IFS
 done
+formjecter
 
 # kippsrv ships its notify source off; fig has no other notification daemon.
 sources="${XDG_DATA_HOME:-$HOME/.local/share}/kippsrv/sources.d"

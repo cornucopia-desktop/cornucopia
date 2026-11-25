@@ -14,6 +14,7 @@ the old fig repo.
 | `libsc2fields/` | the fields memfd, both sides |
 | `libkipp/` | kipp client |
 | `libforms/` | `.conf` forms reader |
+| `formjecter/` | puts global.conf's values into other programs' config lines |
 | `libbase16/` | base16 scheme reader |
 | `libicons/` | freedesktop icons and thumbnails as RGBA |
 | `tests/` | tests across pieces |

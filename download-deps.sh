@@ -14,6 +14,7 @@ toml     https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1
 kipp     https://github.com/ItsNotPaths/kipp     2c0e3f3be8e6d4dae18b4d63b1855d8e57c0dcf2
 microui  https://github.com/odin-lang/Odin       84bc3fc2100b0f7880a3af37f71bccdcda41c6f9  vendor/microui
 void-mklive  https://github.com/void-linux/void-mklive  3aa194bdea9c83de0b5d78fb889a88f000a44fab
+dinit-void   https://github.com/ItsNotPaths/dinit-void   e60dfe9a881ea040ba17262a9dbec61625049684
 base16   https://github.com/tinted-theming/schemes  dc265204c014922f11e2cbea72b8fc40aba4f8ee  base16
 nanosvg  https://github.com/memononen/nanosvg       239e102ec2c691f2902e20ace2ed36ee4a35cfe6  src
 stb      https://github.com/nothings/stb            6b5799bae8a1fe3792691ef4b72ae26434c3e799

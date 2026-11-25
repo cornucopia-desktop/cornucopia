@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds a Void live ISO with void-mklive in the fig-void-glibc container, into iso/out/.
-# fig goes into the overlay from a release tarball, or from this tree built the same way; tty1
-# starts fig-session.
+# The image boots dinit-void in place of Void's runit. fig goes into the overlay from a release
+# tarball, or from this tree built the same way; tty1 starts fig-session.
 #     build-iso.sh --release X.Y.Z    the release's tarball, from GitHub
 #     build-iso.sh --tree             this tree, built and installed in the container
 set -eu
@@ -40,13 +40,11 @@ have=$(docker image inspect "$image" --format '{{index .Config.Labels "fig.docke
 # QEMU), fig's defaults, actions.conf's tools, then the ISO's own apps.
 PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-libudev libseat
 	libdisplay-info libliftoff libxcb xcb-util-wm xcb-util-renderutil xorg-server-xwayland
-	dbus elogind pipewire wireplumber xdg-utils procps-ng util-linux
+	dinit dbus elogind pipewire wireplumber xdg-utils procps-ng util-linux
 	mesa-dri vulkan-loader mesa-vulkan-lavapipe mesa-vulkan-radeon mesa-vulkan-intel
 	foot adwaita-icon-theme
 	wlsunset wf-recorder grim slurp wl-clipboard
 	micro swaylock dejavu-fonts-ttf Thunar firefox"
-# (hole iso-dinit :tags build) the image currently boots Void's runit; fig system should use dinit as its service manager (user, 2026-11-23).
-SERVICES="dbus"  # elogind starts on demand; the live initramfs adds agetty-ttyS0 for console=ttyS0
 iso=fig-void-$(date +%Y%m%d)-x86_64.iso
 
 # The container's /dev is fixed at start, so loop nodes are made up front. /fig is read-only, so the
@@ -57,7 +55,9 @@ for i in 0 1 2 3 4 5 6 7; do [ -e /dev/loop$i ] || mknod /dev/loop$i b 7 $i; don
 mkdir /tmp/fig
 tar -C /fig --exclude=./.git --exclude=./iso/out --exclude=build -cf - . | tar -C /tmp/fig -xf -
 cd /tmp/fig
-cp -a iso/overlay /tmp/overlay
+# dinit-void first, so the overlay rc.local replaces its own.
+DESTDIR=/tmp/overlay vendor/dinit-void/build.sh
+cp -a iso/overlay/. /tmp/overlay/
 if [ "$SOURCE" = tree ]; then
 	./build.sh
 	DESTDIR=/tmp/overlay ./install.sh
@@ -72,7 +72,8 @@ sed "s/^  :mod super$/  :mod alt/" "$conf" > /tmp/overlay/etc/skel/.config/orang
 grep -q "^  :mod alt$" /tmp/overlay/etc/skel/.config/oranger/oranger.conf
 cp -a vendor/void-mklive /tmp/mklive
 cd /tmp/mklive
-./mklive.sh -a x86_64 -c /cache -p "$PKGS" -S "$SERVICES" -I /tmp/overlay \
+# dinit-void enables dbus, elogind and the gettys, the serial one from console=.
+./mklive.sh -a x86_64 -c /cache -p "$PKGS" -g runit-void -I /tmp/overlay \
 	-T fig -C "live.user=fig live.autologin console=tty0 console=ttyS0,115200" \
 	-o /out/$ISO
 chown "$HOST_UID:$HOST_GID" /out/$ISO
@@ -82,7 +83,7 @@ docker run --rm --privileged \
 	-v "$root:/fig:ro" \
 	-v "$root/iso/out:/out" \
 	-v fig-void-cache:/cache \
-	-e PKGS="$PKGS" -e SERVICES="$SERVICES" -e ISO="$iso" \
+	-e PKGS="$PKGS" -e ISO="$iso" \
 	-e SOURCE="$source" -e TARBALL="${tarball:-}" -e VERSION="${version:-}" \
 	-e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
 	"$image" bash -c "$inner"

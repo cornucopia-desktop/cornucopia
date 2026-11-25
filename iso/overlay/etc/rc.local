@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run by runit at the end of boot.
+# Run by dinit-chimera's local.target, before the gettys start.
 
 . /etc/default/live.conf
 install -d -o "$USERNAME" -g "$(id -gn "$USERNAME")" "/home/$USERNAME/Pictures"

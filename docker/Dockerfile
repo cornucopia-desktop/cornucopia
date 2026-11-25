@@ -2,13 +2,15 @@
 # host: Void's glibc can be older than the host's.
 FROM ghcr.io/void-linux/void-glibc-full:latest
 
-# Lines: toolchain, oranger and its static wlroots (Xwayland and hwids for their pkg-config files), sc2, mklive.
+# Lines: toolchain, oranger and its static wlroots (Xwayland and hwids for their pkg-config files), sc2, mklive,
+# dinit-void.
 RUN xbps-install -Syu xbps && xbps-install -Syu && xbps-install -y \
         base-devel bash git curl tar xz pkg-config clang llvm meson ninja python3 \
         wlroots0.20-devel wayland-devel wayland-protocols libxkbcommon-devel libinput-devel \
         libxcb-devel xcb-util-wm-devel xorg-server-xwayland hwids \
         Vulkan-Headers vulkan-loader-devel shaderc \
         lzo e2fsprogs dosfstools squashfs-tools xorriso mtools \
+        libkmod-devel libcap-devel acl-devel libxslt docbook-xsl \
     && xbps-remove -Oy
 
 # Void has no odin. The same release as the host's.

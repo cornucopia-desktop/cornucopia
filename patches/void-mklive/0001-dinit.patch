@@ -1,0 +1,72 @@
+diff -ruN a/dracut/vmklive/adduser.sh b/dracut/vmklive/adduser.sh
+--- a/dracut/vmklive/adduser.sh
++++ b/dracut/vmklive/adduser.sh
+@@ -53,5 +53,5 @@
+ fi
+ 
+ if getargbool 0 live.autologin; then
+-        sed -i "s,GETTY_ARGS=\"--noclear\",GETTY_ARGS=\"--noclear -a $USERNAME\",g" ${NEWROOT}/etc/sv/agetty-tty1/conf
++        echo "GETTY_ARGS=\"--noclear --autologin $USERNAME\"" > ${NEWROOT}/etc/default/agetty-tty1
+ fi
+diff -ruN a/dracut/vmklive/getty-serial.sh b/dracut/vmklive/getty-serial.sh
+--- a/dracut/vmklive/getty-serial.sh
++++ /dev/null
+@@ -1,18 +0,0 @@
+-#!/bin/sh
+-# -*- mode: shell-script; indent-tabs-mode: nil; sh-basic-offset: 4; -*-
+-# ex: ts=8 sw=4 sts=4 et filetype=sh
+-
+-type getarg >/dev/null 2>&1 || . /lib/dracut-lib.sh
+-
+-CONSOLE=$(getarg console)
+-case "$CONSOLE" in
+-*ttyS0*)
+-        ln -s /etc/sv/agetty-ttyS0 ${NEWROOT}/etc/runit/runsvdir/default/
+-        ;;
+-*hvc0*)
+-        ln -s /etc/sv/agetty-hvc0 ${NEWROOT}/etc/runit/runsvdir/default/
+-        ;;
+-*hvsi0*)
+-        ln -s /etc/sv/agetty-hvsi0 ${NEWROOT}/etc/runit/runsvdir/default/
+-        ;;
+-esac
+diff -ruN a/mklive.sh b/mklive.sh
+--- a/mklive.sh
++++ b/mklive.sh
+@@ -195,10 +195,11 @@
+ enable_services() {
+     SERVICE_LIST="$*"
+     for service in $SERVICE_LIST; do
+-        if ! [ -e $ROOTFS/etc/sv/$service ]; then
+-            die "service $service not in /etc/sv"
++        if ! [ -e $ROOTFS/usr/lib/dinit.d/$service ]; then
++            die "service $service not in /usr/lib/dinit.d"
+         fi
+-        ln -sf /etc/sv/$service $ROOTFS/etc/runit/runsvdir/default/
++        mkdir -p $ROOTFS/etc/dinit.d/boot.d
++        ln -sf /usr/lib/dinit.d/$service $ROOTFS/etc/dinit.d/boot.d/
+     done
+ }
+ 
+@@ -686,10 +687,6 @@
+ print_step "Installing void pkgs into the rootfs: ${PACKAGE_LIST[*]} ..."
+ install_packages
+ 
+-: ${DEFAULT_SERVICE_LIST:=agetty-tty1 agetty-tty2 agetty-tty3 agetty-tty4 agetty-tty5 agetty-tty6 udevd}
+-print_step "Enabling services: ${SERVICE_LIST} ..."
+-enable_services ${DEFAULT_SERVICE_LIST} ${SERVICE_LIST}
+-
+ if [ -n "$ROOT_SHELL" ]; then
+     print_step "Changing the root shell ..."
+     change_shell
+@@ -700,6 +697,10 @@
+     copy_include_directories
+ fi
+ 
++# dinit-void enables the gettys and udev itself; its services come from the include dirs.
++print_step "Enabling services: ${SERVICE_LIST} ..."
++enable_services ${SERVICE_LIST}
++
+ if [ -n "$POSTSETUP_SCRIPT" ]; then
+     print_step "Running postsetup script: $POSTSETUP_SCRIPT ..."
+     if [ -f "$POSTSETUP_SCRIPT" ] && [ -x "$POSTSETUP_SCRIPT" ]; then

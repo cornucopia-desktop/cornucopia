@@ -37,7 +37,7 @@ echo "$pins" | while read -r name repo commit path; do
 done
 
 # Built programs, from a GitHub release. `vendor/kippsrv/bin/kippsrv --install` installs it.
-kippsrv=2.1.0
+kippsrv=2.2.0
 rm -rf vendor/kippsrv
 mkdir -p vendor/kippsrv
 curl -fsSL "https://github.com/ItsNotPaths/kippsrv/releases/download/$kippsrv/kippsrv-$kippsrv-linux-x86_64.tar.gz" |

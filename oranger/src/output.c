@@ -157,6 +157,21 @@ comparepositions(const void *first, const void *second)
 	return one->geometry.y < other->geometry.y ? -1 : one->geometry.y > other->geometry.y;
 }
 
+/* what the monitor has already, left out, so a reload that changes nothing is no modeset */
+static void
+dropunchanged(struct wlr_output *output, struct wlr_output_state *state)
+{
+	if (state->committed & WLR_OUTPUT_STATE_SCALE && state->scale == output->scale)
+		state->committed &= ~WLR_OUTPUT_STATE_SCALE;
+	if (state->committed & WLR_OUTPUT_STATE_TRANSFORM && state->transform == output->transform)
+		state->committed &= ~WLR_OUTPUT_STATE_TRANSFORM;
+	if (state->committed & WLR_OUTPUT_STATE_MODE && (state->mode_type == WLR_OUTPUT_STATE_MODE_FIXED
+			? state->mode == output->current_mode
+			: state->custom_mode.width == output->width && state->custom_mode.height == output->height
+				&& (!state->custom_mode.refresh || state->custom_mode.refresh == output->refresh)))
+		state->committed &= ~WLR_OUTPUT_STATE_MODE;
+}
+
 /* :reload. Monitors no form matches keep what they have, which kanshi or wlr-randr may have set. */
 void
 configuremonitors(void)
@@ -176,7 +191,9 @@ configuremonitors(void)
 			continue;
 		wlr_output_state_init(&state);
 		setformstate(monitor, &form, &state);
-		wlr_output_commit_state(monitor->wlr_output, &state);
+		dropunchanged(monitor->wlr_output, &state);
+		if (state.committed)
+			wlr_output_commit_state(monitor->wlr_output, &state);
 		wlr_output_state_finish(&state);
 		if (form.hasposition)
 			wlr_output_layout_add(output_layout, monitor->wlr_output, form.x, form.y);

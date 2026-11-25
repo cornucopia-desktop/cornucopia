@@ -189,15 +189,21 @@ void
 configureinput(void)
 {
 	struct xkb_keymap *keymap = compilekeymap();
+	struct wlr_keyboard *group = &keyboard_group->wlr_group->keyboard;
+	char *keymaptext = xkb_keymap_get_as_string(keymap, XKB_KEYMAP_FORMAT_TEXT_V1);
+	/* a new keymap is a new xkb state, which loses caps and num lock */
+	int newkeymap = !keymaptext || !group->keymap_string || strcmp(keymaptext, group->keymap_string);
 	InputDevice *input;
 
-	wlr_keyboard_set_keymap(&keyboard_group->wlr_group->keyboard, keymap);
-	wlr_keyboard_set_repeat_info(&keyboard_group->wlr_group->keyboard, repeat_rate, repeat_delay);
+	free(keymaptext);
+	if (newkeymap)
+		wlr_keyboard_set_keymap(group, keymap);
+	wlr_keyboard_set_repeat_info(group, repeat_rate, repeat_delay);
 	wl_list_for_each(input, &inputdevices, link) {
-		if (input->device->type == WLR_INPUT_DEVICE_KEYBOARD)
-			wlr_keyboard_set_keymap(wlr_keyboard_from_input_device(input->device), keymap);
-		else
+		if (input->device->type != WLR_INPUT_DEVICE_KEYBOARD)
 			configurepointer(wlr_pointer_from_input_device(input->device));
+		else if (newkeymap)
+			wlr_keyboard_set_keymap(wlr_keyboard_from_input_device(input->device), keymap);
 	}
 	xkb_keymap_unref(keymap);
 }

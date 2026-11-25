@@ -13,10 +13,11 @@ have=$(docker image inspect "$image" --format '{{index .Config.Labels "fig.docke
 [ "$have" = "$want" ] || docker build -t "$image" --label "fig.dockerfile=$want" "$root/docker"
 
 # (hole iso-fig :tags build) oranger, sc2host and figbar are built here and copied into the overlay; the image should take fig's packages.
-# Lines: session, sc2host's Vulkan (lavapipe for QEMU), apps.
+# Lines: session, sc2host's Vulkan (lavapipe for QEMU), actions.conf's tools, apps.
 PKGS="wlroots0.20 xcb-util-wm xorg-server-xwayland dbus elogind mesa-dri pipewire wireplumber
 	vulkan-loader mesa-vulkan-lavapipe mesa-vulkan-radeon mesa-vulkan-intel
-	foot swaylock dejavu-fonts-ttf adwaita-icon-theme Thunar firefox"
+	wlsunset wf-recorder grim slurp wl-clipboard
+	foot micro swaylock dejavu-fonts-ttf adwaita-icon-theme Thunar firefox"
 # (hole iso-dinit :tags build) the image currently boots Void's runit; fig system should use dinit as its service manager (user, 2026-11-23).
 SERVICES="dbus"  # elogind starts on demand; the live initramfs adds agetty-ttyS0 for console=ttyS0
 iso=fig-void-$(date +%Y%m%d)-x86_64.iso
@@ -44,8 +45,8 @@ install -Dm755 vendor/kippsrv/bin/kippsrv vendor/kippsrv/bin/kippbus \
 	session/fig-session session/fig-startup session/fig-autostart -t $overlay/usr/bin
 install -Dm644 vendor/kippsrv/share/kippsrv/sources.d/tray-snw.lua oranger/wm-oranger.lua \
 	-t $overlay/usr/share/kippsrv/sources.d
-install -Dm644 figbar/figbar.conf -t $overlay/usr/share/figbar
-install -Dm644 global.conf -t $overlay/usr/share/fig
+install -Dm644 global.conf actions.conf -t $overlay/usr/share/fig
+install -Dm644 vendor/fonts/*.ttf -t $overlay/usr/share/fonts/TTF
 cp -a session/service $overlay/usr/share/fig/service
 mkdir -p $overlay/usr/share/fig/base16
 cp vendor/base16/*.yaml $overlay/usr/share/fig/base16/

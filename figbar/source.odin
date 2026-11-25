@@ -16,7 +16,7 @@ Source :: struct {
     facts:  map[string]string,     // topic -> payload; the tick's own
 }
 
-SUBSCRIPTIONS :: [?]string{"tag/*", "focus", "notif/*", "tray/*"}
+SUBSCRIPTIONS :: [?]string{"tag/*", "client/*", "focus", "notif/*", "tray/*"}
 
 source_open :: proc(source: ^Source, path: string) {
     source.client = kipp.client_make(path, "figbar")

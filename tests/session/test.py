@@ -40,6 +40,9 @@ service("share", "replaced", f"echo shipped > {marks}/replaced\nexec sleep 1000"
 service("config", "replaced", f"echo user > {marks}/replaced\nexec sleep 1000")
 service("share", "kept", f"echo started > {marks}/kept\nexec sleep 1000")
 write(f"{scratch}/share/fig/service/kept/down", "")
+write(f"{scratch}/share/fig/global.conf", "(look :cells 18)\n")
+write(f"{scratch}/share/fig/actions.conf", "(action :name shipped)\n")
+write(f"{scratch}/config/fig/actions.conf", "(action :name mine)\n")
 write(f"{scratch}/autostart.sh", f'#!/bin/sh\necho "$WAYLAND_DISPLAY" >> {marks}/autostart\n', executable=True)
 write(f"{scratch}/config/autostart/probe.desktop", f"[Desktop Entry]\nType=Application\nExec={scratch}/autostart.sh\n")
 
@@ -79,6 +82,9 @@ try:
     check(read("replaced") == "user\n", "a user's service replaces the shipped one of its name")
     check(read("kept", timeout=1) is None, "a down file keeps a service off")
     check(read("autostart") == f"{display}\n", "an autostart entry starts once, with the display")
+    with open(f"{scratch}/config/fig/global.conf") as written, open(f"{scratch}/config/fig/actions.conf") as kept:
+        check(written.read() == "(look :cells 18)\n" and kept.read() == "(action :name mine)\n",
+              "fig's global.conf and actions.conf are written to the config home when missing, never over the user's")
     check(stop(sessions[-1], signal.SIGTERM), "when oranger quits, the services stop and the session ends")
 
     sessions.append(start())

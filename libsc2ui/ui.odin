@@ -3,6 +3,7 @@
 package ui
 
 import fields "../libsc2fields/odin"
+import forms "../libforms"
 import mu "../vendor/microui"
 import "sc2"
 
@@ -10,6 +11,8 @@ App :: struct {
     app_id:   string,
     surface:  Surface,              // where sc2host shows the app; the zero value is a window
     frame:    proc(app: ^App),  // the app's widgets, inside the full window; runs each tick
+    config:   proc(app: ^App, file: ^forms.File),  // its <app_id>.conf, at each load; nil to read only the look
+    config_built_in: string,                      // that file as shipped, written to the config home when it is missing
     commands: []Command,        // what its `:` line and plumer's :send can run
     font:     string,           // the font file glyph images use; empty for sc2's default
     uses_fields: bool,          // opens the fields memfd and takes inbox lines
@@ -35,13 +38,19 @@ State :: struct {
     clipboard: Clipboard,
 }
 
+// A contract text field: text, cut to fit, ending in a 0.
+text_put :: proc(field: []u8, text: string) {
+    length := copy(field[:len(field) - 1], text)
+    field[length] = 0
+}
+
 // Returns the exit code.
 run :: proc(app: ^App) -> int {
     screen := sc2.open()
     if screen == nil {
         return 1
     }
-    copy(screen.app_id[:len(screen.app_id) - 1], app.app_id)  // before the first tick, for window rules
+    text_put(screen.app_id[:], app.app_id)  // before the first tick, for window rules
     screen.surface_kind, screen.surface_position = app.surface.kind, app.surface.position
     screen.surface_columns, screen.surface_rows = app.surface.columns, app.surface.rows
     state := new(State)
@@ -64,7 +73,7 @@ run :: proc(app: ^App) -> int {
     if app.uses_fields {
         app.fields = fields.fields_open()
     }
-    theme_open(&state.theme, app.app_id)
+    theme_open(&state.theme, app)
     clipboard_open(state)
 
     for sc2.tick(screen) != 0 {
@@ -72,6 +81,7 @@ run :: proc(app: ^App) -> int {
         clipboard_feed(state)
         theme_take(&state.theme)
         screen.font_size = state.theme.size
+        text_put(screen.font_path[:], state.theme.font)
         images_begin(&state.images, app)
         inbox_take(app)
         colors_from_palette(ctx, palette(app))

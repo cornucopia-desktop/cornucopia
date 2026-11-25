@@ -24,6 +24,7 @@ LOOK_BUILT_IN :: #load("../global.conf", cstring)
 // the app follows the host's palette. The folders of the config, the files it takes from and the
 // scheme are watched, and a change reloads.
 Theme :: struct {
+    app:      ^App,
     app_id:   string,
     palette:  [16]u32,  // RGBA, base00 to base0F
     themed:   bool,
@@ -48,15 +49,31 @@ LOOK_NAMES := [Look_Key]cstring {
     .ICONS = "icons",
 }
 
-theme_open :: proc(theme: ^Theme, app_id: string) {
-    theme.app_id = app_id
+theme_open :: proc(theme: ^Theme, app: ^App) {
+    app_id := app.app_id
+    theme.app, theme.app_id = app, app_id
     theme.built_in = forms.read_text("the built-in global.conf", LOOK_BUILT_IN)
     watch_open(&theme.watch)
-    watch_add(&theme.watch, fmt.tprintf("%s/%s", config_home(), app_id))
+    directory := fmt.tprintf("%s/%s", config_home(), app_id)
+    config_write(app, directory)
+    watch_add(&theme.watch, directory)
     theme_load(theme)
     for key in theme.missing {
         name := LOOK_NAMES[key]
         fmt.printfln("%s: no :%s in %s.conf, so %s, from the built-in global.conf", app_id, name, app_id, forms.find_text(theme.built_in, name))
+    }
+}
+
+// $XDG_CONFIG_HOME/<app_id>/<app_id>.conf, made from the built-in one when missing. Delete it to
+// get the built-in one back.
+config_write :: proc(app: ^App, directory: string) {
+    path := fmt.tprintf("%s/%s.conf", directory, app.app_id)
+    if app.config_built_in == "" || os.exists(path) {
+        return
+    }
+    os.make_directory_all(directory)
+    if os.write_entire_file_from_string(path, app.config_built_in) != nil {
+        fmt.eprintfln("%s: cannot write the default config to %s", app.app_id, path)
     }
 }
 
@@ -114,6 +131,9 @@ theme_load :: proc(theme: ^Theme) {
     delete(theme.font)
     theme.font = strings.clone(look(theme, file, .FONT))
     icons.theme(strings.clone_to_cstring(look(theme, file, .ICONS), context.temp_allocator))
+    if theme.app.config != nil {
+        theme.app.config(theme.app, file)
+    }
 }
 
 // The colors the app draws in, RGBA in base16 order: the scheme's, else the host's.

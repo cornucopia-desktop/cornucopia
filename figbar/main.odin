@@ -1,25 +1,27 @@
-// figbar: fig's status bar. One row on the top edge, as old fig's wweft bar: the tags that hold
-// something and the shown ones on the left, the date fixed in the centre, the tray and the
-// notification mark on the right, dots between. Everything comes from kippsrv.
+// figbar: fig's status bar. One row on the top edge, laid out by figbar.conf in seven slots of
+// pieces: the built-in ones (tags, date, tray, mark) and fig's actions. Facts come from kippsrv.
 //
 //     figbar [SOCKET]    kippsrv's socket; $XDG_RUNTIME_DIR/kippsrv.sock when none
 package figbar
 
 import "core:c/libc"
 import "core:fmt"
+import "core:mem/virtual"
 import "core:os"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
 import "core:time"
 import kipp "../libkipp"
+import forms "../libforms"
 import ui "../libsc2ui"
 import "../libsc2ui/sc2"
 import mu "../vendor/microui"
 
+// A key the user's figbar.conf leaves out takes this file's value.
+BUILT_IN :: #load("figbar.conf", string)
 TAG_COUNT :: 9
-CLOCK :: "%a %d %b   %H:%M"
-FILL :: "·"
+NAME_LIMIT :: 15  // the kernel keeps a process name's first 15 bytes
 
 // base16 roles, as libsc2ui's colors_from_palette names them
 BACKGROUND :: 0x0
@@ -30,77 +32,353 @@ TEXT :: 0x5
 ATTENTION :: 0x8
 ACCENT :: 0xD
 
+Slot :: enum {
+    LEFT,
+    OUTER_LEFT,
+    INNER_LEFT,
+    CENTRE,
+    INNER_RIGHT,
+    OUTER_RIGHT,
+    RIGHT,
+}
+
+SLOT_NAMES := [Slot]cstring {
+    .LEFT        = "left",
+    .OUTER_LEFT  = "outer-left",
+    .INNER_LEFT  = "inner-left",
+    .CENTRE      = "centre",
+    .INNER_RIGHT = "inner-right",
+    .OUTER_RIGHT = "outer-right",
+    .RIGHT       = "right",
+}
+
+Builtin :: enum {
+    TAGS,
+    DATE,
+    TRAY,
+    MARK,
+}
+
+BUILTIN_NAMES := [Builtin]string {
+    .TAGS = "tags",
+    .DATE = "date",
+    .TRAY = "tray",
+    .MARK = "mark",
+}
+
+// One of fig's actions (actions.conf): a shell command with a name.
+Action :: struct {
+    name, glyph, run, running: string,
+}
+
+Piece :: union {
+    Builtin,
+    Action,
+}
+
+Tag_Show :: enum {
+    USED,
+    ALL,
+}
+
+TAG_SHOW_NAMES := [Tag_Show]string {
+    .USED = "used",
+    .ALL  = "all",
+}
+
+Tag_Label :: enum {
+    NUMBER,
+    ICONS,
+    BOTH,
+}
+
+TAG_LABEL_NAMES := [Tag_Label]string {
+    .NUMBER = "number",
+    .ICONS  = "icons",
+    .BOTH   = "both",
+}
+
+Settings :: struct {
+    slots:       [Slot][]Piece,
+    fill:        string,
+    tag_show:    Tag_Show,
+    tag_label:   Tag_Label,
+    date_format: cstring,
+    mark_unread: string,
+    mark_read:   string,
+}
+
 Figbar :: struct {
     using app: ui.App,
     source:    Source,
+    built_in:  ^forms.File,
+    settings:  Settings,
+    arena:     virtual.Arena,     // the settings' strings, freed at each load
+    lit:       map[string]bool,   // each action's :running, true while one by that name runs
+    checked:   time.Tick,         // when /proc was last read
+    taken:     [dynamic]mu.Rect,  // the pieces drawn this tick, which later ones may not cover
+    tags:      [TAG_COUNT + 1]Tag,
 }
 
 Tag :: struct {
     shown_here, shown_elsewhere, occupied, urgent: bool,  // here is the focused monitor
+    apps:  []string,                                       // app ids of its windows, in tab order
 }
 
 main :: proc() {
     path := len(os.args) > 1 ? os.args[1] : fmt.tprintf("%s/kippsrv.sock", os.get_env("XDG_RUNTIME_DIR", context.temp_allocator))
     figbar := Figbar {
-        app = {app_id = "figbar", surface = {kind = sc2.SURFACE_PANEL, position = sc2.POSITION_TOP, rows = 1}, frame = frame},
+        app = {
+            app_id  = "figbar",
+            surface = {kind = sc2.SURFACE_PANEL, position = sc2.POSITION_TOP, rows = 1},
+            frame   = frame,
+            config  = config,
+            config_built_in = BUILT_IN,
+        },
+        built_in = forms.read_text("the built-in figbar.conf", strings.clone_to_cstring(BUILT_IN)),
+        lit      = make(map[string]bool),
     }
     source_open(&figbar.source, path)
-    ui.reader_start(&figbar, minute_wait)
+    ui.reader_start(&figbar, second_wait)
     os.exit(ui.run(&figbar))
 }
 
-// On a reader thread: wakes the bar at each new minute, for the clock.
-minute_wait :: proc(figbar: ^Figbar) -> bool {
-    minute := i64(time.Minute)
-    time.sleep(time.Duration(minute - time.to_unix_nanoseconds(time.now()) % minute))
+// On a reader thread: wakes the bar at each new second, for the clock and the lit actions.
+second_wait :: proc(figbar: ^Figbar) -> bool {
+    second := i64(time.Second)
+    time.sleep(time.Duration(second - time.to_unix_nanoseconds(time.now()) % second))
     return true
 }
+
+// ---------------------------------------------------------------- config
+
+config :: proc(app: ^ui.App, file: ^forms.File) {
+    figbar := (^Figbar)(app)
+    clear(&figbar.lit)  // its names are in the arena
+    figbar.checked = {}
+    free_all(virtual.arena_allocator(&figbar.arena))
+    context.allocator = virtual.arena_allocator(&figbar.arena)
+    settings := &figbar.settings
+    for slot in Slot {
+        settings.slots[slot] = pieces_read(figbar, file, setting(figbar, file, "bar", SLOT_NAMES[slot]))
+    }
+    settings.fill = setting_text(figbar, file, "bar", "fill")
+    settings.tag_show = choice_read(setting_text(figbar, file, "tags", "show"), TAG_SHOW_NAMES)
+    settings.tag_label = choice_read(setting_text(figbar, file, "tags", "label"), TAG_LABEL_NAMES)
+    settings.date_format = strings.clone_to_cstring(setting_text(figbar, file, "date", "format"))
+    settings.mark_unread = setting_text(figbar, file, "mark", "unread")
+    settings.mark_read = setting_text(figbar, file, "mark", "read")
+}
+
+// :key's value in the first form of kind that has it: the user's file first, then the built-in one.
+setting :: proc(figbar: ^Figbar, file: ^forms.File, kind, key: cstring) -> ^forms.Value {
+    for source in ([]^forms.File{file, figbar.built_in}) {
+        for &form in forms.items(forms.all(source)) {
+            if forms.kind(&form) != kind {
+                continue
+            }
+            if value := forms.field(source, &form, key); value != nil {
+                return value
+            }
+        }
+    }
+    return nil
+}
+
+setting_text :: proc(figbar: ^Figbar, file: ^forms.File, kind, key: cstring) -> string {
+    value := setting(figbar, file, kind, key)
+    return value != nil && value.type != forms.LIST ? strings.clone(string(value.text)) : ""
+}
+
+choice_read :: proc(word: string, names: [$T]string) -> T {
+    for name, choice in names {
+        if name == word {
+            return choice
+        }
+    }
+    fmt.eprintfln("figbar: no such choice %s; %s", word, names[T(0)])
+    return T(0)
+}
+
+// A slot's list of names, each a built-in piece or an action.
+pieces_read :: proc(figbar: ^Figbar, file: ^forms.File, list: ^forms.Value) -> []Piece {
+    pieces := make([dynamic]Piece)
+    if list == nil {
+        return pieces[:]
+    }
+    names: for &item in forms.items(list) {
+        name := string(item.text)
+        for builtin_name, builtin in BUILTIN_NAMES {
+            if name == builtin_name {
+                append(&pieces, builtin)
+                continue names
+            }
+        }
+        if action, found := action_find(figbar, file, name); found {
+            append(&pieces, action)
+            if action.running != "" {
+                figbar.lit[action.running] = false
+            }
+            continue
+        }
+        fmt.eprintfln("figbar: no piece or action named %s", name)
+    }
+    return pieces[:]
+}
+
+// The first (action :name NAME) form: the user's file first, then the built-in one.
+action_find :: proc(figbar: ^Figbar, file: ^forms.File, name: string) -> (action: Action, found: bool) {
+    for source in ([]^forms.File{file, figbar.built_in}) {
+        for &form in forms.items(forms.all(source)) {
+            if forms.kind(&form) != "action" || string(forms.field_text(source, &form, "name")) != name {
+                continue
+            }
+            text :: proc(source: ^forms.File, form: ^forms.Value, key: cstring) -> string {
+                return strings.clone(string(forms.field_text(source, form, key)))
+            }
+            action = {text(source, &form, "name"), text(source, &form, "glyph"), text(source, &form, "run"), text(source, &form, "running")}
+            return action, true
+        }
+    }
+    return {}, false
+}
+
+// ---------------------------------------------------------------- layout
 
 frame :: proc(app: ^ui.App) {
     figbar := (^Figbar)(app)
     source_take(&figbar.source)
-    colors := ui.palette(app)
+    processes_check(figbar)
+    figbar.tags = tags_read(figbar.source.facts)
+    clear(&figbar.taken)
     columns := i32(app.screen.columns)
-    mu.draw_rect(app.ctx, {0, 0, columns, 1}, ui.color(colors[BAR]))
+    mu.draw_rect(app.ctx, {0, 0, columns, 1}, ui.color(ui.palette(app)[BAR]))
+    fill(figbar, columns)
 
-    left := tags_draw(figbar, colors)
-    clock := clock_text()
-    clock_at := (columns - ui.text_width(nil, clock)) / 2
-    pressed, clock_end := piece(app, "clock", clock_at, clock, colors[TEXT], colors[BAR])
-    // (hole bar-calendar :tags bar) no calendar popup; a left click on the date should start it, under the date.
-    _ = pressed
-    right := right_draw(figbar, colors, columns - 1)
-
-    // One blank cell either side of a run, so the dots never touch the text.
-    dots(app, left + 1, clock_at - 1, colors[DIM])
-    dots(app, clock_end + 1, right - 1, colors[DIM])
+    // The centre and the quarter points are fixed; the rest hang off them or the edges. A piece
+    // that would cover one drawn before it is left out, with the rest of its run past it.
+    centre := run_width(figbar, .CENTRE)
+    centre_start := (columns - centre) / 2
+    run_draw(figbar, .CENTRE, centre_start, +1)
+    run_draw(figbar, .INNER_LEFT, centre_start, -1)
+    run_draw(figbar, .INNER_RIGHT, centre_start + centre, +1)
+    run_draw(figbar, .OUTER_LEFT, columns / 4 - run_width(figbar, .OUTER_LEFT) / 2, +1)
+    run_draw(figbar, .OUTER_RIGHT, columns * 3 / 4 - run_width(figbar, .OUTER_RIGHT) / 2, +1)
+    run_draw(figbar, .LEFT, 1, +1)
+    run_draw(figbar, .RIGHT, columns - 1, -1)
 }
 
-// A label at column; the mouse buttons pressed on it this tick, and the column after it.
-piece :: proc(app: ^ui.App, name: string, column: i32, text: string, ink, background: u32) -> (pressed: mu.Mouse_Set, end: i32) {
+// The fill glyph across the bar; pieces clear the cells they and their neighbours need.
+fill :: proc(figbar: ^Figbar, columns: i32) {
+    if figbar.settings.fill == "" {
+        return
+    }
+    ink := ui.color(ui.palette(figbar)[DIM])
+    for column in 1 ..< columns - 1 {
+        mu.draw_text(figbar.ctx, nil, figbar.settings.fill, {column, 0}, ink)
+    }
+}
+
+run_width :: proc(figbar: ^Figbar, slot: Slot) -> (width: i32) {
+    for piece in figbar.settings.slots[slot] {
+        width += piece_width(figbar, piece)
+    }
+    return
+}
+
+// A slot's pieces from column: rightward for +1, leftward (ending there) for -1.
+run_draw :: proc(figbar: ^Figbar, slot: Slot, column: i32, direction: i32) {
+    pieces := figbar.settings.slots[slot]
+    column := column
+    for index in 0 ..< len(pieces) {
+        piece := pieces[direction > 0 ? index : len(pieces) - 1 - index]
+        width := piece_width(figbar, piece)
+        start := direction > 0 ? column : column - width
+        rect := mu.Rect{start, 0, width, 1}
+        if start < 1 || start + width > i32(figbar.screen.columns) - 1 || covers(figbar, rect) {
+            return
+        }
+        // one blank cell either side, so the fill never touches a piece
+        for blank in ([]i32{start - 1, start + width}) {
+            if !covers(figbar, {blank, 0, 1, 1}) {
+                mu.draw_rect(figbar.ctx, {blank, 0, 1, 1}, ui.color(ui.palette(figbar)[BAR]))
+            }
+        }
+        piece_draw(figbar, piece, start)
+        append(&figbar.taken, rect)
+        column += direction * width
+    }
+}
+
+covers :: proc(figbar: ^Figbar, rect: mu.Rect) -> bool {
+    for taken in figbar.taken {
+        if rect.x < taken.x + taken.w && taken.x < rect.x + rect.w {
+            return true
+        }
+    }
+    return false
+}
+
+piece_width :: proc(figbar: ^Figbar, piece: Piece) -> i32 {
+    switch piece in piece {
+    case Builtin:
+        switch piece {
+        case .TAGS: return tags_width(figbar)
+        case .DATE: return ui.text_width(nil, date_text(figbar))
+        case .TRAY: return 1 + i32(len(tray_items(figbar))) * (ui.ICON_COLUMNS + 1)
+        case .MARK: return ui.text_width(nil, mark_text(figbar))
+        }
+    case Action:
+        return ui.text_width(nil, piece.glyph) + 2
+    }
+    return 0
+}
+
+piece_draw :: proc(figbar: ^Figbar, piece: Piece, column: i32) {
+    colors := ui.palette(figbar)
+    switch piece in piece {
+    case Builtin:
+        switch piece {
+        case .TAGS: tags_draw(figbar, column)
+        case .DATE:
+            // (hole bar-calendar :tags bar) no calendar popup; a left click on the date should start it, under the date.
+            label(figbar, "date", column, date_text(figbar), colors[TEXT], colors[BAR])
+        case .TRAY: tray_draw(figbar, column)
+        case .MARK:
+            // (hole bar-notifications :tags bar) no notifications popup; a left click on the mark should start it, top right.
+            unread := unread_count(figbar) > 0
+            label(figbar, "mark", column, mark_text(figbar), unread ? colors[ATTENTION] : colors[DIM], colors[BAR])
+        }
+    case Action:
+        lit := figbar.lit[piece.running] or_else false
+        ink, background := lit ? colors[BACKGROUND] : colors[TEXT], lit ? colors[ACCENT] : colors[BAR]
+        if .LEFT in label(figbar, piece.name, column, fmt.tprintf(" %s ", piece.glyph), ink, background) {
+            ui.shell_detach(piece.run)
+        }
+    }
+}
+
+// Text at column, clickable; the mouse buttons pressed on it this tick.
+label :: proc(figbar: ^Figbar, name: string, column: i32, text: string, ink, background: u32) -> (pressed: mu.Mouse_Set) {
     rect := mu.Rect{column, 0, ui.text_width(nil, text), 1}
-    id := mu.get_id(app.ctx, name)
-    mu.update_control(app.ctx, id, rect)
-    mu.draw_rect(app.ctx, rect, ui.color(background))
-    mu.draw_text(app.ctx, nil, text, {column, 0}, ui.color(ink))
-    if app.ctx.hover_id == id {
-        pressed = app.ctx.mouse_pressed_bits
-    }
-    return pressed, column + rect.w
+    mu.draw_rect(figbar.ctx, rect, ui.color(background))
+    mu.draw_text(figbar.ctx, nil, text, {column, 0}, ui.color(ink))
+    return clicked(figbar, name, rect)
 }
 
-// The fill glyph from one column up to another, touching neither.
-dots :: proc(app: ^ui.App, from, to: i32, ink: u32) {
-    for column in from ..< to {
-        mu.draw_text(app.ctx, nil, FILL, {column, 0}, ui.color(ink))
-    }
+clicked :: proc(figbar: ^Figbar, name: string, rect: mu.Rect) -> mu.Mouse_Set {
+    id := mu.get_id(figbar.ctx, name)
+    mu.update_control(figbar.ctx, id, rect)
+    return figbar.ctx.hover_id == id ? figbar.ctx.mouse_pressed_bits : {}
 }
 
-// The date and time; the day without its leading zero.
-clock_text :: proc() -> string {
+// ------------------------------------------------------- date and mark
+
+// The date and time by :format; the day without its leading zero.
+date_text :: proc(figbar: ^Figbar) -> string {
     now := libc.time(nil)
-    buffer: [64]u8
-    length := libc.strftime(raw_data(buffer[:]), len(buffer), CLOCK, libc.localtime(&now))
+    buffer: [128]u8
+    length := libc.strftime(raw_data(buffer[:]), len(buffer), figbar.settings.date_format, libc.localtime(&now))
     text := string(buffer[:length])
     if len(text) > 4 && text[4] == '0' {
         text = strings.concatenate({text[:4], text[5:]}, context.temp_allocator)
@@ -108,42 +386,133 @@ clock_text :: proc() -> string {
     return fmt.tprintf(" %s ", text)
 }
 
-// ------------------------------------------------------------------ tags
-
-// Tags are shared by every monitor (ws.md decision 1), so one row shows them all: each from its
-// tag/<monitor>/<n> facts, shown_here when it is on the monitor that has the focus.
-tags_read :: proc(facts: map[string]string) -> (tags: [TAG_COUNT + 1]Tag) {
-    focused := kipp.value(facts["focus"] or_else "", "mon")
-    for topic, payload in facts {
-        if !strings.has_prefix(topic, "tag/") {
-            continue
-        }
-        slash := strings.last_index_byte(topic, '/')
-        number, valid := strconv.parse_int(topic[slash + 1:])
-        if !valid || number < 1 || number > TAG_COUNT {
-            continue
-        }
-        tag := &tags[number]
-        here := topic[len("tag/"):slash] == focused
-        states := kipp.value(payload, "state")
-        for state in strings.split_iterator(&states, ",") {
-            switch state {
-            case "focused":  if here { tag.shown_here = true } else { tag.shown_elsewhere = true }
-            case "occupied": tag.occupied = true
-            case "urgent":   tag.urgent = true
-            }
+unread_count :: proc(figbar: ^Figbar) -> (unread: int) {
+    for topic, payload in figbar.source.facts {
+        if strings.has_prefix(topic, "notif/") && kipp.value(payload, "read") != "1" {
+            unread += 1
         }
     }
     return
 }
 
-// The tags that hold something or are shown, from column 1; a click shows one. Answers the
-// column after the last.
-tags_draw :: proc(figbar: ^Figbar, colors: [16]u32) -> i32 {
-    tags := tags_read(figbar.source.facts)
-    column := i32(1)
-    for tag, number in tags {
-        if !(tag.occupied || tag.shown_here || tag.shown_elsewhere) {
+mark_text :: proc(figbar: ^Figbar) -> string {
+    return fmt.tprintf(" %s ", unread_count(figbar) > 0 ? figbar.settings.mark_unread : figbar.settings.mark_read)
+}
+
+// --------------------------------------------------------------- actions
+
+// Once a second: which of the actions' :running names have a process. A name is matched on the
+// 15 bytes the kernel keeps of it.
+processes_check :: proc(figbar: ^Figbar) {
+    now := time.tick_now()
+    if len(figbar.lit) == 0 || (figbar.checked != {} && time.tick_diff(figbar.checked, now) < time.Second) {
+        return
+    }
+    figbar.checked = now
+    for name in figbar.lit {
+        figbar.lit[name] = false
+    }
+    entries, error := os.read_all_directory_by_path("/proc", context.temp_allocator)
+    if error != nil {
+        return
+    }
+    for entry in entries {
+        if entry.name[0] < '0' || entry.name[0] > '9' {
+            continue
+        }
+        comm, _ := os.read_entire_file_from_path(fmt.tprintf("/proc/%s/comm", entry.name), context.temp_allocator)
+        process := strings.trim_right(string(comm), "\n")
+        for name in figbar.lit {
+            if name[:min(len(name), NAME_LIMIT)] == process {
+                figbar.lit[name] = true
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ tags
+
+// Tags are shared by every monitor (ws.md decision 1), so one run shows them all: each from its
+// tag/<monitor>/<n> facts, shown_here when it is on the monitor that has the focus, and its apps
+// from the client/<n> facts.
+tags_read :: proc(facts: map[string]string) -> (tags: [TAG_COUNT + 1]Tag) {
+    focused := kipp.value(facts["focus"] or_else "", "mon")
+    Window :: struct {
+        tag:      int,
+        monitor:  string,
+        position: int,
+        app:      string,
+    }
+    windows := make([dynamic]Window, context.temp_allocator)
+    for topic, payload in facts {
+        switch {
+        case strings.has_prefix(topic, "client/"):
+            tag, _ := strconv.parse_int(kipp.value(payload, "tag"))
+            position, _ := strconv.parse_int(kipp.value(payload, "position"))
+            append(&windows, Window{tag, kipp.value(payload, "monitor"), position, kipp.value(payload, "app")})
+        case strings.has_prefix(topic, "tag/"):
+            slash := strings.last_index_byte(topic, '/')
+            number, valid := strconv.parse_int(topic[slash + 1:])
+            if !valid || number < 1 || number > TAG_COUNT {
+                continue
+            }
+            tag := &tags[number]
+            here := topic[len("tag/"):slash] == focused
+            states := kipp.value(payload, "state")
+            for state in strings.split_iterator(&states, ",") {
+                switch state {
+                case "focused":  if here { tag.shown_here = true } else { tag.shown_elsewhere = true }
+                case "occupied": tag.occupied = true
+                case "urgent":   tag.urgent = true
+                }
+            }
+        }
+    }
+    slice.sort_by(windows[:], proc(first, second: Window) -> bool {
+        return first.monitor != second.monitor ? first.monitor < second.monitor : first.position < second.position
+    })
+    for number in 1 ..= TAG_COUNT {
+        apps := make([dynamic]string, context.temp_allocator)
+        for window in windows {
+            if window.tag == number {
+                append(&apps, window.app)
+            }
+        }
+        tags[number].apps = apps[:]
+    }
+    return
+}
+
+tag_shown :: proc(figbar: ^Figbar, tag: Tag) -> bool {
+    return figbar.settings.tag_show == .ALL || tag.occupied || tag.shown_here || tag.shown_elsewhere
+}
+
+// " 1 ", " ▢ ▢ " or " 1 ▢ ▢ "; a tag with no windows shows its number either way.
+tag_width :: proc(figbar: ^Figbar, number: int) -> i32 {
+    apps := i32(len(figbar.tags[number].apps))
+    if figbar.settings.tag_label == .NUMBER || apps == 0 {
+        return 3
+    }
+    icons := apps * (ui.ICON_COLUMNS + 1)
+    return figbar.settings.tag_label == .ICONS ? 1 + icons : 3 + icons
+}
+
+tags_width :: proc(figbar: ^Figbar) -> (width: i32) {
+    for number in 1 ..= TAG_COUNT {
+        if tag_shown(figbar, figbar.tags[number]) {
+            width += tag_width(figbar, number)
+        }
+    }
+    return
+}
+
+// Each shown tag from column; a click shows one.
+tags_draw :: proc(figbar: ^Figbar, column: i32) {
+    colors := ui.palette(figbar)
+    column := column
+    for number in 1 ..= TAG_COUNT {
+        tag := figbar.tags[number]
+        if !tag_shown(figbar, tag) {
             continue
         }
         ink, background := colors[DIM], colors[BAR]
@@ -151,35 +520,32 @@ tags_draw :: proc(figbar: ^Figbar, colors: [16]u32) -> i32 {
         case tag.urgent:          ink, background = colors[BACKGROUND], colors[ATTENTION]
         case tag.shown_here:      ink, background = colors[BACKGROUND], colors[ACCENT]
         case tag.shown_elsewhere: ink, background = colors[TEXT], colors[SELECTION]
+        case tag.occupied:        ink = colors[TEXT]
         }
-        pressed: mu.Mouse_Set
-        pressed, column = piece(&figbar.app, fmt.tprintf("tag %d", number), column, fmt.tprintf(" %d ", number), ink, background)
-        if .LEFT in pressed {
+        width := tag_width(figbar, number)
+        rect := mu.Rect{column, 0, width, 1}
+        mu.draw_rect(figbar.ctx, rect, ui.color(background))
+        icons_at := column + 1
+        if figbar.settings.tag_label != .ICONS || len(tag.apps) == 0 {
+            mu.draw_text(figbar.ctx, nil, fmt.tprintf("%d", number), {column + 1, 0}, ui.color(ink))
+            icons_at += 2
+        }
+        if figbar.settings.tag_label != .NUMBER {
+            for app, index in tag.apps {
+                at := icons_at + i32(index) * (ui.ICON_COLUMNS + 1)
+                ui.icon(figbar, ui.Icon_App(app), {at, 0, ui.ICON_COLUMNS, 1}, background)
+            }
+        }
+        if .LEFT in clicked(figbar, fmt.tprintf("tag %d", number), rect) {
             source_publish(&figbar.source, "oranger/tag", fmt.tprintf("tag=%d", number))
         }
+        column += width
     }
-    return column
 }
 
-// ------------------------------------------------- the tray and the mark
+// ------------------------------------------------------------------ tray
 
-// Leftward from end: the notification mark, then the tray's icons. Answers the column the
-// leftmost starts at.
-right_draw :: proc(figbar: ^Figbar, colors: [16]u32, end: i32) -> i32 {
-    app := &figbar.app
-    unread := 0
-    for topic, payload in figbar.source.facts {
-        if strings.has_prefix(topic, "notif/") && kipp.value(payload, "read") != "1" {
-            unread += 1
-        }
-    }
-    // [!] while something is unread, [N] once it has all been read
-    mark := unread > 0 ? " [!] " : " [N] "
-    column := end - ui.text_width(nil, mark)
-    pressed, _ := piece(app, "mark", column, mark, unread > 0 ? colors[ATTENTION] : colors[DIM], colors[BAR])
-    // (hole bar-notifications :tags bar) no notifications popup; a left click on the mark should start it, top right.
-    _ = pressed
-
+tray_items :: proc(figbar: ^Figbar) -> []string {
     items := make([dynamic]string, context.temp_allocator)
     for topic, payload in figbar.source.facts {
         if strings.has_prefix(topic, "tray/") && kipp.value(payload, "state") == "registered" {
@@ -187,40 +553,38 @@ right_draw :: proc(figbar: ^Figbar, colors: [16]u32, end: i32) -> i32 {
         }
     }
     slice.sort(items[:])
-    #reverse for topic in items {
-        column -= ui.ICON_COLUMNS + 1
-        tray_item_draw(figbar, topic, column, colors)
-    }
-    return column
+    return items[:]
 }
 
-// One tray icon, two cells at column: its pixmap, else its icon name. Left click activates, middle
-// is secondary, right asks for the menu.
-tray_item_draw :: proc(figbar: ^Figbar, topic: string, column: i32, colors: [16]u32) {
-    app := &figbar.app
+tray_draw :: proc(figbar: ^Figbar, column: i32) {
+    for topic, index in tray_items(figbar) {
+        tray_item_draw(figbar, topic, column + 1 + i32(index) * (ui.ICON_COLUMNS + 1))
+    }
+}
+
+// One tray icon at column: its pixmap, else its icon name. Left click activates, middle is
+// secondary, right asks for the menu.
+tray_item_draw :: proc(figbar: ^Figbar, topic: string, column: i32) {
+    colors := ui.palette(figbar)
     payload := figbar.source.facts[topic]
     rect := mu.Rect{column, 0, ui.ICON_COLUMNS, 1}
     pixmap, name := kipp.value(payload, "pixmap"), kipp.value(payload, "icon")
     // (hole tray-icon-path :tags bar :sev polish) icon_path= is not looked in; libicons takes no folder of its own.
     switch {
-    case pixmap != "": ui.icon(app, ui.Icon_Path(pixmap), rect, colors[BAR])
-    case name != "":   ui.icon(app, ui.Icon_Name(name), rect, colors[BAR])
-    case:              mu.draw_text(app.ctx, nil, "?", {column, 0}, ui.color(colors[DIM]))
+    case pixmap != "": ui.icon(figbar, ui.Icon_Path(pixmap), rect, colors[BAR])
+    case name != "":   ui.icon(figbar, ui.Icon_Name(name), rect, colors[BAR])
+    case:              mu.draw_text(figbar.ctx, nil, "?", {column, 0}, ui.color(colors[DIM]))
     }
-    id := mu.get_id(app.ctx, topic)
-    mu.update_control(app.ctx, id, rect)
-    if app.ctx.hover_id != id {
-        return
-    }
+    pressed := clicked(figbar, topic, rect)
     item := topic[len("tray/"):]
-    pressed := app.ctx.mouse_pressed_bits
     // (hole bar-tray-menu :tags bar) no tray menu popup; a right click, or a left one on an is_menu=1 item, should start it under the icon, from the tray/<item>/menu/* facts. ContextMenu stands in.
     menu := .RIGHT in pressed || (.LEFT in pressed && kipp.value(payload, "is_menu") == "1")
     switch {
-    case menu:                   source_publish(&figbar.source, "tray/request", "action=menu", fmt.tprintf("item=%s", item))
-    case .LEFT in pressed:       source_publish(&figbar.source, "tray/request", "action=activate", fmt.tprintf("item=%s", item))
-    case .MIDDLE in pressed:     source_publish(&figbar.source, "tray/request", "action=secondary", fmt.tprintf("item=%s", item))
+    case menu:               source_publish(&figbar.source, "tray/request", "action=menu", fmt.tprintf("item=%s", item))
+    case .LEFT in pressed:   source_publish(&figbar.source, "tray/request", "action=activate", fmt.tprintf("item=%s", item))
+    case .MIDDLE in pressed: source_publish(&figbar.source, "tray/request", "action=secondary", fmt.tprintf("item=%s", item))
     }
 }
 
 // (hole bar-monitors :tags bar :sev gap) one bar, on the output the compositor picks; each monitor should have its own, and sc2's placement cannot name an output yet.
+// (hole bar-weather :tags bar) no weather piece; it needs a kippsrv source publishing weather/now (old fig's lib.weather), and a click should start a weather popup.

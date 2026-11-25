@@ -18,6 +18,17 @@ for directory in "${XDG_CONFIG_HOME:-$HOME/.config}" ${XDG_DATA_DIRS:-/usr/local
 done
 unset IFS
 
+# fig's own configs, written from the shipped ones when missing, like each app writes its own.
+config="${XDG_CONFIG_HOME:-$HOME/.config}/fig"
+mkdir -p "$config"
+for name in global.conf actions.conf; do
+	IFS=:
+	for directory in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
+		[ -e "$config/$name" ] || [ ! -f "$directory/fig/$name" ] || cp "$directory/fig/$name" "$config/$name"
+	done
+	unset IFS
+done
+
 # kippsrv ships its notify source off; fig has no other notification daemon.
 sources="${XDG_DATA_HOME:-$HOME/.local/share}/kippsrv/sources.d"
 mkdir -p "$sources"

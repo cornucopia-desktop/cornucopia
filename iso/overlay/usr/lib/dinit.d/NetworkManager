@@ -1,0 +1,8 @@
+# Void's daemon, which nothing starts on demand
+
+type = process
+command = /usr/bin/NetworkManager -n
+depends-on: dbus
+depends-on: pre-network.target
+before: network.target
+smooth-recovery = true

@@ -1,0 +1,5 @@
+(page
+  (toggle :name enabled  :label "On")
+  (cycle  :name mode     :label "Mode")
+  (cycle  :name scale    :label "Scale")
+  (cycle  :name rotation :label "Rotation"))

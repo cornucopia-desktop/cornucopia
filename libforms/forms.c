@@ -134,7 +134,7 @@ static bool items_read(Reader *reader, char closing, forms_value *list) {
     if (kept)
         memcpy(kept, items, count * sizeof *items);
     free(items);
-    *list = (forms_value){.type = FORMS_LIST, .length = kept ? count : 0, .items = kept};
+    *list = (forms_value){.type = FORMS_LIST, .length = kept ? count : 0, .items = kept, .line = opened};
     return ok;
 }
 
@@ -157,7 +157,7 @@ static bool text_read(Reader *reader, forms_value *value) {
         text[index] = *start;
     }
     text[length] = 0;
-    *value = (forms_value){.type = FORMS_TEXT, .length = length, .text = text};
+    *value = (forms_value){.type = FORMS_TEXT, .length = length, .text = text, .line = opened};
     return true;
 }
 
@@ -178,7 +178,7 @@ static bool value_read(Reader *reader, forms_value *value) {
     char  *text = text_copy(reader->file, start, length);
     if (!text)
         return problem_at(reader, reader->line, "out of memory");
-    *value = (forms_value){.type = FORMS_SYMBOL, .length = length, .text = text};
+    *value = (forms_value){.type = FORMS_SYMBOL, .length = length, .text = text, .line = reader->line};
     return true;
 }
 

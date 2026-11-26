@@ -26,6 +26,7 @@ struct forms_value {
     uint32_t     length;  // bytes of a symbol or text, items of a list
     const char  *text;    // a symbol's or text's, \0 ended
     forms_value *items;   // a list's
+    int32_t      line;    // where it starts in its file; 0 for one made, not read
 };
 
 typedef struct forms_file forms_file;

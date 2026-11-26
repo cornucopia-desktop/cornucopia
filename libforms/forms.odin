@@ -12,6 +12,7 @@ Value :: struct {
     length: u32,  // bytes of a symbol or text, items of a list
     text:   cstring,
     items:  [^]Value,
+    line:   i32,  // where it starts in its file; 0 for one made, not read
 }
 
 File :: struct {}

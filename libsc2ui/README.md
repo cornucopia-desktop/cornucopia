@@ -5,7 +5,7 @@ widgets with one cell as its unit; the lib turns its commands into sc2 cells, fe
 input, and draws in pixels what cells cannot. Apps embed `ui.App` and call `ui.run`.
 
     ./build.sh         # once, for sc2 (whose FreeType it links) and the libs
-    odin build libsc2ui/demo -out:libsc2ui/build/demo
+    odin build libsc2ui/src/demo -out:libsc2ui/build/demo
     vendor/sc2/build/sc2host libsc2ui/build/demo
 
 Each app reads `$XDG_CONFIG_HOME/<app_id>/<app_id>.conf`, writing its built-in one

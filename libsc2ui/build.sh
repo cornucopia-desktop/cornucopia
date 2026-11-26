@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")"
 sc2=../vendor/sc2
 mkdir -p build
-${CC:-clang} -std=c23 -O2 -Wall -Wextra -I "$sc2/vendor/freetype/include" -c glyph.c -o build/glyph.o
+${CC:-clang} -std=c23 -O2 -Wall -Wextra -I "$sc2/vendor/freetype/include" -c src/glyph.c -o build/glyph.o
 freetype=""
 for name in ftsystem ftinit ftdebug ftbase ftbitmap ftsynth ftmm ftgzip sfnt truetype cff psaux psnames \
     pshinter autofit smooth; do

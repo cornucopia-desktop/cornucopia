@@ -1,7 +1,7 @@
 // Binding for forms.h.
 package forms
 
-foreign import library "build/libforms.a"
+foreign import library "../build/libforms.a"
 
 SYMBOL :: 0
 TEXT :: 1

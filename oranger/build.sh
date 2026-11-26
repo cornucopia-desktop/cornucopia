@@ -18,8 +18,8 @@ scan() {
 }
 scan enum-header "$protocols/staging/cursor-shape/cursor-shape-v1.xml"
 scan enum-header "$protocols/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml"
-scan enum-header protocols/wlr-layer-shell-unstable-v1.xml
-scan server-header protocols/wlr-output-power-management-unstable-v1.xml
+scan enum-header src/protocols/wlr-layer-shell-unstable-v1.xml
+scan server-header src/protocols/wlr-output-power-management-unstable-v1.xml
 scan server-header "$protocols/stable/xdg-shell/xdg-shell.xml"
 
 # dwl's flags. A small binary: the linker drops what nothing calls.
@@ -28,7 +28,7 @@ flags="-g $size -Wpedantic -Wall -Wextra -Wdeclaration-after-statement -Wno-unus
 	-Wunused-macros -Werror=strict-prototypes -Werror=implicit -Werror=return-type
 	-Werror=incompatible-pointer-types -Wfloat-conversion
 	-DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L -DVERSION=\"$version\" -DXWAYLAND
-	-Isrc -Ibuild/wayland-gen -I../vendor/kipp -I../libforms -I../libbase16 -I../libshapes -I../libicons
+	-Isrc -Ibuild/wayland-gen -I../vendor/kipp -I../libforms/src -I../libbase16/src -I../libshapes/src -I../libicons/src
 	-I$sc2/host -I$sc2/vendor/freetype/include $(pkg-config --cflags $packages)"
 
 objects="build/kipp.o"

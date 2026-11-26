@@ -13,7 +13,7 @@ scratch = tempfile.mkdtemp()
 runtime = scratch + "/runtime"
 os.mkdir(runtime, 0o700)
 os.makedirs(scratch + "/share/kippsrv/sources.d")
-shutil.copy(f"{repository}/oranger/wm-oranger.lua", scratch + "/share/kippsrv/sources.d/")
+shutil.copy(f"{repository}/oranger/src/wm-oranger.lua", scratch + "/share/kippsrv/sources.d/")
 
 environment = {key: value for key, value in os.environ.items()
                if key not in ("DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY", "DISPLAY")}

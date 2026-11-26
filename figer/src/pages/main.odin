@@ -8,7 +8,7 @@ import "core:path/filepath"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
-import forms "../../../libforms"
+import forms "../../../libforms/src"
 
 HEADER :: "// Written by figer/pages from the *.page files. Do not edit.\npackage figer\n\nimport \"base:intrinsics\"\n"
 

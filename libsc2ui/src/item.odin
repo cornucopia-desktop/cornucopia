@@ -3,10 +3,10 @@ package ui
 import "core:fmt"
 import "core:strings"
 import "core:unicode/utf8"
-import icons "../libicons"
-import shapes "../libshapes"
-import mu "../vendor/microui"
-import uni "../vendor/uni"
+import icons "../../libicons/src"
+import shapes "../../libshapes/src"
+import mu "../../vendor/microui"
+import uni "../../vendor/uni"
 
 // An icon from libicons (decision 13); nil for none.
 Icon :: union {

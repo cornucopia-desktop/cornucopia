@@ -5,7 +5,7 @@ names. `figbar.conf` sets it up in forms: seven slots of pieces, the built-in on
 tray, notification mark) and fig's actions from `~/.config/fig/actions.conf`; the look comes
 from fig's `global.conf`. figbar writes the file to `~/.config/figbar/` when none is there.
 
-A click on the date, the mark or a tray icon's menu opens a popup from `popups/`: a small C
+A click on the date, the mark or a tray icon's menu opens a popup from `src/popups/`: a small C
 program on sc2, `figbar-calendar`, `figbar-notifications` or `figbar-tray-menu`, in figbar.conf's
 look. Escape, or a click anywhere else, closes it.
 

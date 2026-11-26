@@ -6,7 +6,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
-import ui "../../libsc2ui"
+import ui "../../libsc2ui/src"
 
 Apps :: struct {
     apps: Rows,

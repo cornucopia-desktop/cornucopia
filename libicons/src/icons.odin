@@ -1,7 +1,7 @@
 // Binding for icons.h.
 package icons
 
-foreign import library "build/libicons.a"
+foreign import library "../build/libicons.a"
 
 Image :: struct {
     width, height: i32,

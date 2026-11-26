@@ -1,7 +1,7 @@
 // Binding for base16.h.
 package base16
 
-foreign import library "build/libbase16.a"
+foreign import library "../build/libbase16.a"
 
 @(default_calling_convention = "c", link_prefix = "base16_")
 foreign library {

@@ -11,11 +11,11 @@ from headless import check
 
 # header -> the Odin package that binds it, and the prefix its names drop
 BINDINGS = {
-    "vendor/sc2/include/sc2.h": ("sc2", "fig:libsc2ui/sc2", "sc2_"),
-    "libsc2fields/sc2_fields.h": ("sc2_fields", "fig:libsc2fields/odin", "sc2_"),
-    "libforms/forms.h": ("forms", "fig:libforms", "forms_"),
-    "libicons/icons.h": ("icons", "fig:libicons", "icons_"),
-    "libshapes/shapes.h": ("shapes", "fig:libshapes", "shapes_"),
+    "vendor/sc2/include/sc2.h": ("sc2", "fig:libsc2ui/src/sc2", "sc2_"),
+    "libsc2fields/src/sc2_fields.h": ("sc2_fields", "fig:libsc2fields/src", "sc2_"),
+    "libforms/src/forms.h": ("forms", "fig:libforms/src", "forms_"),
+    "libicons/src/icons.h": ("icons", "fig:libicons/src", "icons_"),
+    "libshapes/src/shapes.h": ("shapes", "fig:libshapes/src", "shapes_"),
 }
 OPAQUE = {"sc2_fields"}  # kept opaque in Odin, so only its constants are mirrored
 

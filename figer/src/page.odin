@@ -5,7 +5,7 @@ package figer
 import "core:fmt"
 import "core:strings"
 import "core:unicode/utf8"
-import ui "../../libsc2ui"
+import ui "../../libsc2ui/src"
 import mu "../../vendor/microui"
 
 // NAME_page. Record ties it to its record's type, so paged takes only that record.

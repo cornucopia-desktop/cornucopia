@@ -2,9 +2,9 @@
 // Workstream U in ../ws.md has the plan.
 package ui
 
-import fields "../libsc2fields/odin"
-import forms "../libforms"
-import mu "../vendor/microui"
+import fields "../../libsc2fields/src"
+import forms "../../libforms/src"
+import mu "../../vendor/microui"
 import "sc2"
 
 App :: struct {

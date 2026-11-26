@@ -2,7 +2,7 @@
 // without sc2_ and SC2_; tests/sc2_layout checks every size, offset and constant against it.
 package sc2
 
-foreign import library "../../vendor/sc2/build/libsc2.a"
+foreign import library "../../../vendor/sc2/build/libsc2.a"
 
 TEXT_CAPACITY :: 4096
 PASTE_CAPACITY :: 67108864

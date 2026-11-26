@@ -1,8 +1,8 @@
 package ui
 
 import "core:unicode/utf8"
-import mu "../vendor/microui"
-import uni "../vendor/uni"
+import mu "../../vendor/microui"
+import uni "../../vendor/uni"
 import "sc2"
 
 // The window, or one microui container body. It becomes an empty frame node that places, clips

@@ -10,7 +10,7 @@ import "core:strings"
 import "core:sys/linux"
 import "core:sys/posix"
 import "core:time"
-import fields "../../../libsc2fields/odin"
+import fields "../../../libsc2fields/src"
 
 main :: proc() {
     if len(os.args) < 2 {

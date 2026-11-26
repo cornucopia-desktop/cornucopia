@@ -4,9 +4,9 @@ package demo
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import fields "../../libsc2fields/odin"
+import fields "../../../libsc2fields/src"
 import ui ".."
-import mu "../../vendor/microui"
+import mu "../../../vendor/microui"
 
 Demo :: struct {
     using app: ui.App,

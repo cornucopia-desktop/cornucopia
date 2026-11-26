@@ -2,14 +2,14 @@ package ui
 
 import "core:math/bits"
 import "core:strings"
-import shapes "../libshapes"
-import mu "../vendor/microui"
+import shapes "../../libshapes/src"
+import mu "../../vendor/microui"
 import "sc2"
 
 // Images drawn by the lib at one image pixel per screen pixel, using sc2's cell_width and
 // cell_height. Each takes one node, under its layer's cells.
 
-foreign import glyph_library "build/libsc2ui.a"
+foreign import glyph_library "../build/libsc2ui.a"
 
 @(default_calling_convention = "c")
 foreign glyph_library {

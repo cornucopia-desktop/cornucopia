@@ -2,7 +2,7 @@ package ui
 
 import "core:slice"
 import "core:unicode/utf8"
-import mu "../vendor/microui"
+import mu "../../vendor/microui"
 import "sc2"
 
 // sc2's clipboard answers a paste later; microui's textbox asks at once. So ctrl+v sends the

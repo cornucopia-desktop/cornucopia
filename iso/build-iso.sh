@@ -22,7 +22,7 @@ case "${1:-}" in
 			-p "$tarball" -D "$root/iso/out"
 		# The release's own oranger.conf, for the QEMU copy below.
 		git -C "$root" fetch -q origin tag "$version"
-		git -C "$root" show "$version:oranger/oranger.conf" > "$root/iso/out/oranger-$version.conf"
+		git -C "$root" show "$version:oranger/src/oranger.conf" > "$root/iso/out/oranger-$version.conf"
 		source=release ;;
 	--tree)
 		source=tree ;;
@@ -61,7 +61,7 @@ cp -a iso/overlay/. /tmp/overlay/
 if [ "$SOURCE" = tree ]; then
 	./build.sh
 	DESTDIR=/tmp/overlay ./install.sh
-	conf=oranger/oranger.conf
+	conf=oranger/src/oranger.conf
 else
 	tar -C /tmp/overlay -xzf "/out/$TARBALL"
 	conf="/out/oranger-$VERSION.conf"

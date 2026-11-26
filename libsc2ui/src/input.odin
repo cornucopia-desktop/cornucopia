@@ -2,7 +2,7 @@ package ui
 
 import "core:time"
 import "core:unicode/utf8"
-import mu "../vendor/microui"
+import mu "../../vendor/microui"
 import "sc2"
 
 // What was seen at the last tick, so each tick passes on only what changed.

@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(here, ".."))
 import headless
 from headless import check
 
-built_in = open(os.path.join(here, "..", "..", "oranger", "oranger.conf")).read()
+built_in = open(os.path.join(here, "..", "..", "oranger", "src", "oranger.conf")).read()
 tag = "tag/HEADLESS-1/"
 
 

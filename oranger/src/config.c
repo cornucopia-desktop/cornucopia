@@ -17,7 +17,7 @@
 	extern const char NAME[]
 
 /* written out when the user has none, and the value of every key the user leaves out */
-EMBED(defaultconfig, "oranger.conf");
+EMBED(defaultconfig, "src/oranger.conf");
 /* for when the configured scheme cannot be read */
 EMBED(defaultscheme, "../vendor/base16/gruvbox-dark.yaml");
 /* fig's global.conf: the look when neither file gives one, as when ~/.config/fig/global.conf is missing */

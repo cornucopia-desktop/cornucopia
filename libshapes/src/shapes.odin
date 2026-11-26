@@ -1,7 +1,7 @@
 // Binding for shapes.h.
 package shapes
 
-foreign import library "build/libshapes.a"
+foreign import library "../build/libshapes.a"
 
 Box :: struct {
     top, bottom, border: u32,  // 0xRRGGBBAA

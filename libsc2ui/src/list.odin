@@ -1,7 +1,7 @@
 package ui
 
 import "core:time"
-import mu "../vendor/microui"
+import mu "../../vendor/microui"
 
 // A list the keyboard drives: a cursor, a selection, only the rows in view built, scrolled by
 // eighths in its own layer. It takes the keys when it has focus, or when nothing else has.

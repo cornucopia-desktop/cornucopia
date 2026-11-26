@@ -14,11 +14,11 @@ import "core:strings"
 import "core:sys/posix"
 import "core:time"
 import "core:unicode/utf8"
-import kipp "../libkipp"
-import forms "../libforms"
-import ui "../libsc2ui"
-import "../libsc2ui/sc2"
-import mu "../vendor/microui"
+import kipp "../../libkipp/src"
+import forms "../../libforms/src"
+import ui "../../libsc2ui/src"
+import "../../libsc2ui/src/sc2"
+import mu "../../vendor/microui"
 
 // A key the user's figbar.conf leaves out takes this file's value.
 BUILT_IN :: #load("figbar.conf", string)

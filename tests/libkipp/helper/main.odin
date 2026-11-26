@@ -5,7 +5,7 @@ package main
 import "core:fmt"
 import "core:os"
 import "core:sys/posix"
-import kipp "../../../libkipp"
+import kipp "../../../libkipp/src"
 
 main :: proc() {
     client := kipp.client_make(os.args[1], "probe")

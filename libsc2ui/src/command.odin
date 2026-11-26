@@ -2,9 +2,9 @@ package ui
 
 import "core:fmt"
 import "core:strings"
-import cl "../vendor/cl"
-import mu "../vendor/microui"
-import fields "../libsc2fields/odin"
+import cl "../../vendor/cl"
+import mu "../../vendor/microui"
+import fields "../../libsc2fields/src"
 
 // One of the app's `:` commands. feed is what the line or a `|` handed it; output is what it
 // hands on to the step after a `|`.

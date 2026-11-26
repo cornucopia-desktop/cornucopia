@@ -56,9 +56,7 @@ text_height :: proc(font: mu.Font) -> i32 {
 render :: proc(picture: ^Picture, ctx: ^mu.Context, screen: ^sc2.Screen, images: ^Images) {
     clear(&picture.layers)
     open := make([dynamic]int, context.temp_allocator)  // the layers being drawn into, innermost last
-    // A column and a row past the screen, which sc2 cuts at the window's edge: they cover the
-    // pixels short of a whole cell, where the host's own background would show.
-    append(&open, layer_open(picture, {0, 0, i32(screen.columns) + 1, i32(screen.rows) + 1}, {}, -1))
+    append(&open, layer_open(picture, {0, 0, i32(screen.columns), i32(screen.rows)}, {}, -1))
     clip := mu.Rect{0, 0, i32(screen.columns), i32(screen.rows)}
     command: ^mu.Command
     for mu.next_command(ctx, &command) {
@@ -84,38 +82,7 @@ render :: proc(picture: ^Picture, ctx: ^mu.Context, screen: ^sc2.Screen, images:
         case ^mu.Command_Jump:
         }
     }
-    edges_pad(picture)
     cells_commit(picture, screen)
-}
-
-// The padding column and row take what shows in the cell beside them, with no glyph.
-edges_pad :: proc(picture: ^Picture) {
-    root := &picture.layers[0]
-    if root.columns < 2 || root.rows < 2 {
-        return
-    }
-    last_column, last_row := root.columns - 1, root.rows - 1
-    for row in 0 ..< root.rows {
-        beside := shown_background(picture, i32(last_column - 1), i32(min(row, last_row - 1)))
-        root.backgrounds[row * root.columns + last_column] = beside
-    }
-    for column in 0 ..< last_column {
-        root.backgrounds[last_row * root.columns + column] = shown_background(picture, i32(column), i32(last_row - 1))
-    }
-}
-
-// The background of the topmost layer with an opaque one at the screen cell; 0 when none has.
-shown_background :: proc(picture: ^Picture, column, row: i32) -> u32 {
-    #reverse for &layer in picture.layers {
-        x, y := column - layer.shown.x, row - layer.shown.y
-        if x < 0 || y < 0 || x >= i32(layer.columns) || y >= i32(layer.rows) {
-            continue
-        }
-        if background := layer.backgrounds[int(y) * layer.columns + int(x)]; background & 0xff != 0 {
-            return background
-        }
-    }
-    return 0
 }
 
 layer_open :: proc(picture: ^Picture, shown: mu.Rect, eighths: mu.Vec2, parent: int) -> int {

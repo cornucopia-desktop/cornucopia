@@ -5,10 +5,16 @@ sc2 program on libsc2ui, one binary. Its one config, `figer.conf`, is the look, 
 `global.conf`; figer writes it to `~/.config/figer/` when none is there.
 
     ../build.sh                                  # once, for sc2 and the libs
-    odin build . -out:build/figer -vet -strict-style
+    ./download-deps.sh                           # once, for libghostty-vt (zig 0.17)
+    ./build.sh                                   # src/pages.odin from the src/*.page files, the terminal, then build/figer
     ../vendor/sc2/build/sc2host build/figer
 
-A home is one file here. Type `:nm` and the area is the nm home's. To add one, drop in a file that
-appends itself to `homes` from an `@(init)` proc, as `apps.odin` does, and build again.
+A home is one file in `src/`. Type `:nm` and the area is the nm home's. To add one, drop in a file that
+appends itself to `homes` from an `@(init)` proc, as `src/apps.odin` does, and build again. A home is
+paged or drawn. A paged home's page is `NAME.page`, forms bound by `:name` to the fields of its
+record; a wrong name or type stops the build. A drawn home, for the rare one the forms do not fit,
+draws the area itself.
+
+Escape closes figer, tab swaps the area for the terminal, and enter or escape leaves a text field.
 
 The plan is `ws.md`.

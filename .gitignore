@@ -8,3 +8,6 @@ __pycache__/
 
 # The ISO's output, and the release tarballs it takes.
 iso/out/
+
+# Written by figer/build.sh from the *.page files.
+figer/src/pages.odin

@@ -37,13 +37,14 @@ have=$(docker image inspect "$image" --format '{{index .Config.Labels "fig.docke
 [ "$have" = "$want" ] || docker build -t "$image" --label "fig.dockerfile=$want" "$root/docker"
 
 # Lines, as the README's run list: oranger's libraries, the session, GL and Vulkan (lavapipe for
-# QEMU), fig's defaults, actions.conf's tools, then the ISO's own apps.
+# QEMU), fig's defaults, actions.conf's tools, figer's homes' tools, then the ISO's own apps.
 PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-libudev libseat
 	libdisplay-info libliftoff libxcb xcb-util-wm xcb-util-renderutil xorg-server-xwayland
 	dinit dbus elogind pipewire wireplumber xdg-utils procps-ng util-linux
 	mesa-dri vulkan-loader mesa-vulkan-lavapipe mesa-vulkan-radeon mesa-vulkan-intel
 	foot adwaita-icon-theme
 	wlsunset wf-recorder grim slurp wl-clipboard
+	pulseaudio-utils
 	micro swaylock dejavu-fonts-ttf Thunar firefox"
 iso=fig-void-$(date +%Y%m%d)-x86_64.iso
 

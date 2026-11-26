@@ -24,6 +24,7 @@ What fig takes from the distro, by upstream name. `iso/build-iso.sh` lists Void'
   them), xdg-utils (tray clicks), procps (`pgrep`), util-linux (`setsid`).
 - **fig's defaults:** foot (mod+Return and terminal autostart entries), the Adwaita icon theme.
 - **`actions.conf`:** wlsunset, wf-recorder, grim, slurp, wl-clipboard.
+- **figer's homes:** pactl, from PulseAudio's utils (`:pw`).
 
 kippsrv and kippbus are static builds and need nothing.
 

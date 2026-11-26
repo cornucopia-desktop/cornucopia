@@ -1,0 +1,10 @@
+(page
+  (cycle  :name output        :label "Output")
+  (level  :name output_volume :label "Volume" :step 5 :limit 150 :unit "%")
+  (toggle :name output_mute   :label "Mute")
+  (gap)
+  (cycle  :name input         :label "Input")
+  (level  :name input_volume  :label "Volume" :step 5 :limit 150 :unit "%")
+  (toggle :name input_mute    :label "Mute")
+  (gap)
+  (list   :name streams       :label "Streams"))

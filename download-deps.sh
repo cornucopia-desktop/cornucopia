@@ -56,3 +56,6 @@ curl -fsSL -o "$clones/iosevka.tar.xz" "https://github.com/ryanoasis/nerd-fonts/
 tar -xJf "$clones/iosevka.tar.xz" -C vendor/fonts IosevkaTermNerdFontMono-Regular.ttf IosevkaTermNerdFontMono-Bold.ttf \
 	IosevkaTermNerdFontMono-Italic.ttf IosevkaTermNerdFontMono-BoldItalic.ttf
 echo "vendor/fonts  IosevkaTerm $nerd"
+
+# A piece with foreign deps of its own fills its own vendor/.
+figer/download-deps.sh

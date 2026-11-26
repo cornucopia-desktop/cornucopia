@@ -25,14 +25,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fill vendor
-        run: ./download-deps.sh
-
-      # The Void container's glibc is fig's floor, so everything is built in it.
+      # The Void container's glibc is fig's floor, so everything is built in it. vendor/ is filled
+      # in it too, as figer's fetch needs its zig.
       - name: Build
         run: |
           docker build -t fig-build docker
-          docker run --rm -v "$PWD:/fig" -w /fig fig-build sh -c './build.sh && DESTDIR=/fig/stage ./install.sh'
+          docker run --rm -v "$PWD:/fig" -w /fig fig-build sh -c './download-deps.sh && ./build.sh && DESTDIR=/fig/stage ./install.sh'
 
       # A /usr tree: `sudo tar -C / -xzf` installs it.
       - name: Package

@@ -21,4 +21,12 @@ RUN mkdir -p /opt/odin \
     && ln -s /opt/odin/odin /usr/local/bin/odin \
     && odin version
 
+# figer's libghostty-vt is built with zig, at the host's version.
+ARG ZIG_VERSION=0.17.1
+RUN mkdir -p /opt/zig \
+    && curl -fsSL "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz" \
+        | tar -xJ -C /opt/zig --strip-components=1 \
+    && ln -s /opt/zig/zig /usr/local/bin/zig \
+    && zig version
+
 WORKDIR /work

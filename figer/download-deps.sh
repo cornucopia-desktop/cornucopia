@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Fetches figer's third-party deps into vendor/ and builds what needs building. Run once before
-# ./build.sh, and again after a rev bump.
+# Fetches figer's third-party deps into vendor/, with ghostty's zig packages in its zig-pkg/ so
+# build.sh fetches nothing. Run once before ./build.sh, and again after a rev bump. Needs zig 0.17.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -33,5 +33,4 @@ fetch() {
 echo "==> ghostty (libghostty-vt, the terminal; pinned 2026-11-26, needs zig 0.17)"
 fetch ghostty "https://github.com/ghostty-org/ghostty.git" \
     "4ebafeb70b3dde9de578040f90fa9d8c13dfa2d0"
-(cd "$VENDOR/ghostty" && zig build -Demit-lib-vt -Doptimize=ReleaseFast)
-echo "  built: vendor/ghostty/zig-out/lib/libghostty-vt.a"
+(cd "$VENDOR/ghostty" && zig build --fetch -Demit-lib-vt)

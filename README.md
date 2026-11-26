@@ -3,7 +3,7 @@
 The fig desktop: oranger, kippsrv and figer. fig system, the Void live ISO, is built by
 `iso/build-iso.sh`.
 
-    ./download-deps.sh
+    ./download-deps.sh          # needs zig 0.17, for the packages of figer's terminal
     ./build.sh                  # in the build container (docker/), not on the host
     sudo ./install.sh           # into /usr; DESTDIR=... to stage it
 

@@ -35,4 +35,11 @@ come in on the same connection: `publish oranger/tag tag=N`, `oranger/tab tab=N|
 whose socket buffer fills is dropped. `wm-oranger.lua` is a kippsrv source file, not oranger's:
 `../install.sh` puts it in kippsrv's `sources.d`, so kippsrv relays the socket as it is.
 
+## Credits
+
+`assets/orange-slices-by-anastasiya-trefelova.png`, the default wallpaper, is a [photo] by
+Anastasiya Trefelova on Pexels, turned 90° clockwise. Used under the [Pexels license].
+
 [dwl]: https://codeberg.org/dwl/dwl
+[photo]: https://www.pexels.com/photo/11065671/
+[Pexels license]: https://www.pexels.com/license/

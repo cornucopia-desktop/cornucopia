@@ -15,6 +15,7 @@ drawtray(Monitor *monitor, int side)
 	fill(buffer, (struct wlr_box){ 0, 0, buffer->width, buffer->height }, scheme[0x1]);
 	drawitems(monitor, side, buffer);
 	showpixels(tray->buffer, buffer, tray->box);
+	wlr_scene_buffer_set_opacity(tray->buffer, trayopacity);
 }
 
 /* a shown tray takes its width from the area's side */

@@ -16,6 +16,7 @@ struct wl_event_loop *event_loop;
 static struct wlr_backend *backend;
 struct wlr_scene *scene;
 struct wlr_scene_tree *layers[NUM_LAYERS];
+struct wlr_scene_tree *wallpapers;
 struct wlr_scene_tree *drag_icon;
 struct wlr_renderer *renderer;
 struct wlr_allocator *allocator;
@@ -323,6 +324,8 @@ setup(void)
 	/* Initialize the scene graph used to lay out windows */
 	scene = wlr_scene_create();
 	root_background = wlr_scene_rect_create(&scene->tree, 0, 0, rootcolor);
+	wallpapers = wlr_scene_tree_create(&scene->tree);
+	startwallpapers();
 	for (index = 0; index < NUM_LAYERS; index++)
 		layers[index] = wlr_scene_tree_create(&scene->tree);
 	drag_icon = wlr_scene_tree_create(&scene->tree);

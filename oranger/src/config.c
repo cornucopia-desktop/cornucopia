@@ -65,8 +65,10 @@ static const char *const knownkeys[][14] = {
 	{ "pointer", "tap-to-click", "tap-map", "tap-and-drag", "drag-lock", "natural-scrolling",
 		"disable-while-typing", "left-handed", "middle-emulation", "scroll", "click",
 		"acceleration", "speed", "events" },
-	{ "monitor", "match", "x", "y", "scale", "mode", "transform", "tags", "mm" },
-	{ "tray", "left", "right", "toggle", "friction", "click" },
+	{ "monitor", "match", "x", "y", "scale", "mode", "transform", "tags", "mm", "wallpaper" },
+	{ "tray", "left", "right", "toggle", "friction", "click", "opacity" },
+	{ "opacity", "value", "apps" },
+	{ "wallpaper", "name", "image", "folder", "list", "sec-delay", "fit", "order" },
 	{ "assign", "app", "title", "tag" },
 	{ "bind", "keys", "button" },
 	{ "action", "name", "glyph", "run", "running" },
@@ -107,11 +109,14 @@ static const Choice transforms[] = {
 	{ "flipped", WL_OUTPUT_TRANSFORM_FLIPPED }, { "flipped-90", WL_OUTPUT_TRANSFORM_FLIPPED_90 },
 	{ "flipped-180", WL_OUTPUT_TRANSFORM_FLIPPED_180 }, { "flipped-270", WL_OUTPUT_TRANSFORM_FLIPPED_270 },
 	{ NULL, 0 } };
+static const Choice fits[] = {
+	{ "fill", FitFill }, { "fit", FitFit }, { "center", FitCenter }, { "tile", FitTile },
+	{ "stretch", FitStretch }, { NULL, 0 } };
+static const Choice orders[] = { { "name", OrderName }, { "shuffle", OrderShuffle }, { NULL, 0 } };
+static const char *const sourcekeys[] = { [SourceImage] = "image", [SourceFolder] = "folder", [SourceList] = "list" };
 static const Choice eventmodes[] = {
 	{ "on", LIBINPUT_CONFIG_SEND_EVENTS_ENABLED }, { "off", LIBINPUT_CONFIG_SEND_EVENTS_DISABLED },
 	{ "off-with-mouse", LIBINPUT_CONFIG_SEND_EVENTS_DISABLED_ON_EXTERNAL_MOUSE }, { NULL, 0 } };
-
-const float fullscreen_background[] = {0.0f, 0.0f, 0.0f, 1.0f};
 
 int followsmouse;
 int idlewhenhidden;
@@ -123,6 +128,7 @@ double traywidths[2];
 int traytoggle;
 double trayfriction;
 int trayclick;
+float trayopacity;
 float rootcolor[4];
 float bordercolor[4];
 float focuscolor[4];
@@ -154,8 +160,18 @@ size_t rulecount;
 static const char listbegin[] = "; --! detected monitors";
 static const char listend[] = "; --! end !--";
 
+/* an app id glob of an (opacity ...) form */
+typedef struct {
+	const char *app;
+	float value;
+} AppOpacity;
+
 static MonitorForm *monitorforms;
 static size_t monitorformcount;
+static AppOpacity *opacities;
+static size_t opacitycount;
+static WallpaperForm *wallpaperforms;
+static size_t wallpaperformcount;
 static forms_file *defaults;   /* the built-in oranger.conf */
 static forms_file *look;       /* the built-in global.conf */
 static int starting;           /* readconfig is running, so a built-in look is said */
@@ -530,7 +546,104 @@ readassign(const forms_value *form)
 	}
 }
 
-/* (monitor :match "GLOB" :x N :y N :scale N :mode "WxH@HZ" :transform NAME :tags (N ...)) */
+/* (opacity :value N :apps ("GLOB" ...)) */
+static void
+readopacity(const forms_value *form)
+{
+	const forms_value *value = forms_field(userconfig, form, "value"), *apps = forms_field(userconfig, form, "apps");
+	float opacity = 0;
+	char *end = "";
+	uint32_t index;
+
+	if (value && value->type != FORMS_LIST)
+		opacity = strtof(value->text, &end);
+	if (!value || value->type == FORMS_LIST || !*value->text || *end || opacity < 0 || opacity > 1) {
+		problem(form, ":value needs a number from 0 to 1");
+		return;
+	}
+	if (!apps || apps->type != FORMS_LIST || !apps->length) {
+		problem(form, ":apps needs a list of app ids, like (\"foot\" \"kitty\")");
+		return;
+	}
+	for (index = 0; index < apps->length; index++) {
+		if (apps->items[index].type == FORMS_LIST) {
+			problem(form, ":apps holds a list, not an app id");
+			continue;
+		}
+		opacities = erealloc(opacities, (opacitycount + 1) * sizeof(*opacities));
+		opacities[opacitycount++] = (AppOpacity){ apps->items[index].text, opacity };
+	}
+}
+
+/* a choice key of a form; its first choice when left out */
+static int
+formchoice(const forms_value *form, const char *key, const Choice *choices)
+{
+	const forms_value *value = forms_field(userconfig, form, key);
+	const Choice *choice;
+	if (value && value->type != FORMS_LIST && (choice = findchoice(choices, value->text)))
+		return choice->value;
+	if (value)
+		problem(form, ":%s is not one of its choices", key);
+	return choices[0].value;
+}
+
+/* (wallpaper :name NAME :image|:folder|:list "PATH" :sec-delay N :fit NAME :order NAME) */
+static void
+readwallpaper(const forms_value *form)
+{
+	WallpaperForm wallpaper = {0};
+	const char *name = forms_field_text(userconfig, form, "name");
+	const forms_value *value, *delay = forms_field(userconfig, form, "sec-delay");
+	int source, sources = 0;
+	char *end = "";
+
+	if (!*name || strlen(name) >= sizeof(wallpaper.name)) {
+		problem(form, "needs a :name, shorter than %zu characters", sizeof(wallpaper.name));
+		return;
+	}
+	for (source = SourceImage; source <= SourceList; source++) {
+		if (!(value = forms_field(userconfig, form, sourcekeys[source])))
+			continue;
+		sources++;
+		wallpaper.source = source;
+		if (value->type == FORMS_LIST || !forms_path(value->text, wallpaper.path, sizeof(wallpaper.path))) {
+			problem(form, ":%s needs a full path, or one starting with ~/", sourcekeys[source]);
+			return;
+		}
+	}
+	if (sources != 1) {
+		problem(form, "needs one of :image, :folder and :list");
+		return;
+	}
+	if (delay && delay->type != FORMS_LIST)
+		wallpaper.seconds = (int)strtol(delay->text, &end, 10);
+	if (wallpaper.source == SourceImage && delay) {
+		problem(form, "an :image takes no :sec-delay");
+	} else if (wallpaper.source != SourceImage && (!delay || *end || wallpaper.seconds < 1)) {
+		problem(form, ":%s needs :sec-delay, in whole seconds above 0", sourcekeys[wallpaper.source]);
+		return;
+	}
+	snprintf(wallpaper.name, sizeof(wallpaper.name), "%s", name);
+	wallpaper.fit = formchoice(form, "fit", fits);
+	wallpaper.order = formchoice(form, "order", orders);
+	wallpaperforms = erealloc(wallpaperforms, (wallpaperformcount + 1) * sizeof(*wallpaperforms));
+	wallpaperforms[wallpaperformcount++] = wallpaper;
+}
+
+/* the first (wallpaper :name NAME) form; NULL when there is none */
+static const WallpaperForm *
+wallpaperfind(const char *name)
+{
+	const WallpaperForm *wallpaper;
+	for (wallpaper = wallpaperforms; wallpaper < wallpaperforms + wallpaperformcount; wallpaper++) {
+		if (!strcmp(wallpaper->name, name))
+			return wallpaper;
+	}
+	return NULL;
+}
+
+/* (monitor :match "GLOB" :x N :y N :scale N :mode "WxH@HZ" :transform NAME :tags (N ...) :wallpaper NAME) */
 static void
 readmonitor(const forms_value *form)
 {
@@ -538,7 +651,7 @@ readmonitor(const forms_value *form)
 	const forms_value *x = forms_field(userconfig, form, "x"), *y = forms_field(userconfig, form, "y");
 	const forms_value *scale = forms_field(userconfig, form, "scale"), *mode = forms_field(userconfig, form, "mode");
 	const forms_value *transform = forms_field(userconfig, form, "transform"), *tags = forms_field(userconfig, form, "tags");
-	const forms_value *mm = forms_field(userconfig, form, "mm");
+	const forms_value *mm = forms_field(userconfig, form, "mm"), *wallpaper = forms_field(userconfig, form, "wallpaper");
 	const Choice *choice;
 	double refresh;
 	char *end;
@@ -606,6 +719,11 @@ readmonitor(const forms_value *form)
 		if (!(monitor.hasmm = mm->type != FORMS_LIST && !*end && monitor.mm > 0))
 			problem(form, ":mm needs the panel's width in millimetres, above 0");
 	}
+	if (wallpaper) {
+		monitor.wallpaper = wallpaper->text;
+		if (!(monitor.haswallpaper = wallpaper->type != FORMS_LIST))
+			problem(form, ":wallpaper needs a (wallpaper :name ...)");
+	}
 	monitorforms = erealloc(monitorforms, (monitorformcount + 1) * sizeof(*monitorforms));
 	monitorforms[monitorformcount++] = monitor;
 }
@@ -663,9 +781,40 @@ monitorform(struct wlr_output *output, MonitorForm *form)
 				form->hasmm = 1;
 				form->mm = other->mm;
 			}
+			if (other->haswallpaper) {
+				form->haswallpaper = 1;
+				form->wallpaper = other->wallpaper;
+			}
 		}
 	}
 	return matched;
+}
+
+/* the wallpaper the output's monitor forms name; 0 when they name none, or one no form has */
+int
+monitorwallpaper(struct wlr_output *output, WallpaperForm *form)
+{
+	MonitorForm monitor;
+	const WallpaperForm *wallpaper;
+
+	monitorform(output, &monitor);
+	if (!monitor.haswallpaper || !(wallpaper = wallpaperfind(monitor.wallpaper)))
+		return 0;
+	*form = *wallpaper;
+	return 1;
+}
+
+/* the opacity of the last (opacity ...) form whose :apps match the app id; 1 when none does */
+float
+appopacity(const char *appid)
+{
+	const AppOpacity *entry;
+	float opacity = 1;
+	for (entry = opacities; entry < opacities + opacitycount; entry++) {
+		if (!fnmatch(entry->app, appid, 0))
+			opacity = entry->value;
+	}
+	return opacity;
 }
 
 static int
@@ -805,11 +954,15 @@ freeconfig(void)
 	free(buttons);
 	free(rules);
 	free(monitorforms);
+	free(opacities);
+	free(wallpaperforms);
 	keys = NULL;
 	buttons = NULL;
 	rules = NULL;
 	monitorforms = NULL;
-	keycount = buttoncount = rulecount = monitorformcount = 0;
+	opacities = NULL;
+	wallpaperforms = NULL;
+	keycount = buttoncount = rulecount = monitorformcount = opacitycount = wallpaperformcount = 0;
 }
 
 /* Reads a config file. A file that does not parse at all is no config, so it is closed. */
@@ -830,6 +983,7 @@ takeconfig(void)
 {
 	const forms_value *all = forms_all(userconfig);
 	const char *schemepath = text("look", "theme");
+	const MonitorForm *monitor;
 	uint32_t index;
 
 	if (!base16_read(schemepath, scheme)) {
@@ -850,6 +1004,7 @@ takeconfig(void)
 	traytoggle = choose("tray", "toggle", toggles);
 	trayfriction = MIN(1, MAX(0, number("tray", "friction")));
 	trayclick = choose("tray", "click", trayclicks);
+	trayopacity = (float)MIN(1, MAX(0, number("tray", "opacity")));
 
 	followsmouse = choose("focus", "follows-mouse", yesno);
 	idlewhenhidden = choose("focus", "idle-when-hidden", yesno);
@@ -886,6 +1041,15 @@ takeconfig(void)
 			readassign(&all->items[index]);
 		else if (!strcmp(forms_kind(&all->items[index]), "monitor"))
 			readmonitor(&all->items[index]);
+		else if (!strcmp(forms_kind(&all->items[index]), "opacity"))
+			readopacity(&all->items[index]);
+		else if (!strcmp(forms_kind(&all->items[index]), "wallpaper"))
+			readwallpaper(&all->items[index]);
+	}
+	for (monitor = monitorforms; monitor < monitorforms + monitorformcount; monitor++) {
+		if (monitor->haswallpaper && !wallpaperfind(monitor->wallpaper))
+			problem(NULL, "(monitor :match \"%s\" ...) names the wallpaper %s, which no (wallpaper :name ...) has",
+					monitor->match, monitor->wallpaper);
 	}
 }
 
@@ -921,6 +1085,8 @@ reload(const Arg *argument)
 
 	wlr_scene_rect_set_color(root_background, rootcolor);
 	wl_list_for_each(client, &clients, link) {
+		client->opacity = appopacity(client_get_appid(client));
+		setopacity(client);
 		if (!client->isfullscreen)
 			client->borderwidth = borderpixels;
 		client_set_border_color(client, client->isurgent ? urgentcolor

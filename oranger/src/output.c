@@ -43,11 +43,11 @@ cleanupmon(struct wl_listener *listener, void *data)
 	wlr_scene_node_destroy(&monitor->tabrowbuffer->node);
 	wlr_scene_node_destroy(&monitor->trays[TrayLeft].buffer->node);
 	wlr_scene_node_destroy(&monitor->trays[TrayRight].buffer->node);
+	destroywallpaper(monitor);
 	if (monitor->fontloaded)
 		font_close(&monitor->font);
 
 	closemon(monitor);
-	wlr_scene_node_destroy(&monitor->fullscreen_background->node);
 	free(monitor);
 }
 
@@ -120,20 +120,11 @@ createmon(struct wl_listener *listener, void *data)
 	wl_list_insert(&monitors, &monitor->link);
 	printstatus();
 
-	/* The xdg-protocol specifies:
-	 *
-	 * If the fullscreened surface is not opaque, the compositor must make
-	 * sure that other screen content not part of the same surface tree (made
-	 * up of subsurfaces, popups or similarly coupled surfaces) are not
-	 * visible below the fullscreened surface.
-	 *
-	 */
 	/* updatemons() will resize and set correct position */
-	monitor->fullscreen_background = wlr_scene_rect_create(layers[LyrFS], 0, 0, fullscreen_background);
 	monitor->tabrowbuffer = wlr_scene_buffer_create(layers[LyrBottom], NULL);
 	monitor->trays[TrayLeft].buffer = wlr_scene_buffer_create(layers[LyrBottom], NULL);
 	monitor->trays[TrayRight].buffer = wlr_scene_buffer_create(layers[LyrBottom], NULL);
-	wlr_scene_node_set_enabled(&monitor->fullscreen_background->node, 0);
+	createwallpaper(monitor);
 
 	/* Adds this to the output layout in the order it was configured.
 	 *
@@ -172,7 +163,8 @@ dropunchanged(struct wlr_output *output, struct wlr_output_state *state)
 		state->committed &= ~WLR_OUTPUT_STATE_MODE;
 }
 
-/* :reload. Monitors no form matches keep what they have, which kanshi or wlr-randr may have set. */
+/* :reload. A monitor whose forms give no :scale, :mode or :transform keeps those, and one whose
+ * forms give no :x :y keeps its place, as kanshi or wlr-randr may have set them. */
 void
 configuremonitors(void)
 {
@@ -189,12 +181,14 @@ configuremonitors(void)
 		takesize(monitor, &form);
 		if (!monitor->wlr_output->enabled)
 			continue;
-		wlr_output_state_init(&state);
-		setformstate(monitor, &form, &state);
-		dropunchanged(monitor->wlr_output, &state);
-		if (state.committed)
-			wlr_output_commit_state(monitor->wlr_output, &state);
-		wlr_output_state_finish(&state);
+		if (form.hasscale || form.hasmode || form.hastransform) {
+			wlr_output_state_init(&state);
+			setformstate(monitor, &form, &state);
+			dropunchanged(monitor->wlr_output, &state);
+			if (state.committed)
+				wlr_output_commit_state(monitor->wlr_output, &state);
+			wlr_output_state_finish(&state);
+		}
 		if (form.hasposition)
 			wlr_output_layout_add(output_layout, monitor->wlr_output, form.x, form.y);
 	}
@@ -321,6 +315,11 @@ rendermon(struct wl_listener *listener, void *data)
 	Client *client;
 	struct wlr_output_state pending = {0};
 	struct timespec now;
+
+	wl_list_for_each(client, &clients, link) {
+		if (client->opacity < 1 && client_is_rendered_on_mon(client, monitor))
+			setopacity(client);
+	}
 
 	/* Render if no XDG clients have an outstanding resize and are visible on
 	 * this monitor. */
@@ -566,9 +565,6 @@ updatemons(struct wl_listener *listener, void *data)
 		monitor->windowarea = monitor->geometry;
 		wlr_scene_output_set_position(monitor->scene_output, monitor->geometry.x, monitor->geometry.y);
 
-		wlr_scene_node_set_position(&monitor->fullscreen_background->node, monitor->geometry.x, monitor->geometry.y);
-		wlr_scene_rect_set_size(monitor->fullscreen_background, monitor->geometry.width, monitor->geometry.height);
-
 		if (monitor->lock_surface) {
 			struct wlr_scene_tree *scene_tree = monitor->lock_surface->surface->data;
 			wlr_scene_node_set_position(&scene_tree->node, monitor->geometry.x, monitor->geometry.y);
@@ -598,6 +594,7 @@ updatemons(struct wl_listener *listener, void *data)
 	wl_list_for_each(monitor, &monitors, link) {
 		if (monitor->wlr_output->enabled)
 			takeuptags(monitor);
+		placewallpaper(monitor);
 	}
 
 	if (selectedmonitor && selectedmonitor->wlr_output->enabled) {

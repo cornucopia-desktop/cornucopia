@@ -148,6 +148,7 @@ typedef struct {
 	unsigned int number; /* names its client/NUMBER fact; set when mapped */
 	int isurgent, isfullscreen;
 	uint32_t resize; /* configure serial of a pending resize */
+	float opacity; /* its app id's (opacity ...) form's, else 1 */
 } Client;
 
 typedef struct {
@@ -197,11 +198,38 @@ typedef struct {
 	int hidden;
 } Tray;
 
+enum { SourceImage, SourceFolder, SourceList }; /* a wallpaper's :image, :folder or :list */
+enum { FitFill, FitFit, FitCenter, FitTile, FitStretch };
+enum { OrderName, OrderShuffle };
+
+/* a (wallpaper ...) form */
+typedef struct {
+	char name[64];
+	int source;
+	char path[4096]; /* full */
+	int seconds; /* :sec-delay, for a :folder or a :list */
+	int fit;
+	int order;
+} WallpaperForm;
+
+/* a monitor's wallpaper; its slideshow steps through paths */
+typedef struct {
+	struct wlr_scene_buffer *buffer;
+	struct wl_event_source *timer;
+	int hasform;
+	WallpaperForm form;
+	char **paths; /* a :folder's or :list's, in the order shown */
+	size_t pathcount, position;
+	int haspath;
+	char path[4096]; /* the image shown, or being read */
+	int width, height; /* the pixels it is drawn at; none while the monitor is disabled */
+	unsigned long serial; /* the latest read's; an older read is dropped */
+} Wallpaper;
+
 struct Monitor {
 	struct wl_list link;
 	struct wlr_output *wlr_output;
 	struct wlr_scene_output *scene_output;
-	struct wlr_scene_rect *fullscreen_background; /* See createmon() for info */
 	struct wl_listener frame;
 	struct wl_listener destroy;
 	struct wl_listener request_state;
@@ -212,6 +240,7 @@ struct Monitor {
 	struct wlr_box tabrow; /* layout-relative, the cell row above windowarea */
 	struct wlr_scene_buffer *tabrowbuffer;
 	Tray trays[2]; /* TrayLeft, TrayRight */
+	Wallpaper wallpaper;
 	Font font; /* the tab row's, at this monitor's scale */
 	int fontloaded;
 	struct wl_list layers[4]; /* LayerSurface.link */
@@ -242,6 +271,8 @@ typedef struct {
 	uint32_t tags;
 	int hasmm;
 	int mm; /* the panel's width */
+	int haswallpaper;
+	const char *wallpaper; /* a (wallpaper :name ...) */
 } MonitorForm;
 
 typedef struct {
@@ -275,11 +306,11 @@ extern double traywidths[2]; /* fractions of the monitor's width */
 extern int traytoggle;
 extern double trayfriction; /* the share of an item's speed lost each step */
 extern int trayclick; /* ClickOpen, ClickRequest or both */
+extern float trayopacity;
 extern float rootcolor[4];
 extern float bordercolor[4];
 extern float focuscolor[4];
 extern float urgentcolor[4];
-extern const float fullscreen_background[];
 extern Rule *rules;
 extern size_t rulecount;
 extern struct xkb_rule_names xkb_rules;
@@ -302,7 +333,9 @@ extern Key *keys;
 extern size_t keycount;
 extern Button *buttons;
 extern size_t buttoncount;
+float appopacity(const char *appid);
 int monitorform(struct wlr_output *output, MonitorForm *form);
+int monitorwallpaper(struct wlr_output *output, WallpaperForm *form);
 void listmonitors(void);
 void readconfig(void);
 void reload(const Arg *argument);
@@ -319,6 +352,7 @@ void killclient(const Arg *argument);
 void resize(Client *client, struct wlr_box geometry);
 Client *rootof(Client *client);
 void setfullscreen(Client *client, int fullscreen);
+void setopacity(Client *client);
 void setmon(Client *client, Monitor *monitor, uint32_t tag);
 void urgent(struct wl_listener *listener, void *data);
 #ifdef XWAYLAND
@@ -376,6 +410,7 @@ extern struct wl_display *display;
 extern struct wl_event_loop *event_loop;
 extern struct wlr_scene *scene;
 extern struct wlr_scene_tree *layers[NUM_LAYERS];
+extern struct wlr_scene_tree *wallpapers; /* under layers[LyrBg] */
 extern struct wlr_scene_tree *drag_icon;
 extern struct wlr_renderer *renderer;
 extern struct wlr_allocator *allocator;
@@ -465,6 +500,12 @@ void drawtrays(void);
 void placetrays(Monitor *monitor, struct wlr_box *area);
 int trayat(Monitor *monitor, double x, double y, int *side);
 void toggletray(const Arg *argument);
+
+/* wallpaper.c */
+void createwallpaper(Monitor *monitor);
+void destroywallpaper(Monitor *monitor);
+void placewallpaper(Monitor *monitor);
+void startwallpapers(void);
 
 /* tabrow.c */
 void drawtabrow(Monitor *monitor);

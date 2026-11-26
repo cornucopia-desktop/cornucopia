@@ -26,9 +26,6 @@ arrange(Monitor *monitor)
 			resize(client, monitor->windowarea);
 	}
 
-	wlr_scene_node_set_enabled(&monitor->fullscreen_background->node,
-			(client = focustop(monitor)) && client->isfullscreen);
-
 	motionnotify(0, NULL, 0, 0, 0, 0);
 	checkidleinhibitor(NULL);
 }

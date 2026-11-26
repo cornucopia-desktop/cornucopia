@@ -9,7 +9,7 @@ sc2=../vendor/sc2
 export PKG_CONFIG_PATH="../vendor/wlroots/build/meson-uninstalled${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 packages="wlroots-0.20 wayland-server xkbcommon libinput xcb xcb-icccm"
 protocols=$(pkg-config --variable=pkgdatadir wayland-protocols)
-version=0.8.0
+version=0.9.0
 mkdir -p build/wayland-gen
 
 # scan KIND XML: one protocol header into build/wayland-gen.
@@ -50,4 +50,4 @@ for name in font ftsystem ftinit ftdebug ftbase ftbitmap ftsynth ftmm ftgzip sfn
 	objects="$objects $sc2/build/objects/$name.o"
 done
 ${CC:-cc} $objects ../libforms/build/libforms.a ../libbase16/build/libbase16.a ../libshapes/build/libshapes.a \
-	../libicons/build/libicons.a -Wl,--gc-sections $(pkg-config --libs $packages) -lm -o build/oranger
+	../libicons/build/libicons.a -Wl,--gc-sections $(pkg-config --libs $packages) -lm -pthread -o build/oranger

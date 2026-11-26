@@ -352,6 +352,7 @@ mapnotify(struct wl_listener *listener, void *data)
 			? wlr_scene_xdg_surface_create(client->scene, client->surface.xdg)
 			: wlr_scene_subsurface_tree_create(client->scene, client_surface(client));
 	client->scene->node.data = client->scene_surface->node.data = client;
+	client->opacity = appopacity(client_get_appid(client));
 
 	client_get_geometry(client, &client->geometry);
 
@@ -456,6 +457,20 @@ rootof(Client *client)
 	while ((parent = client_get_parent(client)))
 		client = parent;
 	return client;
+}
+
+static void
+setbufferopacity(struct wlr_scene_buffer *buffer, int x, int y, void *data)
+{
+	wlr_scene_buffer_set_opacity(buffer, *(float *)data);
+}
+
+/* On every buffer of the window: its surfaces and popups. A commit sets the surface's own
+ * opacity back, so rendermon sets this again. */
+void
+setopacity(Client *client)
+{
+	wlr_scene_node_for_each_buffer(&client->scene->node, setbufferopacity, &client->opacity);
 }
 
 void

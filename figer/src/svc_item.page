@@ -1,0 +1,5 @@
+(page
+  (toggle :name running :label "Running")
+  (toggle :name boot    :label "At boot")
+  (button :name restart :label "Restart")
+  (button :name log     :label "Log"))

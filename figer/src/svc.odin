@@ -1,13 +1,13 @@
-// :svc, system services through dinitctl, as root: dinit's socket is root's alone. Enter on a row
-// chooses it; Running and At boot start, stop, enable and disable it, and Log shows its log in the
-// terminal. With no query the list has what runs, failed or starts at boot; a query finds any.
+// :svc, system services through dinitctl, as root: dinit's socket is root's alone. Enter on a
+// service opens it in place, and it stays open until enter closes it: Running and At boot start,
+// stop, enable and disable it, and Log shows its log in the terminal. With no query the list has
+// what runs, failed or starts at boot; a query finds any.
 package figer
 
 import "base:runtime"
 import "core:os"
 import "core:slice"
 import "core:strings"
-import ui "../../libsc2ui/src"
 
 // dinit's own defaults; /lib/dinit.d is /usr/lib/dinit.d on a merged /usr.
 SVC_FOLDERS :: [?]string{"/etc/dinit.d", "/run/dinit.d", "/usr/local/lib/dinit.d", "/lib/dinit.d"}
@@ -15,10 +15,13 @@ SVC_BOOT_ENABLED :: "/etc/dinit.d/boot.d"     // the boot service's, where dinit
 SVC_BOOT_DISTRO :: "/usr/lib/dinit.d/boot.d"  // dinit-chimera's system service's
 
 Svc :: struct {
-    services: Rows,
-    chosen:   string,
-    running:  bool,
-    boot:     bool,
+    services: Outline,
+}
+
+// An open service's form.
+Svc_Item :: struct {
+    running: bool,
+    boot:    bool,
 }
 
 Svc_State :: enum {
@@ -52,8 +55,9 @@ svc: Svc
 svc_read := Read(Svc_Part){begin = svc_read_begin, take = svc_take, show = svc_show}
 svc_report: [dynamic]Svc_Service  // what the read running takes
 svc_known: []Svc_Service           // of the read shown, sorted by name
-svc_listed: [dynamic]Svc_Service   // in the order of the list's rows
-svc_chosen: Maybe(string)
+svc_listed: [dynamic]Svc_Service   // in the order of the outline's items
+svc_items: [dynamic]Svc_Item       // the listed ones' forms
+svc_open: map[string]bool          // by name, so it outlives a read and a query
 svc_query: string
 svc_read_started: bool
 
@@ -67,42 +71,40 @@ svc_register :: proc "contextless" () {
 svc_fill :: proc(figer: ^Figer, query: string) {
     if !svc_read_started {
         svc_read_started = true
+        svc.services.form = svc_item_page.controls
         read_start(&svc_read)
     }
     read_end(figer, &svc_read)
     if query != svc_query {
         delete(svc_query)
         svc_query = strings.clone(query)
-        svc.services.list.cursor = 0
+        svc.services.cursor = 0
         svc_filter()
     }
 }
 
 svc_act :: proc(figer: ^Figer, event: Event) {
-    if pick, picked := event.(Pick); picked {
-        if old, ok := svc_chosen.?; ok {
-            delete(old)
-        }
-        svc_chosen = strings.clone(svc_listed[pick.row].name)
-        svc_chosen_show()
-        return
-    }
-    name, chosen := svc_chosen.?
-    if !chosen {
-        say(figer, "choose a service first, with enter on its row")
-        svc_chosen_show()
-        return
-    }
     #partial switch event in event {
-    case Change:
+    case Pick:
+        name := svc_listed[event.row].name
+        open := !svc_open[name]
+        if name not_in svc_open {
+            name = strings.clone(name)
+        }
+        svc_open[name] = open
+        svc.services.items[event.row].open = open
+    case Item_Change:
+        name := svc_listed[event.row].name
+        item := svc_items[event.row]
         switch event.name {
         case "running":
-            read_change_start_as_root(&svc_read, "dinitctl", "--system", svc.running ? "start" : "stop", name)
+            read_change_start_as_root(&svc_read, "dinitctl", "--system", item.running ? "start" : "stop", name)
         case "boot":
             // (hole svc-distro-boot :tags figer :sev polish) a service the distro starts, linked in /usr/lib/dinit.d/boot.d, cannot be turned off; dinitctl disable takes only /etc/dinit.d/boot.d, and its refusal is all the CL shows.
-            read_change_start_as_root(&svc_read, "dinitctl", "--system", svc.boot ? "enable" : "disable", name)
+            read_change_start_as_root(&svc_read, "dinitctl", "--system", item.boot ? "enable" : "disable", name)
         }
-    case Press:
+    case Item_Press:
+        name := svc_listed[event.row].name
         switch event.name {
         case "restart":
             read_change_start_as_root(&svc_read, "dinitctl", "--system", "restart", name)
@@ -186,7 +188,6 @@ svc_show :: proc() {
     slice.sort_by(svc_report[:], proc(first, second: Svc_Service) -> bool { return first.name < second.name })
     svc_known = svc_report[:]
     svc_filter()
-    svc_chosen_show()
 }
 
 // The names of a folder's files and links, until the frame's end; none when it is missing.
@@ -205,32 +206,19 @@ svc_folder_names :: proc(folder: string) -> []string {
 svc_filter :: proc() {
     clear(&svc.services.items)
     clear(&svc_listed)
+    clear(&svc_items)
     wanted := strings.to_lower(svc_query, context.temp_allocator)
     for service in svc_known {
         shown := wanted == "" ? service.state != .Stopped || service.boot != .Off : strings.contains(strings.to_lower(service.name, context.temp_allocator), wanted)
         if shown {
-            append(&svc.services.items, ui.Item{nil, service.label})
             append(&svc_listed, service)
+            append(&svc_items, Svc_Item{running = service.state == .Started || service.state == .Starting, boot = service.boot != .Off})
         }
     }
-}
-
-// Puts the chosen service's state on the page.
-svc_chosen_show :: proc() {
-    svc.chosen, svc.running, svc.boot = "none: enter on a row chooses it", false, false
-    name, chosen := svc_chosen.?
-    if !chosen {
-        return
+    // after the appends, which can move svc_items
+    for service, index in svc_listed {
+        append(&svc.services.items, Outline_Item{service.label, svc_open[service.name], &svc_items[index]})
     }
-    for service in svc_known {
-        if service.name == name {
-            svc.chosen = service.label
-            svc.running = service.state == .Started || service.state == .Starting
-            svc.boot = service.boot != .Off
-            return
-        }
-    }
-    svc.chosen = "gone"
 }
 
 // "● NetworkManager · (pid: 812) · at boot"

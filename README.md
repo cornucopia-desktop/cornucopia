@@ -25,7 +25,8 @@ What fig takes from the distro, by upstream name. `iso/build-iso.sh` lists Void'
 - **fig's defaults:** foot (mod+Return and terminal autostart entries), the Adwaita icon theme.
 - **`actions.conf`:** wlsunset, wf-recorder, grim, slurp, wl-clipboard.
 - **figer's homes:** pactl, from PulseAudio's utils (`:pw`); upower, power-profiles-daemon,
-  elogind's loginctl or systemd's systemctl, and swaylock (`:power`).
+  elogind's loginctl or systemd's systemctl, and swaylock (`:power`); BlueZ's bluetoothctl and
+  bash (`:bt`); dbus-monitor, from dbus, for changes (`:power`, `:bt`).
 
 kippsrv and kippbus are static builds and need nothing.
 

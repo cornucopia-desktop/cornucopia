@@ -1,0 +1,6 @@
+(page
+  (toggle :name power   :label "Power")
+  (button :name scan    :label "Scan")
+  (gap)
+  (list   :name devices :label "Devices")
+  (list   :name found   :label "Found"))

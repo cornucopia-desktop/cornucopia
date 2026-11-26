@@ -1,0 +1,6 @@
+(page
+  (toggle :name radio       :label "Wi-Fi")
+  (button :name scan        :label "Scan")
+  (gap)
+  (list   :name networks    :label "Networks")
+  (list   :name connections :label "Connections"))

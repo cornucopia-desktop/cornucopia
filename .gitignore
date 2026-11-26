@@ -6,6 +6,10 @@ ws.md
 vendor/
 __pycache__/
 
+# Each piece's build.sh output.
+build/
+.ccls-cache/
+
 # The ISO's output, and the release tarballs it takes.
 iso/out/
 

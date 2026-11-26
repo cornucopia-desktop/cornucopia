@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""libicons and the shared thumbnail cache, as the freedesktop thumbnail spec has it: thumbnails it
+makes are ones other programs take, and it takes theirs. Usage: test.py. Needs odin."""
+import hashlib, os, shutil, struct, subprocess, sys, tempfile, urllib.parse, zlib
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import headless
+from headless import check
+
+repository = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+scratch = tempfile.mkdtemp()
+cache = scratch + "/cache"
+os.makedirs(scratch + "/data/mime")
+with open(scratch + "/data/mime/globs2", "w") as file:
+    file.write("50:image/png:*.png\n")
+
+helper = scratch + "/helper"
+subprocess.run([f"{repository}/libicons/build.sh"], check=True)
+subprocess.run(["odin", "build", f"{repository}/tests/libicons/helper", "-out:" + helper], check=True)
+environment = dict(os.environ, HOME=scratch, XDG_CACHE_HOME=cache, XDG_DATA_HOME=scratch + "/data",
+                   XDG_DATA_DIRS=scratch + "/none")
+
+
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def png(width, height, text=()):
+    rows = b"".join(b"\0" + bytes([200, 100, 50, 255]) * width for _ in range(height))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) +
+            b"".join(chunk(b"tEXt", key.encode() + b"\0" + value.encode()) for key, value in text) +
+            chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def stored_facts(path):
+    """A stored PNG's (width, height), its tEXt as a dict, and whether every chunk's CRC is right."""
+    bytes = open(path, "rb").read() if os.path.exists(path) else b""
+    size, text, crcs_right, at = None, {}, bool(bytes), 8
+    while at + 12 <= len(bytes):
+        length, = struct.unpack(">I", bytes[at:at + 4])
+        kind, data = bytes[at + 4:at + 8], bytes[at + 8:at + 8 + length]
+        crcs_right &= struct.unpack(">I", bytes[at + 8 + length:at + 12 + length])[0] == zlib.crc32(kind + data)
+        if kind == b"IHDR":
+            size = struct.unpack(">II", data[:8])
+        if kind == b"tEXt":
+            key, value = data.split(b"\0", 1)
+            text[key.decode()] = value.decode()
+        at += 12 + length
+    return size, text, crcs_right
+
+
+def thumbnail(path, folder="normal"):
+    uri = "file://" + urllib.parse.quote(path)
+    return uri, f"{cache}/thumbnails/{folder}/{hashlib.md5(uri.encode()).hexdigest()}.png"
+
+
+def by_path(path, size):
+    result = subprocess.run([helper, path, str(size)], env=environment, capture_output=True, text=True)
+    return result.stdout.split() if result.returncode == 0 else None
+
+
+def write(path, bytes, mtime):
+    with open(path, "wb") as file:
+        file.write(bytes)
+    os.utime(path, (mtime, mtime))
+
+
+# A space and a non-ASCII letter, so the URI is escaped as GLib escapes it.
+picture = scratch + "/a pic é.png"
+write(picture, png(300, 200), 1700000000)
+uri, stored = thumbnail(picture)
+check(by_path(picture, 64) == ["64", "43"], "an image comes back fit inside the size asked for")
+check(os.path.exists(stored), "the thumbnail is stored in normal/ under the md5 of the file's URI")
+size, text, crcs_right = stored_facts(stored)
+check(text.get("Thumb::URI") == uri and text.get("Thumb::MTime") == "1700000000",
+      "the stored thumbnail carries Thumb::URI and Thumb::MTime")
+check(crcs_right, "every chunk's CRC is right, so strict readers take it")
+check(size == (128, 85), "the stored thumbnail is 128 on its long side")
+check(os.path.exists(stored) and os.stat(stored).st_mode & 0o777 == 0o600, "the stored thumbnail is 0600")
+if shutil.which("gio"):
+    info = subprocess.run(["gio", "info", "-a", "thumbnail::*", picture], env=environment, capture_output=True,
+                          text=True).stdout
+    check(f"thumbnail::path: {stored}" in info and "thumbnail::is-valid: TRUE" in info, "GLib takes the thumbnail")
+else:
+    print("skip GLib takes the thumbnail: no gio")
+
+write(picture, png(40, 30), 1700000100)
+by_path(picture, 64)
+size, text, _ = stored_facts(stored)
+check(text.get("Thumb::MTime") == "1700000100", "a changed file gets a new thumbnail")
+check(size == (40, 30), "a small image is not scaled up in the cache")
+
+# Not an image, so only the cache can give it a picture; no icon theme here to fall back on.
+document = scratch + "/notes.odt"
+write(document, b"words", 1700000200)
+uri, stored = thumbnail(document)
+os.makedirs(os.path.dirname(stored), exist_ok=True)
+write(stored, png(128, 64, [("Thumb::URI", uri), ("Thumb::MTime", "1700000200")]), 0)
+check(by_path(document, 32) == ["32", "16"], "a thumbnail another program stored is taken")
+write(stored, png(128, 64, [("Thumb::URI", uri), ("Thumb::MTime", "1600000000")]), 0)
+check(by_path(document, 32) is None, "a thumbnail whose Thumb::MTime is not the file's is not taken")
+
+sys.exit(1 if headless.failures else 0)

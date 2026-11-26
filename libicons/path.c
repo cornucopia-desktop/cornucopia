@@ -3,21 +3,21 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
+
+#include "stb_image.h"
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
 
 #include "common.h"
 
-enum { MADE_CAPACITY = 64, GLOB_CAPACITY = 512 };
+enum { GLOB_CAPACITY = 512 };
 
-// Thumbnails made here, from the image itself; kept until a chunk writer can store them.
-typedef struct {
-    char       *path;
-    int64_t     mtime;
+static const struct {
+    const char *folder;
     int32_t     size;
-    icons_image image;
-} Made;
-
-static Made made[MADE_CAPACITY];
-static int  made_next;
+} folders[] = {{"normal", 128}, {"large", 256}, {"x-large", 512}, {"xx-large", 1024}};
+enum { FOLDER_COUNT = sizeof folders / sizeof folders[0] };
 
 typedef struct {
     int32_t weight;
@@ -126,31 +126,82 @@ static unsigned char *file_load(const char *path, size_t *length) {
     return bytes;
 }
 
-// From the shared cache: the folder at or above size first, then larger, then smaller; only a
-// thumbnail whose Thumb::MTime is the file's.
-static bool thumbnail_read(const char *path, int64_t mtime, int32_t size, icons_image *image) {
-    static const struct {
-        const char *folder;
-        int32_t     size;
-    } folders[] = {{"normal", 128}, {"large", 256}, {"x-large", 512}, {"xx-large", 1024}};
-    enum { FOLDER_COUNT = sizeof folders / sizeof folders[0] };
-    const char *cache = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
-    char        root[PATH_CAPACITY], uri[PATH_CAPACITY * 3], hex[33];
-    if (cache && cache[0])
-        snprintf(root, sizeof root, "%s/thumbnails", cache);
+static void big_endian(unsigned char *at, uint32_t value) {
+    for (int byte = 0; byte < 4; byte++)
+        at[byte] = (unsigned char)(value >> (24 - byte * 8));
+}
+
+// image as PNG bytes with a tEXt chunk for each key and value, right after IHDR; free() them.
+static unsigned char *png_with_text(const icons_image *image, const char *const text[][2], int text_count,
+                                    size_t *length) {
+    enum { HEADER_END = 8 + 12 + 13 };  // the signature, then IHDR
+    int            encoded_length;
+    unsigned char *encoded = stbi_write_png_to_mem((const unsigned char *)image->pixels, image->width * 4,
+                                                   image->width, image->height, 4, &encoded_length);
+    if (!encoded)
+        return nullptr;
+    size_t total = encoded_length;
+    for (int index = 0; index < text_count; index++)
+        total += 12 + strlen(text[index][0]) + 1 + strlen(text[index][1]);
+    unsigned char *bytes = malloc(total);
+    if (bytes) {
+        memcpy(bytes, encoded, HEADER_END);
+        size_t at = HEADER_END;
+        for (int index = 0; index < text_count; index++) {
+            size_t   key_length = strlen(text[index][0]) + 1, value_length = strlen(text[index][1]);
+            uint32_t data_length = key_length + value_length;
+            big_endian(bytes + at, data_length);
+            memcpy(bytes + at + 4, "tEXt", 4);
+            memcpy(bytes + at + 8, text[index][0], key_length);
+            memcpy(bytes + at + 8 + key_length, text[index][1], value_length);
+            big_endian(bytes + at + 8 + data_length, stbiw__crc32(bytes + at + 4, data_length + 4));
+            at += 12 + data_length;
+        }
+        memcpy(bytes + at, encoded + HEADER_END, encoded_length - HEADER_END);
+        *length = total;
+    }
+    free(encoded);
+    return bytes;
+}
+
+// $XDG_CACHE_HOME, else ~/.cache; false with neither.
+static bool cache_home(char cache[PATH_CAPACITY]) {
+    const char *xdg = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
+    if (xdg && xdg[0])
+        snprintf(cache, PATH_CAPACITY, "%s", xdg);
     else if (home)
-        snprintf(root, sizeof root, "%s/.cache/thumbnails", home);
+        snprintf(cache, PATH_CAPACITY, "%s/.cache", home);
     else
         return false;
-    path_uri(path, uri, sizeof uri);
+    return true;
+}
+
+// The spec's name: <cache>/thumbnails/<folder>/<md5 of uri>.png.
+static void thumbnail_path(const char *cache, const char *folder, const char *uri, char path[PATH_CAPACITY * 2]) {
+    char hex[33];
     md5_hex(uri, hex);
-    int first = 0;
-    while (first < FOLDER_COUNT - 1 && folders[first].size < size)
-        first++;
+    snprintf(path, PATH_CAPACITY * 2, "%s/thumbnails/%s/%s.png", cache, folder, hex);
+}
+
+// The first folder at or above size, else the largest.
+static int folder_for(int32_t size) {
+    int index = 0;
+    while (index < FOLDER_COUNT - 1 && folders[index].size < size)
+        index++;
+    return index;
+}
+
+// From the shared cache: the folder at or above size first, then larger, then smaller; only a
+// thumbnail whose Thumb::MTime is the file's.
+static bool thumbnail_read(const char *uri, int64_t mtime, int32_t size, icons_image *image) {
+    char cache[PATH_CAPACITY];
+    if (!cache_home(cache))
+        return false;
+    int first = folder_for(size);
     for (int step = 0; step < FOLDER_COUNT; step++) {
         int  index = first + step < FOLDER_COUNT ? first + step : FOLDER_COUNT - 1 - step;
         char thumbnail[PATH_CAPACITY * 2], text[32];
-        snprintf(thumbnail, sizeof thumbnail, "%s/%s/%s.png", root, folders[index].folder, hex);
+        thumbnail_path(cache, folders[index].folder, uri, thumbnail);
         size_t         length;
         unsigned char *bytes = file_load(thumbnail, &length);
         if (!bytes)
@@ -164,35 +215,54 @@ static bool thumbnail_read(const char *path, int64_t mtime, int32_t size, icons_
     return false;
 }
 
-static bool image_copy(const icons_image *source, icons_image *image) {
-    size_t    bytes = (size_t)source->width * source->height * 4;
-    uint32_t *pixels = malloc(bytes);
-    if (!pixels)
-        return false;
-    memcpy(pixels, source->pixels, bytes);
-    *image = (icons_image){source->width, source->height, pixels};
-    return true;
+// Through a temporary file and a rename, so no reader sees half a thumbnail. Not for relative
+// paths (the URI would be wrong) or files inside the cache (thumbnails of thumbnails pile up).
+static void thumbnail_write(const char *path, const char *uri, const char *folder, const unsigned char *png,
+                            size_t length) {
+    char cache[PATH_CAPACITY], target[PATH_CAPACITY * 2], temporary[PATH_CAPACITY * 2];
+    if (path[0] != '/' || !cache_home(cache))
+        return;
+    thumbnail_path(cache, folder, uri, target);
+    size_t root = strlen(cache) + sizeof "/thumbnails/" - 1;
+    if (strncmp(path, target, root) == 0)
+        return;
+    for (char *slash = target + strlen(cache); slash; slash = strchr(slash + 1, '/')) {
+        *slash = 0;
+        mkdir(target, 0700);
+        *slash = '/';
+    }
+    snprintf(temporary, sizeof temporary, "%.*s/.fig-XXXXXX", (int)(strrchr(target, '/') - target), target);
+    int descriptor = mkstemp(temporary);
+    if (descriptor < 0)
+        return;
+    bool written = write(descriptor, png, length) == (ssize_t)length;
+    close(descriptor);
+    if (!written || rename(temporary, target) != 0)
+        unlink(temporary);
 }
 
-// (hole thumbnail-write :tags ui :sev polish) thumbnails made here stay in memory; with a PNG chunk writer they should go to the shared cache, Thumb::MTime and all (decision 13).
-static bool thumbnail_make(const char *path, int64_t mtime, int32_t size, icons_image *image) {
-    for (int index = 0; index < MADE_CAPACITY; index++) {
-        Made *entry = &made[index];
-        if (entry->path && entry->mtime == mtime && entry->size == size && strcmp(entry->path, path) == 0)
-            return image_copy(&entry->image, image);
-    }
-    if (!image_load(path, size, image))
+// From the image, at its folder's size or its own when smaller (never scaled up), and stored in
+// the shared cache with Thumb::URI and Thumb::MTime so other programs take it too.
+static bool thumbnail_make(const char *path, const char *uri, int64_t mtime, int32_t size, icons_image *image) {
+    int     folder = folder_for(size), width, height, channels;
+    int32_t made_size = folders[folder].size;
+    if (stbi_info(path, &width, &height, &channels) && (width > height ? width : height) < made_size)
+        made_size = width > height ? width : height;
+    icons_image made;
+    if (!image_load(path, made_size, &made))
         return false;
-    Made *entry = &made[made_next];
-    made_next = (made_next + 1) % MADE_CAPACITY;
-    free(entry->path);
-    icons_free(&entry->image);
-    *entry = (Made){.path = strdup(path), .mtime = mtime, .size = size};
-    if (!entry->path || !image_copy(image, &entry->image)) {
-        free(entry->path);
-        entry->path = nullptr;
-    }
-    return true;
+    char mtime_text[32];
+    snprintf(mtime_text, sizeof mtime_text, "%lld", (long long)mtime);
+    const char *const text[][2] = {{"Thumb::URI", uri}, {"Thumb::MTime", mtime_text}};
+    size_t            length;
+    unsigned char    *png = png_with_text(&made, text, 2, &length);
+    icons_free(&made);
+    if (!png)
+        return false;
+    thumbnail_write(path, uri, folders[folder].folder, png, length);
+    bool ok = image_from_memory(png, length, size, image);
+    free(png);
+    return ok;
 }
 
 static void globs_load(void) {
@@ -286,9 +356,11 @@ bool icons_by_path(const char *path, int32_t size, icons_image *image) {
     if (S_ISDIR(status.st_mode))
         return mime_icon("inode/directory", size, image);
     const char *type = mime_type(path);
-    if (thumbnail_read(path, status.st_mtime, size, image))
+    char        uri[PATH_CAPACITY * 3];
+    path_uri(path, uri, sizeof uri);
+    if (thumbnail_read(uri, status.st_mtime, size, image))
         return true;
-    if (strncmp(type, "image/", 6) == 0 && thumbnail_make(path, status.st_mtime, size, image))
+    if (strncmp(type, "image/", 6) == 0 && thumbnail_make(path, uri, status.st_mtime, size, image))
         return true;
     return mime_icon(type, size, image);
 }

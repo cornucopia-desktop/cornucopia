@@ -495,8 +495,8 @@ setup(void)
             &new_virtual_pointer);
 
 	seat = wlr_seat_create(display, "seat0");
-	/* a cursor always, before any pointer device: a virtual pointer is not a backend device */
-	wlr_seat_set_capabilities(seat, WL_SEAT_CAPABILITY_POINTER);
+	/* a cursor and a keyboard always, before any device: virtual ones are not backend devices */
+	wlr_seat_set_capabilities(seat, WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
 	wl_signal_add(&seat->events.request_set_cursor, &request_cursor);
 	wl_signal_add(&seat->events.request_set_selection, &request_set_selection);
 	wl_signal_add(&seat->events.request_set_primary_selection, &request_set_primary_selection);

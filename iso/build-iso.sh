@@ -44,7 +44,7 @@ PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-li
 	mesa-dri vulkan-loader mesa-vulkan-lavapipe mesa-vulkan-radeon mesa-vulkan-intel
 	foot adwaita-icon-theme
 	wlsunset wf-recorder grim slurp wl-clipboard
-	pulseaudio-utils upower power-profiles-daemon bluez NetworkManager
+	pulseaudio-utils upower power-profiles-daemon bluez NetworkManager udisks2
 	micro swaylock dejavu-fonts-ttf Thunar firefox"
 iso=fig-void-$(date +%Y%m%d)-x86_64.iso
 

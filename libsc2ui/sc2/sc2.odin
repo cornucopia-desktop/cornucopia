@@ -107,6 +107,7 @@ Screen :: struct {
     title:                   [256]u8,
     app_id:                  [64]u8,
     font_path:               [256]u8,
+    scheme_path:             [256]u8,
     font_size:               u16,
     surface_columns:         u16,
     surface_rows:            u16,
@@ -124,7 +125,7 @@ Screen :: struct {
 }
 
 MAGIC :: 0x322a6373
-VERSION :: 4
+VERSION :: 5
 
 Header :: struct {
     magic, version:  u32,

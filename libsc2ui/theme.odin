@@ -20,14 +20,16 @@ LOOK_BUILT_IN :: #load("../global.conf", cstring)
 //     :font "/usr/share/fonts/..."              the font glyph images take; they fill their cells
 //     :icons Adwaita                            the icon theme items take their icons from
 // Found in the config home, else where the distro ships it. A key it lacks takes the built-in
-// global.conf's, and the app says which on stdout when it starts. When the scheme cannot be read
-// the app follows the host's palette. The folders of the config, the files it takes from and the
+// global.conf's, and the app says which on stdout when it starts. sc2 takes the scheme too, for
+// the background past the last cell. When the scheme cannot be read the app follows the host's
+// palette. The folders of the config, the files it takes from and the
 // scheme are watched, and a change reloads.
 Theme :: struct {
     app:      ^App,
     app_id:   string,
     palette:  [16]u32,  // RGBA, base00 to base0F
     themed:   bool,
+    scheme:   string,   // the base16 file
     size:     u16,
     font:     string,
     watch:    Watch,
@@ -123,9 +125,10 @@ theme_load :: proc(theme: ^Theme) {
         theme.missing += {key}
         return string(forms.find_text(theme.built_in, LOOK_NAMES[key]))
     }
-    scheme := look(theme, file, .THEME)
-    watch_add(&theme.watch, filepath.dir(scheme))
-    theme.themed = base16.read(strings.clone_to_cstring(scheme, context.temp_allocator), &theme.palette)
+    delete(theme.scheme)
+    theme.scheme = strings.clone(look(theme, file, .THEME))
+    watch_add(&theme.watch, filepath.dir(theme.scheme))
+    theme.themed = base16.read(strings.clone_to_cstring(theme.scheme, context.temp_allocator), &theme.palette)
     size, _ := strconv.parse_int(look(theme, file, .CELLS))
     theme.size = u16(clamp(size, 0, 200))
     delete(theme.font)

@@ -82,6 +82,7 @@ run :: proc(app: ^App) -> int {
         theme_take(&state.theme)
         screen.font_size = state.theme.size
         text_put(screen.font_path[:], state.theme.font)
+        text_put(screen.scheme_path[:], state.theme.scheme)
         images_begin(&state.images, app)
         inbox_take(app)
         colors_from_palette(ctx, palette(app))

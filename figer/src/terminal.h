@@ -1,0 +1,40 @@
+// figer's terminal: the user's shell on a pty, read by libghostty-vt. One thread waits for the
+// shell's output; the frame sends keys and takes the cells. figer/ws.md decision 7.
+#ifndef TERMINAL_H
+#define TERMINAL_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct terminal terminal;
+
+enum {
+    TERMINAL_OWN_FOREGROUND = 1 << 0,  // else the theme's text color
+    TERMINAL_OWN_BACKGROUND = 1 << 1,  // else the theme's background
+    TERMINAL_WIDE = 1 << 2,            // two columns; the next cell is its spacer
+    TERMINAL_SPACER = 1 << 3,          // the second column of a wide cell: draw nothing
+};
+
+typedef struct {
+    uint32_t codepoint;  // the first of its grapheme; 0 in a cell with no text
+    uint32_t foreground, background;  // 0xRRGGBBAA, inverse already applied
+    uint32_t flags;
+} terminal_cell;
+
+typedef struct {
+    terminal_cell *cells;  // columns × rows, row by row; the caller's
+    uint16_t       cursor_column, cursor_row;
+    bool           cursor_shown;
+} terminal_view;
+
+// Starts $SHELL, else /bin/sh, on a pty of this size; 0 when it cannot.
+terminal *terminal_open(uint16_t columns, uint16_t rows);
+// Blocks until the shell writes, and feeds it to the vt; false once the shell has ended.
+bool      terminal_wait(terminal *terminal);
+void      terminal_send(terminal *terminal, const char *bytes, size_t length);
+void      terminal_resize(terminal *terminal, uint16_t columns, uint16_t rows);
+// The screen as it stands, in a view whose cells hold the size last given.
+void      terminal_view_take(terminal *terminal, terminal_view *view);
+
+#endif

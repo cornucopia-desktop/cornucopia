@@ -1,0 +1,188 @@
+#include <errno.h>
+#include <pthread.h>
+#include <pty.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
+#include <ghostty/vt.h>
+
+#include "terminal.h"
+
+extern char **environ;
+
+struct terminal {
+    int                pty;
+    GhosttyTerminal    vt;
+    GhosttyRenderState render;
+    pthread_mutex_t    lock;  // the vt: the waiting thread writes it, the frame reads it
+    uint16_t           columns, rows;
+};
+
+// The vt's answers to the shell's queries.
+static void answer(GhosttyTerminal vt, void *userdata, const uint8_t *data, size_t length) {
+    (void)vt;
+    terminal_send(userdata, (const char *)data, length);
+}
+
+// The environment with TERM set, built before the fork, since the child may only exec.
+static char **environment_make(void) {
+    size_t count = 0;
+    while (environ[count])
+        count++;
+    char **made = calloc(count + 2, sizeof *made);
+    if (!made)
+        return nullptr;
+    size_t kept = 0;
+    for (size_t index = 0; index < count; index++)
+        if (strncmp(environ[index], "TERM=", 5) != 0)
+            made[kept++] = environ[index];
+    made[kept] = "TERM=xterm-256color";
+    return made;
+}
+
+terminal *terminal_open(uint16_t columns, uint16_t rows) {
+    terminal *opened = calloc(1, sizeof *opened);
+    char    **environment = environment_make();
+    if (!opened || !environment)
+        goto failed;
+    opened->columns = columns, opened->rows = rows;
+    if (ghostty_terminal_new(nullptr, &opened->vt, columns, rows) != GHOSTTY_SUCCESS)
+        goto failed;
+    if (ghostty_render_state_new(nullptr, &opened->render) != GHOSTTY_SUCCESS)
+        goto failed;
+    ghostty_terminal_set(opened->vt, GHOSTTY_TERMINAL_OPT_USERDATA, opened);
+    ghostty_terminal_set(opened->vt, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)answer);
+    pthread_mutex_init(&opened->lock, nullptr);
+
+    const char    *shell = getenv("SHELL");
+    char          *line[] = {(char *)(shell && shell[0] ? shell : "/bin/sh"), nullptr};
+    struct winsize size = {.ws_col = columns, .ws_row = rows};
+    pid_t          child = forkpty(&opened->pty, nullptr, nullptr, &size);
+    if (child == 0) {
+        execve(line[0], line, environment);
+        _exit(127);
+    }
+    free(environment);
+    if (child < 0) {
+        environment = nullptr;
+        goto failed;
+    }
+    return opened;
+
+failed:
+    free(environment);
+    if (opened && opened->render)
+        ghostty_render_state_free(opened->render);
+    if (opened && opened->vt)
+        ghostty_terminal_free(opened->vt);
+    free(opened);
+    return nullptr;
+}
+
+bool terminal_wait(terminal *terminal) {
+    uint8_t bytes[65536];
+    ssize_t length;
+    do
+        length = read(terminal->pty, bytes, sizeof bytes);
+    while (length < 0 && errno == EINTR);
+    if (length <= 0)
+        return false;  // EIO once the shell has ended
+    pthread_mutex_lock(&terminal->lock);
+    ghostty_terminal_vt_write(terminal->vt, bytes, length);
+    pthread_mutex_unlock(&terminal->lock);
+    return true;
+}
+
+void terminal_send(terminal *terminal, const char *bytes, size_t length) {
+    while (length > 0) {
+        ssize_t written = write(terminal->pty, bytes, length);
+        if (written < 0 && errno == EINTR)
+            continue;
+        if (written <= 0)
+            return;
+        bytes += written, length -= written;
+    }
+}
+
+void terminal_resize(terminal *terminal, uint16_t columns, uint16_t rows) {
+    pthread_mutex_lock(&terminal->lock);
+    ghostty_terminal_resize(terminal->vt, columns, rows, 0, 0);
+    terminal->columns = columns, terminal->rows = rows;
+    pthread_mutex_unlock(&terminal->lock);
+    struct winsize size = {.ws_col = columns, .ws_row = rows};
+    ioctl(terminal->pty, TIOCSWINSZ, &size);
+}
+
+static uint32_t word(GhosttyColorRgb color) {
+    return (uint32_t)color.r << 24 | (uint32_t)color.g << 16 | (uint32_t)color.b << 8 | 0xff;
+}
+
+// (hole terminal-palette :tags figer :sev polish) the 16 ANSI colors are ghostty's own, not the theme's base16; bold, italic and underline are not drawn.
+// One cell: its text, its colors with inverse applied, and its width.
+static terminal_cell cell_take(GhosttyRenderStateRowCells cells, const GhosttyRenderStateColors *colors) {
+    terminal_cell taken = {0};
+    uint32_t      length = 0;
+    ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &length);
+    if (length > 0) {
+        uint32_t               codepoints[16];
+        GhosttyCodepointBuffer graphemes = {.ptr = codepoints, .cap = 16};
+        ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &graphemes);
+        taken.codepoint = codepoints[0];
+    }
+    GhosttyColorRgb foreground = colors->foreground, background = colors->background;
+    if (ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &foreground) == GHOSTTY_SUCCESS)
+        taken.flags |= TERMINAL_OWN_FOREGROUND;
+    if (ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &background) == GHOSTTY_SUCCESS)
+        taken.flags |= TERMINAL_OWN_BACKGROUND;
+    GhosttyStyle style;
+    ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style);
+    if (style.flags & GHOSTTY_STYLE_FLAG_INVERSE) {
+        GhosttyColorRgb swapped = foreground;
+        foreground = background, background = swapped;
+        taken.flags |= TERMINAL_OWN_FOREGROUND | TERMINAL_OWN_BACKGROUND;
+    }
+    taken.foreground = word(foreground), taken.background = word(background);
+    GhosttyCell     raw;
+    GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+    if (ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw) == GHOSTTY_SUCCESS)
+        ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide);
+    if (wide == GHOSTTY_CELL_WIDE_WIDE)
+        taken.flags |= TERMINAL_WIDE;
+    if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD)
+        taken.flags |= TERMINAL_SPACER;
+    return taken;
+}
+
+void terminal_view_take(terminal *terminal, terminal_view *view) {
+    GhosttyRenderStateRowIterator rows = nullptr;
+    GhosttyRenderStateRowCells    cells = nullptr;
+    GhosttyRenderStateColors      colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
+    GhosttyRenderStateCursor      cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
+    memset(view->cells, 0, sizeof *view->cells * terminal->columns * terminal->rows);
+    if (ghostty_render_state_row_iterator_new(nullptr, &rows) != GHOSTTY_SUCCESS ||
+        ghostty_render_state_row_cells_new(nullptr, &cells) != GHOSTTY_SUCCESS)
+        goto done;
+
+    pthread_mutex_lock(&terminal->lock);
+    ghostty_render_state_update(terminal->render, terminal->vt);
+    pthread_mutex_unlock(&terminal->lock);
+    ghostty_render_state_get(terminal->render, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors);
+    ghostty_render_state_get(terminal->render, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor);
+    ghostty_render_state_get(terminal->render, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &rows);
+    for (uint16_t row = 0; row < terminal->rows && ghostty_render_state_row_iterator_next(rows); row++) {
+        ghostty_render_state_row_get(rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &cells);
+        for (uint16_t column = 0; column < terminal->columns && ghostty_render_state_row_cells_next(cells); column++)
+            view->cells[row * terminal->columns + column] = cell_take(cells, &colors);
+    }
+    view->cursor_shown = cursor.visible && cursor.viewport_has_value;
+    view->cursor_column = cursor.viewport_x, view->cursor_row = cursor.viewport_y;
+    ghostty_render_state_clean(terminal->render);
+
+done:
+    if (cells)
+        ghostty_render_state_row_cells_free(cells);
+    if (rows)
+        ghostty_render_state_row_iterator_free(rows);
+}

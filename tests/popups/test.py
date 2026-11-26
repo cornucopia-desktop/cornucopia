@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """An sc2 popup (an on-demand layer) has the keyboard from when it opens. The pointer passing over a
 window leaves it there; a click on a window takes it, and a click on the popup gives it back. A popup lies
-over the tray, and a click there reaches it. One that asks to close on losing the keyboard closes.
+over the tray, and a click there reaches it. One that asks to close on losing the keyboard closes, on a
+click on a window or on a part of the tray it does not cover.
 Usage: test.py oranger/build/oranger. Needs foot, wtype, vendor/sc2 built and a GPU."""
 import os, subprocess, sys, tempfile, time
 
@@ -27,6 +28,14 @@ def popup_has(typed, lines, timeout=3):
         time.sleep(0.1)
     print("     the popup has:", open(typed).read().split() if os.path.exists(typed) else None)
     return False
+
+
+def closes(process):
+    try:
+        process.wait(timeout=3)
+        return True
+    except subprocess.TimeoutExpired:
+        return False
 
 
 oranger = headless.Oranger(sys.argv[1], outputs=1, renderer="gles2")
@@ -60,12 +69,12 @@ try:
     oranger.type("e")
     check(popup_has(typed, ["e"]), "a popup that closes on losing the keyboard takes it when it opens")
     oranger.point(point, 960, 540, "click")
-    try:
-        oranger.processes[-1].wait(timeout=3)
-        closed = True
-    except subprocess.TimeoutExpired:
-        closed = False
-    check(closed, "a click on a window closes a popup that asked to close on losing the keyboard")
+    check(closes(oranger.processes[-1]), "a click on a window closes a popup that asked to close on losing the keyboard")
+
+    oranger.start([sc2host, popup, popup + ".tray", "close-on-leave"])
+    oranger.read(2)
+    oranger.point(point, 1800, 600, "click")
+    check(closes(oranger.processes[-1]), "a click on the tray, where no surface is, closes it too")
 finally:
     oranger.stop()
 

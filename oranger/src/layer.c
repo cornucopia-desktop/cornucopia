@@ -181,6 +181,17 @@ focuslayer(LayerSurface *layer)
 	client_notify_enter(layer->layer_surface->surface, wlr_seat_get_keyboard(seat));
 }
 
+/* the windows take the keyboard back from an on-demand layer, which a popup closes on */
+void
+unfocuslayer(void)
+{
+	LayerSurface *layer;
+
+	if (toplevel_from_wlr_surface(seat->keyboard_state.focused_surface, NULL, &layer) == LayerShell
+			&& layer != exclusive_focus)
+		focusclient(focustop(selectedmonitor));
+}
+
 void
 unmaplayersurfacenotify(struct wl_listener *listener, void *data)
 {

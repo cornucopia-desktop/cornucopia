@@ -389,6 +389,7 @@ void virtualpointer(struct wl_listener *listener, void *data);
 void arrangelayers(Monitor *monitor);
 void createlayersurface(struct wl_listener *listener, void *data);
 void focuslayer(LayerSurface *layer);
+void unfocuslayer(void);
 
 /* layout.c */
 void arrange(Monitor *monitor);

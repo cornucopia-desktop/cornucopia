@@ -89,8 +89,11 @@ buttonpress(struct wl_listener *listener, void *data)
 		if (locked)
 			break;
 
-		/* a surface over the tab row or a tray, like a popup, takes the press itself */
+		/* a surface over the tab row or a tray, like a popup, takes the press itself; a press on no
+		 * surface (the wallpaper, a tray, the tab row) takes the keyboard from an on-demand layer */
 		xytonode(cursor->x, cursor->y, &surface, &client, &layer, NULL, NULL);
+		if (!surface)
+			unfocuslayer();
 		if (!surface && selectedmonitor && wlr_box_contains_point(&selectedmonitor->tabrow, cursor->x, cursor->y)) {
 			if ((client = tabunder(selectedmonitor, cursor->x)))
 				selecttab(client);

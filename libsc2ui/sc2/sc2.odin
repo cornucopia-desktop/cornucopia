@@ -113,6 +113,7 @@ Screen :: struct {
     surface_rows:            u16,
     surface_kind:            u8,
     surface_position:        u8,
+    surface_close_on_leave:  u8,
 
     paste_request:           u32,
     copy_sequence:           u32,
@@ -125,7 +126,7 @@ Screen :: struct {
 }
 
 MAGIC :: 0x322a6373
-VERSION :: 5
+VERSION :: 6
 
 Header :: struct {
     magic, version:  u32,

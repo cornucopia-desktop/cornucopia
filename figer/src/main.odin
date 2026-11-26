@@ -6,6 +6,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:unicode/utf8"
+import shapes "../../libshapes/src"
 import ui "../../libsc2ui/src"
 import "../../libsc2ui/src/sc2"
 import mu "../../vendor/microui"
@@ -15,6 +16,8 @@ COMMAND_ROWS :: 3
 FRAME_ROWS :: 1 + 1 + 1 + COMMAND_ROWS  // the query row, two rules and the CL
 COLUMNS :: 100
 ROWS :: 30
+PROMPT :: " >"
+GUTTER_COLUMNS :: 2  // under the prompt: the jump keys
 
 // One file in this folder: a :name that owns the area while it heads the query. The file's
 // @(init) proc appends it to homes.
@@ -51,6 +54,20 @@ Area :: enum {
     Terminal,
 }  // the area shown has the keys
 
+// Ctrl+1 to 9 twice: the first picks a row spread down the area, the second one of the nine
+// rows around it, which the page then takes as a click. Between the two is a mode.
+Jump_Stage :: enum {
+    Spread,
+    Around,
+    Taken,
+}
+
+Jump :: struct {
+    stage:  Jump_Stage,
+    center: int,  // the area row the around stage sits on
+    target: i32,  // the screen row taken
+}
+
 Figer :: struct {
     using app:    ui.App,
     query:        [256]u8,
@@ -59,6 +76,7 @@ Figer :: struct {
     said:         [COMMAND_ROWS]string,
     shown:        string,  // the home in the area, whose page the cursor is on
     cursor:       Page_Cursor,
+    jump:         Jump,
 }
 
 main :: proc() {
@@ -91,6 +109,7 @@ route :: proc(query: string) -> (home: Home, rest: string) {
 frame :: proc(app: ^ui.App) {
     figer := (^Figer)(app)
     ctx := figer.ctx
+    jump_leave(figer)
     presses := ui.navigation_presses(figer)
     if presses[.ESCAPE] > 0 && figer.area == .Home && !figer.cursor.typing {
         ui.quit(figer)
@@ -100,12 +119,16 @@ frame :: proc(app: ^ui.App) {
     }
     query_draw(figer)
     rule_draw(figer)
-    mu.layout_row(ctx, {-1}, i32(area_rows(figer)))
+    mu.layout_row(ctx, {GUTTER_COLUMNS, -1}, i32(area_rows(figer)))
+    gutter := mu.layout_next(ctx)
     mu.layout_begin_column(ctx)
     if figer.area == .Terminal {
         terminal_draw(figer)
     } else {
+        jump_take(figer, gutter)
         home_draw(figer)
+        figer.jump.stage = figer.jump.stage == .Taken ? .Spread : figer.jump.stage
+        jump_draw(figer, gutter)
     }
     mu.layout_end_column(ctx)
     rule_draw(figer)
@@ -131,6 +154,53 @@ home_draw :: proc(figer: ^Figer) {
     }
 }
 
+// Any other key, a click, or letting go of ctrl leaves the mode; an escape that does is taken.
+jump_leave :: proc(figer: ^Figer) {
+    ctx := figer.ctx
+    _, digit := ui.ctrl_digit(figer)
+    if figer.jump.stage != .Around || digit {
+        return
+    }
+    if .CTRL not_in ctx.key_down_bits || ui.non_ctrl_key_pressed(figer) || ctx.mouse_pressed_bits != {} {
+        figer.jump.stage = .Spread
+        ui.navigation_take(figer, .ESCAPE)
+    }
+}
+
+jump_take :: proc(figer: ^Figer, gutter: mu.Rect) {
+    digit, typed := ui.ctrl_digit(figer)
+    if !typed {
+        return
+    }
+    switch figer.jump.stage {
+    case .Spread, .Taken:
+        figer.jump = {stage = .Around, center = jump_spread_row(digit, int(gutter.h))}
+    case .Around:
+        figer.jump = {stage = .Taken, target = gutter.y + i32(jump_around_top(figer.jump.center, int(gutter.h)) + digit - 1)}
+    }
+}
+
+// The keys 1 to 9 down the gutter, each in its place along the scheme's accents.
+jump_draw :: proc(figer: ^Figer, gutter: mu.Rect) {
+    for digit in 1 ..= 9 {
+        row := figer.jump.stage == .Around ? jump_around_top(figer.jump.center, int(gutter.h)) + digit - 1 : jump_spread_row(digit, int(gutter.h))
+        if row >= int(gutter.h) {
+            continue
+        }
+        look := shapes.colored(ui.accent(figer, digit - 1, 8))
+        ui.glyph_box(figer, {gutter.x, gutter.y + i32(row), GUTTER_COLUMNS, 1}, look, rune('0' + digit), ui.color_word(figer.ctx.style.colors[.TEXT]))
+    }
+}
+
+jump_spread_row :: proc(digit, rows: int) -> int {
+    return (digit - 1) * (rows - 1) / 8
+}
+
+// The first of the nine rows around center, kept inside the area.
+jump_around_top :: proc(center, rows: int) -> int {
+    return clamp(center - 4, 0, max(rows - 9, 0))
+}
+
 area_rows :: proc(figer: ^Figer) -> int {
     return max(int(figer.screen.rows) - FRAME_ROWS, 1)
 }
@@ -140,7 +210,7 @@ area_rows :: proc(figer: ^Figer) -> int {
 query_draw :: proc(figer: ^Figer) {
     ctx := figer.ctx
     taking := figer.area == .Home && !figer.cursor.typing
-    if taking {
+    if taking && .CTRL not_in ctx.key_down_bits {
         typed := strings.to_string(ctx.text_input)
         figer.query_length += copy(figer.query[figer.query_length:], typed)
         if .BACKSPACE in ctx.key_pressed_bits && figer.query_length > 0 {
@@ -152,9 +222,11 @@ query_draw :: proc(figer: ^Figer) {
     mu.layout_row(ctx, {-1}, 1)
     rect := mu.layout_next(ctx)
     query := string(figer.query[:figer.query_length])
-    mu.draw_text(ctx, nil, query, {rect.x, rect.y}, ctx.style.colors[.TEXT])
+    mu.draw_text(ctx, nil, PROMPT, {rect.x, rect.y}, ctx.style.colors[.TEXT])
+    start := rect.x + ctx.text_width(nil, PROMPT)
+    mu.draw_text(ctx, nil, query, {start, rect.y}, ctx.style.colors[.TEXT])
     if taking {
-        mu.draw_rect(ctx, {rect.x + ctx.text_width(nil, query), rect.y, 1, 1}, ctx.style.colors[.TEXT])
+        mu.draw_rect(ctx, {start + ctx.text_width(nil, query), rect.y, 1, 1}, ctx.style.colors[.TEXT])
     }
 }
 

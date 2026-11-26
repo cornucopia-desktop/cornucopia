@@ -230,6 +230,16 @@ page_draw :: proc(figer: ^Figer, controls: []Control, record: rawptr) -> []Event
         if pressed && mu.mouse_over(ctx, row) && control_takes_cursor(control) {
             clicked = index
         }
+        if jump := figer.jump; jump.stage == .Taken && jump.target >= row.y && jump.target < row.y + row.h && control_takes_cursor(control) {
+            cursor.row, typing = index, false
+            if bound, ok := control.(Bound); ok && bound.kind == .List {
+                rows := (^Rows)(rawptr(uintptr(record) + bound.field))
+                if picked := rows.list.scroll / 8 + int(jump.target - row.y); picked < len(rows.items) {
+                    rows.list.cursor = picked
+                    append(&events, Pick{bound.name, picked})
+                }
+            }
+        }
     }
     // A click moves the cursor to its row; one off every row ends the typing.
     if pressed && clicked != cursor.row {

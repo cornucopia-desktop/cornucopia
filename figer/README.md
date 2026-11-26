@@ -16,5 +16,7 @@ record; a wrong name or type stops the build. A drawn home, for the rare one the
 draws the area itself.
 
 Escape closes figer, tab swaps the area for the terminal, and enter or escape leaves a text field.
+Ctrl+1 to 9 jumps: the first picks a key down the gutter, 1 to 9 then sit on the rows around it,
+and the second picks one of those rows, as a click would. Escape between the two goes back.
 
 The plan is `ws.md`.

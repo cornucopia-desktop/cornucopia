@@ -49,11 +49,14 @@ drawtabrow(Monitor *monitor)
 
 	if (!monitor->tabrowbuffer || !monitor->tabrow.width || !monitor->tabrow.height)
 		return;
+	if (!(count = tabcount(monitor))) {
+		wlr_scene_buffer_set_buffer(monitor->tabrowbuffer, NULL);
+		return;
+	}
 	loadfont(monitor);
 	buffer = createpixels(monitor->tabrow, monitor->wlr_output->scale);
 	fill(buffer, (struct wlr_box){ 0, 0, buffer->width, buffer->height }, scheme[0x1]);
 
-	count = tabcount(monitor);
 	cellwidth = cellwidthof(monitor);
 	columns = buffer->width / cellwidth;
 	wl_list_for_each(client, &clients, link) {

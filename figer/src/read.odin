@@ -39,6 +39,14 @@ read_change_start :: proc(read: ^Read($Part), command: ..string) {
     append(&read.changes, job_start(..command))
 }
 
+read_job_start_as_root :: proc(read: ^Read($Part), part: Part, command: ..string) {
+    append(&read.jobs, Read_Job(Part){part, root_job_start(..command)})
+}
+
+read_change_start_as_root :: proc(read: ^Read($Part), command: ..string) {
+    append(&read.changes, root_job_start(..command))
+}
+
 // What the read takes lives here until the read after next.
 read_allocator :: proc(read: ^Read($Part)) -> runtime.Allocator {
     return virtual.arena_allocator(&read.arenas[read.filling])

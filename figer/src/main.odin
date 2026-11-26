@@ -104,14 +104,15 @@ route :: proc(query: string) -> (home: Home, rest: string) {
     return {}, query
 }
 
-// Escape closes figer from the home, unless a page's text field has the typing; in the terminal
-// it is the shell's. Tab swaps the area.
+// Escape closes figer from the home, unless a page's text field or the password has the typing;
+// in the terminal it is the shell's. Tab swaps the area.
 frame :: proc(app: ^ui.App) {
     figer := (^Figer)(app)
     ctx := figer.ctx
     jump_leave(figer)
+    root_end(figer)
     presses := ui.navigation_presses(figer)
-    if presses[.ESCAPE] > 0 && figer.area == .Home && !figer.cursor.typing {
+    if presses[.ESCAPE] > 0 && figer.area == .Home && !figer.cursor.typing && !root_asking() {
         ui.quit(figer)
     }
     if presses[.TAB] > 0 {
@@ -124,6 +125,8 @@ frame :: proc(app: ^ui.App) {
     mu.layout_begin_column(ctx)
     if figer.area == .Terminal {
         terminal_draw(figer)
+    } else if root_asking() {
+        root_draw(figer)
     } else {
         jump_take(figer, gutter)
         home_draw(figer)
@@ -205,11 +208,11 @@ area_rows :: proc(figer: ^Figer) -> int {
     return max(int(figer.screen.rows) - FRAME_ROWS, 1)
 }
 
-// The query takes typed text while the home is shown and no text field of its page has the
-// typing; space is then text, so no list sees it.
+// The query takes typed text while the home is shown and no text field of its page, nor the
+// password, has the typing; space is then text, so no list sees it.
 query_draw :: proc(figer: ^Figer) {
     ctx := figer.ctx
-    taking := figer.area == .Home && !figer.cursor.typing
+    taking := figer.area == .Home && !figer.cursor.typing && !root_asking()
     if taking && .CTRL not_in ctx.key_down_bits {
         typed := strings.to_string(ctx.text_input)
         figer.query_length += copy(figer.query[figer.query_length:], typed)

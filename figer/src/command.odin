@@ -5,6 +5,7 @@ package figer
 import "base:runtime"
 import "core:encoding/json"
 import "core:fmt"
+import "core:mem"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -16,6 +17,7 @@ import ui "../../libsc2ui/src"
 // takes it with job_end.
 Job :: struct {
     command: []string,
+    input:   Maybe([]byte),  // written to its stdin, then zeroed
     state:   os.Process_State,
     output:  []byte,
     errors:  []byte,
@@ -78,21 +80,66 @@ last_line :: proc(text: []byte) -> string {
 }
 
 job_start :: proc(command: ..string) -> ^Job {
+    job := job_new(..command)
+    job_begin(job)
+    return job
+}
+
+// A job not started yet, for job_begin or job_begin_with_input.
+job_new :: proc(command: ..string) -> ^Job {
     allocator := runtime.heap_allocator()
     job := new(Job, allocator)
     job.command = make([]string, len(command), allocator)
     for word, index in command {
         job.command[index] = strings.clone(word, allocator)
     }
-    thread.create_and_start_with_poly_data(job, job_run, self_cleanup = true)
     return job
+}
+
+job_begin :: proc(job: ^Job) {
+    thread.create_and_start_with_poly_data(job, job_run, self_cleanup = true)
+}
+
+job_begin_with_input :: proc(job: ^Job, input: []byte) {
+    job.input = slice.clone(input, runtime.heap_allocator())
+    job_begin(job)
+}
+
+// Ends a job that never started, as failed with reason.
+job_refuse :: proc(job: ^Job, reason: string) {
+    job.errors = transmute([]byte)strings.clone(reason, runtime.heap_allocator())
+    sync.atomic_store(&job.ended, true)
 }
 
 @(private = "file")
 job_run :: proc(job: ^Job) {
-    job.state, job.output, job.errors, job.error = os.process_exec({command = job.command}, runtime.heap_allocator())
+    if input, ok := job.input.?; ok {
+        job_run_with_input(job, input)
+    } else {
+        job.state, job.output, job.errors, job.error = os.process_exec({command = job.command}, runtime.heap_allocator())
+    }
     sync.atomic_store(&job.ended, true)
     ui.wake()
+}
+
+// The input fits a pipe's buffer, so it is written before the command starts.
+@(private = "file")
+job_run_with_input :: proc(job: ^Job, input: []byte) {
+    defer {
+        mem.zero_explicit(raw_data(input), len(input))
+        delete(input, runtime.heap_allocator())
+    }
+    reader, writer, error := os.pipe()
+    if error != nil {
+        job.error = error
+        return
+    }
+    defer os.close(reader)
+    _, job.error = os.write(writer, input)
+    os.close(writer)
+    if job.error == nil {
+        job.state, job.output, job.errors, job.error = os.process_exec({command = job.command, stdin = reader}, runtime.heap_allocator())
+    }
 }
 
 job_ended :: proc(job: ^Job) -> bool {

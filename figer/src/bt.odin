@@ -116,6 +116,10 @@ bt_take :: proc(figer: ^Figer, part: Bt_Part, output: string, ran: bool) {
     allocator := read_allocator(&bt_read)
     switch part {
     case .Show:
+        // bluetoothctl exits 0 here too
+        if strings.contains(output, "No default controller available") {
+            say(figer, "no bluetooth adapter")
+        }
         powered, _ := field_value(output, "Powered")
         bt_report.power = powered == "yes"
     case .Devices:

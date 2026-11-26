@@ -54,7 +54,7 @@ pw_register :: proc "contextless" () {
     append(&homes, Home{"pw", paged(pw_page, &pw, pw_fill, pw_act)})
 }
 
-// (hole pw-outside-change :tags figer :sev polish) pw reads on open and after its own changes; a change from elsewhere while figer is open is not shown.
+// (hole outside-change :tags figer :sev polish) pw reads on open and after its own changes; a change from elsewhere while figer is open is not shown.
 pw_fill :: proc(figer: ^Figer, query: string) {
     if !pw_read_done {
         pw_read(figer)

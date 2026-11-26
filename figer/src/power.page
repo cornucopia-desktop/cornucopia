@@ -1,0 +1,8 @@
+(page
+  (show   :name battery  :label "Battery")
+  (cycle  :name profile  :label "Profile")
+  (gap)
+  (button :name lock     :label "Lock")
+  (button :name suspend  :label "Suspend")
+  (button :name reboot   :label "Reboot")
+  (button :name poweroff :label "Power off"))

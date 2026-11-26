@@ -3,10 +3,8 @@
 package figer
 
 import "base:runtime"
-import "core:encoding/json"
 import "core:fmt"
 import "core:mem/virtual"
-import "core:os"
 import "core:strconv"
 import "core:strings"
 import ui "../../libsc2ui/src"
@@ -181,30 +179,17 @@ pactl_percent :: proc(volume: map[string]Pactl_Volume) -> int {
 
 // Runs pactl -f json with arguments and reads its JSON into into.
 pactl_read :: proc(figer: ^Figer, into: ^$T, allocator: runtime.Allocator, arguments: ..string) -> bool {
-    output, ran := pactl(figer, ..arguments)
-    if !ran {
-        return false
-    }
-    if error := json.unmarshal(output, into, allocator = allocator); error != nil {
-        say(figer, fmt.tprint("pactl", strings.join(arguments, " ", context.temp_allocator), "gave no JSON:", error))
-        return false
-    }
-    return true
+    return command_read_json(figer, into, allocator, ..pactl_command(arguments))
 }
 
-// Runs pactl -f json with arguments; a failure is said in the CL.
+// Runs pactl -f json with arguments.
 pactl :: proc(figer: ^Figer, arguments: ..string) -> (output: []byte, ran: bool) {
+    return command_run(figer, ..pactl_command(arguments))
+}
+
+pactl_command :: proc(arguments: []string) -> []string {
     command := make([dynamic]string, context.temp_allocator)
     append(&command, "pactl", "-f", "json")
     append(&command, ..arguments)
-    state, stdout, stderr, error := os.process_exec({command = command[:]}, context.temp_allocator)
-    if error != nil {
-        say(figer, fmt.tprint("pactl did not start:", error))
-        return
-    }
-    if !state.success {
-        say(figer, strings.concatenate({"pactl: ", strings.trim_space(string(stderr))}, context.temp_allocator))
-        return
-    }
-    return stdout, true
+    return command[:]
 }

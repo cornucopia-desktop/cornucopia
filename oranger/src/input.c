@@ -72,6 +72,7 @@ buttonpress(struct wl_listener *listener, void *data)
 {
 	struct wlr_pointer_button_event *event = data;
 	struct wlr_keyboard *keyboard;
+	struct wlr_surface *surface;
 	uint32_t modifiers;
 	Client *client;
 	LayerSurface *layer;
@@ -88,13 +89,15 @@ buttonpress(struct wl_listener *listener, void *data)
 		if (locked)
 			break;
 
-		if (selectedmonitor && wlr_box_contains_point(&selectedmonitor->tabrow, cursor->x, cursor->y)) {
+		/* a surface over the tab row or a tray, like a popup, takes the press itself */
+		xytonode(cursor->x, cursor->y, &surface, &client, &layer, NULL, NULL);
+		if (!surface && selectedmonitor && wlr_box_contains_point(&selectedmonitor->tabrow, cursor->x, cursor->y)) {
 			if ((client = tabunder(selectedmonitor, cursor->x)))
 				selecttab(client);
 			return;
 		}
 		/* then the press goes on to the seat, which has no surface here: a drag out needs it seen */
-		if (selectedmonitor && trayat(selectedmonitor, cursor->x, cursor->y, &side)) {
+		if (!surface && selectedmonitor && trayat(selectedmonitor, cursor->x, cursor->y, &side)) {
 			if (event->button == BTN_RIGHT
 					&& rightpressitem(selectedmonitor, side, cursor->x, cursor->y, event->time_msec))
 				break;
@@ -105,7 +108,6 @@ buttonpress(struct wl_listener *listener, void *data)
 		}
 
 		/* Change focus if the button was _pressed_ over a client or an on-demand layer */
-		xytonode(cursor->x, cursor->y, NULL, &client, &layer, NULL, NULL);
 		if (client && (!client_is_unmanaged(client) || client_wants_focus(client)))
 			focusclient(client);
 		else if (layer)

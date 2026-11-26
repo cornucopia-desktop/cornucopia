@@ -34,7 +34,7 @@ void
 arrangelayers(Monitor *monitor)
 {
 	int index;
-	struct wlr_box usable_area = monitor->geometry;
+	struct wlr_box usable_area = monitor->geometry, layer_area;
 	LayerSurface *layer;
 	uint32_t layers_above_shell[] = {
 		ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY,
@@ -47,6 +47,7 @@ arrangelayers(Monitor *monitor)
 	for (index = 3; index >= 0; index--)
 		arrangelayer(monitor, &monitor->layers[index], &usable_area, 1);
 
+	layer_area = usable_area;
 	placetrays(monitor, &usable_area);
 	/* the tab row takes the top cell of what the bar and the trays leave */
 	monitor->tabrow = usable_area;
@@ -54,6 +55,9 @@ arrangelayers(Monitor *monitor)
 	usable_area.y += monitor->tabrow.height;
 	usable_area.height -= monitor->tabrow.height;
 	drawtabrow(monitor);
+	/* the other layers, popups among them, lie over the trays but under the tab row */
+	layer_area.y = usable_area.y;
+	layer_area.height = usable_area.height;
 
 	if (!wlr_box_equal(&usable_area, &monitor->windowarea)) {
 		monitor->windowarea = usable_area;
@@ -62,7 +66,7 @@ arrangelayers(Monitor *monitor)
 
 	/* Arrange non-exlusive surfaces from top->bottom */
 	for (index = 3; index >= 0; index--)
-		arrangelayer(monitor, &monitor->layers[index], &usable_area, 0);
+		arrangelayer(monitor, &monitor->layers[index], &layer_area, 0);
 
 	/* Find topmost exclusive keyboard layer, if such a layer exists */
 	for (index = 0; index < (int)LENGTH(layers_above_shell); index++) {

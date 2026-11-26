@@ -222,7 +222,7 @@ void
 focusclient(Client *client)
 {
 	struct wlr_surface *old = seat->keyboard_state.focused_surface;
-	int unused_layoutx, unused_layouty, old_client_type;
+	int old_client_type;
 	Client *old_client = NULL, *shown;
 	LayerSurface *old_layer = NULL;
 
@@ -259,12 +259,10 @@ focusclient(Client *client)
 
 	/* Deactivate old client if focus is changing */
 	if (old && (!client || client_surface(client) != old)) {
-		/* If an overlay is focused, don't focus or activate the client,
+		/* If an exclusive layer is focused, don't focus or activate the client,
 		 * but only update its position in fstack to render its border with focuscolor
-		 * and focus it after the overlay is closed. */
-		if (old_client_type == LayerShell && wlr_scene_node_coords(
-					&old_layer->scene->node, &unused_layoutx, &unused_layouty)
-				&& old_layer->layer_surface->current.layer >= ZWLR_LAYER_SHELL_V1_LAYER_TOP) {
+		 * and focus it after the layer is closed. */
+		if (old_client_type == LayerShell && old_layer == exclusive_focus) {
 			return;
 		} else if (old_client && old_client == exclusive_focus && client_wants_focus(old_client)) {
 			return;

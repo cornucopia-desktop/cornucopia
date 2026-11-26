@@ -421,7 +421,8 @@ setup(void)
 	wlr_xdg_foreign_v1_create(display, foreign_registry);
 	wlr_xdg_foreign_v2_create(display, foreign_registry);
 
-	layer_shell = wlr_layer_shell_v1_create(display, 3);
+	/* 4 brings on-demand keyboard focus, which popups ask for */
+	layer_shell = wlr_layer_shell_v1_create(display, 4);
 	wl_signal_add(&layer_shell->events.new_surface, &new_layer_surface);
 
 	idle_notifier = wlr_idle_notifier_v1_create(display);

@@ -74,6 +74,7 @@ buttonpress(struct wl_listener *listener, void *data)
 	struct wlr_keyboard *keyboard;
 	uint32_t modifiers;
 	Client *client;
+	LayerSurface *layer;
 	const Button *binding;
 	Monitor *monitor;
 	int side;
@@ -103,10 +104,12 @@ buttonpress(struct wl_listener *listener, void *data)
 			break;
 		}
 
-		/* Change focus if the button was _pressed_ over a client */
-		xytonode(cursor->x, cursor->y, NULL, &client, NULL, NULL, NULL);
+		/* Change focus if the button was _pressed_ over a client or an on-demand layer */
+		xytonode(cursor->x, cursor->y, NULL, &client, &layer, NULL, NULL);
 		if (client && (!client_is_unmanaged(client) || client_wants_focus(client)))
 			focusclient(client);
+		else if (layer)
+			focuslayer(layer);
 
 		keyboard = wlr_seat_get_keyboard(seat);
 		modifiers = keyboard ? wlr_keyboard_get_modifiers(keyboard) : 0;
@@ -675,8 +678,10 @@ pointerfocus(Client *client, struct wlr_surface *surface, double surfacex, doubl
 {
 	struct timespec now;
 
+	/* the pointer passing over a window takes no keyboard from a layer; a click does */
 	if (surface != seat->pointer_state.focused_surface &&
-			followsmouse && time && client && !client_is_unmanaged(client))
+			followsmouse && time && client && !client_is_unmanaged(client)
+			&& toplevel_from_wlr_surface(seat->keyboard_state.focused_surface, NULL, NULL) != LayerShell)
 		focusclient(client);
 
 	/* If surface is NULL, clear pointer focus */
@@ -825,9 +830,10 @@ xytonode(double layoutx, double layouty, struct wlr_surface **foundsurface,
 		/* Walk the tree to find a node that knows the client */
 		for (ancestor = node; ancestor && !client; ancestor = &ancestor->parent->node)
 			client = ancestor->data;
+		/* the walk ends one above the node that knew it; a LayerSurface starts with type, as a Client does */
 		if (client && client->type == LayerShell) {
+			layersurface = (LayerSurface *)client;
 			client = NULL;
-			layersurface = ancestor->data;
 		}
 	}
 

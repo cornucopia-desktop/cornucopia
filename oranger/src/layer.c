@@ -64,10 +64,11 @@ arrangelayers(Monitor *monitor)
 	for (index = 3; index >= 0; index--)
 		arrangelayer(monitor, &monitor->layers[index], &usable_area, 0);
 
-	/* Find topmost keyboard interactive layer, if such a layer exists */
+	/* Find topmost exclusive keyboard layer, if such a layer exists */
 	for (index = 0; index < (int)LENGTH(layers_above_shell); index++) {
 		wl_list_for_each_reverse(layer, &monitor->layers[layers_above_shell[index]], link) {
-			if (locked || !layer->layer_surface->current.keyboard_interactive || !layer->mapped)
+			if (locked || !layer->mapped || layer->layer_surface->current.keyboard_interactive
+					!= ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE)
 				continue;
 			/* Deactivate the focused client. */
 			focusclient(NULL);
@@ -85,6 +86,7 @@ commitlayersurfacenotify(struct wl_listener *listener, void *data)
 	struct wlr_layer_surface_v1 *layer_surface = layer->layer_surface;
 	struct wlr_scene_tree *scene_layer = layers[layermap[layer_surface->current.layer]];
 	struct wlr_layer_surface_v1_state old_state;
+	int newly_mapped;
 
 	if (layer->layer_surface->initial_commit) {
 		client_set_scale(layer_surface->surface, layer->monitor->wlr_output->scale);
@@ -100,6 +102,7 @@ commitlayersurfacenotify(struct wl_listener *listener, void *data)
 
 	if (layer_surface->current.committed == 0 && layer->mapped == layer_surface->surface->mapped)
 		return;
+	newly_mapped = !layer->mapped && layer_surface->surface->mapped;
 	layer->mapped = layer_surface->surface->mapped;
 
 	if (scene_layer != layer->scene->node.parent) {
@@ -111,6 +114,8 @@ commitlayersurfacenotify(struct wl_listener *listener, void *data)
 	}
 
 	arrangelayers(layer->monitor);
+	if (newly_mapped && layer_surface->current.layer >= ZWLR_LAYER_SHELL_V1_LAYER_TOP)
+		focuslayer(layer);
 }
 
 void
@@ -157,6 +162,19 @@ destroylayersurfacenotify(struct wl_listener *listener, void *data)
 	wlr_scene_node_destroy(&layer->scene->node);
 	wlr_scene_node_destroy(&layer->popups->node);
 	free(layer);
+}
+
+/* an on-demand layer has the keyboard until a window takes it, by a click or a focus change */
+void
+focuslayer(LayerSurface *layer)
+{
+	if (locked || exclusive_focus
+			|| layer->layer_surface->current.keyboard_interactive
+				!= ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND
+			|| layer->layer_surface->surface == seat->keyboard_state.focused_surface)
+		return;
+	focusclient(NULL);
+	client_notify_enter(layer->layer_surface->surface, wlr_seat_get_keyboard(seat));
 }
 
 void

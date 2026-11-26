@@ -54,7 +54,8 @@ inner='
 set -eu
 for i in 0 1 2 3 4 5 6 7; do [ -e /dev/loop$i ] || mknod /dev/loop$i b 7 $i; done
 mkdir /tmp/fig
-tar -C /fig --exclude=./.git --exclude=./iso/out --exclude=build -cf - . | tar -C /tmp/fig -xf -
+tar -C /fig --no-wildcards-match-slash --exclude=./.git --exclude=./iso/out --exclude="./*/build" --exclude="./vendor/*/build" \
+	-cf - . | tar -C /tmp/fig -xf -
 cd /tmp/fig
 # dinit-void first, so the overlay rc.local replaces its own.
 DESTDIR=/tmp/overlay vendor/dinit-void/build.sh

@@ -1,0 +1,89 @@
+diff -ru a/microui.odin b/microui.odin
+--- a/microui.odin
++++ b/microui.odin
+@@ -31,6 +31,7 @@
+ import "core:strconv"
+ import "core:math"
+ import textedit "core:text/edit"
++import "core:unicode/utf8"
+ 
+ COMMAND_LIST_SIZE    :: #config(MICROUI_COMMAND_LIST_SIZE,    256 * 1024)
+ ROOT_LIST_SIZE       :: #config(MICROUI_ROOT_LIST_SIZE,       32)
+@@ -99,6 +100,7 @@
+ 	POPUP,
+ 	CLOSED,
+ 	EXPANDED,
++	MASKED, /* textbox: a • for each character, no cut or copy */
+ }
+ Options :: distinct bit_set[Opt; u32]
+ 
+@@ -1016,6 +1018,15 @@
+ 	return
+ }
+ 
++/* the text as drawn: a masked one is a • per character */
++@private
++textbox_shown :: proc(text: string, opt: Options) -> string {
++	if .MASKED in opt {
++		return strings.repeat("•", utf8.rune_count(text), context.temp_allocator)
++	}
++	return text
++}
++
+ textbox_raw :: proc(ctx: ^Context, textbuf: []u8, textlen: ^int, id: Id, r: Rect, opt := Options{}) -> (res: Result_Set) {
+ 	update_control(ctx, id, r, opt | {.HOLD_FOCUS})
+ 
+@@ -1048,14 +1059,14 @@
+ 			ctx.textbox_state.selection = {textlen^, 0}
+ 		}
+ 		/* handle ctrl+x */
+-		if .X in ctx.key_pressed_bits && .CTRL in ctx.key_down_bits && .ALT not_in ctx.key_down_bits {
++		if .X in ctx.key_pressed_bits && .CTRL in ctx.key_down_bits && .ALT not_in ctx.key_down_bits && .MASKED not_in opt {
+ 			if textedit.cut(&ctx.textbox_state) {
+ 				textlen^ = strings.builder_len(builder)
+ 				res += {.CHANGE}
+ 			}
+ 		}
+ 		/* handle ctrl+c */
+-		if .C in ctx.key_pressed_bits && .CTRL in ctx.key_down_bits && .ALT not_in ctx.key_down_bits {
++		if .C in ctx.key_pressed_bits && .CTRL in ctx.key_down_bits && .ALT not_in ctx.key_down_bits && .MASKED not_in opt {
+ 			textedit.copy(&ctx.textbox_state)
+ 		}
+ 		/* handle ctrl+v */
+@@ -1124,7 +1135,7 @@
+ 				if textbuf[i] >= 0x80 && textbuf[i] < 0xc0 {
+ 					continue
+ 				}
+-				if ctx.mouse_pos.x < r.x + ctx.textbox_offset + ctx.text_width(font, string(textbuf[:i])) {
++				if ctx.mouse_pos.x < r.x + ctx.textbox_offset + ctx.text_width(font, textbox_shown(string(textbuf[:i]), opt)) {
+ 					idx = i
+ 					break
+ 				}
+@@ -1143,10 +1154,10 @@
+ 	if ctx.focus_id == id {
+ 		text_color := ctx.style.colors[.TEXT]
+ 		sel_color  := ctx.style.colors[.SELECTION_BG]
+-		textw      := ctx.text_width(font, textstr)
++		textw      := ctx.text_width(font, textbox_shown(textstr, opt))
+ 		texth      := ctx.text_height(font)
+-		headx      := ctx.text_width(font, textstr[:ctx.textbox_state.selection[0]])
+-		tailx      := ctx.text_width(font, textstr[:ctx.textbox_state.selection[1]])
++		headx      := ctx.text_width(font, textbox_shown(textstr[:ctx.textbox_state.selection[0]], opt))
++		tailx      := ctx.text_width(font, textbox_shown(textstr[:ctx.textbox_state.selection[1]], opt))
+ 		ofmin      := max(ctx.style.padding - headx, r.w - textw - ctx.style.padding)
+ 		ofmax      := min(r.w - headx - ctx.style.padding, ctx.style.padding)
+ 		ctx.textbox_offset = clamp(ctx.textbox_offset, ofmin, ofmax)
+@@ -1154,11 +1165,11 @@
+ 		texty      := r.y + (r.h - texth) / 2
+ 		push_clip_rect(ctx, r)
+ 		draw_rect(ctx, Rect{textx + min(headx, tailx), texty, abs(headx - tailx), texth}, sel_color)
+-		draw_text(ctx, font, textstr, Vec2{textx, texty}, text_color)
++		draw_text(ctx, font, textbox_shown(textstr, opt), Vec2{textx, texty}, text_color)
+ 		draw_rect(ctx, Rect{textx + headx, texty, 1, texth}, text_color)
+ 		pop_clip_rect(ctx)
+ 	} else {
+-		draw_control_text(ctx, textstr, r, .TEXT, opt)
++		draw_control_text(ctx, textbox_shown(textstr, opt), r, .TEXT, opt)
+ 	}
+ 
+ 	return

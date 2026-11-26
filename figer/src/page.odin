@@ -174,8 +174,7 @@ page_draw :: proc(figer: ^Figer, controls: []Control, record: rawptr) -> []Event
             case .Text, .Secret:
                 text := (^Text)(field)
                 if at_cursor && typing {
-                    // (hole secret-mask :tags figer :sev gap) a secret shows plain while it has the typing; libsc2ui needs a masked textbox.
-                    result := mu.textbox(ctx, text.buffer[:], &text.length)
+                    result := mu.textbox(ctx, text.buffer[:], &text.length, control.kind == .Secret ? {.MASKED} : {})
                     if .CHANGE in result {
                         append(&events, Change{control.name})
                     }

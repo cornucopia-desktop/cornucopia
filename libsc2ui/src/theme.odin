@@ -15,7 +15,7 @@ import mu "../../vendor/microui"
 // ~/.config/fig/global.conf for its from to read.
 LOOK_BUILT_IN :: #load("../../global.conf", cstring)
 
-// The app's <app_id>.conf. Each value is taken from the first form that has its key:
+// The app's config, at its config_path. Each value is taken from the first form that has its key:
 //     :theme "/usr/share/fig/base16/nord.yaml"  a base16 scheme
 //     :cells 18                                 sc2's font size, which sizes cells and so buttons
 //     :font "/usr/share/fonts/..."              the font glyph images take; they fill their cells
@@ -57,24 +57,23 @@ theme_open :: proc(theme: ^Theme, app: ^App) {
     theme.app, theme.app_id = app, app_id
     theme.built_in = forms.read_text("the built-in global.conf", LOOK_BUILT_IN)
     watch_open(&theme.watch)
-    directory := fmt.tprintf("%s/%s", config_home(), app_id)
-    config_write(app, directory)
-    watch_add(&theme.watch, directory)
+    path := fmt.tprintf("%s/%s", config_home(), app.config_path)
+    config_write(app, path)
+    watch_add(&theme.watch, filepath.dir(path))
     theme_load(theme)
     for key in theme.missing {
         name := LOOK_NAMES[key]
-        fmt.printfln("%s: no :%s in %s.conf, so %s, from the built-in global.conf", app_id, name, app_id, forms.find_text(theme.built_in, name))
+        fmt.printfln("%s: no :%s in %s, so %s, from the built-in global.conf", app_id, name, app.config_path, forms.find_text(theme.built_in, name))
     }
 }
 
-// $XDG_CONFIG_HOME/<app_id>/<app_id>.conf, made from the built-in one when missing. Delete it to
-// get the built-in one back.
-config_write :: proc(app: ^App, directory: string) {
-    path := fmt.tprintf("%s/%s.conf", directory, app.app_id)
+// The config at path, made from the built-in one when missing. Delete it to get the built-in one
+// back.
+config_write :: proc(app: ^App, path: string) {
     if app.config_built_in == "" || os.exists(path) {
         return
     }
-    os.make_directory_all(directory)
+    os.make_directory_all(filepath.dir(path))
     if os.write_entire_file_from_string(path, app.config_built_in) != nil {
         fmt.eprintfln("%s: cannot write the default config to %s", app.app_id, path)
     }
@@ -88,12 +87,12 @@ config_home :: proc() -> string {
     return strings.concatenate({os.get_env("HOME", context.temp_allocator), "/.config"}, context.temp_allocator)
 }
 
-// The app's config file: $XDG_CONFIG_HOME/<app_id>/<name> first, then each of $XDG_DATA_DIRS,
-// where a distro ships the default. "" when there is none.
-config_find :: proc(app_id, name: string) -> string {
+// $XDG_CONFIG_HOME/<config_path> first, then each of $XDG_DATA_DIRS, where a distro ships the
+// default. "" when there is none.
+config_find :: proc(config_path: string) -> string {
     data := os.get_env("XDG_DATA_DIRS", context.temp_allocator)
     for directory in strings.split(strings.concatenate({config_home(), ":", data != "" ? data : "/usr/local/share:/usr/share"}, context.temp_allocator), ":", context.temp_allocator) {
-        path := strings.concatenate({directory, "/", app_id, "/", name}, context.temp_allocator)
+        path := strings.concatenate({directory, "/", config_path}, context.temp_allocator)
         if directory != "" && os.exists(path) {
             return path
         }
@@ -109,7 +108,7 @@ theme_take :: proc(theme: ^Theme) {
 }
 
 theme_load :: proc(theme: ^Theme) {
-    path := config_find(theme.app_id, fmt.tprintf("%s.conf", theme.app_id))
+    path := config_find(theme.app.config_path)
     file := forms.read(strings.clone_to_cstring(path, context.temp_allocator))
     defer forms.close(file)
     if problem := forms.problem(file); path != "" && problem != nil {

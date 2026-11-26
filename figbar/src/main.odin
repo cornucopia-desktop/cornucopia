@@ -141,6 +141,7 @@ main :: proc() {
     figbar := Figbar {
         app = {
             app_id  = "figbar",
+            config_path = "figbar/figbar.conf",
             surface = {kind = sc2.SURFACE_PANEL, position = sc2.POSITION_TOP, rows = 1},
             frame   = frame,
             config  = config,

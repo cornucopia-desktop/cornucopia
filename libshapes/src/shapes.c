@@ -21,6 +21,10 @@ shapes_box shapes_lit(uint32_t color, uint32_t text) {
     return (shapes_box){.top = text, .bottom = shapes_mix(text, color, 1, 4), .border = text};
 }
 
+shapes_box shapes_colored(uint32_t color) {
+    return (shapes_box){.top = color, .bottom = shapes_mix(color, 0x000000ff, 2, 5), .border = shapes_mix(color, 0x000000ff, 1, 2)};
+}
+
 shapes_box shapes_field(uint32_t color, uint32_t text, uint32_t window) {
     return (shapes_box){.top = shapes_mix(color, window, 1, 2), .bottom = color, .border = shapes_mix(color, text, 1, 3)};
 }

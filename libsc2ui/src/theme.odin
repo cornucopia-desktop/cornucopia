@@ -8,6 +8,7 @@ import "core:strings"
 import base16 "../../libbase16/src"
 import forms "../../libforms/src"
 import icons "../../libicons/src"
+import shapes "../../libshapes/src"
 import mu "../../vendor/microui"
 
 // fig's global.conf: the look when the app's config gives none, as when the user has no
@@ -143,6 +144,15 @@ theme_load :: proc(theme: ^Theme) {
 palette :: proc(app: ^App) -> [16]u32 {
     theme := &container_of(app.ctx, State, "ctx").theme
     return theme.themed ? theme.palette : app.screen.host_palette
+}
+
+// A color along the scheme's accents, base08 red to base0E purple: numerator over denominator
+// of the way.
+accent :: proc(app: ^App, numerator, denominator: int) -> u32 {
+    colors := palette(app)
+    scaled := clamp(numerator * 6 * 256 / max(denominator, 1), 0, 6 * 256)
+    low := min(scaled / 256, 5)
+    return shapes.mix(colors[8 + low], colors[9 + low], i32(scaled - low * 256), 256)
 }
 
 color :: proc(word: u32) -> mu.Color {

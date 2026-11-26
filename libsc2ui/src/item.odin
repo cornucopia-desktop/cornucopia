@@ -1,6 +1,7 @@
 package ui
 
 import "core:fmt"
+import "core:hash"
 import "core:strings"
 import "core:unicode/utf8"
 import icons "../../libicons/src"
@@ -86,7 +87,15 @@ icon_draw :: proc(state: ^State, icon: Icon, rect: mu.Rect, background: u32) {
     if image.width > 0 {
         append(&images.drawn, image)
         mu.draw_image(&state.ctx, rect, u32(len(images.drawn) - 1))
+    } else if app_id, is_app := icon.(Icon_App); is_app {
+        icon_unknown_draw(state, string(app_id), rect)
     }
+}
+
+// An app with no icon gets a ? in an accent its id picks, the same each time.
+icon_unknown_draw :: proc(state: ^State, app_id: string, rect: mu.Rect) {
+    choice := int(hash.fnv32a(transmute([]u8)app_id) % 7)
+    box(state, rect, shapes.colored(accent(state.app, choice, 6)), '?', color_word(state.ctx.style.colors[.TEXT]))
 }
 
 // The icon centered on the two cells, over background; no width when libicons finds nothing.

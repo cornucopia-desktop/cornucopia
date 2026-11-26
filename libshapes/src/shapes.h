@@ -25,6 +25,8 @@ int32_t    shapes_line(int32_t cell_height);
 shapes_box shapes_button(uint32_t color, uint32_t text);
 // A button that is on: the text color fills it.
 shapes_box shapes_lit(uint32_t color, uint32_t text);
+// A button in its own color, not the theme's: color at the top, darker to the bottom.
+shapes_box shapes_colored(uint32_t color);
 // An input on a window: its top leans toward the window color, so it looks sunken.
 shapes_box shapes_field(uint32_t color, uint32_t text, uint32_t window);
 // The pixel at column, row of a box width by height: true with its color, false at a cut corner.

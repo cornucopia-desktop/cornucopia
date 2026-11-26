@@ -4,6 +4,11 @@
 . /etc/default/live.conf
 install -d -o "$USERNAME" -g "$(id -gn "$USERNAME")" "/home/$USERNAME/Pictures"
 
+# sudo as void-installer leaves it: wheel asks the password (voidlinux), no live NOPASSWD rule.
+rm -f /etc/sudoers.d/99-void-live
+echo "%wheel ALL=(ALL:ALL) ALL" > /etc/sudoers.d/wheel
+chmod 440 /etc/sudoers.d/wheel
+
 # Whether the host shares a 9P folder with this tag; the tag file ends in a NUL. With no virtio
 # 9P device nothing is tried, so the kernel says nothing.
 shared() {

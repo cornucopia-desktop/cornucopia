@@ -1,0 +1,6 @@
+(page
+  (show    :name updates        :label "Updates")
+  (button  :name update         :label "Update all")
+  (show    :name orphans        :label "Orphans")
+  (button  :name remove_orphans :label "Remove orphans")
+  (outline :name packages))

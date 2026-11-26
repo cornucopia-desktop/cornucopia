@@ -1,0 +1,5 @@
+(page
+  (toggle :name installed :label "Installed")
+  (toggle :name manual    :label "Asked for")
+  (toggle :name held      :label "Hold")
+  (button :name files     :label "Files"))

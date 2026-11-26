@@ -44,7 +44,7 @@ PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-li
 	mesa-dri vulkan-loader mesa-vulkan-lavapipe mesa-vulkan-radeon mesa-vulkan-intel
 	foot adwaita-icon-theme
 	wlsunset wf-recorder grim slurp wl-clipboard
-	pulseaudio-utils
+	pulseaudio-utils upower power-profiles-daemon
 	micro swaylock dejavu-fonts-ttf Thunar firefox"
 iso=fig-void-$(date +%Y%m%d)-x86_64.iso
 
@@ -73,7 +73,8 @@ sed "s/^  :mod super$/  :mod alt/" "$conf" > /tmp/overlay/etc/skel/.config/orang
 grep -q "^  :mod alt$" /tmp/overlay/etc/skel/.config/oranger/oranger.conf
 cp -a vendor/void-mklive /tmp/mklive
 cd /tmp/mklive
-# dinit-void enables dbus, elogind and the gettys, the serial one from console=.
+# dinit-void enables dbus, elogind and the gettys, the serial one from console=; the overlay adds
+# and enables the services for figer's homes in usr/lib/dinit.d.
 ./mklive.sh -a x86_64 -c /cache -p "$PKGS" -g runit-void -I /tmp/overlay \
 	-T fig -C "live.user=fig live.autologin console=tty0 console=ttyS0,115200" \
 	-o /out/$ISO

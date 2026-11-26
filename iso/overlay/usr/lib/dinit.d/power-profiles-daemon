@@ -1,0 +1,8 @@
+# Void's daemon; its dbus activation is systemd's only
+
+type = process
+command = /usr/libexec/power-profiles-daemon
+depends-on: dbus
+depends-on: local.target
+before: login.target
+smooth-recovery = true

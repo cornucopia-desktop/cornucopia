@@ -132,6 +132,12 @@ glyph_paint :: proc(pixels: []u32, key: Image_Key, font: string) {
     }
 }
 
+// A button's box over rect in color, its border leaning toward text, with nothing on it; what the app
+// draws after lies on it.
+button_draw :: proc(app: ^App, rect: mu.Rect, color, text: u32) {
+    box(container_of(app.ctx, State, "ctx"), rect, shapes.button(color, text))
+}
+
 // A square button, 2 cells wide and 1 tall in a row laid out for it, its label one glyph drawn
 // larger than text. Clicks and shades follow microui's own button.
 // lit for a toggle that is on; selected for the one the keyboard is on.

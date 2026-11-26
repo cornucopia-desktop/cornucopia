@@ -360,12 +360,12 @@ piece_draw :: proc(figbar: ^Figbar, piece: Piece, column: i32) {
         case .TAGS: tags_draw(figbar, column)
         case .DATE:
             // (hole bar-calendar :tags bar) no calendar popup; a left click on the date should start it, under the date.
-            label(figbar, "date", column, date_text(figbar), colors[TEXT], colors[BAR])
+            button(figbar, "date", column, date_text(figbar), colors[TEXT], colors[BAR])
         case .TRAY: tray_draw(figbar, column)
         case .MARK:
             // (hole bar-notifications :tags bar) no notifications popup; a left click on the mark should start it, top right.
             unread := unread_count(figbar) > 0
-            label(figbar, "mark", column, mark_text(figbar), unread ? colors[ATTENTION] : colors[DIM], colors[BAR])
+            button(figbar, "mark", column, mark_text(figbar), unread ? colors[ATTENTION] : colors[DIM], colors[BAR])
         }
     case Action:
         glyph, _ := utf8.decode_rune_in_string(piece.glyph)
@@ -376,10 +376,10 @@ piece_draw :: proc(figbar: ^Figbar, piece: Piece, column: i32) {
     }
 }
 
-// Text at column, clickable; the mouse buttons pressed on it this tick.
-label :: proc(figbar: ^Figbar, name: string, column: i32, text: string, ink, background: u32) -> (pressed: mu.Mouse_Set) {
+// Text on a button at column; the mouse buttons pressed on it this tick.
+button :: proc(figbar: ^Figbar, name: string, column: i32, text: string, ink, background: u32) -> (pressed: mu.Mouse_Set) {
     rect := mu.Rect{column, 0, ui.text_width(nil, text), 1}
-    mu.draw_rect(figbar.ctx, rect, ui.color(background))
+    ui.button_draw(figbar, rect, background, ink)
     mu.draw_text(figbar.ctx, nil, text, {column, 0}, ui.color(ink))
     return clicked(figbar, name, rect)
 }
@@ -542,7 +542,7 @@ tags_draw :: proc(figbar: ^Figbar, column: i32) {
         }
         width := tag_width(figbar, number)
         rect := mu.Rect{column, 0, width, 1}
-        mu.draw_rect(figbar.ctx, rect, ui.color(background))
+        ui.button_draw(figbar, rect, background, ink)
         icons_at := column + 1
         if figbar.tag_label != .ICONS || len(tag.apps) == 0 {
             mu.draw_text(figbar.ctx, nil, fmt.tprintf("%d", number), {column + 1, 0}, ui.color(ink))
@@ -551,7 +551,7 @@ tags_draw :: proc(figbar: ^Figbar, column: i32) {
         if figbar.tag_label != .NUMBER {
             for app, index in tag.apps {
                 at := icons_at + i32(index) * ui.ICON_COLUMNS
-                ui.icon(figbar, ui.Icon_App(app), {at, 0, ui.ICON_COLUMNS, 1}, background)
+                ui.icon(figbar, ui.Icon_App(app), {at, 0, ui.ICON_COLUMNS, 1}, 0)
             }
         }
         if .LEFT in clicked(figbar, fmt.tprintf("tag %d", number), rect) {

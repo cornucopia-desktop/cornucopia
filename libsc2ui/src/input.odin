@@ -8,6 +8,7 @@ import "sc2"
 // What was seen at the last tick, so each tick passes on only what changed.
 Input :: struct {
     key_transitions:   [512]u8,
+    went_down:         [512]bool,  // this tick's, by scancode
     mouse_transitions: [3]u8,
     text_read_index:   u32,
     wheel_total:       i32,
@@ -55,6 +56,9 @@ REPEAT_DELAY :: 250 * time.Millisecond
 REPEAT_RATE :: 40  // a second
 HELD_TICK_RATE :: 120  // ticks a second while a key repeats, since an idle program sleeps
 
+DIGIT_SCANCODE :: 2  // evdev's 1; 2 to 9 follow it
+CTRL_SCANCODES :: [2]int{29, 97}
+
 // Evdev scancodes; either side of a modifier counts. Backspace, return and delete come through
 // text instead, since only text repeats while a key is held.
 KEY_SCANCODES := [?]struct {
@@ -89,12 +93,14 @@ input_feed :: proc(input: ^Input, ctx: ^mu.Context, screen: ^sc2.Screen, picture
         column, row = eighths.x >> 3, eighths.y >> 3
     }
     mu.input_mouse_move(ctx, column, row)
+    for &seen, scancode in input.key_transitions {
+        input.went_down[scancode], _ = transitions(&seen, screen.key_transitions[scancode])
+    }
     for key in mu.Key {
         pressed, held := false, false
         for entry in KEY_SCANCODES {
             if entry.key == key {
-                went_down, _ := transitions(&input.key_transitions[entry.scancode], screen.key_transitions[entry.scancode])
-                pressed |= went_down
+                pressed |= input.went_down[entry.scancode]
                 held |= screen.key_transitions[entry.scancode] % 2 == 1
             }
         }
@@ -162,6 +168,31 @@ navigation_presses :: proc(app: ^App) -> [Navigation]int {
 // that microui's text leaves out: what a terminal needs.
 text_typed :: proc(app: ^App) -> []rune {
     return container_of(app.ctx, State, "ctx").input.typed[:]
+}
+
+// The digit 1 to 9 pressed with ctrl held this tick, by its key: ctrl turns most digits' text
+// into control codes.
+ctrl_digit :: proc(app: ^App) -> (digit: int, pressed: bool) {
+    if .CTRL not_in app.ctx.key_down_bits {
+        return
+    }
+    went_down := &container_of(app.ctx, State, "ctx").input.went_down
+    for candidate in 1 ..= 9 {
+        if went_down[DIGIT_SCANCODE + candidate - 1] {
+            return candidate, true
+        }
+    }
+    return
+}
+
+// Whether a key other than ctrl went down this tick.
+non_ctrl_key_pressed :: proc(app: ^App) -> bool {
+    for went_down, scancode in container_of(app.ctx, State, "ctx").input.went_down {
+        if went_down && scancode != CTRL_SCANCODES[0] && scancode != CTRL_SCANCODES[1] {
+            return true
+        }
+    }
+    return false
 }
 
 // Takes this tick's presses of key, so no widget after sees them.

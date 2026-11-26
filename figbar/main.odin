@@ -117,7 +117,7 @@ Figbar :: struct {
     settings:  Settings,
     arena:     virtual.Arena,     // the settings' strings, freed at each load
     lit:       map[string]bool,   // each action's :running, true while one by that name runs
-    checked:   time.Tick,         // when /proc was last read
+    checked:   i64,               // the unix second /proc was last read in
     taken:     [dynamic]mu.Rect,  // the pieces drawn this tick, which later ones may not cover
     tags:      [TAG_COUNT + 1]Tag,
     tag_label: Tag_Label,         // this tick's: :label, or numbers when that does not fit
@@ -440,11 +440,11 @@ mark_text :: proc(figbar: ^Figbar) -> string {
 // Once a second: which of the actions' :running names have a process. A name is matched on the
 // 15 bytes the kernel keeps of it.
 processes_check :: proc(figbar: ^Figbar) {
-    now := time.tick_now()
-    if len(figbar.lit) == 0 || (figbar.checked != {} && time.tick_diff(figbar.checked, now) < time.Second) {
+    second := time.to_unix_seconds(time.now())
+    if len(figbar.lit) == 0 || second == figbar.checked {
         return
     }
-    figbar.checked = now
+    figbar.checked = second
     for name in figbar.lit {
         figbar.lit[name] = false
     }

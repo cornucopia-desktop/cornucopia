@@ -1,0 +1,8 @@
+(page
+  (list   :name services :label "Services")
+  (gap)
+  (show   :name chosen   :label "Service")
+  (toggle :name running  :label "Running")
+  (toggle :name boot     :label "At boot")
+  (button :name restart  :label "Restart")
+  (button :name log      :label "Log"))

@@ -72,7 +72,7 @@ nm_fill :: proc(figer: ^Figer, query: string) {
 }
 
 nm_act :: proc(figer: ^Figer, event: Event) {
-    switch event in event {
+    #partial switch event in event {
     case Change:
         read_change_start(&nm_read, "nmcli", "radio", "wifi", nm.radio ? "on" : "off")
     case Press:

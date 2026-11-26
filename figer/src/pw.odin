@@ -64,7 +64,7 @@ pw_fill :: proc(figer: ^Figer, query: string) {
 }
 
 pw_act :: proc(figer: ^Figer, event: Event) {
-    switch event in event {
+    #partial switch event in event {
     case Change:
         switch event.name {
         case "output":

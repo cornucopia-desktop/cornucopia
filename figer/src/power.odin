@@ -39,7 +39,7 @@ power_fill :: proc(figer: ^Figer, query: string) {
 power_act :: proc(figer: ^Figer, event: Event) {
     armed := power_armed
     power_armed = nil
-    switch event in event {
+    #partial switch event in event {
     case Change:
         command_run(figer, "powerprofilesctl", "set", power.profile.choices[power.profile.chosen])
         power_read(figer)

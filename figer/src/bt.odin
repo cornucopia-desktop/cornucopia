@@ -65,7 +65,7 @@ bt_fill :: proc(figer: ^Figer, query: string) {
 }
 
 bt_act :: proc(figer: ^Figer, event: Event) {
-    switch event in event {
+    #partial switch event in event {
     case Change:
         read_change_start(&bt_read, ..bt_command("power", bt.power ? "on" : "off"))
     case Press:

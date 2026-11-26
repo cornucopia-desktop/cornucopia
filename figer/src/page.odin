@@ -8,6 +8,8 @@ import "core:unicode/utf8"
 import ui "../../libsc2ui/src"
 import mu "../../vendor/microui"
 
+OUTLINE_INDENT :: 4  // an open item's form, under it
+
 // NAME_page. Record ties it to its record's type, so paged takes only that record.
 Page :: struct($Record: typeid) {
     controls: []Control,
@@ -22,12 +24,13 @@ Control :: union {
 }
 
 Bound_Kind :: enum {
-    Show,    // string
-    Cycle,   // Cycle
-    Toggle,  // bool
-    Text,    // Text
-    Secret,  // Text, masked
-    List,    // Rows
+    Show,     // string
+    Cycle,    // Cycle
+    Toggle,   // bool
+    Text,     // Text
+    Secret,   // Text, masked
+    List,     // Rows
+    Outline,  // Outline
 }
 
 // A control on one field of the home's record.
@@ -71,6 +74,34 @@ Rows :: struct {
     list:  ui.List,
 }
 
+// Items that open in place: under an open one, its form's rows. Several can be open.
+Outline :: struct {
+    items:    [dynamic]Outline_Item,
+    form:     []Control,  // a page bound to each item's record; no text, secret, list or outline
+    cursor:   int,        // the row, in outline_rows
+    scroll:   int,        // eighths of a row
+    followed: int,        // the cursor the view last followed
+}
+
+Outline_Item :: struct {
+    label:  string,
+    open:   bool,
+    record: rawptr,  // what its form edits
+}
+
+Outline_Row :: union {
+    Outline_Item_Row,
+    Outline_Form_Row,
+}
+
+Outline_Item_Row :: struct {
+    item: int,
+}
+
+Outline_Form_Row :: struct {
+    item, control: int,
+}
+
 Change :: struct {
     name: string,
 }
@@ -79,15 +110,32 @@ Press :: struct {
     name: string,
 }
 
+// Enter on a list's row, or on an outline's item, which opens or closes it.
 Pick :: struct {
     name: string,
     row:  int,
+}
+
+// A Change in the form under an outline's item row.
+Item_Change :: struct {
+    list: string,
+    row:  int,
+    name: string,
+}
+
+// A Press in the form under an outline's item row.
+Item_Press :: struct {
+    list: string,
+    row:  int,
+    name: string,
 }
 
 Event :: union {
     Change,
     Press,
     Pick,
+    Item_Change,
+    Item_Press,
 }
 
 // The page's keys: the row with the cursor, and whether its text field has the typing.
@@ -100,8 +148,8 @@ Page_Cursor :: struct {
 @(private = "file")
 drawn_items: []ui.Item
 
-// Draws every control as a row in the area and edits its field in record. Lists share the rows
-// the rest leave.
+// Draws every control as a row in the area and edits its field in record. Lists and outlines
+// share the rows the rest leave.
 page_draw :: proc(figer: ^Figer, controls: []Control, record: rawptr) -> []Event {
     ctx := figer.ctx
     cursor := &figer.cursor
@@ -110,7 +158,7 @@ page_draw :: proc(figer: ^Figer, controls: []Control, record: rawptr) -> []Event
     label_columns, lists := i32(0), 0
     for control in controls {
         label_columns = max(label_columns, ctx.text_width(nil, control_label(control)))
-        if bound, ok := control.(Bound); ok && bound.kind == .List {
+        if control_is_tall(control) {
             lists += 1
         }
     }
@@ -125,119 +173,70 @@ page_draw :: proc(figer: ^Figer, controls: []Control, record: rawptr) -> []Event
         mu.push_id(ctx, uintptr(index))
         defer mu.pop_id(ctx)
         at_cursor := index == cursor.row
-        height := i32(1)
-        widths := labelled ? []i32{label_columns, -1} : []i32{-1}
-        #partial switch control in control {
-        case Bound:
-            if control.kind == .List {
-                height = list_rows
-            }
-        case Level:
-            widths = labelled ? []i32{label_columns, 2, -3, 2} : []i32{2, -3, 2}
-        }
-        mu.layout_row(ctx, widths, height)
         if at_cursor {
             mu.set_focus(ctx, control_focus(ctx, control, record, typing))
         }
-        if labelled {
-            label_draw(ctx, control_label(control), at_cursor)
-        }
         presses := at_cursor && !typing ? ui.navigation_presses(figer) : {}
-        switch control in control {
-        case Bound:
-            field := rawptr(uintptr(record) + control.field)
-            switch control.kind {
-            case .Show:
-                mu.label(ctx, (^string)(field)^)
-            case .Cycle:
-                cycle := (^Cycle)(field)
-                count := len(cycle.choices)
-                step := presses[.RIGHT] - presses[.LEFT] + presses[.ENTER]
-                choice := count > 0 ? cycle.choices[cycle.chosen] : ""
-                if .SUBMIT in ui.text_button(figer, strings.concatenate({"‹ ", choice, " ›"}, context.temp_allocator), selected = at_cursor) {
-                    step += 1
-                }
-                if step != 0 && count > 0 {
-                    cycle.chosen = ((cycle.chosen + step) % count + count) % count
-                    append(&events, Change{control.name})
-                }
-            case .Toggle:
-                toggle := (^bool)(field)
-                flips := presses[.RIGHT] + presses[.LEFT] + presses[.ENTER]
-                if .SUBMIT in ui.text_button(figer, toggle^ ? "on" : "off", lit = toggle^, selected = at_cursor) {
-                    flips += 1
-                }
-                if flips % 2 == 1 {
-                    toggle^ = !toggle^
-                    append(&events, Change{control.name})
-                }
-            case .Text, .Secret:
-                text := (^Text)(field)
-                if at_cursor && typing {
-                    result := mu.textbox(ctx, text.buffer[:], &text.length, control.kind == .Secret ? {.MASKED} : {})
-                    if .CHANGE in result {
-                        append(&events, Change{control.name})
+        body := mu.get_current_container(ctx).body
+        row: mu.Rect
+        if bound, ok := control.(Bound); ok && bound.kind == .Outline {
+            row = outline_draw(figer, bound, (^Outline)(rawptr(uintptr(record) + bound.field)), list_rows, at_cursor, presses, &events)
+        } else {
+            height := control_is_tall(control) ? list_rows : 1
+            mu.layout_row(ctx, row_widths(labelled ? {label_columns} : {}, control), height)
+            if labelled {
+                label_draw(ctx, control_label(control), at_cursor)
+            }
+            #partial switch form in control {
+            case Bound:
+                field := rawptr(uintptr(record) + form.field)
+                #partial switch form.kind {
+                case .Text, .Secret:
+                    text := (^Text)(field)
+                    if at_cursor && typing {
+                        result := mu.textbox(ctx, text.buffer[:], &text.length, form.kind == .Secret ? {.MASKED} : {})
+                        if .CHANGE in result {
+                            append(&events, Change{form.name})
+                        }
+                        if .SUBMIT in result || ui.navigation_presses(figer)[.ESCAPE] > 0 {
+                            typing = false
+                            ui.navigation_take(figer, .ENTER)
+                            ui.navigation_take(figer, .ESCAPE)
+                        }
+                    } else {
+                        shown := string(text.buffer[:text.length])
+                        if form.kind == .Secret {
+                            shown = strings.repeat("•", utf8.rune_count(shown), context.temp_allocator)
+                        }
+                        box := mu.layout_next(ctx)
+                        ctx.draw_frame(ctx, box, .BASE)
+                        mu.draw_control_text(ctx, shown, box, .TEXT)
+                        if presses[.ENTER] > 0 || (pressed && mu.mouse_over(ctx, box)) {
+                            typing, took_typing = true, true
+                        }
                     }
-                    if .SUBMIT in result || ui.navigation_presses(figer)[.ESCAPE] > 0 {
-                        typing = false
-                        ui.navigation_take(figer, .ENTER)
-                        ui.navigation_take(figer, .ESCAPE)
+                case .List:
+                    rows := (^Rows)(field)
+                    drawn_items = rows.items[:]
+                    if .SUBMIT in ui.list(figer, &rows.list, len(rows.items), proc(app: ^ui.App, index: int) -> ui.Item {
+                        return drawn_items[index]
+                    }) {
+                        append(&events, Pick{form.name, rows.list.cursor})
                     }
-                } else {
-                    shown := string(text.buffer[:text.length])
-                    if control.kind == .Secret {
-                        shown = strings.repeat("•", utf8.rune_count(shown), context.temp_allocator)
-                    }
-                    box := mu.layout_next(ctx)
-                    ctx.draw_frame(ctx, box, .BASE)
-                    mu.draw_control_text(ctx, shown, box, .TEXT)
-                    if presses[.ENTER] > 0 || (pressed && mu.mouse_over(ctx, box)) {
-                        typing, took_typing = true, true
-                    }
+                case:
+                    control_body_draw(figer, control, record, at_cursor, presses, &events)
                 }
-            case .List:
-                rows := (^Rows)(field)
-                drawn_items = rows.items[:]
-                if .SUBMIT in ui.list(figer, &rows.list, len(rows.items), proc(app: ^ui.App, index: int) -> ui.Item {
-                    return drawn_items[index]
-                }) {
-                    append(&events, Pick{control.name, rows.list.cursor})
-                }
+            case:
+                control_body_draw(figer, control, record, at_cursor, presses, &events)
             }
-        case Level:
-            level := (^int)(rawptr(uintptr(record) + control.field))
-            change := (presses[.RIGHT] - presses[.LEFT]) * control.step
-            if .SUBMIT in ui.glyph_button(figer, '−') {
-                change -= control.step
-            }
-            level_draw(ctx, level^, control.limit, control.unit)
-            if .SUBMIT in ui.glyph_button(figer, '+') {
-                change += control.step
-            }
-            if change != 0 {
-                level^ = clamp(level^ + change, 0, control.limit)
-                append(&events, Change{control.name})
-            }
-        case Button:
-            if .SUBMIT in ui.text_button(figer, control.label != "" ? control.label : control.name, selected = at_cursor) ||
-               presses[.ENTER] > 0 {
-                append(&events, Press{control.name})
-            }
-        case Gap:
+            row = {body.x, ctx.last_rect.y, body.w, height}
         }
-        row := mu.Rect{mu.get_current_container(ctx).body.x, ctx.last_rect.y, mu.get_current_container(ctx).body.w, height}
         if pressed && mu.mouse_over(ctx, row) && control_takes_cursor(control) {
             clicked = index
         }
         if jump := figer.jump; jump.stage == .Taken && jump.target >= row.y && jump.target < row.y + row.h && control_takes_cursor(control) {
             cursor.row, typing = index, false
-            if bound, ok := control.(Bound); ok && bound.kind == .List {
-                rows := (^Rows)(rawptr(uintptr(record) + bound.field))
-                if picked := rows.list.scroll / 8 + int(jump.target - row.y); picked < len(rows.items) {
-                    rows.list.cursor = picked
-                    append(&events, Pick{bound.name, picked})
-                }
-            }
+            jump_pick(control, record, int(jump.target - row.y), &events)
         }
     }
     // A click moves the cursor to its row; one off every row ends the typing.
@@ -251,7 +250,225 @@ page_draw :: proc(figer: ^Figer, controls: []Control, record: rawptr) -> []Event
     return events[:]
 }
 
-// Up and down move the cursor between rows that take it; a list takes them itself until its edge.
+// A jump onto a list's or an outline's offset row: as a click on it.
+@(private = "file")
+jump_pick :: proc(control: Control, record: rawptr, offset: int, events: ^[dynamic]Event) {
+    bound, ok := control.(Bound)
+    if !ok {
+        return
+    }
+    #partial switch bound.kind {
+    case .List:
+        rows := (^Rows)(rawptr(uintptr(record) + bound.field))
+        if picked := rows.list.scroll / 8 + offset; picked < len(rows.items) {
+            rows.list.cursor = picked
+            append(events, Pick{bound.name, picked})
+        }
+    case .Outline:
+        outline := (^Outline)(rawptr(uintptr(record) + bound.field))
+        rows := outline_rows(outline)
+        if picked := outline.scroll / 8 + offset; picked < len(rows) && outline_row_takes_cursor(outline, rows[picked]) {
+            outline.cursor = picked
+            if item_row, is_item := rows[picked].(Outline_Item_Row); is_item {
+                append(events, Pick{bound.name, item_row.item})
+            }
+        }
+    }
+}
+
+// A one-row control's value, right of its label. Text, secret, list and outline are page_draw's.
+@(private = "file")
+control_body_draw :: proc(figer: ^Figer, control: Control, record: rawptr, at_cursor: bool, presses: [ui.Navigation]int, events: ^[dynamic]Event) {
+    ctx := figer.ctx
+    switch control in control {
+    case Bound:
+        field := rawptr(uintptr(record) + control.field)
+        #partial switch control.kind {
+        case .Show:
+            mu.label(ctx, (^string)(field)^)
+        case .Cycle:
+            cycle := (^Cycle)(field)
+            count := len(cycle.choices)
+            step := presses[.RIGHT] - presses[.LEFT] + presses[.ENTER]
+            choice := count > 0 ? cycle.choices[cycle.chosen] : ""
+            if .SUBMIT in ui.text_button(figer, strings.concatenate({"‹ ", choice, " ›"}, context.temp_allocator), selected = at_cursor) {
+                step += 1
+            }
+            if step != 0 && count > 0 {
+                cycle.chosen = ((cycle.chosen + step) % count + count) % count
+                append(events, Change{control.name})
+            }
+        case .Toggle:
+            toggle := (^bool)(field)
+            flips := presses[.RIGHT] + presses[.LEFT] + presses[.ENTER]
+            if .SUBMIT in ui.text_button(figer, toggle^ ? "on" : "off", lit = toggle^, selected = at_cursor) {
+                flips += 1
+            }
+            if flips % 2 == 1 {
+                toggle^ = !toggle^
+                append(events, Change{control.name})
+            }
+        }
+    case Level:
+        level := (^int)(rawptr(uintptr(record) + control.field))
+        change := (presses[.RIGHT] - presses[.LEFT]) * control.step
+        if .SUBMIT in ui.glyph_button(figer, '−') {
+            change -= control.step
+        }
+        level_draw(ctx, level^, control.limit, control.unit)
+        if .SUBMIT in ui.glyph_button(figer, '+') {
+            change += control.step
+        }
+        if change != 0 {
+            level^ = clamp(level^ + change, 0, control.limit)
+            append(events, Change{control.name})
+        }
+    case Button:
+        if .SUBMIT in ui.text_button(figer, control.label != "" ? control.label : control.name, selected = at_cursor) || presses[.ENTER] > 0 {
+            append(events, Press{control.name})
+        }
+    case Gap:
+    }
+}
+
+// Draws an outline's rows in height rows and gives the rect they take. Up and down are
+// cursor_move's; enter or a click on an item opens or closes it.
+@(private = "file")
+outline_draw :: proc(figer: ^Figer, bound: Bound, outline: ^Outline, height: i32, at_cursor: bool, presses: [ui.Navigation]int, events: ^[dynamic]Event) -> mu.Rect {
+    ctx := figer.ctx
+    rows := outline_rows(outline)
+    outline.cursor = clamp(outline.cursor, 0, max(len(rows) - 1, 0))
+    if outline.cursor != outline.followed {
+        outline.followed = outline.cursor
+        if outline.cursor * 8 < outline.scroll {
+            outline.scroll = outline.cursor * 8
+        }
+        if outline.cursor >= outline.scroll / 8 + int(height) {
+            outline.scroll = (outline.cursor + 1 - int(height)) * 8
+        }
+    }
+    form_labels := i32(0)
+    for control in outline.form {
+        form_labels = max(form_labels, ctx.text_width(nil, control_label(control)))
+    }
+    body := mu.get_current_container(ctx).body
+    pressed := .LEFT in ctx.mouse_pressed_bits
+    top := i32(0)
+    for offset in 0 ..< int(height) {
+        index := outline.scroll / 8 + offset
+        mu.push_id(ctx, uintptr(index))
+        defer mu.pop_id(ctx)
+        at_row := at_cursor && index == outline.cursor
+        row_presses := at_row ? presses : {}
+        if index >= len(rows) {
+            mu.layout_row(ctx, {-1}, 1)
+            mu.layout_next(ctx)
+        } else {
+            switch row in rows[index] {
+            case Outline_Item_Row:
+                mu.layout_row(ctx, {-1}, 1)
+                line := mu.layout_next(ctx)
+                if index == outline.cursor {
+                    mu.draw_rect(ctx, line, ctx.style.colors[at_cursor ? .SELECTION_BG : .BASE_HOVER])
+                }
+                item := outline.items[row.item]
+                mu.draw_control_text(ctx, strings.concatenate({item.open ? "▾ " : "▸ ", item.label}, context.temp_allocator), line, .TEXT)
+                if row_presses[.ENTER] > 0 || (pressed && mu.mouse_over(ctx, line)) {
+                    append(events, Pick{bound.name, row.item})
+                }
+            case Outline_Form_Row:
+                control := outline.form[row.control]
+                mu.layout_row(ctx, row_widths({OUTLINE_INDENT, form_labels}, control), 1)
+                mu.layout_next(ctx)
+                label_draw(ctx, control_label(control), at_row)
+                taken := len(events)
+                control_body_draw(figer, control, outline.items[row.item].record, at_row, row_presses, events)
+                for &event in events[taken:] {
+                    event = item_event(bound.name, row.item, event)
+                }
+            }
+        }
+        line := mu.Rect{body.x, ctx.last_rect.y, body.w, 1}
+        if offset == 0 {
+            top = line.y
+        }
+        if pressed && mu.mouse_over(ctx, line) && index < len(rows) && outline_row_takes_cursor(outline, rows[index]) {
+            outline.cursor = index
+        }
+    }
+    region := mu.Rect{body.x, top, body.w, height}
+    if mu.mouse_over(ctx, region) {
+        outline.scroll += int(ctx.scroll_delta.y)
+        ctx.scroll_delta.y = 0  // taken here, so the window around does not scroll too
+    }
+    outline.scroll = clamp(outline.scroll, 0, max(len(rows) - int(height), 0) * 8)
+    return region
+}
+
+// An outline's rows, top to bottom, until the frame's end.
+outline_rows :: proc(outline: ^Outline) -> []Outline_Row {
+    rows := make([dynamic]Outline_Row, context.temp_allocator)
+    for item, index in outline.items {
+        append(&rows, Outline_Item_Row{index})
+        if item.open {
+            for control in 0 ..< len(outline.form) {
+                append(&rows, Outline_Form_Row{index, control})
+            }
+        }
+    }
+    return rows[:]
+}
+
+@(private = "file")
+outline_row_takes_cursor :: proc(outline: ^Outline, row: Outline_Row) -> bool {
+    switch row in row {
+    case Outline_Item_Row:
+        return true
+    case Outline_Form_Row:
+        return control_takes_cursor(outline.form[row.control])
+    }
+    return false
+}
+
+// Moves the outline's cursor to the next row in direction that takes it; false at its edge.
+@(private = "file")
+outline_step :: proc(outline: ^Outline, direction: int) -> bool {
+    rows := outline_rows(outline)
+    for next := outline.cursor + direction; next >= 0 && next < len(rows); next += direction {
+        if outline_row_takes_cursor(outline, rows[next]) {
+            outline.cursor = next
+            return true
+        }
+    }
+    return false
+}
+
+@(private = "file")
+item_event :: proc(list: string, row: int, event: Event) -> Event {
+    #partial switch inner in event {
+    case Change:
+        return Item_Change{list, row, inner.name}
+    case Press:
+        return Item_Press{list, row, inner.name}
+    }
+    return event
+}
+
+// lead, then the control's own columns: a level's −, bar and +, else one.
+@(private = "file")
+row_widths :: proc(lead: []i32, control: Control) -> []i32 {
+    widths := make([dynamic]i32, context.temp_allocator)
+    append(&widths, ..lead)
+    if _, level := control.(Level); level {
+        append(&widths, 2, -3, 2)
+    } else {
+        append(&widths, -1)
+    }
+    return widths[:]
+}
+
+// Up and down move the cursor between rows that take it; a list takes them itself until its
+// edge, and an outline moves its own cursor until its edge.
 @(private = "file")
 cursor_move :: proc(figer: ^Figer, controls: []Control, record: rawptr) {
     cursor := &figer.cursor
@@ -276,11 +493,20 @@ cursor_move :: proc(figer: ^Figer, controls: []Control, record: rawptr) {
             continue
         }
         direction := key == .DOWN ? 1 : -1
-        if bound, ok := controls[cursor.row].(Bound); ok && bound.kind == .List {
-            rows := (^Rows)(rawptr(uintptr(record) + bound.field))
-            edge := key == .DOWN ? len(rows.items) - 1 : 0
-            if rows.list.cursor != edge && len(rows.items) > 0 {
-                continue
+        if bound, ok := controls[cursor.row].(Bound); ok {
+            field := rawptr(uintptr(record) + bound.field)
+            #partial switch bound.kind {
+            case .List:
+                rows := (^Rows)(field)
+                edge := key == .DOWN ? len(rows.items) - 1 : 0
+                if rows.list.cursor != edge && len(rows.items) > 0 {
+                    continue
+                }
+            case .Outline:
+                if outline_step((^Outline)(field), direction) {
+                    ui.navigation_take(figer, key)
+                    continue
+                }
             }
         }
         if next, found := row_next(controls, cursor.row, direction); found {
@@ -310,6 +536,13 @@ control_takes_cursor :: proc(control: Control) -> bool {
     case Gap:
     }
     return false
+}
+
+// A list or an outline: what shares the rows the rest leave.
+@(private = "file")
+control_is_tall :: proc(control: Control) -> bool {
+    bound, ok := control.(Bound)
+    return ok && (bound.kind == .List || bound.kind == .Outline)
 }
 
 @(private = "file")

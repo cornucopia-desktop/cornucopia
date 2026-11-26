@@ -1,5 +1,6 @@
 // pages FOLDER: turns each NAME.page in FOLDER into NAME_page in FOLDER/pages.odin, with #assert
-// checks that each :name is a field of the record (pw.page binds Pw) of its kind's type.
+// checks that each :name is a field of the record (pw.page binds Pw, svc_item.page Svc_Item) of
+// its kind's type.
 package pages
 
 import "core:fmt"
@@ -27,6 +28,7 @@ KINDS := [?]Kind{
     {"text", "Text", "Text", {"name", "label"}},
     {"secret", "Secret", "Text", {"name", "label"}},
     {"list", "List", "Rows", {"name", "label"}},
+    {"outline", "Outline", "Outline", {"name", "label"}},
     {"level", "", "int", {"name", "label", "step", "limit", "unit"}},
     {"button", "", "", {"name", "label"}},
     {"gap", "", "", {}},
@@ -70,7 +72,7 @@ page_write :: proc(output: ^strings.Builder, path: string) -> bool {
     }
     base := filepath.base(path)
     name := strings.trim_suffix(base, ".page")
-    record := strings.concatenate({strings.to_upper(name[:1], context.temp_allocator), name[1:]}, context.temp_allocator)
+    record := strings.to_ada_case(name, context.temp_allocator)
     all := forms.items(forms.all(file))
     if len(all) != 1 || forms.kind(&all[0]) != "page" {
         fmt.eprintfln("%s: a page file holds one (page ...) form", base)
@@ -91,7 +93,7 @@ control_write :: proc(output, asserts: ^strings.Builder, base, record: string, c
     location := fmt.tprintf("%s:%d", base, control.line)
     kind, known := kind_find(string(forms.kind(control)))
     if !known {
-        fmt.eprintfln("%s: no kind %s; the kinds are show, cycle, level, toggle, text, secret, list, button and gap", location, forms.kind(control))
+        fmt.eprintfln("%s: no kind %s; the kinds are show, cycle, level, toggle, text, secret, list, outline, button and gap", location, forms.kind(control))
         return false
     }
     values: map[string]string

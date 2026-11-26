@@ -35,8 +35,9 @@ def check(condition, requirement):
 class Oranger:
     """oranger on headless outputs, with its facts read from oranger.sock."""
 
-    def __init__(self, binary, outputs, config=None):
-        """config: the text of oranger.conf to start with; None starts with none, so oranger writes its own."""
+    def __init__(self, binary, outputs, config=None, renderer="pixman"):
+        """config: the text of oranger.conf to start with; None starts with none, so oranger writes its own.
+        renderer: wlroots' renderer; sc2host needs gles2, as its Vulkan swapchain takes dmabufs."""
         self.scratch = tempfile.mkdtemp()
         runtime = self.scratch + "/runtime"
         os.mkdir(runtime, 0o700)
@@ -44,7 +45,7 @@ class Oranger:
                             if key not in ("DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY", "DISPLAY")}
         self.environment.update(HOME=self.scratch, XDG_RUNTIME_DIR=runtime, XDG_CONFIG_HOME=self.scratch + "/config",
                                 XDG_STATE_HOME=self.scratch + "/state",
-                                WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_HEADLESS_OUTPUTS=str(outputs))
+                                WLR_BACKENDS="headless", WLR_RENDERER=renderer, WLR_HEADLESS_OUTPUTS=str(outputs))
         self.config = self.scratch + "/config/oranger/oranger.conf"
         self.outputs = outputs
         if config is not None:

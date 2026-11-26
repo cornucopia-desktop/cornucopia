@@ -74,7 +74,7 @@ grep -q "^  :mod alt$" /tmp/overlay/etc/skel/.config/oranger/oranger.conf
 cp -a vendor/void-mklive /tmp/mklive
 cd /tmp/mklive
 # dinit-void enables dbus, elogind and the gettys, the serial one from console=; the overlay adds
-# and enables the services for figer's homes in usr/lib/dinit.d.
+# and enables the services the figer homes need, in usr/lib/dinit.d.
 ./mklive.sh -a x86_64 -c /cache -p "$PKGS" -g runit-void -I /tmp/overlay \
 	-T fig -C "live.user=fig live.autologin console=tty0 console=ttyS0,115200" \
 	-o /out/$ISO

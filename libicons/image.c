@@ -122,3 +122,12 @@ bool image_from_memory(const unsigned char *bytes, size_t length, int32_t size, 
     unsigned char *pixels = stbi_load_from_memory(bytes, (int)length, &width, &height, &channels, 4);
     return pixels_fit(pixels, width, height, size, image);
 }
+
+bool icons_by_file(const char *path, icons_image *image) {
+    int            width, height, channels;
+    unsigned char *pixels = stbi_load(path, &width, &height, &channels, 4);  // before width and height are read
+    if (!pixels)
+        return false;
+    *image = (icons_image){width, height, (uint32_t *)pixels};  // stb_image's free is free, as icons_free's
+    return true;
+}

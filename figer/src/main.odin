@@ -86,9 +86,9 @@ main :: proc() {
     os.exit(ui.run(&figer))
 }
 
-// ":nm cafe" gives nm "cafe"; anything else goes whole to the default home.
+// ":nm cafe" gives nm "cafe"; ":nm" with no space and anything else go whole to the default home.
 route :: proc(query: string) -> (home: Home, rest: string) {
-    if strings.has_prefix(query, ":") {
+    if strings.has_prefix(query, ":") && strings.contains(query, " ") {
         name, _, after := strings.partition(query[1:], " ")
         for candidate in homes {
             if candidate.name == name {

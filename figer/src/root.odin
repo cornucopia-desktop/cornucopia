@@ -1,6 +1,7 @@
 // Commands as root through sudo, which reads the password on stdin, never on the command line,
-// where ps shows it. A root job waits until the password is asked over the area and checked with
-// `sudo -v`; figer then holds it until it ends.
+// where ps shows it. The first root job asks `sudo -n true` whether sudo wants a password; if it
+// does, jobs wait while it is asked over the area and checked with `sudo -v`, and figer then
+// holds it until it ends.
 package figer
 
 import "core:mem"
@@ -9,16 +10,18 @@ import mu "../../vendor/microui"
 
 Root_Stage :: enum {
     Unasked,
+    Probing,
     Asking,
     Checking,
-    Held,  // checked, and given to each job
+    Held,      // checked, and given to each job
+    Unneeded,  // sudo asks none: NOPASSWD, or a login it still holds
 }
 
 Root :: struct {
     stage:    Root_Stage,
     password: Text,
     waiting:  [dynamic]^Job,  // for the password
-    check:    ^Job,           // while Checking
+    check:    ^Job,           // while Probing or Checking
 }
 
 root: Root
@@ -29,14 +32,18 @@ root_job_start :: proc(command: ..string) -> ^Job {
     append(&full, "sudo", "-S", "-p", "", "--")
     append(&full, ..command)
     job := job_new(..full[:])
-    if root.stage == .Held {
+    #partial switch root.stage {
+    case .Held:
         root_begin(job)
         return job
+    case .Unneeded:
+        job_begin(job)
+        return job
+    case .Unasked:
+        root.stage = .Probing
+        root.check = job_start("sudo", "-n", "true")
     }
     append(&root.waiting, job)
-    if root.stage == .Unasked {
-        root.stage = .Asking
-    }
     return job
 }
 
@@ -74,9 +81,21 @@ root_draw :: proc(figer: ^Figer) {
     }
 }
 
-// Takes the check when it ends; called each frame. A wrong password is asked again.
+// Takes the probe or the check when it ends; called each frame. A wrong password is asked again.
 root_end :: proc(figer: ^Figer) {
-    if root.stage != .Checking || !job_ended(root.check) {
+    if (root.stage != .Probing && root.stage != .Checking) || !job_ended(root.check) {
+        return
+    }
+    if root.stage == .Probing {
+        if _, ran := job_end_quietly(root.check); !ran {
+            root.stage = .Asking
+            return
+        }
+        root.stage = .Unneeded
+        for job in root.waiting {
+            job_begin(job)
+        }
+        clear(&root.waiting)
         return
     }
     if _, ran := job_end(figer, root.check); !ran {

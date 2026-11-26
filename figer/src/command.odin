@@ -150,6 +150,20 @@ job_ended :: proc(job: ^Job) -> bool {
 job_end :: proc(figer: ^Figer, job: ^Job) -> (output: []byte, ran: bool) {
     ran = command_succeeded(figer, job.command, job.state, job.output, job.errors, job.error)
     output = slice.clone(job.output, context.temp_allocator)
+    job_free(job)
+    return
+}
+
+// job_end for a job whose failure is an answer, not an error: the CL says nothing.
+job_end_quietly :: proc(job: ^Job) -> (output: []byte, ran: bool) {
+    ran = job.error == nil && job.state.success
+    output = slice.clone(job.output, context.temp_allocator)
+    job_free(job)
+    return
+}
+
+@(private = "file")
+job_free :: proc(job: ^Job) {
     allocator := runtime.heap_allocator()
     for word in job.command {
         delete(word, allocator)
@@ -158,7 +172,6 @@ job_end :: proc(figer: ^Figer, job: ^Job) -> (output: []byte, ran: bool) {
     delete(job.output, allocator)
     delete(job.errors, allocator)
     free(job, allocator)
-    return
 }
 
 // Starts command, once.

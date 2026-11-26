@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 root="${DESTDIR:-}/usr"
 
 install -Dm755 oranger/build/oranger vendor/sc2/build/sc2host figbar/build/figbar figbar/build/figbar-calendar \
-	figbar/build/figbar-notifications figbar/build/figbar-tray-menu formjecter/build/formjecter \
+	figbar/build/figbar-notifications figbar/build/figbar-tray-menu figer/build/figer formjecter/build/formjecter \
 	vendor/kippsrv/bin/kippsrv vendor/kippsrv/bin/kippbus \
 	session/fig-session session/fig-startup session/fig-autostart -t "$root/bin"
 install -Dm644 oranger/src/oranger.1 -t "$root/share/man/man1"

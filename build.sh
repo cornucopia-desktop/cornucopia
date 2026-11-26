@@ -44,6 +44,7 @@ if [ "$public" = 0 ]; then
 	done
 	oranger/build.sh
 	figbar/build.sh
+	figer/build.sh
 	formjecter/build.sh
 	exit 0
 fi

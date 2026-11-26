@@ -1,0 +1,5 @@
+(page
+  (list   :name drives :label "Drives")
+  (gap)
+  (show   :name chosen :label "Drive")
+  (button :name eject  :label "Eject"))

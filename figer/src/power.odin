@@ -18,6 +18,7 @@ Power :: struct {
 
 power: Power
 power_read_done: bool
+power_watch: Watch
 power_armed: Maybe(string)  // the button whose next press does it
 power_arena: virtual.Arena  // what the last read holds; the next frees it
 
@@ -27,9 +28,9 @@ power_register :: proc "contextless" () {
     append(&homes, Home{"power", paged(power_page, &power, power_fill, power_act)})
 }
 
-// (hole outside-change :tags figer :sev polish) power reads on open and after its own changes; the battery draining while figer is open is not shown.
 power_fill :: proc(figer: ^Figer, query: string) {
-    if !power_read_done {
+    watch_start(figer, &power_watch, "dbus-monitor", "--system", "type='signal',sender='org.freedesktop.UPower'", "type='signal',sender='net.hadess.PowerProfiles'")
+    if !power_read_done || watch_changed(&power_watch) {
         power_read(figer)
         power_read_done = true
     }

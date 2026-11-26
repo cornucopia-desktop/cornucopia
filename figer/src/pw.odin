@@ -46,6 +46,7 @@ pw: Pw
 pw_sinks, pw_sources: [dynamic]Pactl_Device  // in the order of the cycles' choices
 pw_streams: []Pactl_Stream                    // in the order of the list's rows
 pw_read_done: bool
+pw_watch: Watch
 pw_arena: virtual.Arena  // what the last read holds; the next frees it
 
 @(init)
@@ -54,9 +55,9 @@ pw_register :: proc "contextless" () {
     append(&homes, Home{"pw", paged(pw_page, &pw, pw_fill, pw_act)})
 }
 
-// (hole outside-change :tags figer :sev polish) pw reads on open and after its own changes; a change from elsewhere while figer is open is not shown.
 pw_fill :: proc(figer: ^Figer, query: string) {
-    if !pw_read_done {
+    watch_start(figer, &pw_watch, "pactl", "subscribe")
+    if !pw_read_done || watch_changed(&pw_watch) {
         pw_read(figer)
         pw_read_done = true
     }

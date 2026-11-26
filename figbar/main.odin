@@ -11,6 +11,7 @@ import "core:os"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
+import "core:sys/posix"
 import "core:time"
 import "core:unicode/utf8"
 import kipp "../libkipp"
@@ -120,6 +121,14 @@ Figbar :: struct {
     taken:     [dynamic]mu.Rect,  // the pieces drawn this tick, which later ones may not cover
     tags:      [TAG_COUNT + 1]Tag,
     tag_label: Tag_Label,         // this tick's: :label, or numbers when that does not fit
+    popup:     Maybe(Popup),      // the one popup open
+    toggled:   bool,              // a piece opened or closed it this tick
+}
+
+// A popup the bar started, by the arguments it was started with.
+Popup :: struct {
+    arguments: string,
+    process:   posix.pid_t,
 }
 
 Tag :: struct {
@@ -251,6 +260,7 @@ frame :: proc(app: ^ui.App) {
     figbar := (^Figbar)(app)
     source_take(&figbar.source)
     processes_check(figbar)
+    popup_reap(figbar)
     figbar.tags = tags_read(figbar.source.facts)
     figbar.tag_label = figbar.settings.tag_label
     clear(&figbar.taken)
@@ -269,6 +279,12 @@ frame :: proc(app: ^ui.App) {
     run_draw(figbar, .OUTER_RIGHT, columns * 3 / 4 - run_width(figbar, .OUTER_RIGHT) / 2, +1)
     run_draw(figbar, .LEFT, 1, +1)
     run_draw(figbar, .RIGHT, columns - 1, -1)
+
+    // the compositor leaves a press on the bar to the bar, so the bar closes its own popup
+    if app.ctx.mouse_pressed_bits != {} && !figbar.toggled {
+        popup_close(figbar)
+    }
+    figbar.toggled = false
 }
 
 // The fill glyph across the bar; pieces clear the cells they and their neighbours need.
@@ -359,13 +375,15 @@ piece_draw :: proc(figbar: ^Figbar, piece: Piece, column: i32) {
         switch piece {
         case .TAGS: tags_draw(figbar, column)
         case .DATE:
-            // (hole bar-calendar :tags bar) no calendar popup; a left click on the date should start it, under the date.
-            button(figbar, "date", column, date_text(figbar), colors[TEXT], colors[BAR])
+            if .LEFT in button(figbar, "date", column, date_text(figbar), colors[TEXT], colors[BAR]) {
+                popup_toggle(figbar, "figbar-calendar")
+            }
         case .TRAY: tray_draw(figbar, column)
         case .MARK:
-            // (hole bar-notifications :tags bar) no notifications popup; a left click on the mark should start it, top right.
             unread := unread_count(figbar) > 0
-            button(figbar, "mark", column, mark_text(figbar), unread ? colors[ATTENTION] : colors[DIM], colors[BAR])
+            if .LEFT in button(figbar, "mark", column, mark_text(figbar), unread ? colors[ATTENTION] : colors[DIM], colors[BAR]) {
+                popup_toggle(figbar, "figbar-notifications")
+            }
         }
     case Action:
         glyph, _ := utf8.decode_rune_in_string(piece.glyph)
@@ -595,12 +613,62 @@ tray_item_draw :: proc(figbar: ^Figbar, topic: string, column: i32) {
     }
     pressed := clicked(figbar, topic, rect)
     item := topic[len("tray/"):]
-    // (hole bar-tray-menu :tags bar) no tray menu popup; a right click, or a left one on an is_menu=1 item, should start it under the icon, from the tray/<item>/menu/* facts. ContextMenu stands in.
     menu := .RIGHT in pressed || (.LEFT in pressed && kipp.value(payload, "is_menu") == "1")
     switch {
+    case menu && has_menu(figbar, topic): popup_toggle(figbar, "figbar-tray-menu", item)
+    // the few applications that draw their own menu
     case menu:               source_publish(&figbar.source, "tray/request", "action=menu", fmt.tprintf("item=%s", item))
     case .LEFT in pressed:   source_publish(&figbar.source, "tray/request", "action=activate", fmt.tprintf("item=%s", item))
     case .MIDDLE in pressed: source_publish(&figbar.source, "tray/request", "action=secondary", fmt.tprintf("item=%s", item))
+    }
+}
+
+has_menu :: proc(figbar: ^Figbar, topic: string) -> bool {
+    entries := fmt.tprintf("%s/menu/", topic)
+    for fact in figbar.source.facts {
+        if strings.has_prefix(fact, entries) {
+            return true
+        }
+    }
+    return false
+}
+
+// ---------------------------------------------------------------- popups
+
+// Opens the popup these arguments start, or closes it when it is the one open; another open one
+// closes first. Each figbar-NAME takes kippsrv's socket, then its own argument.
+popup_toggle :: proc(figbar: ^Figbar, name: string, argument: ..string) {
+    figbar.toggled = true
+    popup_reap(figbar)
+    arguments := make([dynamic]string, context.temp_allocator)
+    append(&arguments, "sc2host", name, figbar.source.client.path)
+    append(&arguments, ..argument)
+    key := strings.join(arguments[:], " ", context.temp_allocator)
+    open, is_open := figbar.popup.?
+    same := is_open && open.arguments == key
+    popup_close(figbar)
+    if same {
+        return
+    }
+    if process, started := ui.program_start(arguments[:]); started {
+        figbar.popup = Popup{strings.clone(key), process}
+    }
+}
+
+popup_close :: proc(figbar: ^Figbar) {
+    if open, is_open := figbar.popup.?; is_open {
+        posix.kill(open.process, .SIGTERM)
+        posix.waitpid(open.process, nil, {})
+        delete(open.arguments)
+        figbar.popup = nil
+    }
+}
+
+// Forgets the popup once it has closed itself, on Escape or when it lost the keyboard.
+popup_reap :: proc(figbar: ^Figbar) {
+    if open, is_open := figbar.popup.?; is_open && posix.waitpid(open.process, nil, {.NOHANG}) == open.process {
+        delete(open.arguments)
+        figbar.popup = nil
     }
 }
 

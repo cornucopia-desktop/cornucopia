@@ -43,8 +43,7 @@ if [ "$public" = 0 ]; then
 		"$library/build.sh"
 	done
 	oranger/build.sh
-	mkdir -p figbar/build
-	odin build figbar -out:figbar/build/figbar -o:speed -vet -strict-style
+	figbar/build.sh
 	formjecter/build.sh
 	exit 0
 fi

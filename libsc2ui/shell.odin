@@ -29,6 +29,21 @@ shell_detach :: proc(command: string) {
     }
 }
 
+// Starts a program with its arguments, no shell between, as the app's child, which it reaps with
+// posix.waitpid.
+program_start :: proc(arguments: []string) -> (process: posix.pid_t, started: bool) {
+    argv := make([]cstring, len(arguments) + 1, context.temp_allocator)
+    for argument, index in arguments {
+        argv[index] = strings.clone_to_cstring(argument, context.temp_allocator)
+    }
+    process = posix.fork()
+    if process == 0 {
+        posix.execvp(argv[0], raw_data(argv))
+        posix._exit(127)
+    }
+    return process, process > 0
+}
+
 // Between fork and exec, only calls that are safe in a child of a threaded program.
 @(private = "file")
 shell_start :: proc(line: cstring) -> posix.pid_t {

@@ -15,6 +15,7 @@ Input :: struct {
     presses:           [Navigation]int, // this tick's, repeats included
     held_since:        [Navigation]time.Tick,
     repeated:          [Navigation]int,
+    typed:             [dynamic]rune,  // this tick's text as the host sent it, control codes too
 }
 
 // The keys a list or a row of buttons moves by. sc2 repeats only keys that type text, so the arrows
@@ -31,6 +32,7 @@ Navigation :: enum {
     ENTER,
     SPACE,
     ESCAPE,
+    TAB,
 }
 
 NAVIGATION_SCANCODES := [Navigation]int {
@@ -45,6 +47,7 @@ NAVIGATION_SCANCODES := [Navigation]int {
     .ENTER     = 28,
     .SPACE     = 57,
     .ESCAPE    = 1,
+    .TAB       = 15,
 }
 
 REPEATING :: bit_set[Navigation]{.UP, .DOWN, .LEFT, .RIGHT, .PAGE_UP, .PAGE_DOWN}
@@ -120,8 +123,10 @@ input_feed :: proc(input: ^Input, ctx: ^mu.Context, screen: ^sc2.Screen, picture
     mu.input_scroll(ctx, 0, screen.wheel_total - input.wheel_total)  // eighths, microui's scroll steps
     navigation_feed(input, screen)
     input.wheel_total = screen.wheel_total
+    clear(&input.typed)
     for ; input.text_read_index != screen.text_write_index; input.text_read_index += 1 {
         codepoint := rune(screen.text[input.text_read_index % sc2.TEXT_CAPACITY])
+        append(&input.typed, codepoint)
         text_key(ctx, codepoint)
     }
 }
@@ -151,6 +156,17 @@ text_key :: proc(ctx: ^mu.Context, codepoint: rune) {
 // This tick's navigation presses, repeats included, for an app's own keys.
 navigation_presses :: proc(app: ^App) -> [Navigation]int {
     return container_of(app.ctx, State, "ctx").input.presses
+}
+
+// This tick's text as the host sent it, with ctrl's control codes, return, escape and the rest
+// that microui's text leaves out: what a terminal needs.
+text_typed :: proc(app: ^App) -> []rune {
+    return container_of(app.ctx, State, "ctx").input.typed[:]
+}
+
+// Takes this tick's presses of key, so no widget after sees them.
+navigation_take :: proc(app: ^App, key: Navigation) {
+    container_of(app.ctx, State, "ctx").input.presses[key] = 0
 }
 
 navigation_feed :: proc(input: ^Input, screen: ^sc2.Screen) {

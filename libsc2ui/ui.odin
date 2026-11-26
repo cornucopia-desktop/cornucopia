@@ -36,12 +36,18 @@ State :: struct {
     images:    Images,
     theme:     Theme,
     clipboard: Clipboard,
+    quitting:  bool,
 }
 
 // A contract text field: text, cut to fit, ending in a 0.
 text_put :: proc(field: []u8, text: string) {
     length := copy(field[:len(field) - 1], text)
     field[length] = 0
+}
+
+// Ends run after this tick.
+quit :: proc(app: ^App) {
+    container_of(app.ctx, State, "ctx").quitting = true
 }
 
 // Returns the exit code.
@@ -76,7 +82,7 @@ run :: proc(app: ^App) -> int {
     theme_open(&state.theme, app)
     clipboard_open(state)
 
-    for sc2.tick(screen) != 0 {
+    for !state.quitting && sc2.tick(screen) != 0 {
         input_feed(&state.input, ctx, screen, &state.picture)
         clipboard_feed(state)
         theme_take(&state.theme)

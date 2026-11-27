@@ -21,6 +21,7 @@ File :: struct {}
 foreign library {
     read :: proc(path: cstring) -> ^File ---
     read_text :: proc(name: cstring, text: cstring) -> ^File ---
+    read_text_at :: proc(name: cstring, text: cstring, line: i32) -> ^File ---
     all :: proc(file: ^File) -> ^Value ---
     kind :: proc(form: ^Value) -> cstring ---
     field :: proc(file: ^File, form: ^Value, key: cstring) -> ^Value ---

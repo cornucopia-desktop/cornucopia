@@ -246,8 +246,8 @@ static Source *source_add(forms_file *file, const char *path) {
 
 static void froms_splice(forms_file *file, Source *source);
 
-static void source_parse(forms_file *file, Source *source, const char *bytes, size_t length) {
-    Reader reader = {.file = file, .path = source->path, .at = bytes, .end = bytes + length, .line = 1};
+static void source_parse(forms_file *file, Source *source, const char *bytes, size_t length, int32_t line) {
+    Reader reader = {.file = file, .path = source->path, .at = bytes, .end = bytes + length, .line = line};
     if (items_read(&reader, 0, &source->all))
         froms_splice(file, source);
     else
@@ -270,7 +270,7 @@ static const Source *source_read(forms_file *file, const char *path) {
             problem_set(file, path, 0, "cannot read the file");
         return source;
     }
-    source_parse(file, source, bytes, length);
+    source_parse(file, source, bytes, length, 1);
     free(bytes);
     return source;
 }
@@ -340,10 +340,14 @@ forms_file *forms_read(const char *path) {
 }
 
 forms_file *forms_read_text(const char *name, const char *text) {
+    return forms_read_text_at(name, text, 1);
+}
+
+forms_file *forms_read_text_at(const char *name, const char *text, int32_t line) {
     forms_file *file = calloc(1, sizeof *file);
     Source     *source;
     if (file && (source = source_add(file, name)))
-        source_parse(file, source, text, strlen(text));
+        source_parse(file, source, text, strlen(text), line);
     return file;
 }
 

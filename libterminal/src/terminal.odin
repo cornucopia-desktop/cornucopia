@@ -19,6 +19,12 @@ BOLD :: 1 << 4
 ITALIC :: 1 << 5
 UNDERLINE :: 1 << 6
 
+FACE_FLAGS := [ui.Face_Mark]u32 {
+    .Bold      = BOLD,
+    .Italic    = ITALIC,
+    .Underline = UNDERLINE,
+}
+
 Cell :: struct {
     codepoint:              rune,
     foreground, background: u32,
@@ -166,14 +172,10 @@ draw :: proc(terminal: ^Terminal, app: ^ui.App, area: mu.Rect) {
                 ink = ctx.style.colors[.WINDOW_BG]
             }
             face: ui.Face
-            if cell.flags & BOLD != 0 {
-                face += {.Bold}
-            }
-            if cell.flags & ITALIC != 0 {
-                face += {.Italic}
-            }
-            if cell.flags & UNDERLINE != 0 {
-                face += {.Underline}
+            for flag, mark in FACE_FLAGS {
+                if cell.flags & flag != 0 {
+                    face += {mark}
+                }
             }
             // an underlined blank still draws, so its line shows
             if cell.codepoint > ' ' || .Underline in face {

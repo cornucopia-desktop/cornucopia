@@ -29,18 +29,28 @@ REFUSAL_TEXTS := [Refusal]string {
 
 // A cd typed into the shell.
 go :: proc(terminal: ^Terminal, folder: string) -> Maybe(Refusal) {
+    quoted, ok := libterminal.quote(folder)
+    if !ok {
+        return .Unquotable
+    }
+    return run(terminal, strings.concatenate({"cd ", quoted}, context.temp_allocator))
+}
+
+// command typed into the shell and entered.
+run :: proc(terminal: ^Terminal, command: string) -> Maybe(Refusal) {
     if terminal.shell.handle == nil {
         return .Not_Started
     }
     if libterminal.busy(terminal.shell.handle) {
         return .Busy
     }
-    quoted, ok := libterminal.quote(folder)
-    if !ok {
-        return .Unquotable
-    }
-    libterminal.send(&terminal.shell, strings.concatenate({"cd ", quoted, "\r"}, context.temp_allocator))
+    libterminal.send(&terminal.shell, strings.concatenate({command, "\r"}, context.temp_allocator))
     return nil
+}
+
+// Whether a job is running in it.
+busy :: proc(terminal: ^Terminal) -> bool {
+    return terminal.shell.handle != nil && libterminal.busy(terminal.shell.handle)
 }
 
 // The shell starts the first time it shows. It gets the keys while nothing else has them,

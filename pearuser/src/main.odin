@@ -3,6 +3,7 @@ package pearuser
 
 import "core:os"
 import "core:strings"
+import "core:time"
 import ui "../../libsc2ui/src"
 import mu "../../vendor/microui"
 import lua "vendor:lua/5.4"
@@ -24,6 +25,7 @@ Pearuser :: struct {
     command_line:  Command_Line,
     lua:           ^lua.State,  // pearline's functions
     waiting:       [dynamic]^Waiting,  // lines at a shell step
+    bash_check:    Maybe(time.Tick),  // when to see if bash from the command line still runs
 }
 
 // What the area holds.
@@ -55,6 +57,7 @@ frame :: proc(app: ^ui.App) {
     pearuser := (^Pearuser)(app)
     ctx := pearuser.ctx
     waiting_take(pearuser)
+    bash_check_take(pearuser)
     binds_take(pearuser)
     workspace_follow(pearuser)
     for path in pearuser.opening {

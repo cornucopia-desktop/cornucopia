@@ -1,8 +1,12 @@
 package pearuser
 
+import "core:fmt"
 import "core:strings"
+import "core:thread"
+import "core:time"
 import ui "../../libsc2ui/src"
 import mu "../../vendor/microui"
+import "terminal"
 
 // The bottom strip while it is typed in; otherwise it shows the status.
 Command_Line :: struct {
@@ -33,14 +37,35 @@ command_line_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     }
 }
 
-// A pearuser line or bash, as config says. Bash runs in t0; if t0 is still busy after 500ms, t0
-// is shown.
-// (hole command-line :tags pearuser :sev gap) bash typed does not reach t0.
+BASH_SHOW_AFTER :: 500 * time.Millisecond
+
+// A pearuser line or bash, as config says. Bash runs in t0; if t0 is still busy after
+// BASH_SHOW_AFTER, t0 is shown.
 command_line_run :: proc(pearuser: ^Pearuser, line: string) {
     switch pearuser.configuration.language {
     case .Pearline:
         line_parse_run(pearuser, line)
     case .Bash:
-        say(pearuser, "bash does not reach t0 yet")
+        if refusal, refused := terminal.run(&pearuser.t0, line).?; refused {
+            say(pearuser, fmt.tprintf("t0 cannot run it: %s", terminal.REFUSAL_TEXTS[refusal]))
+            return
+        }
+        pearuser.bash_check = time.tick_add(time.tick_now(), BASH_SHOW_AFTER)
+        thread.run(proc() {
+            time.sleep(BASH_SHOW_AFTER)
+            ui.wake()
+        })
+    }
+}
+
+// Once the bash run has had its time, t0 is shown if it is still busy.
+bash_check_take :: proc(pearuser: ^Pearuser) {
+    due, pending := pearuser.bash_check.?
+    if !pending || time.tick_diff(due, time.tick_now()) < 0 {
+        return
+    }
+    pearuser.bash_check = nil
+    if terminal.busy(&pearuser.t0) {
+        pearuser.shown = T0{}
     }
 }

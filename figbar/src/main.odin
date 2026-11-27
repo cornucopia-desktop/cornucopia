@@ -1,5 +1,6 @@
 // figbar: fig's status bar. One row on the top edge, laid out by figbar.conf in seven slots of
-// pieces: the built-in ones (tags, date, tray, mark, weather) and fig's actions. Facts come from kippsrv.
+// pieces: the built-in ones (tags, date, tray, mark, weather, nightlight) and fig's actions. Facts come from
+// kippsrv.
 //
 //     figbar [SOCKET]    kippsrv's socket; $XDG_RUNTIME_DIR/kippsrv.sock when none
 package figbar
@@ -60,6 +61,7 @@ Builtin :: enum {
     TRAY,
     MARK,
     WEATHER,
+    NIGHTLIGHT,
 }
 
 BUILTIN_NAMES := [Builtin]string {
@@ -68,6 +70,7 @@ BUILTIN_NAMES := [Builtin]string {
     .TRAY = "tray",
     .MARK = "mark",
     .WEATHER = "weather",
+    .NIGHTLIGHT = "nightlight",
 }
 
 // One of fig's actions (actions.conf): a shell command with a name.
@@ -365,6 +368,7 @@ piece_width :: proc(figbar: ^Figbar, piece: Piece) -> i32 {
         case .TRAY: return 1 + i32(len(tray_items(figbar))) * (ui.ICON_COLUMNS + 1)
         case .MARK: return ui.text_width(nil, mark_text(figbar))
         case .WEATHER: return ui.text_width(nil, weather_text(figbar))
+        case .NIGHTLIGHT: return 2
         }
     case Action:
         return 2
@@ -392,6 +396,12 @@ piece_draw :: proc(figbar: ^Figbar, piece: Piece, column: i32) {
             _, known := figbar.source.facts["weather/now"]
             if .LEFT in button(figbar, "weather", column, weather_text(figbar), known ? colors[TEXT] : colors[DIM], colors[BAR]) {
                 popup_toggle(figbar, "figbar-weather")
+            }
+        case .NIGHTLIGHT:
+            mu.layout_set_next(figbar.ctx, {column, 0, 2, 1}, false)
+            lit := kipp.value(figbar.source.facts["nightlight"] or_else "", "state") == "on"
+            if .SUBMIT in ui.glyph_button(figbar, '\U000f050e', lit = lit) {
+                source_publish(&figbar.source, "oranger/nightlight", "action=toggle")
             }
         }
     case Action:

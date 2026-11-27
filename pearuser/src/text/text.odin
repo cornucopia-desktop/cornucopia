@@ -1,13 +1,219 @@
-// Cursor, selection, undo and save: the thick core, copied from slopd's src/txt.
+// A text file in a tab: slopd's editing core (document.odin, undo.odin) in cells.
 package text
 
+import "core:fmt"
+import "core:os"
+import "core:strings"
+import "core:time"
 import ui "../../../libsc2ui/src"
+import mu "../../../vendor/microui"
 
 Text :: struct {
-    path:  string,
-    bytes: [dynamic]u8,
+    path:      string,
+    document:  Document,
+    top_line:  int,  // the first line shown
+    left_cell: int,  // the first cell shown
+    clicked:   time.Tick,
+    dragging:  bool,
 }
 
-// (hole text-core :tags pearuser :sev gap) a text file shows nothing and takes no keys.
-draw :: proc(app: ^ui.App, text: ^Text) {
+open :: proc(text: ^Text, path: string) -> os.Error {
+    bytes := os.read_entire_file(path, context.allocator) or_return
+    defer delete(bytes)
+    text.path = strings.clone(path)
+    document_init(&text.document)
+    document_set_text(&text.document, string(bytes))
+    return nil
+}
+
+save :: proc(text: ^Text) -> os.Error {
+    return os.write_entire_file(text.path, transmute([]u8)document_string(&text.document, context.temp_allocator))
+}
+
+// It takes the keys while it has focus or nothing has, except with alt held: those are
+// pearuser's. What it says goes to the status line.
+draw :: proc(app: ^ui.App, text: ^Text) -> (said: Maybe(string)) {
+    ctx := app.ctx
+    document := &text.document
+    mu.layout_row(ctx, {-1}, -1)
+    area := mu.layout_next(ctx)
+    id := mu.get_id(ctx, uintptr(text))
+    mu.update_control(ctx, id, area, {.HOLD_FOCUS})
+    gutter := i32(len(fmt.tprint(document_line_count(document)))) + 1
+    body := mu.Rect{area.x + gutter, area.y, max(area.w - gutter, 1), area.h}
+    moved := false
+    if (ctx.focus_id == id || ctx.focus_id == 0) && .ALT not_in ctx.key_down_bits {
+        moved, said = keys_take(app, text, int(body.h))
+    }
+    moved ||= mouse_take(app, text, body)
+    if moved {
+        follow(text, int(body.h), int(body.w))
+    }
+    lines_draw(app, text, area, body, gutter)
+    return
+}
+
+// Whether the cursors moved or the text changed.
+@(private = "file")
+keys_take :: proc(app: ^ui.App, text: ^Text, rows: int) -> (moved: bool, said: Maybe(string)) {
+    ctx := app.ctx
+    document := &text.document
+    shift, control := .SHIFT in ctx.key_down_bits, .CTRL in ctx.key_down_bits
+    presses := ui.navigation_presses(app)
+    MOVES :: [?]struct {
+        key:              ui.Navigation,
+        motion, with_control: Motion,
+        count_page:       bool,
+    }{
+        {.LEFT, .Left, .Word_Left, false},
+        {.RIGHT, .Right, .Word_Right, false},
+        {.UP, .Up, .Up, false},
+        {.DOWN, .Down, .Down, false},
+        {.PAGE_UP, .Up, .Up, true},
+        {.PAGE_DOWN, .Down, .Down, true},
+        {.HOME, .Home, .Document_Start, false},
+        {.END, .End, .Document_End, false},
+    }
+    for move in MOVES {
+        for _ in 0 ..< presses[move.key] {
+            document_move(document, control ? move.with_control : move.motion, shift, move.count_page ? max(rows - 1, 1) : 1)
+            moved = true
+        }
+    }
+    if presses[.ESCAPE] > 0 {
+        document_set_head(document, document.cursors[document.primary].head, false)
+    }
+    if .BACKSPACE in ctx.key_pressed_bits {
+        moved ||= control ? document_delete_word_back(document) : document_backspace(document)
+    }
+    if .DELETE in ctx.key_pressed_bits {
+        moved ||= document_delete(document)
+    }
+    if .RETURN in ctx.key_pressed_bits {
+        line := document_line(document, document.cursors[document.primary].head.line)
+        moved ||= document_insert(document, strings.concatenate({"\n", string(line[:line_indent_columns(line)])}, context.temp_allocator))
+    }
+    for codepoint in ui.text_typed(app) {
+        switch codepoint {
+        case '\t':
+            moved ||= document_insert(document, "\t")
+        case 0x01:  // ctrl+a
+            document_select_all(document)
+            moved = true
+        case 0x03:
+            ui.clipboard_set(app, document_copy(document, context.temp_allocator))
+        case 0x18:
+            ui.clipboard_set(app, document_copy(document, context.temp_allocator))
+            moved ||= document_cut(document)
+        case 0x16:
+            ui.clipboard_request(app)  // its text comes in as typing
+        case 0x1a:
+            moved ||= shift ? document_redo(document) : document_undo(document)
+        case 0x19:
+            moved ||= document_redo(document)
+        case 0x13:
+            problem := save(text)
+            said = problem == nil ? fmt.tprintf("saved %s", text.path) : fmt.tprintf("cannot save %s: %s", text.path, os.error_string(problem))
+        }
+    }
+    if typed := strings.to_string(ctx.text_input); typed != "" && !control {
+        moved ||= document_insert(document, typed)
+    }
+    return
+}
+
+// A click puts the caret, shift+click selects to it, a double click selects a word, a drag
+// selects. The wheel scrolls three lines a notch.
+@(private = "file")
+mouse_take :: proc(app: ^ui.App, text: ^Text, body: mu.Rect) -> (moved: bool) {
+    ctx := app.ctx
+    document := &text.document
+    if mu.mouse_over(ctx, body) {
+        text.top_line = clamp(text.top_line + int(ctx.scroll_delta.y) * 3 / 8, 0, document_line_count(document) - 1)
+        ctx.scroll_delta.y = 0
+    }
+    if .LEFT in ctx.mouse_pressed_bits && mu.mouse_over(ctx, body) {
+        position := position_under(text, body, ctx.mouse_pos)
+        if time.tick_since(text.clicked) < ui.DOUBLE_CLICK {
+            document_select_word(document, position)
+        } else {
+            document_set_head(document, position, .SHIFT in ctx.key_down_bits)
+        }
+        text.clicked, text.dragging = time.tick_now(), true
+        return true
+    }
+    if text.dragging && .LEFT in ctx.mouse_down_bits && ctx.mouse_delta != {} {
+        document_set_head(document, position_under(text, body, ctx.mouse_pos), true)
+        return true
+    }
+    text.dragging = text.dragging && .LEFT in ctx.mouse_down_bits
+    return false
+}
+
+@(private = "file")
+position_under :: proc(text: ^Text, body: mu.Rect, mouse: mu.Vec2) -> Position {
+    document := &text.document
+    line := clamp(text.top_line + int(mouse.y - body.y), 0, document_line_count(document) - 1)
+    cell := max(text.left_cell + int(mouse.x - body.x), 0)
+    return document_clamp(document, {line, document_byte_column(document, line, cell)})
+}
+
+// Scrolls just far enough that the primary caret shows.
+@(private = "file")
+follow :: proc(text: ^Text, rows, columns: int) {
+    head := text.document.cursors[text.document.primary].head
+    text.top_line = clamp(text.top_line, head.line - rows + 1, head.line)
+    cell := document_cell_column(&text.document, head)
+    text.left_cell = clamp(text.left_cell, cell - columns + 1, cell)
+}
+
+// Line numbers in the gutter, then each shown line with its selections and carets.
+@(private = "file")
+lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) {
+    ctx := app.ctx
+    document := &text.document
+    colors := ctx.style.colors
+    dim := ui.color(ui.palette(app)[3])
+    mu.push_clip_rect(ctx, area)
+    defer mu.pop_clip_rect(ctx)
+    for row in 0 ..< int(body.h) {
+        line := text.top_line + row
+        if line >= document_line_count(document) {
+            break
+        }
+        y := body.y + i32(row)
+        mu.draw_text(ctx, nil, fmt.tprintf("%*d", gutter - 1, line + 1), {area.x, y}, dim)
+        cells := document_cells(document, line)
+        for cursor in document.cursors {
+            start, end := cursor_range(cursor)
+            if !cursor_has_selection(cursor) || line < start.line || line > end.line {
+                continue
+            }
+            first := line == start.line ? cells_column(cells, start.column) : 0
+            last := line == end.line ? cells_column(cells, end.column) : len(cells.runes) + 1  // the newline shows as a cell
+            shown_first := max(first - text.left_cell, 0)
+            if shown_last := last - text.left_cell; shown_last > shown_first {
+                mu.draw_rect(ctx, {body.x + i32(shown_first), y, i32(shown_last - shown_first), 1}, colors[.SELECTION_BG])
+            }
+        }
+        shown := strings.builder_make(context.temp_allocator)
+        for character in cells.runes[min(text.left_cell, len(cells.runes)):] {
+            strings.write_rune(&shown, character < ' ' ? ' ' : character)
+        }
+        mu.draw_text(ctx, nil, strings.to_string(shown), {body.x, y}, colors[.TEXT])
+        for cursor in document.cursors {
+            if cursor.head.line != line {
+                continue
+            }
+            cell := cells_column(cells, cursor.head.column)
+            if cell < text.left_cell {
+                continue
+            }
+            at := mu.Rect{body.x + i32(cell - text.left_cell), y, 1, 1}
+            mu.draw_rect(ctx, at, colors[.TEXT])
+            if cell < len(cells.runes) && cells.runes[cell] >= ' ' {
+                mu.draw_text(ctx, nil, fmt.tprint(cells.runes[cell]), {at.x, y}, colors[.WINDOW_BG])
+            }
+        }
+    }
 }

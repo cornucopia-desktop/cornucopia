@@ -54,8 +54,16 @@ tab_open :: proc(pearuser: ^Pearuser, path: string) {
         listing.open(&shown, path)
         append(&pearuser.tabs, Tab{locked = true, body = shown})
         pearuser.shown = Tab_Index(len(pearuser.tabs) - 1)
+    case .Text:
+        shown: text.Text
+        if problem := text.open(&shown, path); problem != nil {
+            say(pearuser, fmt.tprintf("cannot open %s: %s", path, os.error_string(problem)))
+            return
+        }
+        append(&pearuser.tabs, Tab{locked = true, body = shown})
+        pearuser.shown = Tab_Index(len(pearuser.tabs) - 1)
     case:
-        pearuser.status = fmt.aprintf("no view opens %s yet", path)
+        say(pearuser, fmt.tprintf("no view opens %s yet", path))
     }
 }
 
@@ -68,7 +76,9 @@ tab_draw :: proc(pearuser: ^Pearuser, tab: ^Tab) {
     case archive.Archive:
         archive.draw(pearuser, &body)
     case text.Text:
-        text.draw(pearuser, &body)
+        if said, saying := text.draw(pearuser, &body).?; saying {
+            say(pearuser, said)
+        }
     case conf.Conf:
         conf.draw(pearuser, &body)
     case image.Image:

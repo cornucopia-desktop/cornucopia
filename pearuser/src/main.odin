@@ -2,6 +2,7 @@
 package pearuser
 
 import "core:os"
+import "core:strings"
 import ui "../../libsc2ui/src"
 import mu "../../vendor/microui"
 import "terminal"
@@ -18,7 +19,7 @@ Pearuser :: struct {
     workspace:     string,
     sidebar:       Sidebar_Tab,
     path_bar:      Path_Bar,
-    status:        string,  // the bottom strip, while nothing is typed there
+    status:        strings.Builder,  // the bottom strip, while nothing is typed there
 }
 
 // What the area holds.
@@ -80,7 +81,14 @@ area_draw :: proc(pearuser: ^Pearuser) {
 
 // The status; the command line takes the strip while it is typed in.
 bottom_strip_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
-    mu.draw_text(pearuser.ctx, nil, ui.label_cut(pearuser.status, int(rect.w)), {rect.x, rect.y}, pearuser.ctx.style.colors[.TEXT])
+    status := strings.to_string(pearuser.status)
+    mu.draw_text(pearuser.ctx, nil, ui.label_cut(status, int(rect.w)), {rect.x, rect.y}, pearuser.ctx.style.colors[.TEXT])
+}
+
+// Puts message in the status line.
+say :: proc(pearuser: ^Pearuser, message: string) {
+    strings.builder_reset(&pearuser.status)
+    strings.write_string(&pearuser.status, message)
 }
 
 // (hole button-row :tags pearuser :sev gap :needs (config-forms line-run)) the shown tab's view has no buttons; its actions are not drawn or run.

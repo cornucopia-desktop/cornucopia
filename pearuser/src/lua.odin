@@ -7,6 +7,7 @@ import "core:fmt"
 import "core:os"
 import "core:slice"
 import "core:strings"
+import "core:time"
 import ui "../../libsc2ui/src"
 import lua "vendor:lua/5.4"
 
@@ -100,7 +101,10 @@ lua_call :: proc(state: ^lua.State, words: []string, value: string) -> (problem:
     for word in words[1:] {
         lua.pushlstring(state, cstring(raw_data(word)), len(word))
     }
+    deadline = time.tick_add(time.tick_now(), LUA_TIME_LIMIT)
+    lua.sethook(state, watchdog, lua.MASKCOUNT, 10000)
     called := lua.pcall(state, i32(len(words)), 1, 0)
+    lua.sethook(state, nil, {}, 0)
     lua.remove(state, -2)  // pearline
     if lua.Status(called) != .OK {
         problem = lua_string(state, -1)
@@ -130,6 +134,16 @@ lua_string :: proc(state: ^lua.State, index: i32) -> string {
     return strings.clone(string((cast([^]u8)text)[:length]), context.temp_allocator)
 }
 
-// (hole lua-watchdog :tags pearuser :sev gap) no watchdog: a function that never returns hangs pearuser.
-lua_watchdog_set :: proc(state: ^lua.State) {
+LUA_TIME_LIMIT :: time.Second
+
+// When the running function is stopped. One Lua state, run on the frame, so one deadline.
+@(private = "file")
+deadline: time.Tick
+
+// Every 10000 instructions, a function past its time is stopped with an error.
+@(private = "file")
+watchdog :: proc "c" (state: ^lua.State, debug: ^lua.Debug) {
+    if time.tick_diff(deadline, time.tick_now()) > 0 {
+        lua.L_error(state, "a pearline function ran past its 1 second limit")
+    }
 }

@@ -1,0 +1,4 @@
+(page
+  (button :name up     :label "Up")
+  (button :name down   :label "Down")
+  (button :name remove :label "Remove"))

@@ -4,7 +4,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
 #include <sys/ioctl.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <ghostty/vt.h>
@@ -13,6 +15,8 @@
 
 extern char **environ;
 
+static void terminal_free(terminal *opened);
+
 struct terminal {
     int                pty;
     pid_t              shell;
@@ -20,6 +24,7 @@ struct terminal {
     GhosttyRenderState render;
     pthread_mutex_t    lock;  // the vt: the waiting thread writes it, the frame reads it
     uint16_t           columns, rows;
+    bool               ended, closed;  // under lock: the shell has ended, the app let go
 };
 
 // The vt's answers to the shell's queries.
@@ -44,7 +49,7 @@ static char **environment_make(void) {
     return made;
 }
 
-terminal *terminal_open(uint16_t columns, uint16_t rows) {
+terminal *terminal_open(uint16_t columns, uint16_t rows, const char *folder) {
     terminal *opened = calloc(1, sizeof *opened);
     char    **environment = environment_make();
     if (!opened || !environment)
@@ -63,6 +68,8 @@ terminal *terminal_open(uint16_t columns, uint16_t rows) {
     struct winsize size = {.ws_col = columns, .ws_row = rows};
     pid_t          child = forkpty(&opened->pty, nullptr, nullptr, &size);
     if (child == 0) {
+        if (chdir(folder) != 0)
+            _exit(127);
         execve(line[0], line, environment);
         _exit(127);
     }
@@ -76,12 +83,36 @@ terminal *terminal_open(uint16_t columns, uint16_t rows) {
 
 failed:
     free(environment);
+    terminal_free(opened);
+    return nullptr;
+}
+
+// Whichever of the waiting thread and terminal_close comes last frees it, and only then reaps the
+// shell, so the pid terminal_close hangs up is never another process's.
+static void terminal_let_go(terminal *terminal, bool *mine) {
+    pthread_mutex_lock(&terminal->lock);
+    *mine = true;
+    bool last = terminal->ended && terminal->closed;
+    pthread_mutex_unlock(&terminal->lock);
+    if (last) {
+        waitpid(terminal->shell, nullptr, 0);
+        close(terminal->pty);
+        pthread_mutex_destroy(&terminal->lock);
+        terminal_free(terminal);
+    }
+}
+
+void terminal_close(terminal *terminal) {
+    kill(terminal->shell, SIGHUP);
+    terminal_let_go(terminal, &terminal->closed);
+}
+
+static void terminal_free(terminal *opened) {
     if (opened && opened->render)
         ghostty_render_state_free(opened->render);
     if (opened && opened->vt)
         ghostty_terminal_free(opened->vt);
     free(opened);
-    return nullptr;
 }
 
 bool terminal_wait(terminal *terminal) {
@@ -90,8 +121,10 @@ bool terminal_wait(terminal *terminal) {
     do
         length = read(terminal->pty, bytes, sizeof bytes);
     while (length < 0 && errno == EINTR);
-    if (length <= 0)
-        return false;  // EIO once the shell has ended
+    if (length <= 0) {  // EIO once the shell has ended
+        terminal_let_go(terminal, &terminal->ended);
+        return false;
+    }
     pthread_mutex_lock(&terminal->lock);
     ghostty_terminal_vt_write(terminal->vt, bytes, length);
     pthread_mutex_unlock(&terminal->lock);

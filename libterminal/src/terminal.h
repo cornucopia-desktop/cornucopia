@@ -31,10 +31,13 @@ typedef struct {
     bool           cursor_shown;
 } terminal_view;
 
-// Starts $SHELL, else /bin/sh, on a pty of this size; 0 when it cannot.
-terminal *terminal_open(uint16_t columns, uint16_t rows);
-// Blocks until the shell writes, and feeds it to the vt; false once the shell has ended.
+// Starts $SHELL, else /bin/sh, in folder on a pty of this size; 0 when it cannot.
+terminal *terminal_open(uint16_t columns, uint16_t rows, const char *folder);
+// Blocks until the shell writes, and feeds it to the vt; false once the shell has ended. After
+// terminal_close, the false is the waiting thread's last touch, and it frees the terminal.
 bool      terminal_wait(terminal *terminal);
+// Hangs up the shell. The caller lets go of terminal; it is freed once its thread is done too.
+void      terminal_close(terminal *terminal);
 void      terminal_send(terminal *terminal, const char *bytes, size_t length);
 void      terminal_resize(terminal *terminal, uint16_t columns, uint16_t rows);
 // The shell's working folder, read from /proc; false when it cannot be read.

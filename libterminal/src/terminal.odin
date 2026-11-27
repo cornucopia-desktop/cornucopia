@@ -33,7 +33,9 @@ View :: struct {
 
 @(default_calling_convention = "c", link_prefix = "terminal_")
 foreign terminal_library {
-    open :: proc(columns, rows: u16) -> ^Handle ---
+    open :: proc(columns, rows: u16, folder: cstring) -> ^Handle ---
+    @(link_name = "terminal_close")
+    close_handle :: proc(handle: ^Handle) ---
     wait :: proc(handle: ^Handle) -> bool ---
     @(link_name = "terminal_send")
     send_bytes :: proc(handle: ^Handle, bytes: [^]u8, length: uint) ---
@@ -46,6 +48,7 @@ foreign terminal_library {
 }
 
 Terminal :: struct {
+    folder:        string,  // where the shell starts; set before the first ready
     handle:        ^Handle,
     columns, rows: u16,
     cells:         []Cell,
@@ -73,7 +76,7 @@ NAVIGATION_SEQUENCES := [ui.Navigation]string {
 ready :: proc(terminal: ^Terminal, app: ^ui.App, columns, rows: u16) -> bool {
     base16 := ui.palette(app)
     if terminal.handle == nil {
-        terminal.handle = open(columns, rows)
+        terminal.handle = open(columns, rows, strings.clone_to_cstring(terminal.folder, context.temp_allocator))
         if terminal.handle == nil {
             return false
         }
@@ -93,6 +96,15 @@ ready :: proc(terminal: ^Terminal, app: ^ui.App, columns, rows: u16) -> bool {
         terminal.columns, terminal.rows = columns, rows
     }
     return true
+}
+
+// Hangs up the shell; terminal can be started again.
+close :: proc(terminal: ^Terminal) {
+    if terminal.handle != nil {
+        close_handle(terminal.handle)
+    }
+    delete(terminal.cells)
+    terminal^ = {folder = terminal.folder}
 }
 
 // The bytes this tick's keys make, as a shell takes them. Temp-allocated.

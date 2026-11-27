@@ -23,7 +23,10 @@ What fig takes from the distro, by upstream name. `iso/build-iso.sh` lists Void'
 - **The session:** dbus, PipeWire and WirePlumber (stepped over when the login already runs
   them), xdg-utils (tray clicks), procps (`pgrep`), util-linux (`setsid`).
 - **fig's defaults:** foot (mod+Return and terminal autostart entries), the Adwaita icon theme.
-- **`actions.conf`:** wlsunset, wf-recorder, grim, slurp, wl-clipboard.
+- **`actions.conf`:** wf-recorder, grim, slurp, wl-clipboard.
+- **Brightness:** dbus-send, from dbus, and elogind or systemd-logind (a laptop's backlight);
+  ddcutil, with the `i2c-dev` module loaded (another monitor's own, over DDC/CI). Without
+  them oranger dims the colors.
 - **figer's homes:** pactl, from PulseAudio's utils (`:pw`); upower, power-profiles-daemon,
   elogind's loginctl or systemd's systemctl, and swaylock (`:power`); BlueZ's bluetoothctl and
   bash (`:bt`); NetworkManager's nmcli (`:nm`); dbus-monitor, from dbus, for changes (`:power`,

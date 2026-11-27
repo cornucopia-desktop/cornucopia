@@ -1,0 +1,85 @@
+#!/bin/sh
+# fig-brightness: for kippsrv's brightness source (brightness-fig.lua). Takes requests on stdin, one
+# a line, MONITOR<TAB>set<TAB>PERCENT or MONITOR<TAB>step<TAB>BY, and prints
+#   level<TAB>MONITOR<TAB>panel|ddc<TAB>PERCENT  for a monitor it sets, at start and on each change
+#   dim<TAB>MONITOR<TAB>set|step<TAB>N           for any other, which oranger dims
+# A laptop panel is set through logind, so no root and no udev rule; a monitor that answers DDC/CI
+# through ddcutil.
+set -u
+tab=$(printf '\t')
+
+# MONITOR BUS, a line each, for the monitors that answer DDC/CI.
+displays=""
+if command -v ddcutil >/dev/null; then
+	displays=$(ddcutil detect --terse 2>/dev/null | awk '
+		/^Display/ { valid = 1 }
+		/^Invalid display/ { valid = 0 }
+		/I2C bus:/ { bus = $NF; sub(/.*i2c-/, "", bus) }
+		/DRM[_ ]connector:/ && valid { connector = $NF; sub(/^card[0-9]+-/, "", connector); print connector, bus }')
+fi
+
+# The backlight folder of a laptop panel: under the monitor's DRM connector, else the first one
+# for an eDP, LVDS or DSI connector.
+panel() {
+	for file in /sys/class/drm/card*-"$1"/*/max_brightness; do
+		[ -f "$file" ] && { dirname "$file"; return 0; }
+	done
+	case $1 in eDP-* | LVDS-* | DSI-*) ;; *) return 1 ;; esac
+	for file in /sys/class/backlight/*/max_brightness; do
+		[ -f "$file" ] && { dirname "$file"; return 0; }
+	done
+	return 1
+}
+
+panel_percent() {
+	echo $(($(cat "$1/brightness") * 100 / $(cat "$1/max_brightness")))
+}
+
+panel_set() {
+	value=$(($2 * $(cat "$1/max_brightness") / 100))
+	dbus-send --system --print-reply --type=method_call --dest=org.freedesktop.login1 \
+		/org/freedesktop/login1/session/auto org.freedesktop.login1.Session.SetBrightness \
+		string:backlight "string:$(basename "$1")" "uint32:$((value > 0 ? value : 1))" >/dev/null
+}
+
+ddc_bus() {
+	printf '%s\n' "$displays" | awk -v monitor="$1" '$1 == monitor { print $2; found = 1; exit } END { exit !found }'
+}
+
+# getvcp's terse line: VCP 10 C CURRENT MAX
+ddc_percent() {
+	ddcutil --bus "$1" getvcp 10 --terse 2>/dev/null | awk '{ print int($4 * 100 / $5) }'
+}
+
+ddc_set() {
+	maximum=$(ddcutil --bus "$1" getvcp 10 --terse 2>/dev/null | awk '{ print $5 }')
+	ddcutil --bus "$1" --noverify setvcp 10 $(($2 * maximum / 100)) >/dev/null
+}
+
+# The percent a request asks for, from 1 to 100.
+target() {
+	case $1 in set) wanted=$2 ;; step) wanted=$(($3 + $2)) ;; esac
+	echo $((wanted < 1 ? 1 : wanted > 100 ? 100 : wanted))
+}
+
+for connector in /sys/class/drm/card*-*; do
+	[ "$(cat "$connector/status" 2>/dev/null)" = connected ] || continue
+	name=${connector##*/}
+	monitor=${name#card*-}
+	folder=$(panel "$monitor") && printf 'level\t%s\tpanel\t%s\n' "$monitor" "$(panel_percent "$folder")"
+done
+printf '%s\n' "$displays" | while read -r monitor bus_number; do
+	[ -n "$monitor" ] && printf 'level\t%s\tddc\t%s\n' "$monitor" "$(ddc_percent "$bus_number")"
+done
+
+while IFS=$tab read -r monitor action number; do
+	if folder=$(panel "$monitor"); then
+		panel_set "$folder" "$(target "$action" "$number" "$(panel_percent "$folder")")"
+		printf 'level\t%s\tpanel\t%s\n' "$monitor" "$(panel_percent "$folder")"
+	elif bus_number=$(ddc_bus "$monitor"); then
+		ddc_set "$bus_number" "$(target "$action" "$number" "$(ddc_percent "$bus_number")")"
+		printf 'level\t%s\tddc\t%s\n' "$monitor" "$(ddc_percent "$bus_number")"
+	else
+		printf 'dim\t%s\t%s\t%s\n' "$monitor" "$action" "$number"
+	fi
+done

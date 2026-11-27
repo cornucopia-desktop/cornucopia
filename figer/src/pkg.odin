@@ -34,6 +34,12 @@ Pkg_Package :: struct {
     installed, manual, held:    bool,
 }
 
+// A listed package, and its form.
+Pkg_Row :: struct {
+    listed: Pkg_Package,
+    form:   Pkg_Item,
+}
+
 Pkg_Update :: struct {
     name, version: string,  // the version the update brings
 }
@@ -67,10 +73,8 @@ pkg_report: Pkg_Report
 pkg_installed: []Pkg_Package    // of the read shown, sorted by name
 pkg_updates: []Pkg_Update       // of the updates read shown
 pkg_found: []Pkg_Package        // of the search shown, for a query that may be older
-pkg_listed: [dynamic]Pkg_Package  // in the order of the outline's items
-pkg_items: [dynamic]Pkg_Item      // the listed ones' forms
+pkg_rows: [dynamic]Pkg_Row        // in the order of the outline's items
 pkg_labels: virtual.Arena         // the items' labels, until the next filter
-pkg_open: map[string]bool         // by name, so it outlives a read and a query
 pkg_query: string
 pkg_watch: ui.Watch
 pkg_read_started: bool
@@ -118,10 +122,9 @@ pkg_act :: proc(figer: ^Figer, event: Event) {
             read_change_start_as_root(&pkg_read, "xbps-remove", "-oy")
         }
     case Pick:
-        outline_flip(&pkg.packages, event.row, &pkg_open, pkg_listed[event.row].name)
+        outline_flip(&pkg.packages, event.row)
     case Item_Change:
-        chosen := pkg_listed[event.row]
-        item := pkg_items[event.row]
+        chosen, item := pkg_rows[event.row].listed, pkg_rows[event.row].form
         switch event.name {
         case "installed":
             if item.installed {
@@ -135,7 +138,7 @@ pkg_act :: proc(figer: ^Figer, event: Event) {
             pkg_mark(figer, chosen, item.held ? "hold" : "unhold")
         }
     case Item_Press:
-        chosen := pkg_listed[event.row]
+        chosen := pkg_rows[event.row].listed
         if quoted, ok := terminal_quote(chosen.name); ok {
             run(figer, strings.concatenate({chosen.installed ? "xbps-query -f " : "xbps-query -Rf ", quoted}, context.temp_allocator))
         } else {
@@ -286,8 +289,7 @@ pkg_orphans_line :: proc(names: []string, allocator: runtime.Allocator) -> strin
 // description, then the repositories' others.
 pkg_filter :: proc() {
     clear(&pkg.packages.items)
-    clear(&pkg_listed)
-    clear(&pkg_items)
+    clear(&pkg_rows)
     virtual.arena_free_all(&pkg_labels)
     wanted := strings.to_lower(pkg_query, context.temp_allocator)
     for installed in pkg_installed {
@@ -297,7 +299,7 @@ pkg_filter :: proc() {
     }
     for installed in pkg_installed {
         _, updatable := pkg_update_find(installed.name)
-        if wanted == "" ? (installed.manual || pkg_open[installed.name]) && !updatable : pkg_matches(installed, wanted) {
+        if wanted == "" ? (installed.manual || pkg.packages.opened[installed.name]) && !updatable : pkg_matches(installed, wanted) {
             pkg_list(installed)
         }
     }
@@ -308,15 +310,14 @@ pkg_filter :: proc() {
             }
         }
     }
-    // after the appends, which can move pkg_items
-    for listed, index in pkg_listed {
-        append(&pkg.packages.items, Outline_Item{label = pkg_label(listed), open = pkg_open[listed.name], record = &pkg_items[index]})
+    // after the appends, which can move pkg_rows
+    for &row in pkg_rows {
+        append(&pkg.packages.items, Outline_Item{key = row.listed.name, label = pkg_label(row.listed), record = &row.form})
     }
 }
 
 pkg_list :: proc(listed: Pkg_Package) {
-    append(&pkg_listed, listed)
-    append(&pkg_items, Pkg_Item{installed = listed.installed, manual = listed.manual, held = listed.held})
+    append(&pkg_rows, Pkg_Row{listed, {installed = listed.installed, manual = listed.manual, held = listed.held}})
 }
 
 pkg_matches :: proc(candidate: Pkg_Package, wanted: string) -> bool {

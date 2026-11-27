@@ -23,27 +23,18 @@ Env_Variable :: enum {
     Browser,
 }
 
-ENV_KEYS := [Env_Variable]string {
-    .Editor  = "EDITOR",
-    .Browser = "BROWSER",
+// Each variable's row: its key, its name in env.page, its field, and the apps it offers: those
+// listing any of its types, and for EDITOR only terminal ones, since a caller waits on it.
+Env_Row :: struct {
+    key, name:     string,
+    cycle:         ^Cycle,
+    types:         []string,
+    terminal_only: bool,
 }
-ENV_NAMES := [Env_Variable]string {
-    .Editor  = "editor",
-    .Browser = "browser",
-}
-ENV_CYCLES := [Env_Variable]^Cycle {
-    .Editor  = &env.editor,
-    .Browser = &env.browser,
-}
-// The apps a variable offers: those listing any of its types, and for EDITOR only terminal ones,
-// since a caller waits on it.
-ENV_TYPES := [Env_Variable][]string {
-    .Editor  = {"text/plain"},
-    .Browser = {"x-scheme-handler/http", "x-scheme-handler/https"},
-}
-ENV_TERMINAL_ONLY := [Env_Variable]bool {
-    .Editor  = true,
-    .Browser = false,
+
+ENV_ROWS := [Env_Variable]Env_Row {
+    .Editor  = {"EDITOR", "editor", &env.editor, {"text/plain"}, true},
+    .Browser = {"BROWSER", "browser", &env.browser, {"x-scheme-handler/http", "x-scheme-handler/https"}, false},
 }
 
 env: Env
@@ -51,7 +42,6 @@ env_item: Env_Item
 env_directories: [dynamic]string                 // as written: "$HOME/bin", "/opt/bin"
 env_values: [Env_Variable]Maybe(string)          // a program, or nil for no line
 env_choices: [Env_Variable][dynamic]Maybe(string)
-env_opened: map[string]bool                      // by dir, so it outlives a move
 env_texts: virtual.Arena                         // the dirs' labels, until the next show
 env_started: bool
 env_said: bool
@@ -76,19 +66,23 @@ env_fill :: proc(figer: ^Figer, query: string) {
 env_act :: proc(figer: ^Figer, event: Event) {
     #partial switch event in event {
     case Change:
-        for name, variable in ENV_NAMES {
-            if name == event.name {
-                cycle := ENV_CYCLES[variable]
-                env_value_set(variable, env_choices[variable][cycle.chosen])
-                env_file_write(figer)
+        for row, variable in ENV_ROWS {
+            if row.name != event.name {
+                continue
             }
+            if program, set := env_choices[variable][row.cycle.chosen].?; set {
+                env_value_set(variable, program)
+            } else {
+                env_value_clear(variable)
+            }
+            env_file_write(figer)
         }
     case Press:
         if event.name == "directory" {
             env_directory_add(figer, string(env.directory.buffer[:env.directory.length]))
         }
     case Pick:
-        outline_flip(&env.path, event.row, &env_opened, env_directories[event.row])
+        outline_flip(&env.path, event.row)
     case Item_Press:
         env_directory_press(figer, event.row, event.name)
     }
@@ -126,12 +120,13 @@ env_directory_add :: proc(figer: ^Figer, entered: string) {
 env_directory_press :: proc(figer: ^Figer, row: int, name: string) {
     switch name {
     case "up", "down":
-        other := name == "up" ? row - 1 : row + 1
+        direction := name == "up" ? -1 : 1
+        other := row + direction
         if other < 0 || other >= len(env_directories) {
             return
         }
-        passed := 1 + (env_opened[env_directories[other]] ? len(env.path.form) : 0)
-        env.path.cursor += name == "up" ? -passed : passed
+        passed := 1 + (env.path.opened[env_directories[other]] ? len(env.path.form) : 0)
+        env.path.cursor += direction * passed
         env_directories[row], env_directories[other] = env_directories[other], env_directories[row]
     case "remove":
         delete(env_directories[row])
@@ -140,16 +135,20 @@ env_directory_press :: proc(figer: ^Figer, row: int, name: string) {
     env_file_write(figer)
 }
 
-// value may be the one held, so it is cloned before that goes.
-env_value_set :: proc(variable: Env_Variable, value: Maybe(string)) {
+// program may be the one held, so it is cloned before that goes.
+env_value_set :: proc(variable: Env_Variable, program: string) {
     earlier := env_values[variable]
-    env_values[variable] = nil
-    if program, set := value.?; set {
-        env_values[variable] = strings.clone(program)
-    }
+    env_values[variable] = strings.clone(program)
     if held, set := earlier.?; set {
         delete(held)
     }
+}
+
+env_value_clear :: proc(variable: Env_Variable) {
+    if held, set := env_values[variable].?; set {
+        delete(held)
+    }
+    env_values[variable] = nil
 }
 
 // figer's own lines; a line it does not write is dropped at the next write.
@@ -167,8 +166,8 @@ env_file_read :: proc() {
                 append(&env_directories, strings.clone(directory))
             }
         }
-        for name, variable in ENV_KEYS {
-            if key == name {
+        for row, variable in ENV_ROWS {
+            if key == row.key {
                 env_value_set(variable, value)
             }
         }
@@ -182,9 +181,9 @@ env_file_write :: proc(figer: ^Figer) {
         joined := strings.join(env_directories[:], ":", context.temp_allocator)
         append(&lines, strings.concatenate({"PATH=\"", joined, ":$PATH\""}, context.temp_allocator))
     }
-    for name, variable in ENV_KEYS {
+    for row, variable in ENV_ROWS {
         if program, set := env_values[variable].?; set {
-            append(&lines, strings.concatenate({name, "=\"", program, "\""}, context.temp_allocator))
+            append(&lines, strings.concatenate({row.key, "=\"", program, "\""}, context.temp_allocator))
         }
     }
     path := env_file_path()
@@ -223,8 +222,8 @@ env_writable :: proc(text: string) -> bool {
 // Each variable's choices: "not set", the programs of the apps it offers, and the one set when
 // none of them is it. The dirs, "~/" for $HOME, missing ones marked.
 env_show :: proc() {
-    for types, variable in ENV_TYPES {
-        cycle := ENV_CYCLES[variable]
+    for row, variable in ENV_ROWS {
+        cycle := row.cycle
         clear(&cycle.choices)
         clear(&env_choices[variable])
         append(&cycle.choices, "not set")
@@ -233,7 +232,7 @@ env_show :: proc() {
         current, set := env_values[variable].?
         for entry in desktop_entries {
             program := env_program(entry.exec)
-            if (ENV_TERMINAL_ONLY[variable] && !entry.terminal) || !defaults_lists_any(entry, types) || !env_writable(program) {
+            if (row.terminal_only && !entry.terminal) || !desktop_entry_lists_any(entry, row.types) || !env_writable(program) {
                 continue
             }
             env_choice_add(variable, program)
@@ -259,7 +258,7 @@ env_show :: proc() {
         if !os.exists(expanded) {
             shown = strings.concatenate({shown, " · missing"}, context.temp_allocator)
         }
-        append(&env.path.items, Outline_Item{label = strings.clone(shown, virtual.arena_allocator(&env_texts)), open = env_opened[directory], record = &env_item})
+        append(&env.path.items, Outline_Item{key = directory, label = strings.clone(shown, virtual.arena_allocator(&env_texts)), record = &env_item})
     }
 }
 
@@ -270,7 +269,7 @@ env_choice_add :: proc(variable: Env_Variable, program: string) {
             return
         }
     }
-    append(&ENV_CYCLES[variable].choices, program)
+    append(&ENV_ROWS[variable].cycle.choices, program)
     append(&env_choices[variable], program)
 }
 

@@ -39,6 +39,12 @@ Svc_Boot :: enum {
     System,   // by a link in SVC_BOOT_SYSTEM
 }
 
+// A listed service, and its form.
+Svc_Row :: struct {
+    listed: Svc_Service,
+    form:   Svc_Item,
+}
+
 Svc_Service :: struct {
     name:   string,
     state:  Svc_State,
@@ -56,9 +62,7 @@ svc: Svc
 svc_read := Read(Svc_Part){begin = svc_read_begin, take = svc_take, show = svc_show}
 svc_report: [dynamic]Svc_Service  // what the read running takes
 svc_known: []Svc_Service           // of the read shown, sorted by name
-svc_listed: [dynamic]Svc_Service   // in the order of the outline's items
-svc_items: [dynamic]Svc_Item       // the listed ones' forms
-svc_open: map[string]bool          // by name, so it outlives a read and a query
+svc_rows: [dynamic]Svc_Row         // in the order of the outline's items
 svc_query: string
 svc_read_started: bool
 
@@ -86,23 +90,22 @@ svc_fill :: proc(figer: ^Figer, query: string) {
 svc_act :: proc(figer: ^Figer, event: Event) {
     #partial switch event in event {
     case Pick:
-        outline_flip(&svc.services, event.row, &svc_open, svc_listed[event.row].name)
+        outline_flip(&svc.services, event.row)
     case Item_Change:
-        name := svc_listed[event.row].name
-        item := svc_items[event.row]
+        listed, item := svc_rows[event.row].listed, svc_rows[event.row].form
         switch event.name {
         case "running":
-            read_change_start_as_root(&svc_read, "dinitctl", "--system", item.running ? "start" : "stop", name)
+            read_change_start_as_root(&svc_read, "dinitctl", "--system", item.running ? "start" : "stop", listed.name)
         case "boot":
-            if svc_listed[event.row].boot == .System {
+            if listed.boot == .System {
                 say(figer, "the system starts this at boot; dinitctl cannot turn it off")
                 svc_filter()
                 return
             }
-            read_change_start_as_root(&svc_read, "dinitctl", "--system", item.boot ? "enable" : "disable", name)
+            read_change_start_as_root(&svc_read, "dinitctl", "--system", item.boot ? "enable" : "disable", listed.name)
         }
     case Item_Press:
-        name := svc_listed[event.row].name
+        name := svc_rows[event.row].listed.name
         switch event.name {
         case "restart":
             read_change_start_as_root(&svc_read, "dinitctl", "--system", "restart", name)
@@ -203,19 +206,17 @@ svc_folder_names :: proc(folder: string) -> []string {
 // The rows for the query: with none, what runs, failed or starts at boot; else the names with it.
 svc_filter :: proc() {
     clear(&svc.services.items)
-    clear(&svc_listed)
-    clear(&svc_items)
+    clear(&svc_rows)
     wanted := strings.to_lower(svc_query, context.temp_allocator)
     for service in svc_known {
         shown := wanted == "" ? service.state != .Stopped || service.boot != .Off : strings.contains(strings.to_lower(service.name, context.temp_allocator), wanted)
         if shown {
-            append(&svc_listed, service)
-            append(&svc_items, Svc_Item{running = service.state == .Started || service.state == .Starting, boot = service.boot != .Off})
+            append(&svc_rows, Svc_Row{service, {running = service.state == .Started || service.state == .Starting, boot = service.boot != .Off}})
         }
     }
-    // after the appends, which can move svc_items
-    for service, index in svc_listed {
-        append(&svc.services.items, Outline_Item{label = service.label, open = svc_open[service.name], record = &svc_items[index]})
+    // after the appends, which can move svc_rows
+    for &row in svc_rows {
+        append(&svc.services.items, Outline_Item{key = row.listed.name, label = row.listed.label, record = &row.form})
     }
 }
 

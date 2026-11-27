@@ -26,6 +26,12 @@ Bt_Item :: struct {
     trusted:   bool,
 }
 
+// A listed paired device, and its form.
+Bt_Row :: struct {
+    listed: Bt_Device,
+    form:   Bt_Item,
+}
+
 Bt_Device :: struct {
     address, name:      string,
     icon:               ui.Icon,
@@ -54,9 +60,8 @@ bt_read := Read(Bt_Part){begin = bt_read_begin, take = bt_take, show = bt_show}
 bt_report: Bt_Report
 bt_watch: Watch
 bt_read_started: bool
-bt_listed_devices, bt_listed_found: [dynamic]Bt_Device  // in the order of the lists' rows
-bt_items: []Bt_Item                                     // the listed devices' forms
-bt_opened: map[string]bool                              // by address, so it outlives a read
+bt_rows: [dynamic]Bt_Row             // in the order of the outline's items
+bt_listed_found: [dynamic]Bt_Device  // in the order of the list's rows
 
 @(init)
 bt_register :: proc "contextless" () {
@@ -86,13 +91,12 @@ bt_act :: proc(figer: ^Figer, event: Event) {
     case Pick:
         switch event.name {
         case "devices":
-            outline_flip(&bt.devices, event.row, &bt_opened, bt_listed_devices[event.row].address)
+            outline_flip(&bt.devices, event.row)
         case "found":
             run(figer, fmt.tprintf("bash -c 'exec bluetoothctl --init-script <(echo pair %s)'", bt_listed_found[event.row].address))
         }
     case Item_Change:
-        address := bt_listed_devices[event.row].address
-        item := bt_items[event.row]
+        address, item := bt_rows[event.row].listed.address, bt_rows[event.row].form
         switch event.name {
         case "connected":
             read_change_start(&bt_read, ..bt_command(item.connected ? "connect" : "disconnect", address))
@@ -100,7 +104,7 @@ bt_act :: proc(figer: ^Figer, event: Event) {
             read_change_start(&bt_read, ..bt_command(item.trusted ? "trust" : "untrust", address))
         }
     case Item_Press:
-        read_change_start(&bt_read, ..bt_command("remove", bt_listed_devices[event.row].address))
+        read_change_start(&bt_read, ..bt_command("remove", bt_rows[event.row].listed.address))
     }
 }
 
@@ -213,20 +217,19 @@ bt_show :: proc() {
     bt.power = bt_report.power
     bt.devices.items = make([dynamic]Outline_Item, allocator)
     bt.found.items = make([dynamic]ui.Item, allocator)
-    bt_listed_devices = make([dynamic]Bt_Device, allocator)
+    bt_rows = make([dynamic]Bt_Row, allocator)
     bt_listed_found = make([dynamic]Bt_Device, allocator)
     slice.sort_by(bt_report.info[:], proc(first, second: Bt_Device) -> bool { return first.name < second.name })
     for connected in ([?]bool{true, false}) {
         for device in bt_report.info {
             if device.connected == connected {
-                append(&bt_listed_devices, device)
+                append(&bt_rows, Bt_Row{device, {device.connected, device.trusted}})
             }
         }
     }
-    bt_items = make([]Bt_Item, len(bt_listed_devices), allocator)
-    for device, index in bt_listed_devices {
-        bt_items[index] = {device.connected, device.trusted}
-        append(&bt.devices.items, Outline_Item{label = bt_device_label(device, allocator), open = bt_opened[device.address], record = &bt_items[index], icon = device.icon})
+    // after the appends, which can move bt_rows
+    for &row in bt_rows {
+        append(&bt.devices.items, Outline_Item{key = row.listed.address, label = bt_device_label(row.listed, allocator), record = &row.form, icon = row.listed.icon})
     }
     for device in bt_report.known {
         if !slice.contains(bt_report.paired[:], device.address) {

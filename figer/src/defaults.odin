@@ -5,7 +5,6 @@
 package figer
 
 import "base:runtime"
-import "core:slice"
 import "core:strings"
 
 Defaults :: struct {
@@ -23,37 +22,22 @@ Defaults_Category :: enum {
     Audio,
 }
 
-DEFAULTS_TYPES := [Defaults_Category][]string {
-    .Browser = {"x-scheme-handler/http", "x-scheme-handler/https", "text/html"},
-    .Mail    = {"x-scheme-handler/mailto"},
-    .Files   = {"inode/directory"},
-    .Text    = {"text/plain"},
-    .Pdf     = {"application/pdf"},
-    .Images  = {"image/png", "image/jpeg", "image/gif", "image/webp"},
-    .Video   = {"video/mp4", "video/x-matroska", "video/webm"},
-    .Audio   = {"audio/mpeg", "audio/flac", "audio/ogg"},
+// Each category's row: its name in defaults.page, its field, and the MIME types it sets together.
+Defaults_Row :: struct {
+    name:  string,
+    cycle: ^Cycle,
+    types: []string,
 }
 
-// Each category's row: its name in defaults.page and its field.
-DEFAULTS_NAMES := [Defaults_Category]string {
-    .Browser = "browser",
-    .Mail    = "mail",
-    .Files   = "files",
-    .Text    = "text",
-    .Pdf     = "pdf",
-    .Images  = "images",
-    .Video   = "video",
-    .Audio   = "audio",
-}
-DEFAULTS_CYCLES := [Defaults_Category]^Cycle {
-    .Browser = &defaults.browser,
-    .Mail    = &defaults.mail,
-    .Files   = &defaults.files,
-    .Text    = &defaults.text,
-    .Pdf     = &defaults.pdf,
-    .Images  = &defaults.images,
-    .Video   = &defaults.video,
-    .Audio   = &defaults.audio,
+DEFAULTS_ROWS := [Defaults_Category]Defaults_Row {
+    .Browser = {"browser", &defaults.browser, {"x-scheme-handler/http", "x-scheme-handler/https", "text/html"}},
+    .Mail    = {"mail", &defaults.mail, {"x-scheme-handler/mailto"}},
+    .Files   = {"files", &defaults.files, {"inode/directory"}},
+    .Text    = {"text", &defaults.text, {"text/plain"}},
+    .Pdf     = {"pdf", &defaults.pdf, {"application/pdf"}},
+    .Images  = {"images", &defaults.images, {"image/png", "image/jpeg", "image/gif", "image/webp"}},
+    .Video   = {"video", &defaults.video, {"video/mp4", "video/x-matroska", "video/webm"}},
+    .Audio   = {"audio", &defaults.audio, {"audio/mpeg", "audio/flac", "audio/ogg"}},
 }
 
 defaults: Defaults
@@ -84,7 +68,7 @@ defaults_fill :: proc(figer: ^Figer, query: string) {
         if id, picked := waiting.?; picked {
             command := make([dynamic]string, context.temp_allocator)
             append(&command, "xdg-mime", "default", strings.concatenate({id, ".desktop"}, context.temp_allocator))
-            append(&command, ..DEFAULTS_TYPES[category])
+            append(&command, ..DEFAULTS_ROWS[category].types)
             read_change_start(&defaults_read, ..command[:])
             delete(id)
             waiting = nil
@@ -98,11 +82,11 @@ defaults_act :: proc(figer: ^Figer, event: Event) {
     if !changed {
         return
     }
-    for name, category in DEFAULTS_NAMES {
-        if name != change.name {
+    for row, category in DEFAULTS_ROWS {
+        if row.name != change.name {
             continue
         }
-        id, set := defaults_choices[category][DEFAULTS_CYCLES[category].chosen].?
+        id, set := defaults_choices[category][row.cycle.chosen].?
         if !set {
             say(figer, "xdg-mime cannot unset a default; pick an app")
             defaults_show()
@@ -116,8 +100,8 @@ defaults_act :: proc(figer: ^Figer, event: Event) {
 // Each category's first type: the one its row shows.
 defaults_read_begin :: proc() {
     defaults_report = {}
-    for types, category in DEFAULTS_TYPES {
-        read_job_start(&defaults_read, category, "xdg-mime", "query", "default", types[0])
+    for row, category in DEFAULTS_ROWS {
+        read_job_start(&defaults_read, category, "xdg-mime", "query", "default", row.types[0])
     }
 }
 
@@ -145,8 +129,8 @@ defaults_show :: proc() {
     for waiting in defaults_waiting {
         settling |= waiting != nil
     }
-    for types, category in DEFAULTS_TYPES {
-        cycle := DEFAULTS_CYCLES[category]
+    for row, category in DEFAULTS_ROWS {
+        cycle := row.cycle
         clear(&cycle.choices)
         clear(&defaults_choices[category])
         cycle.chosen = 0
@@ -158,7 +142,7 @@ defaults_show :: proc() {
         listed := false
         for entry in desktop_entries {
             is_current := set && entry.id == current
-            if !is_current && !defaults_lists_any(entry, types) {
+            if !is_current && !desktop_entry_lists_any(entry, row.types) {
                 continue
             }
             if is_current {
@@ -189,13 +173,4 @@ defaults_show :: proc() {
             picked = nil
         }
     }
-}
-
-defaults_lists_any :: proc(entry: Desktop_Entry, types: []string) -> bool {
-    for type in types {
-        if slice.contains(entry.mime_types, type) {
-            return true
-        }
-    }
-    return false
 }

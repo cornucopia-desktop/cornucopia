@@ -25,6 +25,12 @@ Pw_Item :: struct {
     mute:   bool,
 }
 
+// A stream, and its form.
+Pw_Row :: struct {
+    listed: Pactl_Stream,
+    form:   Pw_Item,
+}
+
 // The fields read from pactl -f json.
 Pactl_Info :: struct {
     default_sink_name, default_source_name: string,
@@ -50,9 +56,7 @@ Pactl_Volume :: struct {
 
 pw: Pw
 pw_sinks, pw_sources: [dynamic]Pactl_Device  // in the order of the cycles' choices
-pw_streams: []Pactl_Stream                    // in the order of the outline's items
-pw_items: []Pw_Item                           // the streams' forms
-pw_opened: map[string]bool                    // by stream index, so it outlives a read
+pw_rows: []Pw_Row                             // in the order of the outline's items
 pw_read_done: bool
 pw_watch: Watch
 pw_arena: virtual.Arena  // what the last read holds; the next frees it
@@ -92,11 +96,10 @@ pw_act :: proc(figer: ^Figer, event: Event) {
             pw_device_set(figer, pw_sources[:], pw.input, "set-source-mute", pw.input_mute ? "1" : "0")
         }
     case Pick:
-        outline_flip(&pw.streams, event.row, &pw_opened, fmt.tprint(pw_streams[event.row].index))
+        outline_flip(&pw.streams, event.row)
         return
     case Item_Change:
-        index := fmt.tprint(pw_streams[event.row].index)
-        item := pw_items[event.row]
+        index, item := fmt.tprint(pw_rows[event.row].listed.index), pw_rows[event.row].form
         switch event.name {
         case "volume":
             pactl(figer, "set-sink-input-volume", index, pw_percent(item.volume))
@@ -129,18 +132,18 @@ pw_read :: proc(figer: ^Figer) {
     allocator := virtual.arena_allocator(&pw_arena)
     pw_sinks = make([dynamic]Pactl_Device, allocator)
     pw_sources = make([dynamic]Pactl_Device, allocator)
-    pw_streams = nil
-    pw_items = nil
+    pw_rows = nil
     pw.output.choices = make([dynamic]string, allocator)
     pw.input.choices = make([dynamic]string, allocator)
     pw.streams.items = make([dynamic]Outline_Item, allocator)
 
     info: Pactl_Info
     sinks, sources: []Pactl_Device
+    streams: []Pactl_Stream
     if !pactl_read(figer, &info, allocator, "info") ||
        !pactl_read(figer, &sinks, allocator, "list", "sinks") ||
        !pactl_read(figer, &sources, allocator, "list", "sources") ||
-       !pactl_read(figer, &pw_streams, allocator, "list", "sink-inputs") {
+       !pactl_read(figer, &streams, allocator, "list", "sink-inputs") {
         return
     }
     append(&pw_sinks, ..sinks)
@@ -151,14 +154,14 @@ pw_read :: proc(figer: ^Figer) {
     }
     pw.output_volume, pw.output_mute = pw_cycle_fill(&pw.output, pw_sinks[:], info.default_sink_name)
     pw.input_volume, pw.input_mute = pw_cycle_fill(&pw.input, pw_sources[:], info.default_source_name)
-    pw_items = make([]Pw_Item, len(pw_streams), allocator)
-    for stream, index in pw_streams {
+    pw_rows = make([]Pw_Row, len(streams), allocator)
+    for stream, index in streams {
         icon: ui.Icon
         if binary, found := stream.properties["application.process.binary"]; found {
             icon = ui.Icon_App(binary)
         }
-        pw_items[index] = {pactl_percent(stream.volume), stream.mute}
-        append(&pw.streams.items, Outline_Item{label = pw_stream_label(stream, allocator), open = pw_opened[fmt.tprint(stream.index)], record = &pw_items[index], icon = icon})
+        pw_rows[index] = {stream, {pactl_percent(stream.volume), stream.mute}}
+        append(&pw.streams.items, Outline_Item{key = fmt.aprint(stream.index, allocator = allocator), label = pw_stream_label(stream, allocator), record = &pw_rows[index].form, icon = icon})
     }
 }
 

@@ -71,15 +71,19 @@ Display_Item :: struct {
     rotation: Cycle,
 }
 
+// A listed monitor: its head's index, and its form.
+Display_Row :: struct {
+    head: int,
+    form: Display_Item,
+}
+
 display: Display
 display_handle: ^Display_Handle
 display_heads: [DISPLAY_HEADS]Display_Head  // as last taken, sorted by name
 display_head_count: int
-display_listed: [dynamic]int           // the head of each item
-display_items: [dynamic]Display_Item  // the listed ones' forms
-display_arranged: [dynamic]int        // the head of each box
-display_texts: virtual.Arena          // the items' labels and choices, until the next list
-display_opened: map[string]bool       // by name, so it outlives a change and a query
+display_rows: [dynamic]Display_Row  // in the order of the outline's items
+display_arranged: [dynamic]int       // the head of each box
+display_texts: virtual.Arena         // the items' keys, labels and choices, until the next list
 display_query: string
 display_started: bool
 
@@ -134,10 +138,9 @@ display_fill :: proc(figer: ^Figer, query: string) {
 display_act :: proc(figer: ^Figer, event: Event) {
     #partial switch event in event {
     case Pick:
-        outline_flip(&display.monitors, event.row, &display_opened, display_name(display_heads[display_listed[event.row]]))
+        outline_flip(&display.monitors, event.row)
     case Item_Change:
-        index := display_listed[event.row]
-        item := display_items[event.row]
+        index, item := display_rows[event.row].head, display_rows[event.row].form
         if !item.enabled && display_enabled_count() == 1 && display_heads[index].enabled {
             say(figer, "this is the last monitor on")
             display_list()
@@ -217,22 +220,20 @@ display_enabled_count :: proc() -> int {
 // The rows for the query: with none, every monitor.
 display_list :: proc() {
     clear(&display.monitors.items)
-    clear(&display_listed)
-    clear(&display_items)
+    clear(&display_rows)
     virtual.arena_free_all(&display_texts)
     allocator := virtual.arena_allocator(&display_texts)
     wanted := strings.to_lower(display_query, context.temp_allocator)
     for &head, index in display_heads[:display_head_count] {
         text := strings.to_lower(strings.concatenate({display_name(head), " ", display_description(head)}, context.temp_allocator), context.temp_allocator)
         if strings.contains(text, wanted) {
-            append(&display_listed, index)
-            append(&display_items, display_item_make(&head, allocator))
+            append(&display_rows, Display_Row{index, display_item_make(&head, allocator)})
         }
     }
-    // after the appends, which can move display_items
-    for index, row in display_listed {
-        head := display_heads[index]
-        append(&display.monitors.items, Outline_Item{label = display_label(head, allocator), open = display_opened[display_name(head)], record = &display_items[row]})
+    // after the appends, which can move display_rows
+    for &row in display_rows {
+        head := display_heads[row.head]
+        append(&display.monitors.items, Outline_Item{key = strings.clone(display_name(head), allocator), label = display_label(head, allocator), record = &row.form})
     }
 }
 

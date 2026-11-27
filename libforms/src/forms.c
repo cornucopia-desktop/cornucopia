@@ -183,16 +183,23 @@ static bool value_read(Reader *reader, forms_value *value) {
 }
 
 bool forms_path(const char *path, char *expanded, size_t size) {
+    static const struct { const char *folder, *variable; } homes[] = {
+        {"/.config", "XDG_CONFIG_HOME"},
+        {"/.local/share", "XDG_DATA_HOME"},
+    };
     const char *base = "", *rest = path;
     if (path[0] != '/') {
         if (path[0] != '~' || path[1] != '/')
             return false;
-        const char *config = getenv("XDG_CONFIG_HOME");
         base = getenv("HOME");
         rest = path + 1;
-        if (config && config[0] == '/' && strncmp(rest, "/.config/", strlen("/.config/")) == 0) {
-            base = config;
-            rest += strlen("/.config");
+        for (size_t index = 0; index < sizeof homes / sizeof homes[0]; index++) {
+            const char *home = getenv(homes[index].variable);
+            size_t      length = strlen(homes[index].folder);
+            if (home && home[0] == '/' && strncmp(rest, homes[index].folder, length) == 0 && rest[length] == '/') {
+                base = home;
+                rest += length;
+            }
         }
         if (!base)
             return false;

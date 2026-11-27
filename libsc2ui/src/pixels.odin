@@ -195,7 +195,22 @@ text_button :: proc(app: ^App, text: string, lit := false, selected := false) ->
     return
 }
 
-// What both buttons share: the click, and the shade. Lit is inverted: the text color fills it and
+// Text as text, as wide as its layout gives it; under the mouse it shows as a button.
+plain_button :: proc(app: ^App, text: string) -> (result: mu.Result_Set) {
+    ctx := app.ctx
+    id := mu.get_id(ctx, text)
+    rect: mu.Rect
+    look: Box
+    ink: mu.Color
+    result, rect, look, ink = button_control(ctx, id, false, false)
+    if ctx.hover_id == id || ctx.focus_id == id {
+        box(container_of(ctx, State, "ctx"), rect, look)
+    }
+    mu.draw_text(ctx, nil, text, {rect.x, rect.y}, ink)
+    return
+}
+
+// What the buttons share: the click, and the shade. Lit is inverted: the text color fills it and
 // the label takes the window's.
 @(private = "file")
 button_control :: proc(ctx: ^mu.Context, id: mu.Id, lit, selected: bool) -> (result: mu.Result_Set, rect: mu.Rect, look: Box, ink: mu.Color) {

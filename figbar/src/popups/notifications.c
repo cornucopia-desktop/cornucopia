@@ -9,11 +9,6 @@
 
 enum { COLUMNS = 52, LIST = 10, BODY = 4, ROWS = 1 + LIST + 1 + BODY + 1, FILTER_CAPACITY = 256 };
 
-static const char *field(const struct kipp_message *fact, const char *key) {
-    const char *value = kipp_value(fact, key);
-    return value ? value : "";
-}
-
 static int notification_id(const struct kipp_message *fact) {
     return atoi(fact->topic + strlen("notif/"));
 }
@@ -29,7 +24,7 @@ static int shown_list(popup *popup, const char *filter, const struct kipp_messag
         const struct kipp_message *fact = &popup->facts[index];
         if (strncmp(fact->topic, "notif/", strlen("notif/")) != 0)
             continue;
-        if (*filter && !strcasestr(field(fact, "summary"), filter) && !strcasestr(field(fact, "app"), filter))
+        if (*filter && !strcasestr(popup_field(fact, "summary"), filter) && !strcasestr(popup_field(fact, "app"), filter))
             continue;
         shown[count++] = fact;
     }
@@ -62,11 +57,11 @@ static void wrap_draw(popup *popup, int row, const char *text, int lines, int wi
 }
 
 static void row_draw(popup *popup, int row, const struct kipp_message *fact, int selected) {
-    const char *app = field(fact, "app");
-    int urgent = strcmp(field(fact, "urgency"), "critical") == 0;
+    const char *app = popup_field(fact, "app");
+    int urgent = strcmp(popup_field(fact, "urgency"), "critical") == 0;
     uint32_t style = selected ? STYLE_SELECTED : urgent ? STYLE_URGENT : STYLE_TEXT;
     popup_fill(popup, 0, row, COLUMNS, ' ', style);
-    popup_put(popup, 1, row, field(fact, "summary"), style);
+    popup_put(popup, 1, row, popup_field(fact, "summary"), style);
     int app_at = COLUMNS - popup_text_width(app) - 1;
     popup_fill(popup, app_at - 1, row, 1, ' ', style);
     popup_put(popup, app_at, row, app, selected ? STYLE_SELECTED : STYLE_DIM);
@@ -111,8 +106,8 @@ int main(int argc, char **argv) {
             if (codepoint == CODEPOINT_ESCAPE)
                 return 0;
             if (codepoint == CODEPOINT_RETURN && chosen) {
-                if (*field(chosen, "exec"))
-                    popup_run(field(chosen, "exec"));
+                if (*popup_field(chosen, "exec"))
+                    popup_run(popup_field(chosen, "exec"));
                 popup_publish(&popup, "notif/request", "action", "close", "id", chosen->topic + strlen("notif/"), NULL);
                 return 0;
             }
@@ -132,13 +127,13 @@ int main(int argc, char **argv) {
         popup_fill(&popup, 0, 1 + LIST, COLUMNS, 0x2500, STYLE_DIM);
         if (!chosen)
             continue;
-        if (*field(chosen, "body"))
-            wrap_draw(&popup, 2 + LIST, field(chosen, "body"), BODY, COLUMNS - 2);
+        if (*popup_field(chosen, "body"))
+            wrap_draw(&popup, 2 + LIST, popup_field(chosen, "body"), BODY, COLUMNS - 2);
         else
             popup_put(&popup, 1, 2 + LIST, "No body", STYLE_DIM);
-        if (*field(chosen, "exec")) {
+        if (*popup_field(chosen, "exec")) {
             int at = popup_put(&popup, 1, ROWS - 1, "Return: ", STYLE_DIM);
-            popup_put(&popup, at, ROWS - 1, field(chosen, "exec"), STYLE_DIM);
+            popup_put(&popup, at, ROWS - 1, popup_field(chosen, "exec"), STYLE_DIM);
         }
     }
     return 0;

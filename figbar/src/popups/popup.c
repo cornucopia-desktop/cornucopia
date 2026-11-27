@@ -174,6 +174,11 @@ const struct kipp_message *popup_fact(const popup *popup, const char *topic) {
     return fact_find((struct popup *)popup, topic);
 }
 
+const char *popup_field(const struct kipp_message *fact, const char *key) {
+    const char *value = kipp_value(fact, key);
+    return value ? value : "";
+}
+
 void popup_publish(popup *popup, const char *topic, ...) {
     if (!popup->kipp)
         return;

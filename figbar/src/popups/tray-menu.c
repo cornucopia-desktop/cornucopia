@@ -19,11 +19,6 @@ typedef struct {
     int         list;                      // rows for entries
 } menu;
 
-static const char *field(const struct kipp_message *fact, const char *key) {
-    const char *value = kipp_value(fact, key);
-    return value ? value : "";
-}
-
 static const char *entry_id(const menu *menu, const struct kipp_message *fact) {
     return fact->topic + strlen(menu->prefix);
 }
@@ -43,7 +38,7 @@ static void label_text(const char *label, char *text) {
 
 static int by_position(const void *first, const void *second) {
     const struct kipp_message *one = *(const struct kipp_message *const *)first, *other = *(const struct kipp_message *const *)second;
-    return atoi(field(one, "position")) - atoi(field(other, "position"));
+    return atoi(popup_field(one, "position")) - atoi(popup_field(other, "position"));
 }
 
 // The entries whose parent is parent, in their order.
@@ -51,7 +46,7 @@ static int level_list(menu *menu, const char *parent, const struct kipp_message 
     int count = 0;
     for (int index = 0; index < menu->popup.fact_count; index++) {
         const struct kipp_message *fact = &menu->popup.facts[index];
-        if (strncmp(fact->topic, menu->prefix, strlen(menu->prefix)) == 0 && strcmp(field(fact, "parent"), parent) == 0)
+        if (strncmp(fact->topic, menu->prefix, strlen(menu->prefix)) == 0 && strcmp(popup_field(fact, "parent"), parent) == 0)
             entries[count++] = fact;
     }
     qsort(entries, (size_t)count, sizeof *entries, by_position);
@@ -59,7 +54,7 @@ static int level_list(menu *menu, const char *parent, const struct kipp_message 
 }
 
 static int selectable(const struct kipp_message *fact) {
-    return strcmp(field(fact, "kind"), "separator") != 0 && strcmp(field(fact, "enabled"), "1") == 0;
+    return strcmp(popup_field(fact, "kind"), "separator") != 0 && strcmp(popup_field(fact, "enabled"), "1") == 0;
 }
 
 // The nearest selectable entry from selected, going by step; selected when there is none.
@@ -82,20 +77,20 @@ static void level_open(menu *menu, const char *parent) {
 
 static void entry_draw(menu *menu, int row, const struct kipp_message *fact, int selected) {
     popup *popup = &menu->popup;
-    if (strcmp(field(fact, "kind"), "separator") == 0) {
+    if (strcmp(popup_field(fact, "kind"), "separator") == 0) {
         popup_fill(popup, 0, row, popup->columns, 0x2500, STYLE_DIM);
         return;
     }
     uint32_t style = selected ? STYLE_SELECTED : selectable(fact) ? STYLE_TEXT : STYLE_DIM;
     popup_fill(popup, 0, row, popup->columns, ' ', style);
-    const char *toggle = field(fact, "toggle"), *on = field(fact, "state");
+    const char *toggle = popup_field(fact, "toggle"), *on = popup_field(fact, "state");
     const char *mark = strcmp(toggle, "check") == 0 ? (*on == '1' ? "[x]" : "[ ]")
                      : strcmp(toggle, "radio") == 0 ? (*on == '1' ? "(•)" : "( )") : "   ";
     char label[LABEL_CAPACITY];
-    label_text(field(fact, "label"), label);
+    label_text(popup_field(fact, "label"), label);
     int after = popup_put(popup, 1, row, mark, style);
     popup_put(popup, after + 1, row, label, style);
-    if (strcmp(field(fact, "submenu"), "1") == 0)
+    if (strcmp(popup_field(fact, "submenu"), "1") == 0)
         popup_put(popup, popup->columns - 2, row, "›", style);
 }
 
@@ -109,7 +104,7 @@ static void menu_size(menu *menu, int *columns) {
         if (strncmp(fact->topic, menu->prefix, strlen(menu->prefix)) != 0)
             continue;
         char label[LABEL_CAPACITY];
-        label_text(field(fact, "label"), label);
+        label_text(popup_field(fact, "label"), label);
         int width = popup_text_width(label) + 8;
         *columns = width > *columns ? width : *columns;
         int count = level_list(menu, entry_id(menu, fact), entries);
@@ -159,7 +154,7 @@ int main(int argc, char **argv) {
         }
         if (chosen && selected >= 0 && selected < count) {
             const struct kipp_message *entry = entries[selected];
-            if (strcmp(field(entry, "submenu"), "1") != 0) {
+            if (strcmp(popup_field(entry, "submenu"), "1") != 0) {
                 request(&menu, "click", entry_id(&menu, entry));
                 return 0;
             }
@@ -176,7 +171,7 @@ int main(int argc, char **argv) {
         }
 
         const struct kipp_message *item = popup_fact(popup, item_topic);
-        popup_put(popup, 1, 0, item && *field(item, "title") ? field(item, "title") : menu.item, STYLE_HEAD);
+        popup_put(popup, 1, 0, item && *popup_field(item, "title") ? popup_field(item, "title") : menu.item, STYLE_HEAD);
         popup_fill(popup, 0, 1, popup->columns, 0x2500, STYLE_DIM);
         top = selected < top ? (selected < 0 ? 0 : selected) : selected >= top + menu.list ? selected - menu.list + 1 : top;
         for (int index = top; index < count && index < top + menu.list; index++)

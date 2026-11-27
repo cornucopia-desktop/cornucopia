@@ -38,6 +38,7 @@ void popup_place(popup *popup, uint8_t position, int columns, int rows);
 int  popup_tick(popup *popup);
 
 const struct kipp_message *popup_fact(const popup *popup, const char *topic);
+const char *popup_field(const struct kipp_message *fact, const char *key);  // "" when it has none
 void popup_publish(popup *popup, const char *topic, ...);  // key, value pairs, then NULL
 
 int  popup_typed(popup *popup, uint32_t *codepoint);       // 1 with the next codepoint typed

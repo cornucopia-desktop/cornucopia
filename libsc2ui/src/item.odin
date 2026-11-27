@@ -12,11 +12,16 @@ import uni "../../vendor/uni"
 // An icon from libicons (decision 13); nil for none.
 Icon :: union {
     Icon_Name,
+    Icon_Name_In,
     Icon_App,
     Icon_Path,
 }
 
 Icon_Name :: distinct string  // in the icon theme
+// in an application's own icon folder, then the icon theme
+Icon_Name_In :: struct {
+    folder, name: string,
+}
 Icon_App :: distinct string   // an app id, through its desktop entry
 Icon_Path :: distinct string  // a file: its thumbnail, else its type's icon
 
@@ -74,6 +79,8 @@ icon_draw :: proc(state: ^State, icon: Icon, rect: mu.Rect, background: u32) {
     switch source in icon {
     case Icon_Name:
         key = fmt.tprintf("name %x %s", background, source)
+    case Icon_Name_In:
+        key = fmt.tprintf("name in %x %s %s", background, source.folder, source.name)
     case Icon_App:
         key = fmt.tprintf("app %x %s", background, source)
     case Icon_Path:
@@ -108,6 +115,10 @@ icon_paint :: proc(state: ^State, icon: Icon, background: u32) -> Image {
     switch source in icon {
     case Icon_Name:
         ok = icons.by_name(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
+    case Icon_Name_In:
+        name := strings.clone_to_cstring(source.name, context.temp_allocator)
+        ok = icons.by_name_in(strings.clone_to_cstring(source.folder, context.temp_allocator), name, size, &found) ||
+            icons.by_name(name, size, &found)
     case Icon_App:
         ok = icons.by_app(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
     case Icon_Path:

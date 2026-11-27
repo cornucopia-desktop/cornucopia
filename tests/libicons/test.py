@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """libicons and the shared thumbnail cache, as the freedesktop thumbnail spec has it: thumbnails it
-makes are ones other programs take, and it takes theirs. Usage: test.py. Needs odin."""
+makes are ones other programs take, and it takes theirs. A tray application's own icon folder gives
+its icons, a file in it or a theme's folder under it of the size asked for. Usage: test.py. Needs odin."""
 import hashlib, os, shutil, struct, subprocess, sys, tempfile, urllib.parse, zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -54,9 +55,13 @@ def thumbnail(path, folder="normal"):
     return uri, f"{cache}/thumbnails/{folder}/{hashlib.md5(uri.encode()).hexdigest()}.png"
 
 
-def by_path(path, size):
-    result = subprocess.run([helper, path, str(size)], env=environment, capture_output=True, text=True)
+def found(*arguments):
+    result = subprocess.run([helper, *arguments], env=environment, capture_output=True, text=True)
     return result.stdout.split() if result.returncode == 0 else None
+
+
+def by_path(path, size):
+    return found("path", path, str(size))
 
 
 def write(path, bytes, mtime):
@@ -99,5 +104,19 @@ write(stored, png(128, 64, [("Thumb::URI", uri), ("Thumb::MTime", "1700000200")]
 check(by_path(document, 32) == ["32", "16"], "a thumbnail another program stored is taken")
 write(stored, png(128, 64, [("Thumb::URI", uri), ("Thumb::MTime", "1600000000")]), 0)
 check(by_path(document, 32) is None, "a thumbnail whose Thumb::MTime is not the file's is not taken")
+
+# A tray icon's IconThemePath: Electron's hold the files themselves; others a theme's folders.
+os.makedirs(scratch + "/data/icons/hicolor")
+with open(scratch + "/data/icons/hicolor/index.theme", "w") as file:
+    file.write("[Icon Theme]\nName=Hicolor\nDirectories=16x16/apps,48x48/apps\n\n"
+               "[16x16/apps]\nSize=16\nType=Fixed\n\n[48x48/apps]\nSize=48\nType=Fixed\n")
+application = scratch + "/application icons"
+for folder, width, height in (("16x16/apps", 16, 8), ("48x48/apps", 48, 48)):
+    os.makedirs(f"{application}/hicolor/{folder}")
+    write(f"{application}/hicolor/{folder}/themed.png", png(width, height), 0)
+write(application + "/flat.png", png(22, 22), 0)
+check(found("name-in", application, "flat", "16") == ["16", "16"], "a file in the application's folder is its icon")
+check(found("name-in", application, "themed", "16") == ["16", "8"] and found("name-in", application, "themed", "48") == ["48", "48"],
+      "a theme's folders under the application's folder give the icon of the size asked for")
 
 sys.exit(1 if headless.failures else 0)

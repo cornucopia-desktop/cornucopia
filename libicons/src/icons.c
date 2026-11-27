@@ -16,19 +16,25 @@ enum { THEMES_MAXIMUM = 16, SECTIONS_MAXIMUM = 2048, INHERIT_DEPTH = 8, LINE_CAP
 static const char *const extensions[] = {"png", "svg"};
 
 typedef struct {
-    char   *path;  // <base>/<theme>/<folder>, one that exists
+    char   *path;  // <base>/<theme>/<folder>
     int32_t size, scale, minimum, maximum, threshold;
     char    type;  // 'F'ixed, 'S'calable or 'T'hreshold
 } Folder;
 
-static struct {
-    char   *name;  // the chosen theme; 0 for hicolor alone
-    bool    loaded;
-    Folder *folders;  // every theme's, in lookup order
-    int     folder_count, folder_capacity;
-    char   *themes[THEMES_MAXIMUM];  // loaded, by name
+// Every loaded theme's folders, in lookup order.
+typedef struct {
+    Folder *folders;
+    int     count, capacity;
     int     theme_ends[THEMES_MAXIMUM];  // each theme's folders end here
-    int     theme_count;
+} FolderList;
+
+static struct {
+    char      *name;  // the chosen theme; 0 for hicolor alone
+    bool       loaded;
+    FolderList found;     // the folders that exist
+    FolderList declared;  // each theme's index's, as <theme>/<folder>, to look for under other bases
+    char      *themes[THEMES_MAXIMUM];  // loaded, by name
+    int        theme_count;
 } state;
 
 // A copy of line's value when it is `key=value`, else 0.
@@ -39,17 +45,23 @@ static char *key_value(const char *line, const char *key) {
     return strndup(line + length + 1, strcspn(line + length + 1, "\r\n"));
 }
 
-static void folder_add(Folder folder) {
-    if (state.folder_count == state.folder_capacity) {
-        int     capacity = state.folder_capacity ? state.folder_capacity * 2 : 64;
-        Folder *grown = realloc(state.folders, capacity * sizeof *grown);
+static void folder_add(FolderList *list, Folder folder) {
+    if (list->count == list->capacity) {
+        int     capacity = list->capacity ? list->capacity * 2 : 64;
+        Folder *grown = realloc(list->folders, capacity * sizeof *grown);
         if (!grown) {
             free(folder.path);
             return;
         }
-        state.folders = grown, state.folder_capacity = capacity;
+        list->folders = grown, list->capacity = capacity;
     }
-    state.folders[state.folder_count++] = folder;
+    list->folders[list->count++] = folder;
+}
+
+static void folders_free(FolderList *list) {
+    for (int index = 0; index < list->count; index++)
+        free(list->folders[index].path);
+    free(list->folders);
 }
 
 // Each item of a comma list, in order.
@@ -153,14 +165,18 @@ static void theme_load(const char *name, int depth) {
             Folder folder = sections[found];
             folder.minimum = folder.minimum < 0 ? folder.size : folder.minimum;
             folder.maximum = folder.maximum < 0 ? folder.size : folder.maximum;
+            snprintf(path, sizeof path, "%s/%s", name, folder_name);
+            if ((folder.path = strdup(path)))
+                folder_add(&state.declared, folder);
             for (int base = 0; base < base_count; base++) {
                 snprintf(path, sizeof path, "%s/%s/%s", base_paths[base], name, folder_name);
                 if (access(path, X_OK) == 0 && (folder.path = strdup(path)))
-                    folder_add(folder);
+                    folder_add(&state.found, folder);
             }
         }
     }
-    state.theme_ends[state.theme_count++] = state.folder_count;
+    state.found.theme_ends[state.theme_count] = state.found.count;
+    state.declared.theme_ends[state.theme_count++] = state.declared.count;
     for (int index = 0; index < section_count; index++)
         free(section_names[index]);
     free(sections), free(folders), free(scaled);
@@ -181,11 +197,10 @@ static void themes_load(void) {
 }
 
 static void themes_free(void) {
-    for (int index = 0; index < state.folder_count; index++)
-        free(state.folders[index].path);
+    folders_free(&state.found);
+    folders_free(&state.declared);
     for (int index = 0; index < state.theme_count; index++)
         free(state.themes[index]);
-    free(state.folders);
     char *name = state.name;
     state = (typeof(state)){.name = name};
 }
@@ -206,24 +221,29 @@ static int folder_distance(const Folder *folder, int32_t size) {
     }
 }
 
-// The file for name: in the first theme that has it, from a folder of the size, else the closest.
-static bool icon_find(const char *name, int32_t size, char path[PATH_CAPACITY]) {
-    themes_load();
+// name.png or name.svg in folder.
+static bool file_find(const char *folder, const char *name, char path[PATH_CAPACITY]) {
+    for (int extension = 0; extension < 2; extension++) {
+        snprintf(path, PATH_CAPACITY, "%s/%s.%s", folder, name, extensions[extension]);
+        if (access(path, R_OK) == 0)
+            return true;
+    }
+    return false;
+}
+
+// The file for name among the list's folders: in the first theme that has it, from a folder of
+// the size, else the closest.
+static bool folders_find(const FolderList *list, const char *name, int32_t size, char path[PATH_CAPACITY]) {
     char candidate[PATH_CAPACITY];
-    for (int theme = 0, first = 0; theme < state.theme_count; first = state.theme_ends[theme++]) {
+    for (int theme = 0, first = 0; theme < state.theme_count; first = list->theme_ends[theme++]) {
         int best = -1;
-        for (int index = first; index < state.theme_ends[theme]; index++) {
-            const Folder *folder = &state.folders[index];
-            int           distance = folder_distance(folder, size);
+        for (int index = first; index < list->theme_ends[theme]; index++) {
+            int distance = folder_distance(&list->folders[index], size);
             if (best >= 0 && distance >= best)
                 continue;
-            for (int extension = 0; extension < 2; extension++) {
-                snprintf(candidate, PATH_CAPACITY, "%s/%s.%s", folder->path, name, extensions[extension]);
-                if (access(candidate, R_OK) == 0) {
-                    best = distance;
-                    memcpy(path, candidate, PATH_CAPACITY);
-                    break;
-                }
+            if (file_find(list->folders[index].path, name, candidate)) {
+                best = distance;
+                memcpy(path, candidate, PATH_CAPACITY);
             }
             if (best == 0)
                 return true;
@@ -231,12 +251,13 @@ static bool icon_find(const char *name, int32_t size, char path[PATH_CAPACITY]) 
         if (best >= 0)
             return true;
     }
-    for (int extension = 0; extension < 2; extension++) {
-        snprintf(path, PATH_CAPACITY, "/usr/share/pixmaps/%s.%s", name, extensions[extension]);
-        if (access(path, R_OK) == 0)
-            return true;
-    }
     return false;
+}
+
+static bool icon_find(const char *name, int32_t size, char path[PATH_CAPACITY]) {
+    themes_load();
+    return folders_find(&state.found, name, size, path) ||
+           file_find("/usr/share/pixmaps", name, path);
 }
 
 void icons_theme(const char *name) {
@@ -253,6 +274,30 @@ void icons_theme(const char *name) {
 bool icons_by_name(const char *name, int32_t size, icons_image *image) {
     char path[PATH_CAPACITY];
     return name[0] && !strchr(name, '/') && icon_find(name, size, path) && image_load(path, size, image);
+}
+
+// An application's own icon folder, as a tray icon's IconThemePath is: name.png or name.svg in it,
+// as Electron's are, else every theme's folders under it, as GTK takes it.
+bool icons_by_name_in(const char *folder, const char *name, int32_t size, icons_image *image) {
+    char path[PATH_CAPACITY];
+    if (!name[0] || strchr(name, '/'))
+        return false;
+    if (file_find(folder, name, path))
+        return image_load(path, size, image);
+    themes_load();
+    FolderList under = {0};
+    for (int theme = 0, first = 0; theme < state.theme_count; first = state.declared.theme_ends[theme++]) {
+        for (int index = first; index < state.declared.theme_ends[theme]; index++) {
+            Folder declared = state.declared.folders[index];
+            snprintf(path, PATH_CAPACITY, "%s/%s", folder, declared.path);
+            if (access(path, X_OK) == 0 && (declared.path = strdup(path)))
+                folder_add(&under, declared);
+        }
+        under.theme_ends[theme] = under.count;
+    }
+    bool found = folders_find(&under, name, size, path) && image_load(path, size, image);
+    folders_free(&under);
+    return found;
 }
 
 // The value of key in a desktop entry's [Desktop Entry] group, or false.

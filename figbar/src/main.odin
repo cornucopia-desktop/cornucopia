@@ -622,11 +622,11 @@ tray_item_draw :: proc(figbar: ^Figbar, topic: string, column: i32) {
     colors := ui.palette(figbar)
     payload := figbar.source.facts[topic]
     rect := mu.Rect{column, 0, ui.ICON_COLUMNS, 1}
-    pixmap, name := kipp.value(payload, "pixmap"), kipp.value(payload, "icon")
-    // (hole tray-icon-path :tags (bar pre-release) :sev polish) icon_path= is not looked in; libicons takes no folder of its own.
+    pixmap, name, folder := kipp.value(payload, "pixmap"), kipp.value(payload, "icon"), kipp.value(payload, "icon_path")
     switch {
-    case pixmap != "": ui.icon(figbar, ui.Icon_Path(pixmap), rect, colors[BAR])
-    case name != "":   ui.icon(figbar, ui.Icon_Name(name), rect, colors[BAR])
+    case pixmap != "":               ui.icon(figbar, ui.Icon_Path(pixmap), rect, colors[BAR])
+    case name != "" && folder != "": ui.icon(figbar, ui.Icon_Name_In{folder, name}, rect, colors[BAR])
+    case name != "":                 ui.icon(figbar, ui.Icon_Name(name), rect, colors[BAR])
     case:              mu.draw_text(figbar.ctx, nil, "?", {column, 0}, ui.color(colors[DIM]))
     }
     pressed := clicked(figbar, topic, rect)

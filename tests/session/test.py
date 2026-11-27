@@ -42,6 +42,10 @@ service("share", "kept", f"echo started > {marks}/kept\nexec sleep 1000")
 write(f"{scratch}/share/fig/service/kept/down", "")
 service("share", "failing", f'echo run >> {marks}/failing\n[ "$(wc -l < {marks}/failing)" -ge 2 ] && exec sleep 1000\nexit 1')
 service("share", "finished", f"echo run >> {marks}/finished")
+service("share", "environment", f"printf '%s\\n%s\\n' \"$EDITOR\" \"$PATH\" > {marks}/environment\nexec sleep 1000")
+# as figer's :env writes it
+write(f"{scratch}/config/environment.d/figer.conf",
+      '# Written whole by figer\'s :env.\nPATH="$HOME/bin:/opt/bin:$PATH"\nEDITOR="micro"\n')
 write(f"{scratch}/share/fig/global.conf", "(look :cells 18)\n")
 write(f"{scratch}/share/fig/actions.conf", "(action :name shipped)\n")
 write(f"{scratch}/config/fig/actions.conf", "(action :name mine)\n")
@@ -88,6 +92,9 @@ try:
     check(read("failing") == "run\nrun\n", "a service that fails is started again")
     check(read("finished") == "run\n", "a service that exits cleanly is not started again")
     check(read("autostart") == f"{display}\n", "an autostart entry starts once, with the display")
+    editor, _, path = (read("environment") or "\n").partition("\n")
+    check(editor == "micro" and path.startswith(f"{os.environ['HOME']}/bin:/opt/bin:"),
+          "the session's programs get the environment figer's :env writes, $HOME and $PATH expanded")
     with open(f"{scratch}/config/fig/global.conf") as written, open(f"{scratch}/config/fig/actions.conf") as kept:
         check(written.read() == "(look :cells 18)\n" and kept.read() == "(action :name mine)\n",
               "fig's global.conf and actions.conf are written to the config home when missing, never over the user's")

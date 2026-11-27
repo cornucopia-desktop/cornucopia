@@ -32,11 +32,6 @@ typedef struct {
 	int argument;
 } Action;
 
-typedef struct {
-	const char *name;
-	int value;
-} Choice;
-
 static const Action actions[] = {
 	{ "run",          spawn,            NULL,      ArgumentProgram },
 	{ "action",       spawn,            NULL,      ArgumentAction },
@@ -85,9 +80,9 @@ static const Choice buttonnames[] = {
 	{ "left", BTN_LEFT }, { "right", BTN_RIGHT }, { "middle", BTN_MIDDLE }, { NULL, 0 } };
 static const Choice sides[] = {
 	{ "left", WLR_DIRECTION_LEFT }, { "right", WLR_DIRECTION_RIGHT }, { NULL, 0 } };
-static const Choice traysides[] = { { "left", TrayLeft }, { "right", TrayRight }, { NULL, 0 } };
+const Choice traysides[] = { { "left", TrayLeft }, { "right", TrayRight }, { NULL, 0 } };
 static const Choice drags[] = { { "move", CurMove }, { "resize", CurResize }, { NULL, 0 } };
-static const Choice nightlights[] = {
+const Choice nightlights[] = {
 	{ "on", NightlightOn }, { "off", NightlightOff }, { "toggle", NightlightToggle }, { NULL, 0 } };
 static const Choice *const argumentchoices[] = {
 	[ArgumentSide] = sides, [ArgumentTray] = traysides, [ArgumentNightlight] = nightlights, [ArgumentDrag] = drags };
@@ -239,7 +234,7 @@ builtin(const char *kind, const char *key)
 	return value;
 }
 
-static const Choice *
+const Choice *
 findchoice(const Choice *choices, const char *name)
 {
 	for (; choices->name; choices++) {

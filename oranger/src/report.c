@@ -116,6 +116,7 @@ void
 obey(const struct kipp_message *message)
 {
 	const char *value, *action;
+	const Choice *choice;
 	Monitor *monitor;
 	int tag;
 
@@ -136,18 +137,12 @@ obey(const struct kipp_message *message)
 		killclient(NULL);
 	} else if (!strcmp(message->topic, "oranger/move") && (value = kipp_value(message, "tab"))) {
 		movetab(&(Arg){.integer = atoi(value)});
-	} else if (!strcmp(message->topic, "oranger/tray")) {
-		if ((value = kipp_value(message, "side")) && !strcmp(value, "left"))
-			toggletray(&(Arg){.unsignedinteger = TrayLeft});
-		else if (value && !strcmp(value, "right"))
-			toggletray(&(Arg){.unsignedinteger = TrayRight});
-	} else if (!strcmp(message->topic, "oranger/nightlight") && (value = kipp_value(message, "action"))) {
-		if (!strcmp(value, "on"))
-			setnightlight(&(Arg){.unsignedinteger = NightlightOn});
-		else if (!strcmp(value, "off"))
-			setnightlight(&(Arg){.unsignedinteger = NightlightOff});
-		else if (!strcmp(value, "toggle"))
-			setnightlight(&(Arg){.unsignedinteger = NightlightToggle});
+	} else if (!strcmp(message->topic, "oranger/tray") && (value = kipp_value(message, "side"))
+			&& (choice = findchoice(traysides, value))) {
+		toggletray(&(Arg){.unsignedinteger = choice->value});
+	} else if (!strcmp(message->topic, "oranger/nightlight") && (value = kipp_value(message, "action"))
+			&& (choice = findchoice(nightlights, value))) {
+		setnightlight(&(Arg){.unsignedinteger = choice->value});
 	} else if (!strcmp(message->topic, "oranger/dim") && (value = kipp_value(message, "monitor"))
 			&& (monitor = namedmonitor(value)) && (action = kipp_value(message, "action"))) {
 		if (!strcmp(action, "set") && (value = kipp_value(message, "percent")))

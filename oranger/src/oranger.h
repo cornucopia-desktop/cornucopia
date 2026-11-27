@@ -195,6 +195,12 @@ enum { ToggleFocused, ToggleAll };
 enum { ClickOpen = 1, ClickRequest = 2 }; /* what a click on a tray item does; both may */
 enum { NightlightOn, NightlightOff, NightlightToggle };
 
+/* A word of a config or a request, and what it stands for; a table of them ends in a NULL name. */
+typedef struct {
+	const char *name;
+	int value;
+} Choice;
+
 typedef struct {
 	struct wlr_box box; /* layout-relative; kept while hidden */
 	struct wlr_scene_buffer *buffer;
@@ -310,6 +316,9 @@ void setnightlight(const Arg *argument);
 void stepdim(Monitor *monitor, int by);
 
 /* config.c */
+extern const Choice traysides[];
+extern const Choice nightlights[];
+const Choice *findchoice(const Choice *choices, const char *name);
 extern int followsmouse;
 extern int idlewhenhidden;
 extern unsigned int borderpixels;

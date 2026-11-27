@@ -11,6 +11,7 @@ import "core:fmt"
 import "core:mem/virtual"
 import "core:slice"
 import "core:strings"
+import terminal "../../libterminal/src"
 import ui "../../libsc2ui/src"
 
 PKG_SEARCH_LENGTH :: 3  // a shorter query finds installed packages only
@@ -138,7 +139,7 @@ pkg_act :: proc(figer: ^Figer, event: Event) {
         }
     case Item_Press:
         chosen := pkg_rows[event.row].listed
-        if quoted, ok := terminal_quote(chosen.name); ok {
+        if quoted, ok := terminal.quote(chosen.name); ok {
             run(figer, strings.concatenate({chosen.installed ? "xbps-query -f " : "xbps-query -Rf ", quoted}, context.temp_allocator))
         } else {
             say(figer, "this name holds a control character, so it cannot be typed in the terminal")

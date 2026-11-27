@@ -8,6 +8,7 @@ import "base:runtime"
 import "core:encoding/json"
 import "core:fmt"
 import "core:strings"
+import terminal "../../libterminal/src"
 import ui "../../libsc2ui/src"
 
 DRIVES_COLUMNS :: "NAME,PATH,TYPE,RM,HOTPLUG,SIZE,FSTYPE,LABEL,MODEL,MOUNTPOINTS,FSUSE%"
@@ -139,7 +140,7 @@ drives_eject :: proc(figer: ^Figer, index: int) {
 }
 
 drives_terminal :: proc(figer: ^Figer, command, path: string) {
-    if quoted, ok := terminal_quote(path); ok {
+    if quoted, ok := terminal.quote(path); ok {
         run(figer, strings.concatenate({command, quoted}, context.temp_allocator))
     } else {
         say(figer, "this path holds a control character, so it cannot be typed in the terminal")

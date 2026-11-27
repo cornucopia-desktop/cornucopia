@@ -4,9 +4,8 @@ Launcher and configurer: a query row, an area that a home or the terminal fills,
 sc2 program on libsc2ui, one binary. It has no config of its own: it takes the look from fig's
 `global.conf`, in `~/.config/fig/` or else `/usr/share/fig/`.
 
-    ../build.sh                                  # once, for sc2 and the libs
-    ./download-deps.sh                           # once, for libghostty-vt (zig 0.17)
-    ./build.sh                                   # src/pages.odin from the src/pages/*.page files, the terminal, then build/figer
+    ../build.sh                                  # once, for sc2, the libs and libterminal
+    ./build.sh                                   # src/pages.odin from the src/pages/*.page files, then build/figer
     ../vendor/sc2/build/sc2host build/figer
 
 A home is one file in `src/`. Type `:nm` and the area is the nm home's. To add one, drop in a file that

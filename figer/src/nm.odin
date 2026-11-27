@@ -8,6 +8,7 @@ import "core:fmt"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
+import terminal "../../libterminal/src"
 import ui "../../libsc2ui/src"
 
 NM_WIFI :: "802-11-wireless"
@@ -101,7 +102,7 @@ nm_network_pick :: proc(figer: ^Figer, network: Nm_Network) {
         read_change_start(&nm_read, "nmcli", "connection", "up", "id", network.ssid)
     } else if !secured {
         read_change_start(&nm_read, "nmcli", "device", "wifi", "connect", network.ssid)
-    } else if quoted, ok := terminal_quote(network.ssid); ok {
+    } else if quoted, ok := terminal.quote(network.ssid); ok {
         run(figer, strings.concatenate({"nmcli --ask device wifi connect ", quoted}, context.temp_allocator))
     } else {
         say(figer, "this SSID holds a control character, so it cannot be typed in the terminal")

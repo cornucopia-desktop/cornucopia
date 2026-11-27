@@ -58,5 +58,5 @@ tar -xJf "$clones/iosevka.tar.xz" -C vendor/fonts IosevkaTermNerdFontMono-Regula
 echo "vendor/fonts  IosevkaTerm $nerd"
 
 # A piece with foreign deps of its own fills its own vendor/.
-figer/download-deps.sh
+libterminal/download-deps.sh
 pearuser/download-deps.sh

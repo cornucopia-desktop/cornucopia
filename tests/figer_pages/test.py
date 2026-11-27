@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A figer page that does not fit its record stops the build, and the message names the .page file and
-line (figer/ws.md decision 10). Usage: test.py. Needs odin, and ../build.sh and figer/download-deps.sh run once."""
+line (figer/ws.md decision 10). Usage: test.py. Needs odin, and ../build.sh run once."""
 import os, shutil, subprocess, sys, tempfile
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -15,7 +15,6 @@ for name in os.listdir(root):
         os.symlink(os.path.join(root, name), os.path.join(scratch, name))
 figer = os.path.join(scratch, "figer")
 shutil.copytree(os.path.join(root, "figer"), figer, ignore=shutil.ignore_patterns("build", "vendor", "pages.odin"))
-os.symlink(os.path.join(root, "figer", "vendor"), os.path.join(figer, "vendor"))
 source = os.path.join(figer, "src")
 with open(os.path.join(source, "bad.odin"), "w") as file:
     file.write("package figer\nBad :: struct {\n    mute: int,\n}\n")

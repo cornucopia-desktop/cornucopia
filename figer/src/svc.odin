@@ -9,6 +9,7 @@ import "base:runtime"
 import "core:os"
 import "core:slice"
 import "core:strings"
+import terminal "../../libterminal/src"
 
 // dinit's own defaults; /lib/dinit.d is /usr/lib/dinit.d on a merged /usr.
 SVC_FOLDERS :: [?]string{"/etc/dinit.d", "/run/dinit.d", "/usr/local/lib/dinit.d", "/lib/dinit.d"}
@@ -109,7 +110,7 @@ svc_act :: proc(figer: ^Figer, event: Event) {
         case "restart":
             read_change_start_as_root(&svc_read, "dinitctl", "--system", "restart", name)
         case "log":
-            if quoted, ok := terminal_quote(name); ok {
+            if quoted, ok := terminal.quote(name); ok {
                 run(figer, strings.concatenate({"sudo dinitctl --system catlog ", quoted}, context.temp_allocator))
             } else {
                 say(figer, "this name holds a control character, so it cannot be typed in the terminal")

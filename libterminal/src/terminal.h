@@ -1,4 +1,4 @@
-// figer's terminal: the user's shell on a pty, read by libghostty-vt. One thread waits for the
+// A shell on a pty, read by libghostty-vt, for figer and pearuser. One thread waits for the
 // shell's output; the frame sends keys and takes the cells. figer/ws.md decision 7.
 #ifndef TERMINAL_H
 #define TERMINAL_H

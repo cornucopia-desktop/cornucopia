@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetches figer's third-party deps into vendor/, with ghostty's zig packages in its zig-pkg/ so
+# Fetches libterminal's third-party deps into vendor/, with ghostty's zig packages in its zig-pkg/ so
 # build.sh fetches nothing. Run once before ./build.sh, and again after a rev bump. Needs zig 0.17.
 set -euo pipefail
 

@@ -198,6 +198,9 @@ page_draw :: proc(figer: ^Figer, controls: []Control, record: rawptr) -> []Event
                         if .CHANGE in result {
                             append(&events, Change{form.name})
                         }
+                        if .SUBMIT in result {
+                            append(&events, Press{form.name})
+                        }
                         if .SUBMIT in result || ui.navigation_presses(figer)[.ESCAPE] > 0 {
                             typing = false
                             ui.navigation_take(figer, .ENTER)

@@ -88,13 +88,7 @@ env_act :: proc(figer: ^Figer, event: Event) {
             env_directory_add(figer, string(env.directory.buffer[:env.directory.length]))
         }
     case Pick:
-        directory := env_directories[event.row]
-        open := !env_opened[directory]
-        if directory not_in env_opened {
-            directory = strings.clone(directory)
-        }
-        env_opened[directory] = open
-        env.path.items[event.row].open = open
+        outline_flip(&env.path, event.row, &env_opened, env_directories[event.row])
     case Item_Press:
         env_directory_press(figer, event.row, event.name)
     }
@@ -265,7 +259,7 @@ env_show :: proc() {
         if !os.exists(expanded) {
             shown = strings.concatenate({shown, " · missing"}, context.temp_allocator)
         }
-        append(&env.path.items, Outline_Item{strings.clone(shown, virtual.arena_allocator(&env_texts)), env_opened[directory], &env_item})
+        append(&env.path.items, Outline_Item{label = strings.clone(shown, virtual.arena_allocator(&env_texts)), open = env_opened[directory], record = &env_item})
     }
 }
 

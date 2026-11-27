@@ -87,6 +87,7 @@ Outline_Item :: struct {
     label:  string,
     open:   bool,
     record: rawptr,  // what its form edits
+    icon:   ui.Icon,
 }
 
 Outline_Row :: union {
@@ -371,11 +372,20 @@ outline_draw :: proc(figer: ^Figer, bound: Bound, outline: ^Outline, height: i32
             case Outline_Item_Row:
                 mu.layout_row(ctx, {-1}, 1)
                 line := mu.layout_next(ctx)
+                shade: mu.Color  // none for a plain row
                 if index == outline.cursor {
-                    mu.draw_rect(ctx, line, ctx.style.colors[at_cursor ? .SELECTION_BG : .BASE_HOVER])
+                    shade = ctx.style.colors[at_cursor ? .SELECTION_BG : .BASE_HOVER]
+                    mu.draw_rect(ctx, line, shade)
                 }
                 item := outline.items[row.item]
-                mu.draw_control_text(ctx, strings.concatenate({item.open ? "▾ " : "▸ ", item.label}, context.temp_allocator), line, .TEXT)
+                mu.draw_control_text(ctx, item.open ? "▾" : "▸", line, .TEXT)
+                text := mu.Rect{line.x + 2, line.y, line.w - 2, 1}
+                if item.icon != nil {
+                    ui.icon(figer, item.icon, {text.x, text.y, ui.ICON_COLUMNS, 1}, ui.color_word(shade))
+                    text.x += ui.ICON_COLUMNS + 1
+                    text.w -= ui.ICON_COLUMNS + 1
+                }
+                mu.draw_control_text(ctx, item.label, text, .TEXT)
                 if row_presses[.ENTER] > 0 || (pressed && mu.mouse_over(ctx, line)) {
                     append(events, Pick{bound.name, row.item})
                 }
@@ -406,6 +416,15 @@ outline_draw :: proc(figer: ^Figer, bound: Bound, outline: ^Outline, height: i32
     }
     outline.scroll = clamp(outline.scroll, 0, max(len(rows) - int(height), 0) * 8)
     return region
+}
+
+// Opens or closes the outline's item at row, and keeps that in opened by key, so it outlives a read
+// and a query.
+outline_flip :: proc(outline: ^Outline, row: int, opened: ^map[string]bool, key: string) {
+    open := !opened[key]
+    stored := key in opened ? key : strings.clone(key)
+    opened[stored] = open
+    outline.items[row].open = open
 }
 
 // An outline's rows, top to bottom, until the frame's end.

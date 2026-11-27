@@ -118,13 +118,7 @@ pkg_act :: proc(figer: ^Figer, event: Event) {
             read_change_start_as_root(&pkg_read, "xbps-remove", "-oy")
         }
     case Pick:
-        name := pkg_listed[event.row].name
-        open := !pkg_open[name]
-        if name not_in pkg_open {
-            name = strings.clone(name)
-        }
-        pkg_open[name] = open
-        pkg.packages.items[event.row].open = open
+        outline_flip(&pkg.packages, event.row, &pkg_open, pkg_listed[event.row].name)
     case Item_Change:
         chosen := pkg_listed[event.row]
         item := pkg_items[event.row]
@@ -316,7 +310,7 @@ pkg_filter :: proc() {
     }
     // after the appends, which can move pkg_items
     for listed, index in pkg_listed {
-        append(&pkg.packages.items, Outline_Item{pkg_label(listed), pkg_open[listed.name], &pkg_items[index]})
+        append(&pkg.packages.items, Outline_Item{label = pkg_label(listed), open = pkg_open[listed.name], record = &pkg_items[index]})
     }
 }
 

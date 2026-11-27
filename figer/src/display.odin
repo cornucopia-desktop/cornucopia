@@ -128,13 +128,7 @@ display_fill :: proc(figer: ^Figer, query: string) {
 display_act :: proc(figer: ^Figer, event: Event) {
     #partial switch event in event {
     case Pick:
-        name := display_name(display_heads[display_listed[event.row]])
-        open := !display_opened[name]
-        if name not_in display_opened {
-            name = strings.clone(name)
-        }
-        display_opened[name] = open
-        display.monitors.items[event.row].open = open
+        outline_flip(&display.monitors, event.row, &display_opened, display_name(display_heads[display_listed[event.row]]))
     case Item_Change:
         index := display_listed[event.row]
         item := display_items[event.row]
@@ -180,7 +174,7 @@ display_list :: proc() {
     // after the appends, which can move display_items
     for index, row in display_listed {
         head := display_heads[index]
-        append(&display.monitors.items, Outline_Item{display_label(head, allocator), display_opened[display_name(head)], &display_items[row]})
+        append(&display.monitors.items, Outline_Item{label = display_label(head, allocator), open = display_opened[display_name(head)], record = &display_items[row]})
     }
 }
 

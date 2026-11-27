@@ -86,13 +86,7 @@ svc_fill :: proc(figer: ^Figer, query: string) {
 svc_act :: proc(figer: ^Figer, event: Event) {
     #partial switch event in event {
     case Pick:
-        name := svc_listed[event.row].name
-        open := !svc_open[name]
-        if name not_in svc_open {
-            name = strings.clone(name)
-        }
-        svc_open[name] = open
-        svc.services.items[event.row].open = open
+        outline_flip(&svc.services, event.row, &svc_open, svc_listed[event.row].name)
     case Item_Change:
         name := svc_listed[event.row].name
         item := svc_items[event.row]
@@ -221,7 +215,7 @@ svc_filter :: proc() {
     }
     // after the appends, which can move svc_items
     for service, index in svc_listed {
-        append(&svc.services.items, Outline_Item{service.label, svc_open[service.name], &svc_items[index]})
+        append(&svc.services.items, Outline_Item{label = service.label, open = svc_open[service.name], record = &svc_items[index]})
     }
 }
 

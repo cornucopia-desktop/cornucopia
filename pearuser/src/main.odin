@@ -19,6 +19,7 @@ Pearuser :: struct {
     workspace:     string,
     sidebar:       Sidebar_Tab,
     path_bar:      Path_Bar,
+    opening:       [dynamic]string,  // paths the next frame opens, once the config is read
     status:        strings.Builder,  // the bottom strip, while nothing is typed there
 }
 
@@ -32,15 +33,13 @@ T0 :: struct {}
 Tab_Index :: distinct int  // into tabs
 
 main :: proc() {
-    pearuser := Pearuser{app = {app_id = "pearuser", config_path = "pearuser/pearuser.conf", frame = frame, config = config_read}}
+    pearuser := Pearuser{app = {app_id = "pearuser", config_path = "pearuser/pearuser.conf", frame = frame, config = config_read, config_built_in = BUILT_IN}}
     if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install(&pearuser))
     if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())
     pearuser.workspace = os.get_working_directory(context.allocator) or_else strings.clone("/")
-    for path in os.args[1:] {
-        tab_open(&pearuser, path)
-    }
+    append(&pearuser.opening, ..os.args[1:])
     if len(os.args) == 1 {
-        tab_open(&pearuser, pearuser.workspace)
+        append(&pearuser.opening, pearuser.workspace)
     }
     os.exit(ui.run(&pearuser))
 }
@@ -52,6 +51,10 @@ frame :: proc(app: ^ui.App) {
     ctx := pearuser.ctx
     keys_take(pearuser)
     workspace_follow(pearuser)
+    for path in pearuser.opening {
+        tab_open(pearuser, path)
+    }
+    clear(&pearuser.opening)
     area_rows := max(i32(pearuser.screen.rows) - FRAME_ROWS, 1)
     mu.layout_row(ctx, {-1}, 1)
     path_bar_draw(pearuser, mu.layout_next(ctx))
@@ -92,7 +95,7 @@ say :: proc(pearuser: ^Pearuser, message: string) {
     strings.write_string(&pearuser.status, message)
 }
 
-// (hole button-row :tags pearuser :sev gap :needs (config-forms line-run)) the shown tab's view has no buttons; its actions are not drawn or run.
+// (hole button-row :tags pearuser :sev gap :needs (line-run)) the shown tab's view has no buttons; its actions are not drawn or run.
 button_row :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
 }
 
@@ -118,12 +121,12 @@ keys_take :: proc(pearuser: ^Pearuser) {
     }
 }
 
-// (hole binds :tags pearuser :sev gap :needs (config-forms line-run)) a bind's chord runs nothing.
+// (hole binds :tags pearuser :sev gap :needs (line-run)) a bind's chord runs nothing.
 binds_take :: proc(pearuser: ^Pearuser) {
 }
 
 // A pearuser line or bash, as config says. Bash runs in t0; if t0 is still busy after 500ms, t0
 // is shown.
-// (hole command-line :tags pearuser :sev gap :needs (line-run config-forms)) the bottom strip takes no text; nothing reaches a line or t0.
+// (hole command-line :tags pearuser :sev gap :needs (line-run)) the bottom strip takes no text; nothing reaches a line or t0.
 command_line_run :: proc(pearuser: ^Pearuser, line: string) {
 }

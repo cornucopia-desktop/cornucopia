@@ -25,7 +25,8 @@ Conf :: struct {
 
 // The cut only finds where pieces end; libforms judges each one. A piece opened by ( ends when its
 // depth is back to 0, or at a ( in column 0 while it is open. Anything else runs to its line's end.
-cut :: proc(path, bytes: string) -> (pieces: [dynamic]Piece) {
+cut :: proc(path, bytes: string, allocator := context.allocator) -> (pieces: [dynamic]Piece) {
+    context.allocator = allocator
     line := 1
     for at := 0; at < len(bytes); {
         start, start_line := at, line
@@ -130,6 +131,6 @@ piece_judge :: proc(path, bytes: string, line: int) -> Piece {
     return {kind = .Broken, bytes = bytes, line = line, problem = strings.clone(problem)}
 }
 
-// (hole conf-view :tags pearuser :sev gap) a fig .conf shows nothing; pieces are not drawn or edited, and a broken file saves.
+// (hole conf-view :tags pearuser :sev gap) designed later (decision 28): a .conf opens in the text view, pieces are not edited as forms.
 draw :: proc(app: ^ui.App, conf: ^Conf) {
 }

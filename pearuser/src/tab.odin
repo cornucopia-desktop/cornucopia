@@ -3,6 +3,7 @@ package pearuser
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
+import "core:strings"
 import ui "../../libsc2ui/src"
 import mu "../../vendor/microui"
 import "archive"
@@ -38,34 +39,43 @@ Tab_Body :: union #no_nil {
     grammar.Grammar,
 }
 
-// A folder is a listing; a file's view comes from the view rules.
-// (hole view-by-extension :tags pearuser :sev gap :needs (config-forms)) every file opens as text; the view rules are not looked at.
+// A folder is a listing; a file's view comes from the first view rule with its extension, else text.
 view_for_path :: proc(configuration: ^Configuration, path: string) -> View_Kind {
     if os.is_dir(path) {
         return .Listing
     }
+    extension := strings.to_lower(strings.trim_prefix(filepath.ext(path), "."), context.temp_allocator)
+    for rule in configuration.views {
+        for named in rule.extensions {
+            if named == extension {
+                return rule.kind
+            }
+        }
+    }
     return .Text
 }
 
-// Makes the tab and shows it. New tabs start locked.
-// (hole tab-open :tags pearuser :sev gap :needs (view-by-extension)) the archive and .conf views never open, and no tab opens as a terminal.
+// Makes the tab and shows it. New tabs start locked or not as config says.
+// (hole tab-open :tags pearuser :sev gap) the archive and .conf views never open, and no tab opens as a terminal.
 tab_open :: proc(pearuser: ^Pearuser, path: string) {
     #partial switch view_for_path(&pearuser.configuration, path) {
     case .Listing:
         shown: listing.Listing
         listing.open(&shown, path)
         tab_add(pearuser, shown)
-    case .Text:
+    case .Text, .Conf:
         shown: text.Text
         if problem := text.open(&shown, path); problem != nil {
             say(pearuser, fmt.tprintf("cannot open %s: %s", path, os.error_string(problem)))
             return
         }
+        // the .conf view is to come (decision 28): the text view, judged once (decision 16)
+        shown.fig_forms = view_for_path(&pearuser.configuration, path) == .Conf && conf.is_forms(conf.cut(path, text.document_string(&shown.document, context.temp_allocator), context.temp_allocator)[:])
         tab_add(pearuser, shown)
     case .Image:
         shown: image.Image
-        if problem, ok := image.open(&shown, path); !ok {
-            say(pearuser, fmt.tprintf("cannot open %s: %s", path, problem))
+        if !image.open(&shown, path) {
+            say(pearuser, fmt.tprintf("cannot read %s as an image", path))
             return
         }
         tab_add(pearuser, shown)
@@ -76,7 +86,7 @@ tab_open :: proc(pearuser: ^Pearuser, path: string) {
 
 @(private = "file")
 tab_add :: proc(pearuser: ^Pearuser, body: Tab_Body) {
-    append(&pearuser.tabs, Tab{locked = true, body = body})
+    append(&pearuser.tabs, Tab{locked = pearuser.configuration.locked, body = body})
     pearuser.shown = Tab_Index(len(pearuser.tabs) - 1)
 }
 

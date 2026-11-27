@@ -7,6 +7,7 @@ import "core:strings"
 import "core:time"
 import ui "../../../libsc2ui/src"
 import mu "../../../vendor/microui"
+import "../conf"
 
 Text :: struct {
     path:      string,
@@ -15,6 +16,7 @@ Text :: struct {
     left_cell: int,  // the first cell shown
     clicked:   time.Tick,
     dragging:  bool,
+    fig_forms: bool,  // judged fig forms when it opened: it cannot be saved while a piece is broken
 }
 
 open :: proc(text: ^Text, path: string) -> os.Error {
@@ -26,8 +28,20 @@ open :: proc(text: ^Text, path: string) -> os.Error {
     return nil
 }
 
-save :: proc(text: ^Text) -> os.Error {
-    return os.write_entire_file(text.path, transmute([]u8)document_string(&text.document, context.temp_allocator))
+// What it says goes to the status line.
+save :: proc(text: ^Text) -> (said: string, ok: bool) {
+    bytes := document_string(&text.document, context.temp_allocator)
+    if text.fig_forms {
+        for piece in conf.cut(text.path, bytes, context.temp_allocator) {
+            if piece.kind == .Broken {
+                return fmt.tprintf("not saved: %s", piece.problem), false
+            }
+        }
+    }
+    if problem := os.write_entire_file(text.path, transmute([]u8)bytes); problem != nil {
+        return fmt.tprintf("cannot save %s: %s", text.path, os.error_string(problem)), false
+    }
+    return fmt.tprintf("saved %s", text.path), true
 }
 
 // It takes the keys while it has focus or nothing has, except with alt held: those are
@@ -112,8 +126,7 @@ keys_take :: proc(app: ^ui.App, text: ^Text, rows: int) -> (moved: bool, said: M
         case 0x19:
             moved ||= document_redo(document)
         case 0x13:
-            problem := save(text)
-            said = problem == nil ? fmt.tprintf("saved %s", text.path) : fmt.tprintf("cannot save %s: %s", text.path, os.error_string(problem))
+            said, _ = save(text)
         }
     }
     if typed := strings.to_string(ctx.text_input); typed != "" && !control {

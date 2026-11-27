@@ -5,6 +5,7 @@
 #define TABLESIZE 256
 #define DIMFLOOR 10 /* percent; a dimmed screen stays readable */
 
+static void brightnessrequest(const char *action, const char *key, int value);
 static double channel(double value);
 static void recolor(Monitor *monitor);
 static void whitepoint(int temperature, double *red, double *green, double *blue);
@@ -60,9 +61,9 @@ whitepoint(int temperature, double *red, double *green, double *blue)
 	*blue = hundreds >= 66 ? 1 : hundreds <= 19 ? 0 : channel(138.5177312231 * log(hundreds - 10) - 305.0447927307);
 }
 
-/* (:brightness +5) or (:brightness 40), on the focused monitor: kippsrv's brightness source answers. */
+/* A request for the focused monitor: kippsrv's brightness source answers. */
 void
-brightnessset(const Arg *argument)
+brightnessrequest(const char *action, const char *key, int value)
 {
 	struct kipp_record record;
 
@@ -70,23 +71,23 @@ brightnessset(const Arg *argument)
 		return;
 	kipp_begin(&record, "publish", "brightness/request");
 	kipp_add(&record, "monitor", "%s", selectedmonitor->wlr_output->name);
-	kipp_add(&record, "action", "set");
-	kipp_add(&record, "percent", "%d", argument->integer);
+	kipp_add(&record, "action", "%s", action);
+	kipp_add(&record, key, "%d", value);
 	reportevent(&record);
 }
 
+/* (:brightness 40) */
+void
+brightnessset(const Arg *argument)
+{
+	brightnessrequest("set", "percent", argument->integer);
+}
+
+/* (:brightness +5) */
 void
 brightnessstep(const Arg *argument)
 {
-	struct kipp_record record;
-
-	if (!selectedmonitor)
-		return;
-	kipp_begin(&record, "publish", "brightness/request");
-	kipp_add(&record, "monitor", "%s", selectedmonitor->wlr_output->name);
-	kipp_add(&record, "action", "step");
-	kipp_add(&record, "by", "%d", argument->integer);
-	reportevent(&record);
+	brightnessrequest("step", "by", argument->integer);
 }
 
 /* The color table for a frame: none while a client holds the monitor's gamma, as that one wins. */

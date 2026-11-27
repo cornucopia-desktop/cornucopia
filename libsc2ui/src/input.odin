@@ -176,13 +176,17 @@ ctrl_digit :: proc(app: ^App) -> (digit: int, pressed: bool) {
     if .CTRL not_in app.ctx.key_down_bits {
         return
     }
-    went_down := &container_of(app.ctx, State, "ctx").input.went_down
     for candidate in 1 ..= 9 {
-        if went_down[DIGIT_SCANCODE + candidate - 1] {
+        if key_went_down(app, DIGIT_SCANCODE + candidate - 1) {
             return candidate, true
         }
     }
     return
+}
+
+// Whether the key with this evdev scancode went down this tick.
+key_went_down :: proc(app: ^App, scancode: int) -> bool {
+    return container_of(app.ctx, State, "ctx").input.went_down[scancode]
 }
 
 // Whether a key other than ctrl went down this tick.

@@ -120,8 +120,8 @@ tab_name :: proc(tab: ^Tab) -> string {
 }
 
 // Tabs from the left, each with its alt digit; t0 pinned at the right end. A click shows one.
-// An unlocked tab, which follows the workspace, is marked ↻.
-// (hole tab-row-scroll :tags pearuser :sev polish) tabs past the row's end are not drawn; the row does not scroll to the shown one.
+// An unlocked tab, which follows the workspace, is marked ↻. When they do not all fit, the row
+// starts as far left as still shows the shown tab.
 tab_row_draw :: proc(pearuser: ^Pearuser) {
     ctx := pearuser.ctx
     mu.layout_row(ctx, {-1}, 1)
@@ -132,23 +132,38 @@ tab_row_draw :: proc(pearuser: ^Pearuser) {
     if .SUBMIT in ui.text_button(pearuser, "t0", lit = pearuser.shown == T0{}) {
         pearuser.shown = T0{}
     }
-    left := rect.x
+    labels := make([]string, len(pearuser.tabs), context.temp_allocator)
     for &tab, index in pearuser.tabs {
-        label := tab_name(&tab)
+        labels[index] = tab_name(&tab)
         if index < 9 {
-            label = fmt.tprintf("%d %s", index + 1, label)
+            labels[index] = fmt.tprintf("%d %s", index + 1, labels[index])
         }
         if !tab.locked {
-            label = fmt.tprintf("%s ↻", label)
+            labels[index] = fmt.tprintf("%s ↻", labels[index])
         }
+    }
+    room := t0_rect.x - 1 - rect.x
+    first := 0
+    if shown, is_tab := pearuser.shown.(Tab_Index); is_tab {
+        used := i32(0)
+        for first = int(shown); first >= 0; first -= 1 {
+            used += ui.text_width(nil, labels[first]) + 3
+            if used > room {
+                break
+            }
+        }
+        first = min(first + 1, int(shown))
+    }
+    left := rect.x
+    for label, index in labels[first:] {
         columns := ui.text_width(nil, label) + 2
         if left + columns > t0_rect.x - 1 {
             break
         }
         mu.layout_set_next(ctx, {left, rect.y, columns, 1}, false)
-        mu.push_id(ctx, uintptr(index))
-        if .SUBMIT in ui.text_button(pearuser, label, lit = pearuser.shown == Tab_Index(index)) {
-            pearuser.shown = Tab_Index(index)
+        mu.push_id(ctx, uintptr(first + index))
+        if .SUBMIT in ui.text_button(pearuser, label, lit = pearuser.shown == Tab_Index(first + index)) {
+            pearuser.shown = Tab_Index(first + index)
         }
         mu.pop_id(ctx)
         left += columns + 1

@@ -46,6 +46,21 @@ save :: proc(text: ^Text) -> (said: string, ok: bool) {
 
 // It takes the keys while it has focus or nothing has, except with alt held: those are
 // pearuser's. What it says goes to the status line.
+// The main cursor's selection; none when nothing is selected. Temp-allocated.
+selection :: proc(text: ^Text) -> (selected: string, ok: bool) {
+    cursor := text.document.cursors[text.document.primary]
+    if !cursor_has_selection(cursor) {
+        return
+    }
+    start, end := cursor_range(cursor)
+    return document_text(&text.document, start, end, context.temp_allocator), true
+}
+
+// In place of each selection, or at each caret.
+selection_replace :: proc(text: ^Text, value: string) {
+    document_insert(&text.document, value)
+}
+
 draw :: proc(app: ^ui.App, text: ^Text) -> (said: Maybe(string)) {
     ctx := app.ctx
     document := &text.document

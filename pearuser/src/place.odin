@@ -7,6 +7,7 @@ import "core:strconv"
 import "core:strings"
 import "listing"
 import "terminal"
+import "text"
 
 Source :: struct {
     name: string,
@@ -18,8 +19,8 @@ Sink :: struct {
     write: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool),
 }
 
-// (hole line-ends :tags pearuser :sev gap) > and <, the shown tab's own value, are neither read nor written.
 SOURCES := [?]Source {
+    {">", own_read},
     {"tab", tab_read},
     {"lock", lock_read},
     {"workspace", workspace_read},
@@ -31,6 +32,7 @@ SOURCES := [?]Source {
 }
 
 SINKS := [?]Sink {
+    {"<", own_write},
     {"tab", tab_write},
     {"tabs", tabs_write},
     {"lock", lock_write},
@@ -57,6 +59,44 @@ place_write :: proc(pearuser: ^Pearuser, name, value: string) -> (problem: strin
         }
     }
     return fmt.tprintf("no sink %s", name), false
+}
+
+// The shown tab's own value: a text tab's selection, a listing's selected paths, one a line.
+@(private = "file")
+own_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
+    index, is_tab := pearuser.shown.(Tab_Index)
+    if !is_tab {
+        return "", "t0 has no value", false
+    }
+    #partial switch &body in pearuser.tabs[index].body {
+    case text.Text:
+        if selected, has_selection := text.selection(&body); has_selection {
+            return selected, "", true
+        }
+    case listing.Listing:
+        if selected := listing.selected_paths(&body); selected != "" {
+            return selected, "", true
+        }
+    case:
+        return "", "this view has no value", false
+    }
+    return "", "nothing is selected", false
+}
+
+// A text tab puts it in place of the selection, or at the caret.
+// (hole line-ends :tags pearuser :sev gap) < in a listing does nothing; what it should do is open (ws.md).
+@(private = "file")
+own_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
+    index, is_tab := pearuser.shown.(Tab_Index)
+    if !is_tab {
+        return "t0 has no value", false
+    }
+    #partial switch &body in pearuser.tabs[index].body {
+    case text.Text:
+        text.selection_replace(&body, value)
+        return "", true
+    }
+    return "this view takes no value", false
 }
 
 // The shown tab's number, counted from 1; t0 is 0.

@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <limits.h>
 #include <pthread.h>
 #include <pty.h>
 #include <stdio.h>
@@ -25,6 +26,7 @@ struct terminal {
     pthread_mutex_t    lock;  // the vt: the waiting thread writes it, the frame reads it
     uint16_t           columns, rows;
     bool               ended, closed;  // under lock: the shell has ended, the app let go
+    char               folder[PATH_MAX];  // under lock: the shell's, as last seen
 };
 
 // The vt's answers to the shell's queries.
@@ -55,6 +57,7 @@ terminal *terminal_open(uint16_t columns, uint16_t rows, const char *folder) {
     if (!opened || !environment)
         goto failed;
     opened->columns = columns, opened->rows = rows;
+    snprintf(opened->folder, sizeof opened->folder, "%s", folder);
     if (ghostty_terminal_new(nullptr, &opened->vt, columns, rows) != GHOSTTY_SUCCESS)
         goto failed;
     if (ghostty_render_state_new(nullptr, &opened->render) != GHOSTTY_SUCCESS)
@@ -125,10 +128,23 @@ bool terminal_wait(terminal *terminal) {
         terminal_let_go(terminal, &terminal->ended);
         return false;
     }
+    // Read while the shell lives: /proc has no cwd for it once it has ended.
+    char link[64], folder[PATH_MAX];
+    snprintf(link, sizeof link, "/proc/%d/cwd", terminal->shell);
+    ssize_t folder_length = readlink(link, folder, sizeof folder - 1);
     pthread_mutex_lock(&terminal->lock);
     ghostty_terminal_vt_write(terminal->vt, bytes, length);
+    if (folder_length > 0)
+        memcpy(terminal->folder, folder, folder_length), terminal->folder[folder_length] = 0;
     pthread_mutex_unlock(&terminal->lock);
     return true;
+}
+
+bool terminal_ended(terminal *terminal) {
+    pthread_mutex_lock(&terminal->lock);
+    bool ended = terminal->ended;
+    pthread_mutex_unlock(&terminal->lock);
+    return ended;
 }
 
 void terminal_send(terminal *terminal, const char *bytes, size_t length) {
@@ -142,14 +158,10 @@ void terminal_send(terminal *terminal, const char *bytes, size_t length) {
     }
 }
 
-bool terminal_folder(terminal *terminal, char *path, size_t size) {
-    char link[64];
-    snprintf(link, sizeof link, "/proc/%d/cwd", terminal->shell);
-    ssize_t length = readlink(link, path, size - 1);
-    if (length < 0)
-        return false;
-    path[length] = 0;
-    return true;
+void terminal_folder(terminal *terminal, char *path, size_t size) {
+    pthread_mutex_lock(&terminal->lock);
+    snprintf(path, size, "%s", terminal->folder);
+    pthread_mutex_unlock(&terminal->lock);
 }
 
 // The shell leads its own process group; a job in the foreground has another.

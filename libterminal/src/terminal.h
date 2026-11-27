@@ -40,8 +40,9 @@ bool      terminal_wait(terminal *terminal);
 void      terminal_close(terminal *terminal);
 void      terminal_send(terminal *terminal, const char *bytes, size_t length);
 void      terminal_resize(terminal *terminal, uint16_t columns, uint16_t rows);
-// The shell's working folder, read from /proc; false when it cannot be read.
-bool      terminal_folder(terminal *terminal, char *path, size_t size);
+// The shell's working folder as last seen when it wrote, so still there once it has ended.
+void      terminal_folder(terminal *terminal, char *path, size_t size);
+bool      terminal_ended(terminal *terminal);
 // Whether a job, not the shell, has the terminal.
 bool      terminal_busy(terminal *terminal);
 // The theme's base16, 0xRRGGBBAA: base00 to base0F become the 16 ANSI colors and the defaults.

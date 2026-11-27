@@ -90,15 +90,15 @@ tab_add :: proc(pearuser: ^Pearuser, body: Tab_Body) {
     pearuser.shown = Tab_Index(len(pearuser.tabs) - 1)
 }
 
-// The grammar tab, the one already open or a new one.
-grammars_show :: proc(pearuser: ^Pearuser) {
+// The grammar tab's, opened if none is.
+grammar_tab_index :: proc(pearuser: ^Pearuser) -> Tab_Index {
     for &tab, index in pearuser.tabs {
         if _, is_grammar := tab.body.(grammar.Grammar); is_grammar {
-            pearuser.shown = Tab_Index(index)
-            return
+            return Tab_Index(index)
         }
     }
     tab_add(pearuser, grammar.Grammar{})
+    return Tab_Index(len(pearuser.tabs) - 1)
 }
 
 // The grammar tab has no view rule, so none of these.
@@ -121,14 +121,10 @@ tab_view :: proc(tab: ^Tab) -> (view: View_Kind, ok: bool) {
     return {}, false
 }
 
-// Where a cd from this tab goes: a listing's folder under the cursor, else the one it shows; a
-// file's folder; a terminal's cwd. Temp-allocated.
+// A listing's own, a file's, a terminal's cwd. Temp-allocated.
 tab_folder :: proc(tab: ^Tab) -> (folder: string, ok: bool) {
     #partial switch &body in tab.body {
     case listing.Listing:
-        if path, on_entry := listing.cursor_path(&body); on_entry && os.is_dir(path) {
-            return path, true
-        }
         return body.directory, true
     case terminal.Terminal:
         return terminal.folder(&body)

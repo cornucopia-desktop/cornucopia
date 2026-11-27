@@ -35,6 +35,12 @@ command_line_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
 
 // A pearuser line or bash, as config says. Bash runs in t0; if t0 is still busy after 500ms, t0
 // is shown.
-// (hole command-line :tags pearuser :sev gap :needs (line-run)) nothing typed reaches a line or t0.
+// (hole command-line :tags pearuser :sev gap) bash typed does not reach t0.
 command_line_run :: proc(pearuser: ^Pearuser, line: string) {
+    switch pearuser.configuration.language {
+    case .Pearline:
+        line_parse_run(pearuser, line)
+    case .Bash:
+        say(pearuser, "bash does not reach t0 yet")
+    }
 }

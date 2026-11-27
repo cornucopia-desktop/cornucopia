@@ -1,0 +1,265 @@
+// pearuser's state, as a line reads it from a source and writes it to a sink. Values are text.
+package pearuser
+
+import "core:fmt"
+import "core:os"
+import "core:strconv"
+import "core:strings"
+import "listing"
+import "terminal"
+
+Source :: struct {
+    name: string,
+    read: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool),
+}
+
+Sink :: struct {
+    name:  string,
+    write: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool),
+}
+
+// (hole line-ends :tags pearuser :sev gap) > and <, the shown tab's own value, are neither read nor written.
+SOURCES := [?]Source {
+    {"tab", tab_read},
+    {"lock", lock_read},
+    {"workspace", workspace_read},
+    {"folder", folder_read},
+    {"cursor", cursor_read},
+    {"cl", command_line_read},
+    {"history", history_read},
+    {"grammars", grammars_read},
+}
+
+SINKS := [?]Sink {
+    {"tab", tab_write},
+    {"tabs", tabs_write},
+    {"lock", lock_write},
+    {"workspace", workspace_write},
+    {"cl", command_line_write},
+    {"history", history_write},
+    {"status", status_write},
+}
+
+place_read :: proc(pearuser: ^Pearuser, name: string) -> (value, problem: string, ok: bool) {
+    for source in SOURCES {
+        if source.name == name {
+            return source.read(pearuser)
+        }
+    }
+    return "", fmt.tprintf("no source %s", name), false
+}
+
+place_write :: proc(pearuser: ^Pearuser, name, value: string) -> (problem: string, ok: bool) {
+    for sink in SINKS {
+        if sink.name == name {
+            return sink.write(pearuser, value)
+        }
+    }
+    return fmt.tprintf("no sink %s", name), false
+}
+
+// The shown tab's number, counted from 1; t0 is 0.
+@(private = "file")
+tab_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
+    switch index in pearuser.shown {
+    case T0:
+        return "0", "", true
+    case Tab_Index:
+        return fmt.tprint(int(index) + 1), "", true
+    }
+    return
+}
+
+@(private = "file")
+tab_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
+    number, problem_found, found := number_read("tab", value)
+    if !found {
+        return problem_found, false
+    }
+    switch {
+    case number == 0:
+        pearuser.shown = T0{}
+    case number >= 1 && number <= len(pearuser.tabs):
+        pearuser.shown = Tab_Index(number - 1)
+    case:
+        return fmt.tprintf("no tab %d", number), false
+    }
+    return "", true
+}
+
+// A path written opens a tab.
+@(private = "file")
+tabs_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
+    path := path_read(value)
+    if !os.exists(path) {
+        return fmt.tprintf("no such file %s", path), false
+    }
+    tab_open(pearuser, path)
+    return "", true
+}
+
+@(private = "file")
+lock_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
+    tab, problem_found, found := shown_tab(pearuser)
+    if !found {
+        return "", problem_found, false
+    }
+    return tab.locked ? "true" : "false", "", true
+}
+
+@(private = "file")
+lock_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
+    tab, problem_found, found := shown_tab(pearuser)
+    if !found {
+        return problem_found, false
+    }
+    switch strings.trim_space(value) {
+    case "true":
+        tab.locked = true
+    case "false":
+        tab.locked = false
+    case:
+        return fmt.tprintf("lock takes true or false, not %q", value), false
+    }
+    return "", true
+}
+
+@(private = "file")
+workspace_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
+    return pearuser.workspace, "", true
+}
+
+// A folder written is cd'd to in t0, which makes it the workspace.
+@(private = "file")
+workspace_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
+    folder := path_read(value)
+    if !os.is_dir(folder) {
+        return fmt.tprintf("not a folder: %s", folder), false
+    }
+    if refusal, refused := terminal.go(&pearuser.t0, folder).?; refused {
+        return fmt.tprintf("t0 cannot cd: %s", terminal.REFUSAL_TEXTS[refusal]), false
+    }
+    return "", true
+}
+
+// The shown tab's; t0's is the workspace.
+@(private = "file")
+folder_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
+    index, is_tab := pearuser.shown.(Tab_Index)
+    if !is_tab {
+        return pearuser.workspace, "", true
+    }
+    if folder, has_folder := tab_folder(&pearuser.tabs[index]); has_folder {
+        return folder, "", true
+    }
+    return "", "this tab has no folder", false
+}
+
+// The entry under a listing's cursor.
+@(private = "file")
+cursor_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
+    shown, problem_found, found := shown_listing(pearuser)
+    if !found {
+        return "", problem_found, false
+    }
+    if path, on_entry := listing.cursor_path(shown); on_entry {
+        return path, "", true
+    }
+    return "", "the folder is empty", false
+}
+
+@(private = "file")
+command_line_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
+    line := &pearuser.command_line
+    return strings.clone(string(line.text[:line.length]), context.temp_allocator), "", true
+}
+
+// Text written is staged: the command line opens with it, and enter runs it.
+@(private = "file")
+command_line_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
+    command_line_open(pearuser, value)
+    return "", true
+}
+
+// A listing's spot in its history: how many folders lie back.
+@(private = "file")
+history_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
+    shown, problem_found, found := shown_listing(pearuser)
+    if !found {
+        return "", problem_found, false
+    }
+    return fmt.tprint(len(shown.back)), "", true
+}
+
+// Moves there without adding to it.
+@(private = "file")
+history_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
+    shown, listing_problem, is_listing := shown_listing(pearuser)
+    if !is_listing {
+        return listing_problem, false
+    }
+    spot, number_problem, is_number := number_read("history", value)
+    if !is_number {
+        return number_problem, false
+    }
+    if spot < 0 || spot > len(shown.back) + len(shown.forward) {
+        return fmt.tprintf("no spot %d in the history", spot), false
+    }
+    for len(shown.back) > spot {
+        listing.back(shown)
+    }
+    for len(shown.back) < spot {
+        listing.forward(shown)
+    }
+    return "", true
+}
+
+// The grammar tab's number, opening it if none is.
+@(private = "file")
+grammars_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
+    return fmt.tprint(grammar_tab_index(pearuser) + 1), "", true
+}
+
+@(private = "file")
+status_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
+    say(pearuser, strings.trim_space(value))
+    return "", true
+}
+
+@(private = "file")
+shown_tab :: proc(pearuser: ^Pearuser) -> (tab: ^Tab, problem: string, ok: bool) {
+    index, is_tab := pearuser.shown.(Tab_Index)
+    if !is_tab {
+        return nil, "t0 has no lock", false
+    }
+    return &pearuser.tabs[index], "", true
+}
+
+@(private = "file")
+shown_listing :: proc(pearuser: ^Pearuser) -> (shown: ^listing.Listing, problem: string, ok: bool) {
+    if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
+        if body, is_listing := &pearuser.tabs[index].body.(listing.Listing); is_listing {
+            return body, "", true
+        }
+    }
+    return nil, "the shown tab is not a listing", false
+}
+
+@(private = "file")
+number_read :: proc(place, value: string) -> (number: int, problem: string, ok: bool) {
+    number, ok = strconv.parse_int(strings.trim_space(value))
+    if !ok {
+        return 0, fmt.tprintf("%s takes a number, not %q", place, value), false
+    }
+    return number, "", true
+}
+
+// ~ is home. Temp-allocated.
+@(private = "file")
+path_read :: proc(value: string) -> string {
+    path := strings.trim_space(value)
+    if strings.has_prefix(path, "~") {
+        return strings.concatenate({os.get_env("HOME", context.temp_allocator), path[1:]}, context.temp_allocator)
+    }
+    return path
+}

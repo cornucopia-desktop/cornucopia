@@ -19,7 +19,7 @@ input_event_find :: proc "contextless" () {
 }
 
 // The one way to wait outside sc2: a thread runs wait over and over, each true runs a tick,
-// false ends the thread. wait hands its results to the tick under its own sync.
+// false runs one last tick and ends the thread. wait hands its results to the tick under its own sync.
 reader_start :: proc(data: ^$T, wait: proc(data: ^T) -> bool) {
     thread.create_and_start_with_poly_data2(data, wait, reader_loop, self_cleanup = true)
 }
@@ -30,6 +30,7 @@ reader_loop :: proc(data: ^$T, wait: proc(data: ^T) -> bool) {
         free_all(context.temp_allocator)
         wake()
     }
+    wake()
 }
 
 // Runs one tick; any thread may call it.

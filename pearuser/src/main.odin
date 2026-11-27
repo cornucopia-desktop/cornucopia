@@ -78,6 +78,7 @@ frame :: proc(app: ^ui.App) {
     archive_reads_take(pearuser)
     extractions_take(pearuser)
     binds_take(pearuser)
+    shells_ended_take(pearuser)
     workspace_follow(pearuser)
     for path in pearuser.opening {
         tab_open(pearuser, path)

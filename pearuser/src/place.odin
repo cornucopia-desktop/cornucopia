@@ -46,6 +46,7 @@ SINKS := [?]Sink {
     {"bookmarks", bookmarks_write},
     {"close", close_write},
     {"terminal", terminal_write},
+    {"files", files_write},
     {"eject", eject_write},
 }
 
@@ -157,6 +158,24 @@ terminal_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, 
         return fmt.tprintf("not a folder: %s", folder), false
     }
     tab_terminal(&pearuser.tabs[index], folder)
+    return "", true
+}
+
+// A folder written turns the shown tab into a listing there; a terminal running a job refuses.
+@(private = "file")
+files_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
+    index, is_tab := pearuser.shown.(Tab_Index)
+    if !is_tab {
+        return "t0 stays a terminal", false
+    }
+    if shell, is_terminal := &pearuser.tabs[index].body.(terminal.Terminal); is_terminal && terminal.busy(shell) {
+        return terminal.REFUSAL_TEXTS[.Busy], false
+    }
+    folder := path_read(value)
+    if !os.is_dir(folder) {
+        return fmt.tprintf("not a folder: %s", folder), false
+    }
+    tab_listing(&pearuser.tabs[index], folder)
     return "", true
 }
 

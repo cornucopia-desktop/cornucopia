@@ -59,6 +59,11 @@ run :: proc(terminal: ^Terminal, command: string) -> Maybe(Refusal) {
     return nil
 }
 
+// exit, or a hangup from outside.
+ended :: proc(terminal: ^Terminal) -> bool {
+    return terminal.shell.handle != nil && libterminal.ended(terminal.shell.handle)
+}
+
 busy :: proc(terminal: ^Terminal) -> bool {
     return terminal.shell.handle != nil && libterminal.busy(terminal.shell.handle)
 }

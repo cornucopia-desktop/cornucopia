@@ -111,6 +111,28 @@ tab_terminal :: proc(tab: ^Tab, folder: string) {
     tab.body = shell
 }
 
+// The tab becomes a listing of folder.
+tab_listing :: proc(tab: ^Tab, folder: string) {
+    tab_body_close(&tab.body)
+    shown: listing.Listing
+    listing.open(&shown, folder)
+    tab.body = shown
+}
+
+// A shell that has ended leaves a listing of its last folder; t0's starts again in the workspace.
+shells_ended_take :: proc(pearuser: ^Pearuser) {
+    if terminal.ended(&pearuser.t0) {
+        terminal.close(&pearuser.t0)
+        terminal.open(&pearuser.t0, pearuser.workspace)
+    }
+    for &tab in pearuser.tabs {
+        if shell, is_terminal := &tab.body.(terminal.Terminal); is_terminal && terminal.ended(shell) {
+            folder, _ := terminal.folder(shell)
+            tab_listing(&tab, folder)
+        }
+    }
+}
+
 @(private = "file")
 tab_body_close :: proc(body: ^Tab_Body) {
     switch &shown in body {

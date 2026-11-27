@@ -7,25 +7,28 @@ import "core:time"
 import ui "../../libsc2ui/src"
 import mu "../../vendor/microui"
 import lua "vendor:lua/5.4"
+import "listing"
 import "terminal"
 
 SIDEBAR_COLUMNS :: 24
 
 Pearuser :: struct {
-    using app:     ui.App,
-    configuration: Configuration,
-    tabs:          [dynamic]Tab,
-    shown:         Shown,
-    t0:            terminal.Terminal,  // alt+0; its cwd is the workspace
-    workspace:     string,
-    sidebar:       Sidebar_Tab,
-    path_bar:      Path_Bar,
-    opening:       [dynamic]string,  // paths the next frame opens, once the config is read
-    status:        strings.Builder,  // the bottom strip, while nothing is typed there
-    command_line:  Command_Line,
-    lua:           ^lua.State,  // pearline's functions
-    waiting:       [dynamic]^Waiting,  // lines at a shell step
-    bash_check:    Maybe(time.Tick),  // when to see if bash from the command line still runs
+    using app:         ui.App,
+    configuration:     Configuration,
+    tabs:              [dynamic]Tab,
+    shown:             Shown,
+    t0:                terminal.Terminal,  // alt+0; its cwd is the workspace
+    workspace:         string,
+    sidebar:           Sidebar_Tab,
+    places:            ui.List,  // the sidebar's places
+    workspace_listing: listing.Listing,  // the sidebar's
+    path_bar:          Path_Bar,
+    opening:           [dynamic]string,  // paths the next frame opens, once the config is read
+    status:            strings.Builder,  // the bottom strip, while nothing is typed there
+    command_line:      Command_Line,
+    lua:               ^lua.State,  // pearline's functions
+    waiting:           [dynamic]^Waiting,  // lines at a shell step
+    bash_check:        Maybe(time.Tick),  // when to see if bash from the command line still runs
 }
 
 // What the area holds.
@@ -43,6 +46,7 @@ main :: proc() {
     if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())
     pearuser.lua = lua_start(&pearuser)
     pearuser.workspace = os.get_working_directory(context.allocator) or_else strings.clone("/")
+    listing.open(&pearuser.workspace_listing, pearuser.workspace)
     append(&pearuser.opening, ..os.args[1:])
     if len(os.args) == 1 {
         append(&pearuser.opening, pearuser.workspace)

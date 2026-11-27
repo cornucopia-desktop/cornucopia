@@ -310,12 +310,8 @@ number_read :: proc(place, value: string) -> (number: int, problem: string, ok: 
     return number, "", true
 }
 
-// ~ is home. Temp-allocated.
+// Temp-allocated.
 @(private = "file")
 path_read :: proc(value: string) -> string {
-    path := strings.trim_space(value)
-    if strings.has_prefix(path, "~") {
-        return strings.concatenate({os.get_env("HOME", context.temp_allocator), path[1:]}, context.temp_allocator)
-    }
-    return path
+    return home_expand(strings.trim_space(value))
 }

@@ -72,8 +72,7 @@ draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
         mu.label(ctx, os.error_string(listing.problem))
         return
     }
-    list_id := mu.get_id(ctx, uintptr(&listing.list))
-    focused := ctx.focus_id == list_id || ctx.focus_id == 0
+    focused := ui.list_focused(app, &listing.list)
     presses := ui.navigation_presses(app)
     drawn = listing
     result := ui.list(app, &listing.list, len(listing.entries), proc(app: ^ui.App, index: int) -> ui.Item {

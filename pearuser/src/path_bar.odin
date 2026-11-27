@@ -13,8 +13,8 @@ Path_Bar :: struct {
     field:  Field,
 }
 
-// The shown tab's path, a button per folder; t0's is the workspace. Longer than the bar, it shows
-// its end and scrolls.
+// The shown tab's path as text, each folder in it a button under the mouse; t0's is the workspace.
+// Longer than the bar, it shows its end and scrolls.
 path_bar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     bar := &pearuser.path_bar
     ctx := pearuser.ctx
@@ -23,9 +23,10 @@ path_bar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
         return
     }
     path := shown_path(pearuser)
+    rooted := strings.has_prefix(path, "/")
     folders := strings.split(strings.trim_prefix(path, "/"), "/", context.temp_allocator)
     labels := make([dynamic]string, context.temp_allocator)
-    if strings.has_prefix(path, "/") {
+    if rooted {
         append(&labels, "/")
     }
     for folder in folders {
@@ -34,8 +35,8 @@ path_bar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
         }
     }
     total: i32
-    for label in labels {
-        total += ui.text_width(nil, label) + 3
+    for label, index in labels {
+        total += ui.text_width(nil, label) + (slash_before(rooted, index) ? 1 : 0)
     }
     room := rect.w - TYPING_COLUMNS
     if mu.mouse_over(ctx, rect) {
@@ -47,15 +48,22 @@ path_bar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     left := rect.x - overflow + bar.scroll
     mu.push_clip_rect(ctx, {rect.x, rect.y, room, 1})
     for label, index in labels {
-        columns := ui.text_width(nil, label) + 2
-        mu.layout_set_next(ctx, {left, rect.y, columns, 1}, false)
-        mu.push_id(ctx, uintptr(index))
-        last := index == len(labels) - 1
-        if .SUBMIT in ui.text_button(pearuser, label, lit = last) && !last {
-            path_go(pearuser, path_cut(path, index + (labels[0] == "/" ? 0 : 1)))
+        if slash_before(rooted, index) {
+            mu.draw_text(ctx, nil, "/", {left, rect.y}, ctx.style.colors[.TEXT])
+            left += 1
         }
-        mu.pop_id(ctx)
-        left += columns + 1
+        columns := ui.text_width(nil, label)
+        if index == len(labels) - 1 {
+            mu.draw_text(ctx, nil, label, {left, rect.y}, ctx.style.colors[.TEXT])
+        } else {
+            mu.layout_set_next(ctx, {left, rect.y, columns, 1}, false)
+            mu.push_id(ctx, uintptr(index))
+            if .SUBMIT in ui.plain_button(pearuser, label) {
+                path_go(pearuser, path_cut(path, index + (rooted ? 0 : 1)))
+            }
+            mu.pop_id(ctx)
+        }
+        left += columns
     }
     mu.pop_clip_rect(ctx)
     used := min(total, room)
@@ -74,6 +82,12 @@ path_typing_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     }
     base := shown_path(pearuser)
     path_go(pearuser, path_resolve(typed, os.is_dir(base) ? base : filepath.dir(base)))
+}
+
+// The root's own / stands for the first.
+@(private = "file")
+slash_before :: proc(rooted: bool, index: int) -> bool {
+    return index > 0 && !(rooted && index == 1)
 }
 
 // The path up to and including its folder at depth (the root is 0).

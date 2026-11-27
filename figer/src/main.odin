@@ -29,11 +29,12 @@ Home :: struct {
     },
 }
 
-// A home whose page is its NAME.page: fill puts the query and the system into the record before
-// the page draws, act takes each event after.
+// A home whose page is its NAME.page: start runs the first time it shows, fill puts the query and
+// the system into the record before the page draws, act takes each event after.
 Paged :: struct {
     controls: []Control,
     record:   rawptr,
+    start:    proc(figer: ^Figer),
     fill:     proc(figer: ^Figer, query: string),
     act:      proc(figer: ^Figer, event: Event),
 }
@@ -43,11 +44,12 @@ Drawn :: struct {
     frame: proc(figer: ^Figer, query: string),
 }
 
-paged :: proc(page: Page($Record), record: ^Record, fill: proc(figer: ^Figer, query: string), act: proc(figer: ^Figer, event: Event)) -> Paged {
-    return {page.controls, record, fill, act}
+paged :: proc(page: Page($Record), record: ^Record, start: proc(figer: ^Figer), fill: proc(figer: ^Figer, query: string), act: proc(figer: ^Figer, event: Event)) -> Paged {
+    return {page.controls, record, start, fill, act}
 }
 
 homes: [dynamic]Home
+homes_started: map[string]bool  // by name
 
 Area :: enum {
     Home,
@@ -148,6 +150,10 @@ home_draw :: proc(figer: ^Figer) {
     }
     switch body in home.body {
     case Paged:
+        if !homes_started[home.name] {
+            homes_started[home.name] = true
+            body.start(figer)
+        }
         body.fill(figer, rest)
         for event in page_draw(figer, body.controls, body.record) {
             body.act(figer, event)

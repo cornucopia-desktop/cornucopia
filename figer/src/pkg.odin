@@ -77,23 +77,22 @@ pkg_rows: [dynamic]Pkg_Row        // in the order of the outline's items
 pkg_labels: virtual.Arena         // the items' labels, until the next filter
 pkg_query: string
 pkg_watch: ui.Watch
-pkg_read_started: bool
 
 @(init)
 pkg_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"pkg", paged(pkg_page, &pkg, pkg_fill, pkg_act)})
+    append(&homes, Home{"pkg", paged(pkg_page, &pkg, pkg_start, pkg_fill, pkg_act)})
+}
+
+pkg_start :: proc(figer: ^Figer) {
+    pkg.packages.form = pkg_item_page.controls
+    ui.watch_open(&pkg_watch)
+    ui.watch_add(&pkg_watch, PKG_DATABASE)
+    read_start(&pkg_read)
+    read_start(&pkg_updates_read)
 }
 
 pkg_fill :: proc(figer: ^Figer, query: string) {
-    if !pkg_read_started {
-        pkg_read_started = true
-        pkg.packages.form = pkg_item_page.controls
-        ui.watch_open(&pkg_watch)
-        ui.watch_add(&pkg_watch, PKG_DATABASE)
-        read_start(&pkg_read)
-        read_start(&pkg_updates_read)
-    }
     if ui.watch_take(&pkg_watch) {
         read_start(&pkg_read)
         read_start(&pkg_updates_read)

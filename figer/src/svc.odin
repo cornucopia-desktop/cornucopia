@@ -64,20 +64,19 @@ svc_report: [dynamic]Svc_Service  // what the read running takes
 svc_known: []Svc_Service           // of the read shown, sorted by name
 svc_rows: [dynamic]Svc_Row         // in the order of the outline's items
 svc_query: string
-svc_read_started: bool
 
 @(init)
 svc_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"svc", paged(svc_page, &svc, svc_fill, svc_act)})
+    append(&homes, Home{"svc", paged(svc_page, &svc, svc_start, svc_fill, svc_act)})
+}
+
+svc_start :: proc(figer: ^Figer) {
+    svc.services.form = svc_item_page.controls
+    read_start(&svc_read)
 }
 
 svc_fill :: proc(figer: ^Figer, query: string) {
-    if !svc_read_started {
-        svc_read_started = true
-        svc.services.form = svc_item_page.controls
-        read_start(&svc_read)
-    }
     read_end(figer, &svc_read)
     if query != svc_query {
         delete(svc_query)

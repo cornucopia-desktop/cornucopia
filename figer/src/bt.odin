@@ -59,23 +59,23 @@ bt: Bt
 bt_read := Read(Bt_Part){begin = bt_read_begin, take = bt_take, show = bt_show}
 bt_report: Bt_Report
 bt_watch: Watch
-bt_read_started: bool
 bt_rows: [dynamic]Bt_Row             // in the order of the outline's items
 bt_listed_found: [dynamic]Bt_Device  // in the order of the list's rows
 
 @(init)
 bt_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"bt", paged(bt_page, &bt, bt_fill, bt_act)})
+    append(&homes, Home{"bt", paged(bt_page, &bt, bt_start, bt_fill, bt_act)})
+}
+
+bt_start :: proc(figer: ^Figer) {
+    bt.devices.form = bt_item_page.controls
+    watch_start(figer, &bt_watch, "dbus-monitor", "--system", "type='signal',sender='org.bluez'")
+    read_start(&bt_read)
 }
 
 bt_fill :: proc(figer: ^Figer, query: string) {
-    watch_start(figer, &bt_watch, "dbus-monitor", "--system", "type='signal',sender='org.bluez'")
-    if !bt_read_started {
-        bt.devices.form = bt_item_page.controls
-    }
-    if !bt_read_started || watch_changed(&bt_watch) {
-        bt_read_started = true
+    if watch_changed(&bt_watch) {
         read_start(&bt_read)
     }
     read_end(figer, &bt_read)

@@ -17,21 +17,20 @@ Apps_Target :: union {
 
 apps: Apps
 apps_targets: [dynamic]Apps_Target
-apps_read: bool
 apps_query: string
 
 @(init)
 apps_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"apps", paged(apps_page, &apps, apps_fill, apps_act)})
+    append(&homes, Home{"apps", paged(apps_page, &apps, apps_start, apps_fill, apps_act)})
+}
+
+apps_start :: proc(figer: ^Figer) {
+    desktop_entries_read()
+    apps_filter("")
 }
 
 apps_fill :: proc(figer: ^Figer, query: string) {
-    if !apps_read {
-        desktop_entries_read()
-        apps_read = true
-        apps_filter(query)
-    }
     if query != apps_query {
         apps_filter(query)
     }

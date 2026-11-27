@@ -85,25 +85,24 @@ display_rows: [dynamic]Display_Row  // in the order of the outline's items
 display_arranged: [dynamic]int       // the head of each box
 display_texts: virtual.Arena         // the items' keys, labels and choices, until the next list
 display_query: string
-display_started: bool
 
 @(init)
 display_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"display", paged(display_page, &display, display_fill, display_act)})
+    append(&homes, Home{"display", paged(display_page, &display, display_start, display_fill, display_act)})
+}
+
+display_start :: proc(figer: ^Figer) {
+    display.monitors.form = display_item_page.controls
+    display_handle = display_open()
+    if display_handle == nil {
+        say(figer, "the compositor gives no wlr-output-management, so no monitors")
+        return
+    }
+    ui.reader_start(display_handle, proc(handle: ^Display_Handle) -> bool { return display_wait(handle) })
 }
 
 display_fill :: proc(figer: ^Figer, query: string) {
-    if !display_started {
-        display_started = true
-        display.monitors.form = display_item_page.controls
-        display_handle = display_open()
-        if display_handle == nil {
-            say(figer, "the compositor gives no wlr-output-management, so no monitors")
-            return
-        }
-        ui.reader_start(display_handle, proc(handle: ^Display_Handle) -> bool { return display_wait(handle) })
-    }
     if display_handle == nil {
         return
     }

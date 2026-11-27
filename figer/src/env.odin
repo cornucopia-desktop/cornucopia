@@ -43,24 +43,22 @@ env_directories: [dynamic]string                 // as written: "$HOME/bin", "/o
 env_values: [Env_Variable]Maybe(string)          // a program, or nil for no line
 env_choices: [Env_Variable][dynamic]Maybe(string)
 env_texts: virtual.Arena                         // the dirs' labels, until the next show
-env_started: bool
 env_said: bool
 
 @(init)
 env_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"env", paged(env_page, &env, env_fill, env_act)})
+    append(&homes, Home{"env", paged(env_page, &env, env_start, env_fill, env_act)})
 }
 
-env_fill :: proc(figer: ^Figer, query: string) {
-    if env_started {
-        return
-    }
-    env_started = true
+env_start :: proc(figer: ^Figer) {
     env.path.form = env_item_page.controls
     desktop_entries_read()
     env_file_read()
     env_show()
+}
+
+env_fill :: proc(figer: ^Figer, query: string) {
 }
 
 env_act :: proc(figer: ^Figer, event: Event) {

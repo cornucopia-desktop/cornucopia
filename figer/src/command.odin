@@ -28,7 +28,6 @@ Job :: struct {
 // A command that runs while figer does and prints on each change of its system, as `pactl
 // subscribe` and `dbus-monitor` do. Its output runs a tick and marks it changed.
 Watch :: struct {
-    started: bool,
     output:  ^os.File,
     changed: bool,  // set by the watch's thread
 }
@@ -174,12 +173,8 @@ job_free :: proc(job: ^Job) {
     free(job, allocator)
 }
 
-// Starts command, once.
+// Starts command; called from a home's start.
 watch_start :: proc(figer: ^Figer, watch: ^Watch, command: ..string) {
-    if watch.started {
-        return
-    }
-    watch.started = true
     reader, writer, error := os.pipe()
     if error != nil {
         say(figer, fmt.tprint(command[0], "did not start:", error))

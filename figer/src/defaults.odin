@@ -46,20 +46,19 @@ defaults_report: [Defaults_Category]Maybe(string)  // the desktop id set, of the
 defaults_choices: [Defaults_Category][dynamic]Maybe(string)  // the desktop id of each choice; nil for "not set"
 defaults_waiting: [Defaults_Category]Maybe(string)  // a row's pick while another set runs
 defaults_picked: [Defaults_Category]Maybe(string)   // a row's last pick, shown until a read after its set
-defaults_read_started: bool
 
 @(init)
 defaults_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"defaults", paged(defaults_page, &defaults, defaults_fill, defaults_act)})
+    append(&homes, Home{"defaults", paged(defaults_page, &defaults, defaults_start, defaults_fill, defaults_act)})
+}
+
+defaults_start :: proc(figer: ^Figer) {
+    desktop_entries_read()
+    read_start(&defaults_read)
 }
 
 defaults_fill :: proc(figer: ^Figer, query: string) {
-    if !defaults_read_started {
-        defaults_read_started = true
-        desktop_entries_read()
-        read_start(&defaults_read)
-    }
     read_end(figer, &defaults_read)
     if len(defaults_read.changes) > 0 {
         return

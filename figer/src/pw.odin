@@ -57,24 +57,24 @@ Pactl_Volume :: struct {
 pw: Pw
 pw_sinks, pw_sources: [dynamic]Pactl_Device  // in the order of the cycles' choices
 pw_rows: []Pw_Row                             // in the order of the outline's items
-pw_read_done: bool
 pw_watch: Watch
 pw_arena: virtual.Arena  // what the last read holds; the next frees it
 
 @(init)
 pw_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"pw", paged(pw_page, &pw, pw_fill, pw_act)})
+    append(&homes, Home{"pw", paged(pw_page, &pw, pw_start, pw_fill, pw_act)})
+}
+
+pw_start :: proc(figer: ^Figer) {
+    pw.streams.form = pw_item_page.controls
+    watch_start(figer, &pw_watch, "pactl", "subscribe")
+    pw_read(figer)
 }
 
 pw_fill :: proc(figer: ^Figer, query: string) {
-    watch_start(figer, &pw_watch, "pactl", "subscribe")
-    if !pw_read_done {
-        pw.streams.form = pw_item_page.controls
-    }
-    if !pw_read_done || watch_changed(&pw_watch) {
+    if watch_changed(&pw_watch) {
         pw_read(figer)
-        pw_read_done = true
     }
 }
 

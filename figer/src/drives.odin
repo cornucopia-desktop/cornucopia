@@ -47,18 +47,20 @@ drives_known: []Drives_Device  // of the read shown
 drives_listed: [dynamic]int    // the known index of each row
 drives_query: string
 drives_watch: Watch
-drives_read_started: bool
 
 @(init)
 drives_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"drives", paged(drives_page, &drives, drives_fill, drives_act)})
+    append(&homes, Home{"drives", paged(drives_page, &drives, drives_start, drives_fill, drives_act)})
+}
+
+drives_start :: proc(figer: ^Figer) {
+    watch_start(figer, &drives_watch, "udisksctl", "monitor")
+    read_start(&drives_read)
 }
 
 drives_fill :: proc(figer: ^Figer, query: string) {
-    watch_start(figer, &drives_watch, "udisksctl", "monitor")
-    if !drives_read_started || watch_changed(&drives_watch) {
-        drives_read_started = true
+    if watch_changed(&drives_watch) {
         read_start(&drives_read)
     }
     read_end(figer, &drives_read)

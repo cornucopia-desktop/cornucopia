@@ -17,7 +17,6 @@ Power :: struct {
 }
 
 power: Power
-power_read_done: bool
 power_watch: Watch
 power_armed: Maybe(string)  // the button whose next press does it
 power_arena: virtual.Arena  // what the last read holds; the next frees it
@@ -25,14 +24,17 @@ power_arena: virtual.Arena  // what the last read holds; the next frees it
 @(init)
 power_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"power", paged(power_page, &power, power_fill, power_act)})
+    append(&homes, Home{"power", paged(power_page, &power, power_start, power_fill, power_act)})
+}
+
+power_start :: proc(figer: ^Figer) {
+    watch_start(figer, &power_watch, "dbus-monitor", "--system", "type='signal',sender='org.freedesktop.UPower'", "type='signal',sender='net.hadess.PowerProfiles'")
+    power_read(figer)
 }
 
 power_fill :: proc(figer: ^Figer, query: string) {
-    watch_start(figer, &power_watch, "dbus-monitor", "--system", "type='signal',sender='org.freedesktop.UPower'", "type='signal',sender='net.hadess.PowerProfiles'")
-    if !power_read_done || watch_changed(&power_watch) {
+    if watch_changed(&power_watch) {
         power_read(figer)
-        power_read_done = true
     }
 }
 

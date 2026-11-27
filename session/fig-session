@@ -45,6 +45,16 @@ for file in "$config"/environment.d/*.conf; do
 	done <"$file"
 done
 
+# kippsrv's weather source, fresh each start so its code follows fig's; formjecter then puts the
+# weather form's values into it.
+sources="${XDG_DATA_HOME:-$HOME/.local/share}/kippsrv/sources.d"
+mkdir -p "$sources"
+IFS=:
+for directory in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
+	[ -f "$directory/fig/weather-fig.lua" ] && cp "$directory/fig/weather-fig.lua" "$sources/" && break
+done
+unset IFS
+
 formjecter >"$log" 2>&1
 
 if ! oranger -s fig-startup >>"$log" 2>&1; then

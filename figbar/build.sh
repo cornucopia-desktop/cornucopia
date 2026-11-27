@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")"
 mkdir -p build
 odin build src -out:build/figbar -o:speed -vet -strict-style
-for popup in calendar notifications tray-menu; do
+for popup in calendar notifications tray-menu weather; do
 	${CC:-clang} -std=c23 -D_GNU_SOURCE -O2 -Wall -Wextra -I../vendor/sc2/include -I../vendor/kipp -I../libforms/src \
 		"src/popups/$popup.c" src/popups/popup.c ../vendor/kipp/kipp.c ../libforms/src/forms.c ../vendor/sc2/build/libsc2.a \
 		-o "build/figbar-$popup"

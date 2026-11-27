@@ -1,5 +1,5 @@
 // figbar: fig's status bar. One row on the top edge, laid out by figbar.conf in seven slots of
-// pieces: the built-in ones (tags, date, tray, mark) and fig's actions. Facts come from kippsrv.
+// pieces: the built-in ones (tags, date, tray, mark, weather) and fig's actions. Facts come from kippsrv.
 //
 //     figbar [SOCKET]    kippsrv's socket; $XDG_RUNTIME_DIR/kippsrv.sock when none
 package figbar
@@ -59,6 +59,7 @@ Builtin :: enum {
     DATE,
     TRAY,
     MARK,
+    WEATHER,
 }
 
 BUILTIN_NAMES := [Builtin]string {
@@ -66,6 +67,7 @@ BUILTIN_NAMES := [Builtin]string {
     .DATE = "date",
     .TRAY = "tray",
     .MARK = "mark",
+    .WEATHER = "weather",
 }
 
 // One of fig's actions (actions.conf): a shell command with a name.
@@ -362,6 +364,7 @@ piece_width :: proc(figbar: ^Figbar, piece: Piece) -> i32 {
         case .DATE: return ui.text_width(nil, date_text(figbar))
         case .TRAY: return 1 + i32(len(tray_items(figbar))) * (ui.ICON_COLUMNS + 1)
         case .MARK: return ui.text_width(nil, mark_text(figbar))
+        case .WEATHER: return ui.text_width(nil, weather_text(figbar))
         }
     case Action:
         return 2
@@ -384,6 +387,11 @@ piece_draw :: proc(figbar: ^Figbar, piece: Piece, column: i32) {
             unread := unread_count(figbar) > 0
             if .LEFT in button(figbar, "mark", column, mark_text(figbar), unread ? colors[ATTENTION] : colors[DIM], colors[BAR]) {
                 popup_toggle(figbar, "figbar-notifications")
+            }
+        case .WEATHER:
+            _, known := figbar.source.facts["weather/now"]
+            if .LEFT in button(figbar, "weather", column, weather_text(figbar), known ? colors[TEXT] : colors[DIM], colors[BAR]) {
+                popup_toggle(figbar, "figbar-weather")
             }
         }
     case Action:
@@ -409,7 +417,7 @@ clicked :: proc(figbar: ^Figbar, name: string, rect: mu.Rect) -> mu.Mouse_Set {
     return figbar.ctx.hover_id == id ? figbar.ctx.mouse_pressed_bits : {}
 }
 
-// ------------------------------------------------------- date and mark
+// ------------------------------------------------ date, mark and weather
 
 // The date and time by :format; the day without its leading zero.
 date_text :: proc(figbar: ^Figbar) -> string {
@@ -434,6 +442,15 @@ unread_count :: proc(figbar: ^Figbar) -> (unread: int) {
 
 mark_text :: proc(figbar: ^Figbar) -> string {
     return fmt.tprintf(" %s ", unread_count(figbar) > 0 ? figbar.settings.mark_unread : figbar.settings.mark_read)
+}
+
+// The sky's glyph and the temperature now; Nerd Font's "not available" glyph before kippsrv has any.
+weather_text :: proc(figbar: ^Figbar) -> string {
+    payload, known := figbar.source.facts["weather/now"]
+    if !known {
+        return " \ue374 "
+    }
+    return fmt.tprintf(" %s %s°%s ", kipp.value(payload, "glyph"), kipp.value(payload, "temp"), kipp.value(payload, "degrees"))
 }
 
 // --------------------------------------------------------------- actions
@@ -674,4 +691,3 @@ popup_reap :: proc(figbar: ^Figbar) {
 }
 
 // (hole bar-monitors :tags (bar post-release-feature) :sev gap) one bar, on the output the compositor picks; each monitor should have its own, and sc2's placement cannot name an output yet.
-// (hole bar-weather :tags (bar pre-release)) no weather piece; it needs a kippsrv source publishing weather/now (old fig's lib.weather), and a click should start a weather popup.

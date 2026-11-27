@@ -1,0 +1,59 @@
+#!/bin/sh
+# fig-weather PLACE UNITS: for kippsrv's weather source (weather-fig.lua), one line
+# place<TAB>NAME<TAB>C<TAB>km/h (or F, mph), then Open-Meteo's CSV of the weather now, then of four
+# days from today.
+# PLACE is ip, found from this machine's internet address, or LATITUDE,LONGITUDE. UNITS is ip,
+# from that address's country, metric or imperial. No key, no account.
+set -eu
+
+get() {
+	curl -fsS --max-time 8 "$1"
+}
+
+# A string field of get.geojs.io's one line of flat JSON.
+field() {
+	printf '%s\n' "$address" | sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p"
+}
+
+# Fahrenheit's countries, and the places that take their weather from the first of them.
+fahrenheit=" US LR MM BS BZ KY PW FM MH PR GU VI AS MP "
+
+case "$1:$2" in
+ip:* | *:ip) address=$(get https://get.geojs.io/v1/ip/geo.json) ;;
+esac
+
+case $1 in
+ip)
+	latitude=$(field latitude) longitude=$(field longitude) name=$(field city)
+	;;
+*,*)
+	latitude=${1%%,*} longitude=${1#*,} name=$1
+	;;
+*)
+	echo "fig-weather: place $1 is neither ip nor LATITUDE,LONGITUDE" >&2
+	exit 1
+	;;
+esac
+
+case $2 in
+ip)
+	case $fahrenheit in *" $(field country_code) "*) units=imperial ;; *) units=metric ;; esac
+	;;
+metric | imperial) units=$2 ;;
+*)
+	echo "fig-weather: units $2 is none of ip, metric or imperial" >&2
+	exit 1
+	;;
+esac
+
+[ -n "$latitude" ] && [ -n "$longitude" ] || exit 1
+# Two asks: Open-Meteo refuses current, daily and timezone=auto in one.
+forecast="https://api.open-meteo.com/v1/forecast?latitude=$latitude&longitude=$longitude&format=csv&timezone=auto"
+if [ "$units" = imperial ]; then
+	printf 'place\t%s\tF\tmph\n' "$name"
+	forecast="$forecast&temperature_unit=fahrenheit&wind_speed_unit=mph"
+else
+	printf 'place\t%s\tC\tkm/h\n' "$name"
+fi
+get "$forecast&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day"
+get "$forecast&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=4"

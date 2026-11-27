@@ -1,0 +1,20 @@
+[package]
+name = "pearuser-rust-util-deps"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+# Cargo.lock started as vendor/fff/Cargo.lock: fff 0.11 does not build with the notify 9 a fresh
+# resolve takes.
+[dependencies]
+hatchzip-core = { path = "../vendor/hatchzip/crates/core" }
+fff-c = { path = "../vendor/fff/crates/fff-c" } # rlib by patches/fff/rlib.patch
+anyhow = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"

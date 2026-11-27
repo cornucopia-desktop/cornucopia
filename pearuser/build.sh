@@ -3,4 +3,5 @@
 set -eu
 cd "$(dirname "$0")"
 mkdir -p build
+cargo build -q --release --manifest-path rust-util-deps/Cargo.toml  # hatchzip and fff, one staticlib
 odin build src -out:build/pearuser -o:speed -vet -strict-style

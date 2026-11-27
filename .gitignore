@@ -8,6 +8,7 @@ __pycache__/
 
 # Each piece's build.sh output.
 build/
+target/
 .ccls-cache/
 
 # The ISO's output, and the release tarballs it takes.

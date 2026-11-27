@@ -1,0 +1,13 @@
+diff --git a/crates/fff-c/Cargo.toml b/crates/fff-c/Cargo.toml
+index 215c6b2..a49463e 100644
+--- a/crates/fff-c/Cargo.toml
++++ b/crates/fff-c/Cargo.toml
+@@ -9,7 +9,7 @@ license = "MIT"
+ workspace = true
+ 
+ [lib]
+-crate-type = ["cdylib", "staticlib"]
++crate-type = ["cdylib", "staticlib", "rlib"]
+ 
+ [package.metadata.capi.header]
+ name = "fff"

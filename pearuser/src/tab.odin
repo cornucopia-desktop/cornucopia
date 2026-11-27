@@ -25,15 +25,17 @@ View_Kind :: enum {
 
 Tab :: struct {
     locked: bool,  // an unlocked listing or terminal follows the workspace
-    body:   union #no_nil {
-        listing.Listing,
-        archive.Archive,
-        text.Text,
-        conf.Conf,
-        image.Image,
-        terminal.Terminal,
-        grammar.Grammar,
-    },
+    body:   Tab_Body,
+}
+
+Tab_Body :: union #no_nil {
+    listing.Listing,
+    archive.Archive,
+    text.Text,
+    conf.Conf,
+    image.Image,
+    terminal.Terminal,
+    grammar.Grammar,
 }
 
 // A folder is a listing; a file's view comes from the view rules.
@@ -46,25 +48,36 @@ view_for_path :: proc(configuration: ^Configuration, path: string) -> View_Kind 
 }
 
 // Makes the tab and shows it. New tabs start locked.
-// (hole tab-open :tags pearuser :sev gap :needs (view-by-extension)) only folders open; a file makes no tab.
+// (hole tab-open :tags pearuser :sev gap :needs (view-by-extension)) the archive and .conf views never open, and no tab opens as a terminal.
 tab_open :: proc(pearuser: ^Pearuser, path: string) {
     #partial switch view_for_path(&pearuser.configuration, path) {
     case .Listing:
         shown: listing.Listing
         listing.open(&shown, path)
-        append(&pearuser.tabs, Tab{locked = true, body = shown})
-        pearuser.shown = Tab_Index(len(pearuser.tabs) - 1)
+        tab_add(pearuser, shown)
     case .Text:
         shown: text.Text
         if problem := text.open(&shown, path); problem != nil {
             say(pearuser, fmt.tprintf("cannot open %s: %s", path, os.error_string(problem)))
             return
         }
-        append(&pearuser.tabs, Tab{locked = true, body = shown})
-        pearuser.shown = Tab_Index(len(pearuser.tabs) - 1)
+        tab_add(pearuser, shown)
+    case .Image:
+        shown: image.Image
+        if problem, ok := image.open(&shown, path); !ok {
+            say(pearuser, fmt.tprintf("cannot open %s: %s", path, problem))
+            return
+        }
+        tab_add(pearuser, shown)
     case:
         say(pearuser, fmt.tprintf("no view opens %s yet", path))
     }
+}
+
+@(private = "file")
+tab_add :: proc(pearuser: ^Pearuser, body: Tab_Body) {
+    append(&pearuser.tabs, Tab{locked = true, body = body})
+    pearuser.shown = Tab_Index(len(pearuser.tabs) - 1)
 }
 
 tab_draw :: proc(pearuser: ^Pearuser, tab: ^Tab) {

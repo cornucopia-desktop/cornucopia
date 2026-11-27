@@ -56,6 +56,7 @@ sourcegone(struct wl_listener *listener, void *data)
 }
 
 /* each line of text/uri-list that is no comment */
+/* (hole tray-remote-image :tags (oranger pre-release) :sev gap) a remote image becomes a link item; it should be downloaded to a temp folder and taken as a path item. */
 static void
 takeuris(void)
 {

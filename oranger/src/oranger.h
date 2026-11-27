@@ -12,7 +12,9 @@
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
 #include <wlr/backend/libinput.h>
+#include <wlr/interfaces/wlr_output.h>
 #include <wlr/render/allocator.h>
+#include <wlr/render/color.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_alpha_modifier_v1.h>
 #include <wlr/types/wlr_compositor.h>
@@ -191,6 +193,7 @@ typedef struct {
 enum { TrayLeft, TrayRight };
 enum { ToggleFocused, ToggleAll };
 enum { ClickOpen = 1, ClickRequest = 2 }; /* what a click on a tray item does; both may */
+enum { NightlightOn, NightlightOff, NightlightToggle };
 
 typedef struct {
 	struct wlr_box box; /* layout-relative; kept while hidden */
@@ -247,7 +250,8 @@ struct Monitor {
 	uint32_t tag; /* the tag it shows, one bit */
 	uint32_t assignedtags; /* its form's :tags */
 	int showsall; /* every tag that lives here, mod+0 */
-	int gamma_table_changed;
+	int dim; /* percent; 100 is none */
+	struct wlr_color_transform *color; /* night light and dim; none while neither is on */
 	int asleep;
 	int hasmm; /* its form's :mm, over the size the monitor gives */
 	int mm;
@@ -295,6 +299,16 @@ typedef struct {
 	struct wl_listener destroy;
 } SessionLock;
 
+/* color.c */
+extern int nightlight;
+void brightnessset(const Arg *argument);
+void brightnessstep(const Arg *argument);
+struct wlr_color_transform *monitorcolor(Monitor *monitor);
+void recolorall(void);
+void setdim(Monitor *monitor, int percent);
+void setnightlight(const Arg *argument);
+void stepdim(Monitor *monitor, int by);
+
 /* config.c */
 extern int followsmouse;
 extern int idlewhenhidden;
@@ -307,6 +321,7 @@ extern int traytoggle;
 extern double trayfriction; /* the share of an item's speed lost each step */
 extern int trayclick; /* ClickOpen, ClickRequest or both */
 extern float trayopacity;
+extern int nightlighttemperature; /* kelvin */
 extern float rootcolor[4];
 extern float bordercolor[4];
 extern float focuscolor[4];
@@ -422,6 +437,7 @@ extern struct wl_list focusorder;  /* focus order */
 extern struct wlr_idle_notifier_v1 *idle_notifier;
 extern struct wlr_idle_inhibit_manager_v1 *idle_inhibit_manager;
 extern struct wlr_output_manager_v1 *output_manager;
+extern struct wlr_gamma_control_manager_v1 *gamma_control_manager;
 extern struct wlr_pointer_constraints_v1 *pointer_constraints;
 extern struct wlr_relative_pointer_manager_v1 *relative_pointer_manager;
 extern struct wlr_cursor *cursor;
@@ -454,8 +470,10 @@ void updatemons(struct wl_listener *listener, void *data);
 Monitor *xytomon(double layoutx, double layouty);
 
 /* report.c */
+struct kipp_record;
 void report(void);
 void reportclose(void);
+void reportevent(struct kipp_record *record);
 void reportopen(void);
 void reporttrayopen(const char *uri, int side);
 

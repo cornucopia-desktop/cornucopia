@@ -44,6 +44,7 @@ cleanupmon(struct wl_listener *listener, void *data)
 	wlr_scene_node_destroy(&monitor->trays[TrayLeft].buffer->node);
 	wlr_scene_node_destroy(&monitor->trays[TrayRight].buffer->node);
 	destroywallpaper(monitor);
+	wlr_color_transform_unref(monitor->color);
 	if (monitor->fontloaded)
 		font_close(&monitor->font);
 
@@ -97,6 +98,7 @@ createmon(struct wl_listener *listener, void *data)
 
 	monitor = wlr_output->data = ecalloc(1, sizeof(*monitor));
 	monitor->wlr_output = wlr_output;
+	monitor->dim = 100;
 
 	for (index = 0; index < LENGTH(monitor->layers); index++)
 		wl_list_init(&monitor->layers[index]);
@@ -298,7 +300,6 @@ powermgrsetmode(struct wl_listener *listener, void *data)
 	if (!monitor)
 		return;
 
-	monitor->gamma_table_changed = 1; /* Reapply gamma LUT when re-enabling the ouput */
 	wlr_output_state_set_enabled(&state, event->mode);
 	wlr_output_commit_state(monitor->wlr_output, &state);
 
@@ -314,6 +315,7 @@ rendermon(struct wl_listener *listener, void *data)
 	Monitor *monitor = wl_container_of(listener, monitor, frame);
 	Client *client;
 	struct wlr_output_state pending = {0};
+	struct wlr_scene_output_state_options options = {0};
 	struct timespec now;
 
 	wl_list_for_each(client, &clients, link) {
@@ -328,7 +330,8 @@ rendermon(struct wl_listener *listener, void *data)
 			goto skip;
 	}
 
-	wlr_scene_output_commit(monitor->scene_output, NULL);
+	options.color_transform = monitorcolor(monitor);
+	wlr_scene_output_commit(monitor->scene_output, &options);
 
 skip:
 	/* Let clients know a frame has been rendered */
@@ -578,10 +581,6 @@ updatemons(struct wl_listener *listener, void *data)
 		/* make sure fullscreen clients have the right size */
 		if ((client = focustop(monitor)) && client->isfullscreen)
 			resize(client, monitor->geometry);
-
-		/* Try to re-set the gamma LUT when updating monitors,
-		 * it's only really needed when enabling a disabled output, but meh. */
-		monitor->gamma_table_changed = 1;
 
 		configuration_head->state.x = monitor->geometry.x;
 		configuration_head->state.y = monitor->geometry.y;

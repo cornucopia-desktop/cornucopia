@@ -23,7 +23,7 @@ EMBED(defaultscheme, "../vendor/base16/gruvbox-dark.yaml");
 /* fig's global.conf: the look when neither file gives one, as when ~/.config/fig/global.conf is missing */
 EMBED(defaultlook, "../global.conf");
 
-enum { ArgumentNone, ArgumentProgram, ArgumentAction, ArgumentTag, ArgumentPlace, ArgumentSide, ArgumentTray, ArgumentConsole, ArgumentDrag };
+enum { ArgumentNone, ArgumentProgram, ArgumentAction, ArgumentTag, ArgumentPlace, ArgumentPercent, ArgumentSide, ArgumentTray, ArgumentNightlight, ArgumentConsole, ArgumentDrag };
 
 typedef struct {
 	const char *name;
@@ -51,6 +51,8 @@ static const Action actions[] = {
 	{ "monitor",      focusmon,         NULL,      ArgumentSide },
 	{ "send-monitor", tagmon,           NULL,      ArgumentSide },
 	{ "tray",         toggletray,       NULL,      ArgumentTray },
+	{ "brightness",   brightnessset,    brightnessstep, ArgumentPercent },
+	{ "nightlight",   setnightlight,    NULL,      ArgumentNightlight },
 	{ "vt",           chvt,             NULL,      ArgumentConsole },
 	{ "reload",       reload,           NULL,      ArgumentNone },
 	{ "quit",         quit,             NULL,      ArgumentNone },
@@ -68,6 +70,7 @@ static const char *const knownkeys[][14] = {
 	{ "monitor", "match", "x", "y", "scale", "mode", "transform", "tags", "mm", "wallpaper" },
 	{ "tray", "left", "right", "toggle", "friction", "click", "opacity" },
 	{ "opacity", "value", "apps" },
+	{ "nightlight", "temperature" },
 	{ "wallpaper", "name", "image", "folder", "list", "sec-delay", "fit", "order" },
 	{ "assign", "app", "title", "tag" },
 	{ "bind", "keys", "button" },
@@ -84,8 +87,10 @@ static const Choice sides[] = {
 	{ "left", WLR_DIRECTION_LEFT }, { "right", WLR_DIRECTION_RIGHT }, { NULL, 0 } };
 static const Choice traysides[] = { { "left", TrayLeft }, { "right", TrayRight }, { NULL, 0 } };
 static const Choice drags[] = { { "move", CurMove }, { "resize", CurResize }, { NULL, 0 } };
+static const Choice nightlights[] = {
+	{ "on", NightlightOn }, { "off", NightlightOff }, { "toggle", NightlightToggle }, { NULL, 0 } };
 static const Choice *const argumentchoices[] = {
-	[ArgumentSide] = sides, [ArgumentTray] = traysides, [ArgumentDrag] = drags };
+	[ArgumentSide] = sides, [ArgumentTray] = traysides, [ArgumentNightlight] = nightlights, [ArgumentDrag] = drags };
 static const Choice toggles[] = { { "focused", ToggleFocused }, { "all", ToggleAll }, { NULL, 0 } };
 static const Choice trayclicks[] = {
 	{ "open", ClickOpen }, { "request", ClickRequest }, { "both", ClickOpen | ClickRequest }, { NULL, 0 } };
@@ -129,6 +134,7 @@ int traytoggle;
 double trayfriction;
 int trayclick;
 float trayopacity;
+int nightlighttemperature;
 float rootcolor[4];
 float bordercolor[4];
 float focuscolor[4];
@@ -456,8 +462,16 @@ readaction(const forms_value *form, const forms_value *list, void (**function)(c
 			*function = action->stepfunction;
 		argument->integer = (int)value;
 		return action;
+	case ArgumentPercent:
+		if (*end || value == 0 || value < -100 || value > 100)
+			break;
+		if (word[0] == '+' || word[0] == '-')
+			*function = action->stepfunction;
+		argument->integer = (int)value;
+		return action;
 	case ArgumentSide:
 	case ArgumentTray:
+	case ArgumentNightlight:
 	case ArgumentDrag:
 		if (!(choice = findchoice(argumentchoices[action->argument], word)))
 			break;
@@ -1005,6 +1019,7 @@ takeconfig(void)
 	trayfriction = MIN(1, MAX(0, number("tray", "friction")));
 	trayclick = choose("tray", "click", trayclicks);
 	trayopacity = (float)MIN(1, MAX(0, number("tray", "opacity")));
+	nightlighttemperature = (int)MIN(6600, MAX(1000, number("nightlight", "temperature")));
 
 	followsmouse = choose("focus", "follows-mouse", yesno);
 	idlewhenhidden = choose("focus", "idle-when-hidden", yesno);
@@ -1100,6 +1115,7 @@ reload(const Arg *argument)
 	}
 	configureinput();
 	configuremonitors();
+	recolorall();
 	watchconfig();
 }
 

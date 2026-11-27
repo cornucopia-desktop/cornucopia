@@ -34,6 +34,7 @@ struct wlr_idle_notifier_v1 *idle_notifier;
 struct wlr_idle_inhibit_manager_v1 *idle_inhibit_manager;
 static struct wlr_layer_shell_v1 *layer_shell;
 struct wlr_output_manager_v1 *output_manager;
+struct wlr_gamma_control_manager_v1 *gamma_control_manager;
 static struct wlr_virtual_keyboard_manager_v1 *virtual_keyboard_manager;
 static struct wlr_virtual_pointer_manager_v1 *virtual_pointer_manager;
 static struct wlr_cursor_shape_manager_v1 *cursor_shape_manager;
@@ -386,7 +387,8 @@ setup(void)
 	activation = wlr_xdg_activation_v1_create(display);
 	wl_signal_add(&activation->events.request_activate, &request_activate);
 
-	wlr_scene_set_gamma_control_manager_v1(scene, wlr_gamma_control_manager_v1_create(display));
+	gamma_control_manager = wlr_gamma_control_manager_v1_create(display);
+	wlr_scene_set_gamma_control_manager_v1(scene, gamma_control_manager);
 
 	power_manager = wlr_output_power_manager_v1_create(display);
 	wl_signal_add(&power_manager->events.set_mode, &output_power_manager_set_mode);

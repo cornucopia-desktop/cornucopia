@@ -27,6 +27,7 @@ static void broadcast(const char *line);
 static void dropreader(Reader *reader);
 static void factset(const char *topic, struct kipp_record *record);
 static int fitting(const char *text, int room);
+static Monitor *namedmonitor(const char *name);
 static void obey(const struct kipp_message *message);
 static int readerarrive(int descriptor, uint32_t mask, void *data);
 static int readerspeak(int descriptor, uint32_t mask, void *data);
@@ -100,10 +101,22 @@ fitting(const char *text, int room)
 	return length;
 }
 
+Monitor *
+namedmonitor(const char *name)
+{
+	Monitor *monitor;
+	wl_list_for_each(monitor, &monitors, link) {
+		if (!strcmp(monitor->wlr_output->name, name))
+			return monitor;
+	}
+	return NULL;
+}
+
 void
 obey(const struct kipp_message *message)
 {
-	const char *value;
+	const char *value, *action;
+	Monitor *monitor;
 	int tag;
 
 	if (strcmp(message->verb, "publish") != 0)
@@ -128,6 +141,19 @@ obey(const struct kipp_message *message)
 			toggletray(&(Arg){.unsignedinteger = TrayLeft});
 		else if (value && !strcmp(value, "right"))
 			toggletray(&(Arg){.unsignedinteger = TrayRight});
+	} else if (!strcmp(message->topic, "oranger/nightlight") && (value = kipp_value(message, "action"))) {
+		if (!strcmp(value, "on"))
+			setnightlight(&(Arg){.unsignedinteger = NightlightOn});
+		else if (!strcmp(value, "off"))
+			setnightlight(&(Arg){.unsignedinteger = NightlightOff});
+		else if (!strcmp(value, "toggle"))
+			setnightlight(&(Arg){.unsignedinteger = NightlightToggle});
+	} else if (!strcmp(message->topic, "oranger/dim") && (value = kipp_value(message, "monitor"))
+			&& (monitor = namedmonitor(value)) && (action = kipp_value(message, "action"))) {
+		if (!strcmp(action, "set") && (value = kipp_value(message, "percent")))
+			setdim(monitor, atoi(value));
+		else if (!strcmp(action, "step") && (value = kipp_value(message, "by")))
+			stepdim(monitor, atoi(value));
 	} else if (!strcmp(message->topic, "oranger/quit")) {
 		quit(NULL);
 	}
@@ -278,12 +304,21 @@ report(void)
 			factset(topic, &record);
 		}
 
+		snprintf(topic, sizeof(topic), "dim/%s", name);
+		kipp_begin(&record, "retain", topic);
+		kipp_add(&record, "percent", "%d", monitor->dim);
+		factset(topic, &record);
+
 		if (monitor == selectedmonitor) {
 			kipp_begin(&record, "retain", "focus");
 			kipp_add(&record, "mon", "%s", name);
 			factset("focus", &record);
 		}
 	}
+
+	kipp_begin(&record, "retain", "nightlight");
+	kipp_add(&record, "state", "%s", nightlight ? "on" : "off");
+	factset("nightlight", &record);
 
 	/* what was not seen this time is gone */
 	for (index = factcount - 1; index >= 0; index--) {
@@ -304,8 +339,15 @@ reporttrayopen(const char *uri, int side)
 	kipp_begin(&record, "publish", "tray/open");
 	kipp_add(&record, "uri", "%s", uri);
 	kipp_add(&record, "side", "%s", side == TrayLeft ? "left" : "right");
-	if (kipp_text(&record))
-		broadcast(kipp_text(&record));
+	reportevent(&record);
+}
+
+/* An event to every reader; kippsrv hands a request among them to the source that takes it. */
+void
+reportevent(struct kipp_record *record)
+{
+	if (kipp_text(record))
+		broadcast(kipp_text(record));
 }
 
 /* Another oranger already serving the path keeps it; this one serves nothing. */

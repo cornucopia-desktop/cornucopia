@@ -5,6 +5,7 @@ import "core:os"
 import "core:strings"
 import ui "../../libsc2ui/src"
 import mu "../../vendor/microui"
+import lua "vendor:lua/5.4"
 import "terminal"
 
 SIDEBAR_COLUMNS :: 24
@@ -21,6 +22,7 @@ Pearuser :: struct {
     opening:       [dynamic]string,  // paths the next frame opens, once the config is read
     status:        strings.Builder,  // the bottom strip, while nothing is typed there
     command_line:  Command_Line,
+    lua:           ^lua.State,  // pearline's functions
 }
 
 // What the area holds.
@@ -36,6 +38,7 @@ main :: proc() {
     pearuser := Pearuser{app = {app_id = "pearuser", config_path = "pearuser/pearuser.conf", frame = frame, config = config_read, config_built_in = BUILT_IN}}
     if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install(&pearuser))
     if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())
+    pearuser.lua = lua_start(&pearuser)
     pearuser.workspace = os.get_working_directory(context.allocator) or_else strings.clone("/")
     append(&pearuser.opening, ..os.args[1:])
     if len(os.args) == 1 {
@@ -114,6 +117,6 @@ say :: proc(pearuser: ^Pearuser, message: string) {
     strings.write_string(&pearuser.status, message)
 }
 
-// (hole button-row :tags pearuser :sev gap :needs (line-run)) the shown tab's view has no buttons; its actions are not drawn or run.
+// (hole button-row :tags pearuser :sev gap) the shown tab's view has no buttons; its actions are not drawn or run.
 button_row :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
 }

@@ -88,9 +88,13 @@ line_run :: proc(pearuser: ^Pearuser, line: Line) {
         }
         switch step in step {
         case Block:
-            value, problem, ok = block_run(value, string(step))
+            value, problem, ok = block_run(pearuser, value, string(step))
         case Gate:
-            problem, ok = "gates do not run yet", false
+            passed: bool
+            passed, problem, ok = gate_run(pearuser, value, string(step))
+            if ok && !passed {
+                return
+            }
         case Place_Name:
             problem, ok = place_write(pearuser, string(step), value)
         }
@@ -113,11 +117,10 @@ line_parse_run :: proc(pearuser: ^Pearuser, typed: string) {
     line_run(pearuser, line)
 }
 
-// A signed number adds itself to the value. A step's first word names a Lua function, else the
-// step runs with sh -c. Temp-allocated.
-// (hole line-run :tags pearuser :sev gap :needs (lua-functions)) Lua and shell steps do not run; only number blocks do.
+// A signed number adds itself to the value. Else the first word names a pearline function, or
+// the step runs with sh -c. Temp-allocated.
 @(private = "file")
-block_run :: proc(value, step: string) -> (result, problem: string, ok: bool) {
+block_run :: proc(pearuser: ^Pearuser, value, step: string) -> (result, problem: string, ok: bool) {
     if strings.has_prefix(step, "+") || strings.has_prefix(step, "-") {
         if added, is_number := strconv.parse_int(step); is_number {
             number, value_is_number := strconv.parse_int(strings.trim_space(value))
@@ -127,7 +130,82 @@ block_run :: proc(value, step: string) -> (result, problem: string, ok: bool) {
             return fmt.tprint(number + added), "", true
         }
     }
-    return "", fmt.tprintf("Lua and shell steps do not run yet: %s", step), false
+    words := words_split(step)
+    if len(words) == 0 {
+        return "", "a block is empty", false
+    }
+    if lua_function_find(pearuser.lua, words[0]) {
+        return lua_call_block(pearuser.lua, words, value)
+    }
+    return shell_block_run(value, step)
+}
+
+// A gate passes the value on unchanged; a false one stops the line.
+@(private = "file")
+gate_run :: proc(pearuser: ^Pearuser, value, step: string) -> (passed: bool, problem: string, ok: bool) {
+    words := words_split(step)
+    if len(words) == 0 {
+        return false, "a gate is empty", false
+    }
+    if lua_function_find(pearuser.lua, words[0]) {
+        return lua_call_gate(pearuser.lua, words, value)
+    }
+    return shell_gate_run(value, step)
+}
+
+// The value on stdin; its stdout is the new value. A nonzero exit stops the line, its stderr
+// the problem.
+// (hole shell-steps :tags pearuser :sev gap) shell steps do not run; only Lua and number blocks do.
+@(private = "file")
+shell_block_run :: proc(value, step: string) -> (result, problem: string, ok: bool) {
+    return "", fmt.tprintf("shell steps do not run yet: %s", step), false
+}
+
+// True on exit 0; its stdout is dropped.
+@(private = "file")
+shell_gate_run :: proc(value, step: string) -> (passed: bool, problem: string, ok: bool) {
+    return false, fmt.tprintf("shell steps do not run yet: %s", step), false
+}
+
+// A step's words as sh splits them: quotes keep spaces in and are taken off, \ escapes outside
+// single quotes. Temp-allocated.
+@(private = "file")
+words_split :: proc(text: string) -> []string {
+    words := make([dynamic]string, context.temp_allocator)
+    word := strings.builder_make(context.temp_allocator)
+    in_word := false
+    quote := Quote.Outside
+    for index := 0; index < len(text); index += 1 {
+        character := text[index]
+        switch {
+        case quote == .Single && character == '\'':
+            quote = .Outside
+        case quote == .Double && character == '"':
+            quote = .Outside
+        case quote != .Single && character == '\\' && index + 1 < len(text):
+            index += 1
+            strings.write_byte(&word, text[index])
+        case quote != .Outside:
+            strings.write_byte(&word, character)
+        case character == '\'':
+            quote, in_word = .Single, true
+        case character == '"':
+            quote, in_word = .Double, true
+        case character == ' ' || character == '\t':
+            if in_word {
+                append(&words, strings.clone(strings.to_string(word), context.temp_allocator))
+                strings.builder_reset(&word)
+                in_word = false
+            }
+        case:
+            strings.write_byte(&word, character)
+            in_word = true
+        }
+    }
+    if in_word {
+        append(&words, strings.to_string(word))
+    }
+    return words[:]
 }
 
 // '' keeps its text as is; "" takes \" and \\.

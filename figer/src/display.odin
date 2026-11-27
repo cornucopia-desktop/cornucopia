@@ -1,6 +1,7 @@
 // :display, monitors through wlr-output-management, which display.c speaks (ws.md decision 16).
 // Enter on a monitor opens it in place: On, Mode, Scale and Rotation apply at once, and last until
-// the compositor restarts. A query finds monitors by connector or description.
+// the compositor restarts. Under the list, each monitor on is a box at its place; a drop moves it.
+// A query finds monitors by connector or description.
 package figer
 
 import "base:runtime"
@@ -59,6 +60,7 @@ foreign display_library {
 
 Display :: struct {
     monitors: Outline,
+    layout:   Arrangement,  // every monitor on, whatever the query
 }
 
 // An open monitor's form.
@@ -75,6 +77,7 @@ display_heads: [DISPLAY_HEADS]Display_Head  // as last taken, sorted by name
 display_head_count: int
 display_listed: [dynamic]int           // the head of each item
 display_items: [dynamic]Display_Item  // the listed ones' forms
+display_arranged: [dynamic]int        // the head of each box
 display_texts: virtual.Arena          // the items' labels and choices, until the next list
 display_opened: map[string]bool       // by name, so it outlives a change and a query
 display_query: string
@@ -107,15 +110,18 @@ display_fill :: proc(figer: ^Figer, query: string) {
         case .Failed:
             say(figer, "the compositor refused that layout")
             display_list()
+            display_arrange()
         case .Cancelled:
             say(figer, "the monitors changed first; try again")
             display_list()
+            display_arrange()
         }
     }
     if display_changed(display_handle) {
         display_head_count = int(display_heads_take(display_handle, &display_heads[0], DISPLAY_HEADS))
         slice.sort_by(display_heads[:display_head_count], proc(first, second: Display_Head) -> bool { return display_name(first) < display_name(second) })
         display_list()
+        display_arrange()
     }
     if query != display_query {
         delete(display_query)
@@ -139,13 +145,65 @@ display_act :: proc(figer: ^Figer, event: Event) {
         }
         wanted := display_heads
         head := &wanted[index]
-        // (hole display-position :tags figer :sev gap) a monitor's place cannot be changed; x and y go back as they came, so a monitor turned on may overlap another.
+        if item.enabled && !head.enabled {
+            head.x, head.y = display_right_edge(), 0
+        }
         head.enabled = item.enabled
         head.mode = i32(item.mode.chosen)
         head.scale = display_scales(head.scale)[item.scale.chosen]
         head.transform = i32(item.rotation.chosen)
         display_apply(display_handle, &wanted[0], uint(display_head_count))
+    case Change:
+        display_place()
     }
+}
+
+// The boxes' places, moved so the layout starts at 0, 0.
+display_place :: proc() {
+    boxes := display.layout.boxes[:]
+    low := boxes[0].position
+    for box in boxes {
+        low = {min(low.x, box.position.x), min(low.y, box.position.y)}
+    }
+    wanted := display_heads
+    for box, place in boxes {
+        head := &wanted[display_arranged[place]]
+        head.x, head.y = box.position.x - low.x, box.position.y - low.y
+    }
+    display_apply(display_handle, &wanted[0], uint(display_head_count))
+}
+
+// One box for each monitor on, at its place in the compositor's layout.
+display_arrange :: proc() {
+    clear(&display.layout.boxes)
+    clear(&display_arranged)
+    display.layout.drag = nil
+    for &head, index in display_heads[:display_head_count] {
+        if head.enabled && head.mode < head.mode_count {
+            append(&display_arranged, index)
+            label := strings.truncate_to_byte(string(head.name[:]), 0)
+            append(&display.layout.boxes, Arranged_Box{label = label, position = {head.x, head.y}, size = display_size(head)})
+        }
+    }
+}
+
+// Right of every monitor on: where one turned on goes, so it overlaps none.
+display_right_edge :: proc() -> i32 {
+    edge := i32(0)
+    for box in display.layout.boxes {
+        edge = max(edge, box.position.x + box.size.x)
+    }
+    return edge
+}
+
+// The monitor's size in the layout, as wlroots gives it: its mode's, turned, over its scale.
+display_size :: proc(head: Display_Head) -> [2]i32 {
+    mode := head.modes[head.mode]
+    size := [2]f64{f64(mode.width), f64(mode.height)} / head.scale
+    if head.transform % 2 == 1 {
+        size = size.yx
+    }
+    return {i32(size.x), i32(size.y)}
 }
 
 display_enabled_count :: proc() -> int {

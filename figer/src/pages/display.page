@@ -1,0 +1,3 @@
+(page
+  (outline :name monitors)
+  (arrange :name layout))

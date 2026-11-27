@@ -6,12 +6,12 @@ sc2 program on libsc2ui, one binary. It has no config of its own: it takes the l
 
     ../build.sh                                  # once, for sc2 and the libs
     ./download-deps.sh                           # once, for libghostty-vt (zig 0.17)
-    ./build.sh                                   # src/pages.odin from the src/*.page files, the terminal, then build/figer
+    ./build.sh                                   # src/pages.odin from the src/pages/*.page files, the terminal, then build/figer
     ../vendor/sc2/build/sc2host build/figer
 
 A home is one file in `src/`. Type `:nm` and the area is the nm home's. To add one, drop in a file that
 appends itself to `homes` from an `@(init)` proc, as `src/apps.odin` does, and build again. A home is
-paged or drawn. A paged home's page is `NAME.page`, forms bound by `:name` to the fields of its
+paged or drawn. A paged home's page is `src/pages/NAME.page`, forms bound by `:name` to the fields of its
 record; a wrong name or type stops the build. A drawn home, for the rare one the forms do not fit,
 draws the area itself.
 

@@ -23,7 +23,7 @@ with open(os.path.join(source, "bad.odin"), "w") as file:
 
 def build(page):
     """build.sh's output with bad.page holding page."""
-    with open(os.path.join(source, "bad.page"), "w") as file:
+    with open(os.path.join(source, "pages", "bad.page"), "w") as file:
         file.write(page)
     run = subprocess.run([os.path.join(figer, "build.sh")], capture_output=True, text=True)
     return run.returncode, run.stdout + run.stderr

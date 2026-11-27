@@ -1,4 +1,4 @@
-// pages FOLDER: turns each NAME.page in FOLDER into NAME_page in FOLDER/pages.odin, with #assert
+// pages SOURCE: turns each NAME.page in SOURCE/pages into NAME_page in SOURCE/pages.odin, with #assert
 // checks that each :name is a field of the record (pw.page binds Pw, svc_item.page Svc_Item) of
 // its kind's type.
 package pages
@@ -11,7 +11,7 @@ import "core:strconv"
 import "core:strings"
 import forms "../../../libforms/src"
 
-HEADER :: "// Written by figer/pages from the *.page files. Do not edit.\npackage figer\n\nimport \"base:intrinsics\"\n"
+HEADER :: "// Written by figer/tools/pages from the pages/*.page files. Do not edit.\npackage figer\n\nimport \"base:intrinsics\"\n"
 
 // Each kind: its Control in page.odin, the record field's type, and the keys it takes.
 Kind :: struct {
@@ -29,6 +29,7 @@ KINDS := [?]Kind{
     {"secret", "Secret", "Text", {"name", "label"}},
     {"list", "List", "Rows", {"name", "label"}},
     {"outline", "Outline", "Outline", {"name", "label"}},
+    {"arrange", "Arrange", "Arrangement", {"name", "label"}},
     {"level", "", "int", {"name", "label", "step", "limit", "unit"}},
     {"button", "", "", {"name", "label"}},
     {"gap", "", "", {}},
@@ -36,7 +37,7 @@ KINDS := [?]Kind{
 
 main :: proc() {
     if len(os.args) != 2 {
-        fmt.eprintln("usage: pages FOLDER")
+        fmt.eprintln("usage: pages SOURCE")
         os.exit(1)
     }
     if !pages_write(os.args[1]) {
@@ -44,8 +45,8 @@ main :: proc() {
     }
 }
 
-pages_write :: proc(folder: string) -> bool {
-    paths, _ := filepath.glob(fmt.tprintf("%s/*.page", folder), context.temp_allocator)
+pages_write :: proc(source: string) -> bool {
+    paths, _ := filepath.glob(fmt.tprintf("%s/pages/*.page", source), context.temp_allocator)
     slice.sort(paths)
     output := strings.builder_make()
     strings.write_string(&output, HEADER)
@@ -54,7 +55,7 @@ pages_write :: proc(folder: string) -> bool {
             return false
         }
     }
-    path := fmt.tprintf("%s/pages.odin", folder)
+    path := fmt.tprintf("%s/pages.odin", source)
     if os.write_entire_file_from_string(path, strings.to_string(output)) != nil {
         fmt.eprintfln("pages: cannot write %s", path)
         return false
@@ -93,7 +94,7 @@ control_write :: proc(output, asserts: ^strings.Builder, base, record: string, c
     location := fmt.tprintf("%s:%d", base, control.line)
     kind, known := kind_find(string(forms.kind(control)))
     if !known {
-        fmt.eprintfln("%s: no kind %s; the kinds are show, cycle, level, toggle, text, secret, list, outline, button and gap", location, forms.kind(control))
+        fmt.eprintfln("%s: no kind %s; the kinds are show, cycle, level, toggle, text, secret, list, outline, arrange, button and gap", location, forms.kind(control))
         return false
     }
     values: map[string]string

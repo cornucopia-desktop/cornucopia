@@ -22,10 +22,6 @@ Listing :: struct {
     forward:   [dynamic]string,  // folders gone back from, the nearest last
 }
 
-// ui.list hands its row proc only the app, so the listing being drawn sits here.
-@(private = "file")
-drawn: ^Listing
-
 // Lists directory, the cursor on its first entry.
 open :: proc(listing: ^Listing, directory: string) {
     entries_read(listing, directory)
@@ -100,10 +96,9 @@ draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
     }
     focused := ui.list_focused(app, &listing.list)
     presses := ui.navigation_presses(app)
-    drawn = listing
-    result := ui.list(app, &listing.list, len(listing.entries), proc(app: ^ui.App, index: int) -> ui.Item {
-        entry := drawn.entries[index]
-        return {icon = ui.Icon_Path(path_of(drawn, entry.name)), label = entry.name}
+    result := ui.list(app, &listing.list, len(listing.entries), listing, proc(app: ^ui.App, listing: ^Listing, index: int) -> ui.Item {
+        entry := listing.entries[index]
+        return {icon = ui.Icon_Path(path_of(listing, entry.name)), label = entry.name}
     })
     if !focused || len(listing.entries) == 0 {
         return

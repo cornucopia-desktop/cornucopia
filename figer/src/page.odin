@@ -115,10 +115,6 @@ Page_Cursor :: struct {
     typing: bool,
 }
 
-// ui.list hands its row proc only the app, so the list being drawn sits here.
-@(private = "file")
-drawn_items: []ui.Item
-
 // Draws every control as a row in the area and edits its field in record. Lists and outlines
 // share the rows the rest leave.
 page_draw :: proc(figer: ^Figer, controls: []Control, record: rawptr) -> []Event {
@@ -265,9 +261,8 @@ control_body_draw :: proc(figer: ^Figer, control: Control, record: rawptr, at_cu
         #partial switch control.kind {
         case .List:
             rows := (^Rows)(field)
-            drawn_items = rows.items[:]
-            if .SUBMIT in ui.list(figer, &rows.list, len(rows.items), proc(app: ^ui.App, index: int) -> ui.Item {
-                return drawn_items[index]
+            if .SUBMIT in ui.list(figer, &rows.list, len(rows.items), rows.items[:], proc(app: ^ui.App, items: []ui.Item, index: int) -> ui.Item {
+                return items[index]
             }) {
                 append(events, Pick{control.name, rows.list.cursor})
             }

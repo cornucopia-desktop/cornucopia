@@ -23,8 +23,8 @@ list_focused :: proc(app: ^App, list: ^List) -> bool {
 }
 
 // SUBMIT on return or a double click on the cursor row; CHANGE when the cursor or the selection
-// moved. row gives one row's item.
-list :: proc(app: ^App, list: ^List, count: int, row: proc(app: ^App, index: int) -> Item) -> (result: mu.Result_Set) {
+// moved. row gives one row's item from data.
+list :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^App, data: T, index: int) -> Item) -> (result: mu.Result_Set) {
     ctx := app.ctx
     presses := container_of(ctx, State, "ctx").input.presses
     id := mu.get_id(ctx, uintptr(list))
@@ -76,7 +76,7 @@ list :: proc(app: ^App, list: ^List, count: int, row: proc(app: ^App, index: int
     }
     list.scroll = clamp(list.scroll, 0, max(count - rows, 0) * 8)
 
-    list_draw(app, list, count, row, body, focused)
+    list_draw(app, list, count, data, row, body, focused)
     if count > rows {
         bar := mu.Rect{rect.x + rect.w - 1, rect.y, 1, rect.h}
         ctx.draw_frame(ctx, bar, .SCROLL_BASE)
@@ -97,7 +97,7 @@ list_follow :: proc(list: ^List, rows: int) {
     }
 }
 
-list_draw :: proc(app: ^App, list: ^List, count: int, row: proc(app: ^App, index: int) -> Item, body: mu.Rect, focused: bool) {
+list_draw :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^App, data: T, index: int) -> Item, body: mu.Rect, focused: bool) {
     ctx := app.ctx
     colors := ctx.style.colors
     eighths := list.scroll % 8
@@ -123,7 +123,7 @@ list_draw :: proc(app: ^App, list: ^List, count: int, row: proc(app: ^App, index
         if shade.a != 0 {
             mu.draw_rect(ctx, line, shade)
         }
-        item_draw(container_of(ctx, State, "ctx"), row(app, index), line, colors[.TEXT], color_word(shade))
+        item_draw(container_of(ctx, State, "ctx"), row(app, data, index), line, colors[.TEXT], color_word(shade))
     }
     mu.pop_clip_rect(ctx)
     mu.push_command(ctx, mu.Command_Layer_End)

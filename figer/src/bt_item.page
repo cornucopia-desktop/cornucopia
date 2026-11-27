@@ -1,0 +1,4 @@
+(page
+  (toggle :name connected :label "Connected")
+  (toggle :name trusted   :label "Trusted")
+  (button :name remove    :label "Remove"))

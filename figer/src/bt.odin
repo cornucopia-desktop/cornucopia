@@ -1,6 +1,7 @@
 // :bt, bluetooth through bluetoothctl: the adapter's power, a scan, the paired devices and the
-// others a scan found. Enter disconnects a connected device, trusts and connects a paired one, and
-// pairs a new one in the terminal, where bluetoothctl's agent asks.
+// others a scan found. Enter on a paired device opens it in place: Connected and Trusted connect,
+// disconnect, trust and untrust it, and Remove unpairs it. Enter on a found one pairs it in the
+// terminal, where bluetoothctl's agent asks.
 package figer
 
 import "base:runtime"
@@ -15,8 +16,14 @@ BT_SCAN_SECONDS :: "10"
 
 Bt :: struct {
     power:   bool,
-    devices: Rows,  // paired, the connected first
-    found:   Rows,  // not paired
+    devices: Outline,  // paired, the connected first
+    found:   Rows,     // not paired
+}
+
+// An open device's form.
+Bt_Item :: struct {
+    connected: bool,
+    trusted:   bool,
 }
 
 Bt_Device :: struct {
@@ -48,6 +55,8 @@ bt_report: Bt_Report
 bt_watch: Watch
 bt_read_started: bool
 bt_listed_devices, bt_listed_found: [dynamic]Bt_Device  // in the order of the lists' rows
+bt_items: []Bt_Item                                     // the listed devices' forms
+bt_opened: map[string]bool                              // by address, so it outlives a read
 
 @(init)
 bt_register :: proc "contextless" () {
@@ -57,6 +66,9 @@ bt_register :: proc "contextless" () {
 
 bt_fill :: proc(figer: ^Figer, query: string) {
     watch_start(figer, &bt_watch, "dbus-monitor", "--system", "type='signal',sender='org.bluez'")
+    if !bt_read_started {
+        bt.devices.form = bt_item_page.controls
+    }
     if !bt_read_started || watch_changed(&bt_watch) {
         bt_read_started = true
         read_start(&bt_read)
@@ -72,21 +84,23 @@ bt_act :: proc(figer: ^Figer, event: Event) {
         read_change_start(&bt_read, "bluetoothctl", "--timeout", BT_SCAN_SECONDS, "scan", "on")
         say(figer, fmt.tprint("scanning for", BT_SCAN_SECONDS, "s"))
     case Pick:
-        // (hole bt-remove :tags figer :sev polish) a paired device cannot be removed or untrusted; a list row takes only enter.
         switch event.name {
         case "devices":
-            device := bt_listed_devices[event.row]
-            if device.connected {
-                read_change_start(&bt_read, ..bt_command("disconnect", device.address))
-                return
-            }
-            if !device.trusted {
-                read_change_start(&bt_read, ..bt_command("trust", device.address))
-            }
-            read_change_start(&bt_read, ..bt_command("connect", device.address))
+            outline_flip(&bt.devices, event.row, &bt_opened, bt_listed_devices[event.row].address)
         case "found":
             run(figer, fmt.tprintf("bash -c 'exec bluetoothctl --init-script <(echo pair %s)'", bt_listed_found[event.row].address))
         }
+    case Item_Change:
+        address := bt_listed_devices[event.row].address
+        item := bt_items[event.row]
+        switch event.name {
+        case "connected":
+            read_change_start(&bt_read, ..bt_command(item.connected ? "connect" : "disconnect", address))
+        case "trusted":
+            read_change_start(&bt_read, ..bt_command(item.trusted ? "trust" : "untrust", address))
+        }
+    case Item_Press:
+        read_change_start(&bt_read, ..bt_command("remove", bt_listed_devices[event.row].address))
     }
 }
 
@@ -197,7 +211,7 @@ bt_is_address :: proc(text: string) -> bool {
 bt_show :: proc() {
     allocator := read_allocator(&bt_read)
     bt.power = bt_report.power
-    bt.devices.items = make([dynamic]ui.Item, allocator)
+    bt.devices.items = make([dynamic]Outline_Item, allocator)
     bt.found.items = make([dynamic]ui.Item, allocator)
     bt_listed_devices = make([dynamic]Bt_Device, allocator)
     bt_listed_found = make([dynamic]Bt_Device, allocator)
@@ -205,10 +219,14 @@ bt_show :: proc() {
     for connected in ([?]bool{true, false}) {
         for device in bt_report.info {
             if device.connected == connected {
-                append(&bt.devices.items, ui.Item{device.icon, bt_device_label(device, allocator)})
                 append(&bt_listed_devices, device)
             }
         }
+    }
+    bt_items = make([]Bt_Item, len(bt_listed_devices), allocator)
+    for device, index in bt_listed_devices {
+        bt_items[index] = {device.connected, device.trusted}
+        append(&bt.devices.items, Outline_Item{label = bt_device_label(device, allocator), open = bt_opened[device.address], record = &bt_items[index], icon = device.icon})
     }
     for device in bt_report.known {
         if !slice.contains(bt_report.paired[:], device.address) {

@@ -34,10 +34,6 @@ echo "==> tree-sitter (the runtime, linked in; v0.27.2)"
 fetch tree-sitter "https://github.com/tree-sitter/tree-sitter.git" \
     "3fb7be49145acfb07e33b61ed5689e2b6771b2e9"
 
-echo "==> tree-sitter-bash (the one grammar in the binary; v0.25.1)"
-fetch tree-sitter-bash "https://github.com/tree-sitter/tree-sitter-bash.git" \
-    "a06c2e4415e9bc0346c6b86d401879ffb44058f7"
-
 echo "==> hatchzip (archives as folders, under hz; oter's pin)"
 fetch hatchzip "https://github.com/xevrion/hatchzip.git" \
     "50fa69c1e8b73f53d7b0cc592c303c66fd7ad8c5"

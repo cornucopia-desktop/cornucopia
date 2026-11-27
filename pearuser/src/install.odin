@@ -1,5 +1,5 @@
 // `pearuser --install` and `--uninstall`, shaped like kippsrv's: the binary into ~/.local/bin,
-// the default config and the bash grammar, both built into the binary, into their folders.
+// the default config, built into the binary, into the config folder.
 package pearuser
 
 import "core:fmt"

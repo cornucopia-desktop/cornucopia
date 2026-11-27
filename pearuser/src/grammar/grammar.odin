@@ -11,8 +11,8 @@ Grammar :: struct {
 draw :: proc(app: ^ui.App, grammar: ^Grammar) {
 }
 
-// Bash ships in the binary; the command line asks it first.
-// (hole tree-sitter-runtime :tags pearuser :sev gap) tree-sitter is not linked; no grammar loads, so nothing parses as bash.
-bash_parses :: proc(line: string) -> bool {
+// A built grammar from the grammars folder.
+// (hole tree-sitter-runtime :tags pearuser :sev gap) tree-sitter is not linked; no grammar loads.
+load :: proc(language: string) -> (ok: bool) {
     return false
 }

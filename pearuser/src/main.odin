@@ -3,16 +3,31 @@ package pearuser
 
 import "core:os"
 import ui "../../libsc2ui/src"
+import mu "../../vendor/microui"
 import "terminal"
+
+SIDEBAR_COLUMNS :: 24
+FRAME_ROWS :: 4  // path bar, button row, tab row, bottom strip
 
 Pearuser :: struct {
     using app:     ui.App,
     configuration: Configuration,
     tabs:          [dynamic]Tab,
-    shown:         int,  // the tab in the area
+    shown:         Shown,
     t0:            terminal.Terminal,  // alt+0; its cwd is the workspace
     workspace:     string,
+    sidebar:       Sidebar_Tab,
+    status:        string,  // the bottom strip, while nothing is typed there
 }
+
+// What the area holds.
+Shown :: union #no_nil {
+    T0,
+    Tab_Index,
+}
+
+T0 :: struct {}
+Tab_Index :: distinct int  // into tabs
 
 main :: proc() {
     if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install())
@@ -21,18 +36,69 @@ main :: proc() {
     os.exit(ui.run(&pearuser))
 }
 
-// From the top: path bar, button row, tab row, the area; the sidebar on the left.
-// (hole frame-rows :tags pearuser :sev gap) frame draws nothing: no path bar, tab row, area or sidebar.
+// From the top: path bar, button row, then the sidebar beside the tab row and the area, and the
+// bottom strip.
 frame :: proc(app: ^ui.App) {
+    pearuser := (^Pearuser)(app)
+    ctx := pearuser.ctx
+    keys_take(pearuser)
+    area_rows := max(i32(pearuser.screen.rows) - FRAME_ROWS, 1)
+    mu.layout_row(ctx, {-1}, 1)
+    path_bar_draw(pearuser, mu.layout_next(ctx))
+    button_row(pearuser, mu.layout_next(ctx))
+    mu.layout_row(ctx, {SIDEBAR_COLUMNS, -1}, area_rows + 1)
+    mu.layout_begin_column(ctx)
+    sidebar_draw(pearuser, area_rows)
+    mu.layout_end_column(ctx)
+    mu.layout_begin_column(ctx)
+    tab_row_draw(pearuser)
+    mu.layout_row(ctx, {-1}, area_rows)
+    mu.layout_begin_column(ctx)
+    area_draw(pearuser)
+    mu.layout_end_column(ctx)
+    mu.layout_end_column(ctx)
+    mu.layout_row(ctx, {-1}, 1)
+    bottom_strip_draw(pearuser, mu.layout_next(ctx))
+}
+
+area_draw :: proc(pearuser: ^Pearuser) {
+    switch index in pearuser.shown {
+    case T0:
+        terminal.draw(pearuser, &pearuser.t0)
+    case Tab_Index:
+        tab_draw(pearuser, &pearuser.tabs[index])
+    }
+}
+
+// The status; the command line takes the strip while it is typed in.
+bottom_strip_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
+    mu.draw_text(pearuser.ctx, nil, ui.label_cut(pearuser.status, int(rect.w)), {rect.x, rect.y}, pearuser.ctx.style.colors[.TEXT])
 }
 
 // (hole button-row :tags pearuser :sev gap :needs (config-forms line-run)) the shown tab's view has no buttons; its actions are not drawn or run.
-button_row :: proc(pearuser: ^Pearuser) {
+button_row :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
 }
 
-// alt+1..9 show tabs, alt+0 the terminal, alt+l locks the shown tab.
-// (hole tab-keys :tags pearuser :sev gap :needs (frame-rows)) no key does anything.
+// Evdev's: 0 comes after 9.
+DIGIT_SCANCODES := [10]int{11, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+L_SCANCODE :: 38
+
+// alt+1..9 show tabs, alt+0 t0, alt+l locks or unlocks the shown tab; t0 has no lock.
 keys_take :: proc(pearuser: ^Pearuser) {
+    if .ALT not_in pearuser.ctx.key_down_bits {
+        return
+    }
+    if ui.key_went_down(pearuser, DIGIT_SCANCODES[0]) {
+        pearuser.shown = T0{}
+    }
+    for digit in 1 ..= min(9, len(pearuser.tabs)) {
+        if ui.key_went_down(pearuser, DIGIT_SCANCODES[digit]) {
+            pearuser.shown = Tab_Index(digit - 1)
+        }
+    }
+    if index, is_tab := pearuser.shown.(Tab_Index); is_tab && ui.key_went_down(pearuser, L_SCANCODE) {
+        pearuser.tabs[index].locked = !pearuser.tabs[index].locked
+    }
 }
 
 // (hole binds :tags pearuser :sev gap :needs (config-forms line-run)) a bind's chord runs nothing.

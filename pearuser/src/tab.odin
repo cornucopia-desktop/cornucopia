@@ -1,5 +1,9 @@
 package pearuser
 
+import "core:fmt"
+import "core:path/filepath"
+import ui "../../libsc2ui/src"
+import mu "../../vendor/microui"
 import "archive"
 import "conf"
 import "grammar"
@@ -20,7 +24,7 @@ View_Kind :: enum {
 
 Tab :: struct {
     locked: bool,  // an unlocked listing or terminal follows the workspace
-    body:   union {
+    body:   union #no_nil {
         listing.Listing,
         archive.Archive,
         text.Text,
@@ -36,7 +40,91 @@ view_for_path :: proc(configuration: ^Configuration, path: string) -> View_Kind 
     return .Text
 }
 
+// Makes the tab and shows it.
 // (hole tab-open :tags pearuser :sev gap :needs (view-by-extension)) no tab is made; the shown tab stays.
-tab_open :: proc(pearuser: ^Pearuser, path: string) -> (index: int) {
-    return pearuser.shown
+tab_open :: proc(pearuser: ^Pearuser, path: string) {
+}
+
+tab_draw :: proc(pearuser: ^Pearuser, tab: ^Tab) {
+    switch &body in tab.body {
+    case listing.Listing:
+        listing.draw(pearuser, &body)
+    case archive.Archive:
+        archive.draw(pearuser, &body)
+    case text.Text:
+        text.draw(pearuser, &body)
+    case conf.Conf:
+        conf.draw(pearuser, &body)
+    case image.Image:
+        image.draw(pearuser, &body)
+    case terminal.Terminal:
+        terminal.draw(pearuser, &body)
+    case grammar.Grammar:
+        grammar.draw(pearuser, &body)
+    }
+}
+
+// The grammar tab has none; a terminal's is its cwd, which workspace-follow reads.
+tab_path :: proc(tab: ^Tab) -> (path: string, ok: bool) {
+    switch body in tab.body {
+    case listing.Listing:
+        return body.directory, true
+    case archive.Archive:
+        return body.archive_path, true
+    case text.Text:
+        return body.path, true
+    case conf.Conf:
+        return body.path, true
+    case image.Image:
+        return body.path, true
+    case terminal.Terminal, grammar.Grammar:
+    }
+    return "", false
+}
+
+tab_name :: proc(tab: ^Tab) -> string {
+    if path, ok := tab_path(tab); ok {
+        return filepath.base(path)
+    }
+    #partial switch body in tab.body {
+    case grammar.Grammar:
+        return "grammars"
+    }
+    return "terminal"
+}
+
+// Tabs from the left, each with its alt digit; t0 pinned at the right end. A click shows one.
+// An unlocked tab, which follows the workspace, is marked ↻.
+// (hole tab-row-scroll :tags pearuser :sev polish) tabs past the row's end are not drawn; the row does not scroll to the shown one.
+tab_row_draw :: proc(pearuser: ^Pearuser) {
+    ctx := pearuser.ctx
+    mu.layout_row(ctx, {-1}, 1)
+    rect := mu.layout_next(ctx)
+    t0_columns := ui.text_width(nil, "t0") + 2
+    t0_rect := mu.Rect{rect.x + rect.w - t0_columns, rect.y, t0_columns, 1}
+    mu.layout_set_next(ctx, t0_rect, false)
+    if .SUBMIT in ui.text_button(pearuser, "t0", lit = pearuser.shown == T0{}) {
+        pearuser.shown = T0{}
+    }
+    left := rect.x
+    for &tab, index in pearuser.tabs {
+        label := tab_name(&tab)
+        if index < 9 {
+            label = fmt.tprintf("%d %s", index + 1, label)
+        }
+        if !tab.locked {
+            label = fmt.tprintf("%s ↻", label)
+        }
+        columns := ui.text_width(nil, label) + 2
+        if left + columns > t0_rect.x - 1 {
+            break
+        }
+        mu.layout_set_next(ctx, {left, rect.y, columns, 1}, false)
+        mu.push_id(ctx, uintptr(index))
+        if .SUBMIT in ui.text_button(pearuser, label, lit = pearuser.shown == Tab_Index(index)) {
+            pearuser.shown = Tab_Index(index)
+        }
+        mu.pop_id(ctx)
+        left += columns + 1
+    }
 }

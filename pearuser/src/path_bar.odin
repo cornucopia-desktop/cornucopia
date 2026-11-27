@@ -115,7 +115,7 @@ path_cut :: proc(path: string, depth: int) -> string {
 path_go :: proc(pearuser: ^Pearuser, path: string) {
     if index, is_tab := pearuser.shown.(Tab_Index); is_tab && os.is_dir(path) {
         if shown, is_listing := &pearuser.tabs[index].body.(listing.Listing); is_listing {
-            listing.open(shown, path)
+            listing.go(shown, path)
             return
         }
     }

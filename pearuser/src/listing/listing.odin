@@ -18,6 +18,8 @@ Listing :: struct {
     entries:   [dynamic]Entry,
     list:      ui.List,
     problem:   os.Error,  // from reading the folder
+    back:      [dynamic]string,  // folders left, the nearest last
+    forward:   [dynamic]string,  // folders gone back from, the nearest last
 }
 
 // ui.list hands its row proc only the app, so the listing being drawn sits here.
@@ -38,6 +40,27 @@ open_at :: proc(listing: ^Listing, directory, name: string) {
             break
         }
     }
+}
+
+// Goes to directory from the one shown, which back returns to.
+go :: proc(listing: ^Listing, directory: string) {
+    history_push(listing)
+    entries_read(listing, directory)
+}
+
+// go, the cursor on the entry called name.
+go_at :: proc(listing: ^Listing, directory, name: string) {
+    history_push(listing)
+    open_at(listing, directory, name)
+}
+
+// false when there is nowhere back to go.
+back :: proc(listing: ^Listing) -> bool {
+    return history_step(listing, &listing.back, &listing.forward)
+}
+
+forward :: proc(listing: ^Listing) -> bool {
+    return history_step(listing, &listing.forward, &listing.back)
 }
 
 // Enter or right goes into a folder, left or backspace to the parent. A file entered is handed
@@ -64,7 +87,7 @@ draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
     switch {
     case .SUBMIT in result || presses[.RIGHT] > 0:
         if entry.is_directory {
-            open(listing, path_of(listing, entry.name))
+            go(listing, path_of(listing, entry.name))
         } else if .SUBMIT in result {
             return strings.clone(path_of(listing, entry.name)), true
         }
@@ -72,7 +95,7 @@ draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
         parent := filepath.dir(listing.directory)
         if parent != listing.directory {
             came_from := strings.clone(filepath.base(listing.directory), context.temp_allocator)  // the listing's own is freed
-            open_at(listing, parent, came_from)
+            go_at(listing, parent, came_from)
         }
     }
     return
@@ -90,6 +113,28 @@ entry_less :: proc(first, second: Entry) -> bool {
         return first.is_directory
     }
     return strings.to_lower(first.name, context.temp_allocator) < strings.to_lower(second.name, context.temp_allocator)
+}
+
+@(private = "file")
+history_push :: proc(listing: ^Listing) {
+    append(&listing.back, strings.clone(listing.directory))
+    for folder in listing.forward {
+        delete(folder)
+    }
+    clear(&listing.forward)
+}
+
+// The nearest of from becomes the shown folder; the shown one goes onto to.
+@(private = "file")
+history_step :: proc(listing: ^Listing, from, to: ^[dynamic]string) -> bool {
+    if len(from) == 0 {
+        return false
+    }
+    folder := pop(from)
+    defer delete(folder)
+    append(to, strings.clone(listing.directory))
+    entries_read(listing, folder)
+    return true
 }
 
 @(private = "file")

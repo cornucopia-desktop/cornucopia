@@ -1,0 +1,9 @@
+(page
+  (cycle :name browser :label "Browser")
+  (cycle :name mail    :label "Mail")
+  (cycle :name files   :label "Files")
+  (cycle :name text    :label "Text")
+  (cycle :name pdf     :label "PDF")
+  (cycle :name images  :label "Images")
+  (cycle :name video   :label "Video")
+  (cycle :name audio   :label "Audio"))

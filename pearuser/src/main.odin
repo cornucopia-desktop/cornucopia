@@ -17,6 +17,7 @@ Pearuser :: struct {
     t0:            terminal.Terminal,  // alt+0; its cwd is the workspace
     workspace:     string,
     sidebar:       Sidebar_Tab,
+    path_bar:      Path_Bar,
     status:        string,  // the bottom strip, while nothing is typed there
 }
 

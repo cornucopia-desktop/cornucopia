@@ -1,12 +1,26 @@
-// A shell on a pty. t0 sets the workspace; any tab can be another.
+// A shell on a pty, through libterminal. t0 sets the workspace; any tab can be another.
 package terminal
 
+import libterminal "../../../libterminal/src"
 import ui "../../../libsc2ui/src"
+import mu "../../../vendor/microui"
 
-// (hole terminal-shared :tags pearuser :sev gap) no terminal; figer's terminal.c (libghostty-vt) is not yet a lib both apps use.
 Terminal :: struct {
-    process: int,
+    shell: libterminal.Terminal,
 }
 
+// The shell starts the first time it shows. It gets the keys while nothing else has them,
+// except with alt held: those are pearuser's.
 draw :: proc(app: ^ui.App, terminal: ^Terminal) {
+    ctx := app.ctx
+    mu.layout_row(ctx, {-1}, -1)
+    area := mu.layout_next(ctx)
+    if !libterminal.ready(&terminal.shell, app, u16(area.w), u16(area.h)) {
+        mu.draw_text(ctx, nil, "no shell starts", {area.x, area.y}, ctx.style.colors[.TEXT])
+        return
+    }
+    if ctx.focus_id == 0 && .ALT not_in ctx.key_down_bits {
+        libterminal.send(&terminal.shell, libterminal.keys(app))
+    }
+    libterminal.draw(&terminal.shell, app, area)
 }

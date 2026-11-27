@@ -115,6 +115,6 @@ binds_take :: proc(pearuser: ^Pearuser) {
 
 // A pearuser line or bash, as config says. Bash runs in t0; if t0 is still busy after 500ms, t0
 // is shown.
-// (hole command-line :tags pearuser :sev gap :needs (line-run terminal-shared config-forms)) the bottom strip takes no text; nothing reaches a line or t0.
+// (hole command-line :tags pearuser :sev gap :needs (line-run config-forms)) the bottom strip takes no text; nothing reaches a line or t0.
 command_line_run :: proc(pearuser: ^Pearuser, line: string) {
 }

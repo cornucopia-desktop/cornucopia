@@ -7,13 +7,20 @@ import mu "../../vendor/microui"
 // eighths in its own layer. It takes the keys when it has focus, or when nothing else has.
 // Up, down and the pages move; home and end jump; space selects; return opens.
 List :: struct {
-    cursor:   int,
-    scroll:   int,  // eighths of a row
-    selected: [dynamic]bool,
-    clicked:  time.Tick,  // the last click, for a double click on the cursor row
+    cursor:     int,
+    scroll:     int,  // eighths of a row
+    selected:   [dynamic]bool,
+    clicked:    time.Tick,  // the last click, for a double click on the cursor row
+    focus_only: bool,  // it takes the keys only while it has focus, not when nothing has
 }
 
 DOUBLE_CLICK :: 400 * time.Millisecond
+
+// Whether it takes the keys this frame.
+list_focused :: proc(app: ^App, list: ^List) -> bool {
+    focus := app.ctx.focus_id
+    return focus == mu.get_id(app.ctx, uintptr(list)) || (focus == 0 && !list.focus_only)
+}
 
 // SUBMIT on return or a double click on the cursor row; CHANGE when the cursor or the selection
 // moved. row gives one row's item.
@@ -31,7 +38,7 @@ list :: proc(app: ^App, list: ^List, count: int, row: proc(app: ^App, index: int
     }
     before := list.cursor
 
-    focused := ctx.focus_id == id || ctx.focus_id == 0
+    focused := list_focused(app, list)
     if focused {
         page := max(rows - 1, 1)
         list.cursor += presses[.DOWN] - presses[.UP] + (presses[.PAGE_DOWN] - presses[.PAGE_UP]) * page

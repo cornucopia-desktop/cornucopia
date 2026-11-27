@@ -9,7 +9,7 @@ Sidebar_Tab :: enum {
 }
 
 // t0's cwd.
-// (hole workspace-follow :tags pearuser :sev gap :needs (terminal-shared listing-from-oter)) the workspace is never read; unlocked tabs do not follow, and busy terminals are not skipped.
+// (hole workspace-follow :tags pearuser :sev gap :needs (terminal-shared)) the workspace is never read; unlocked tabs do not follow, and busy terminals are not skipped.
 workspace_follow :: proc(pearuser: ^Pearuser) {
 }
 

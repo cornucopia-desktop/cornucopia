@@ -33,6 +33,13 @@ main :: proc() {
     pearuser := Pearuser{app = {app_id = "pearuser", config_path = "pearuser/pearuser.conf", frame = frame, config = config_read}}
     if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install(&pearuser))
     if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())
+    pearuser.workspace = os.get_working_directory(context.allocator) or_else "/"
+    for path in os.args[1:] {
+        tab_open(&pearuser, path)
+    }
+    if len(os.args) == 1 {
+        tab_open(&pearuser, pearuser.workspace)
+    }
     os.exit(ui.run(&pearuser))
 }
 

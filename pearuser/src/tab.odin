@@ -1,6 +1,7 @@
 package pearuser
 
 import "core:fmt"
+import "core:os"
 import "core:path/filepath"
 import ui "../../libsc2ui/src"
 import mu "../../vendor/microui"
@@ -35,20 +36,35 @@ Tab :: struct {
     },
 }
 
+// A folder is a listing; a file's view comes from the view rules.
 // (hole view-by-extension :tags pearuser :sev gap :needs (config-forms)) every file opens as text; the view rules are not looked at.
 view_for_path :: proc(configuration: ^Configuration, path: string) -> View_Kind {
+    if os.is_dir(path) {
+        return .Listing
+    }
     return .Text
 }
 
-// Makes the tab and shows it.
-// (hole tab-open :tags pearuser :sev gap :needs (view-by-extension)) no tab is made; the shown tab stays.
+// Makes the tab and shows it. New tabs start locked.
+// (hole tab-open :tags pearuser :sev gap :needs (view-by-extension)) only folders open; a file makes no tab.
 tab_open :: proc(pearuser: ^Pearuser, path: string) {
+    #partial switch view_for_path(&pearuser.configuration, path) {
+    case .Listing:
+        shown: listing.Listing
+        listing.open(&shown, path)
+        append(&pearuser.tabs, Tab{locked = true, body = shown})
+        pearuser.shown = Tab_Index(len(pearuser.tabs) - 1)
+    case:
+        pearuser.status = fmt.aprintf("no view opens %s yet", path)
+    }
 }
 
 tab_draw :: proc(pearuser: ^Pearuser, tab: ^Tab) {
     switch &body in tab.body {
     case listing.Listing:
-        listing.draw(pearuser, &body)
+        if file, opened := listing.draw(pearuser, &body); opened {
+            tab_open(pearuser, file)
+        }
     case archive.Archive:
         archive.draw(pearuser, &body)
     case text.Text:

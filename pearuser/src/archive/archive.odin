@@ -9,6 +9,6 @@ Archive :: struct {
     archive_path:   string,
 }
 
-// (hole archive-hatchzip :tags pearuser :sev gap :needs (listing-from-oter)) an archive shows nothing; oter's hz is not brought over.
+// (hole archive-hatchzip :tags pearuser :sev gap) an archive shows nothing; oter's hz is not brought over.
 draw :: proc(app: ^ui.App, archive: ^Archive) {
 }

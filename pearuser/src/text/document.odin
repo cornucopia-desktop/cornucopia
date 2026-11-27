@@ -393,21 +393,10 @@ document_move :: proc(document: ^Document, motion: Motion, select: bool, count :
 }
 
 // Back to front, so each edit sits after the ones still to come, then the cursors collapse onto
-// each edit's end. Overlapping edits fuse first.
+// each edit's end. Overlapping edits fuse first. batch keeps what each edit removed and where its
+// text landed, for the undo.
 @(private = "package")
-apply :: proc(document: ^Document, edits_given: []Edit) -> (changed: bool) {
-    changed, _ = apply_with(document, edits_given, false)
-    return
-}
-
-// apply, keeping what each edit removed and where its text landed, for the undo.
-@(private = "package")
-apply_recording :: proc(document: ^Document, edits_given: []Edit) -> (changed: bool, batch: Batch) {
-    return apply_with(document, edits_given, true)
-}
-
-@(private = "file")
-apply_with :: proc(document: ^Document, edits_given: []Edit, recording: bool) -> (changed: bool, batch: Batch) {
+apply :: proc(document: ^Document, edits_given: []Edit) -> (changed: bool, batch: Batch) {
     if len(edits_given) == 0 {
         return
     }
@@ -444,11 +433,9 @@ apply_with :: proc(document: ^Document, edits_given: []Edit, recording: bool) ->
         removed[index] = string(table_read(&document.table, edit.start, edit.end, context.temp_allocator))
         table_splice(&document.table, edit.start, edit.end, transmute([]u8)edit.text)
     }
-    if recording {
-        for edit, index in edits {
-            if removed[index] != "" || edit.text != "" {
-                append(&batch.operations, Operation{edit.start, landed[index], strings.clone(removed[index]), strings.clone(edit.text)})
-            }
+    for edit, index in edits {
+        if removed[index] != "" || edit.text != "" {
+            append(&batch.operations, Operation{edit.start, landed[index], strings.clone(removed[index]), strings.clone(edit.text)})
         }
     }
     clear(&document.cursors)

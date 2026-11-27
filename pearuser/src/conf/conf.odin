@@ -5,17 +5,25 @@ import "core:strings"
 import forms "../../../libforms/src"
 import ui "../../../libsc2ui/src"
 
-Piece_Kind :: enum {
+Form :: struct {}
+
+Broken :: struct {
+    problem: string,
+}
+
+// Space and comments between pieces.
+Filler :: struct {}
+
+Piece_Kind :: union #no_nil {
     Form,
     Broken,
-    Filler,  // space and comments between pieces
+    Filler,
 }
 
 Piece :: struct {
-    kind:    Piece_Kind,
-    bytes:   string,  // as read, written back unless edited
-    line:    int,     // its first, in the file
-    problem: string,  // Broken only
+    kind:  Piece_Kind,
+    bytes: string,  // as read, written back unless edited
+    line:  int,     // its first, in the file
 }
 
 Conf :: struct {
@@ -56,12 +64,12 @@ cut :: proc(path, bytes: string, allocator := context.allocator) -> (pieces: [dy
 is_forms :: proc(pieces: []Piece) -> bool {
     form_count, broken_count := 0, 0
     for piece in pieces {
-        switch piece.kind {
-        case .Form:
+        switch _ in piece.kind {
+        case Form:
             form_count += 1
-        case .Broken:
+        case Broken:
             broken_count += 1
-        case .Filler:
+        case Filler:
         }
     }
     return form_count > 0 && form_count >= broken_count
@@ -112,12 +120,12 @@ line_end :: proc(bytes: string, at: int) -> int {
 filler_extend :: proc(pieces: ^[dynamic]Piece, bytes: string, line: int) {
     if len(pieces) > 0 {
         last := &pieces[len(pieces) - 1]
-        if last.kind == .Filler {
+        if _, is_filler := last.kind.(Filler); is_filler {
             last.bytes = string(raw_data(last.bytes)[:len(last.bytes) + len(bytes)])
             return
         }
     }
-    append(pieces, Piece{kind = .Filler, bytes = bytes, line = line})
+    append(pieces, Piece{kind = Filler{}, bytes = bytes, line = line})
 }
 
 @(private = "file")
@@ -126,9 +134,9 @@ piece_judge :: proc(path, bytes: string, line: int) -> Piece {
     defer forms.close(file)
     problem := string(forms.problem(file))
     if problem == "" {
-        return {kind = .Form, bytes = bytes, line = line}
+        return {kind = Form{}, bytes = bytes, line = line}
     }
-    return {kind = .Broken, bytes = bytes, line = line, problem = strings.clone(problem)}
+    return {kind = Broken{strings.clone(problem)}, bytes = bytes, line = line}
 }
 
 // (hole conf-view :tags pearuser :sev gap) designed later (decision 28): a .conf opens in the text view, pieces are not edited as forms.

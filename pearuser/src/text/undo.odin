@@ -48,7 +48,7 @@ undo_destroy :: proc(document: ^Document) {
 document_commit :: proc(document: ^Document, edits: []Edit) -> bool {
     before := cursors_clone(document.cursors[:])
     before_primary := document.primary
-    changed, batch := apply_recording(document, edits)
+    changed, batch := apply(document, edits)
     if !changed {
         delete(before)
         batch_destroy(&batch)
@@ -86,7 +86,7 @@ document_undo :: proc(document: ^Document) -> bool {
         for operation in batch.operations {
             append(&edits, Edit{operation.inverse_at, operation.inverse_at + len(operation.inserted), operation.removed, 0})
         }
-        apply(document, edits[:])
+        replay(document, edits[:])
     }
     cursors_set(document, step.before[:], step.before_primary)
     append(&undo.redo, step)
@@ -104,7 +104,7 @@ document_redo :: proc(document: ^Document) -> bool {
         for operation in batch.operations {
             append(&edits, Edit{operation.at, operation.at + len(operation.removed), operation.inserted, 0})
         }
-        apply(document, edits[:])
+        replay(document, edits[:])
     }
     cursors_set(document, step.after[:], step.after_primary)
     append(&undo.steps, step)
@@ -146,6 +146,13 @@ step_open :: proc(step: ^Undo_Step) -> bool {
         return false
     }
     return true
+}
+
+// apply, its record dropped: the step replayed keeps its own.
+@(private = "file")
+replay :: proc(document: ^Document, edits: []Edit) {
+    _, batch := apply(document, edits)
+    batch_destroy(&batch)
 }
 
 @(private = "file")

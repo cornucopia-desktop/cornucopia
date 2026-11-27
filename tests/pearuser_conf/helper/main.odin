@@ -13,8 +13,12 @@ main :: proc() {
     joined: strings.Builder
     for piece in pieces {
         strings.write_string(&joined, piece.bytes)
-        if piece.kind != .Filler {
-            fmt.println(piece.kind, piece.line, piece.problem)
+        switch kind in piece.kind {
+        case conf.Form:
+            fmt.println("Form", piece.line, "")
+        case conf.Broken:
+            fmt.println("Broken", piece.line, kind.problem)
+        case conf.Filler:
         }
     }
     if strings.to_string(joined) == string(bytes) {

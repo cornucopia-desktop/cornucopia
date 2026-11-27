@@ -15,6 +15,9 @@ TERMINAL_OWN_FOREGROUND :: 1 << 0
 TERMINAL_OWN_BACKGROUND :: 1 << 1
 TERMINAL_WIDE :: 1 << 2
 TERMINAL_SPACER :: 1 << 3
+TERMINAL_BOLD :: 1 << 4
+TERMINAL_ITALIC :: 1 << 5
+TERMINAL_UNDERLINE :: 1 << 6
 
 Terminal_Cell :: struct {
     codepoint:              rune,
@@ -34,6 +37,7 @@ foreign terminal_library {
     terminal_wait :: proc(handle: ^Terminal_Handle) -> bool ---
     terminal_send :: proc(handle: ^Terminal_Handle, bytes: [^]u8, length: uint) ---
     terminal_resize :: proc(handle: ^Terminal_Handle, columns, rows: u16) ---
+    terminal_theme_set :: proc(handle: ^Terminal_Handle, base16: ^[16]u32) ---
     terminal_view_take :: proc(handle: ^Terminal_Handle, view: ^Terminal_View) ---
 }
 
@@ -42,6 +46,7 @@ Terminal :: struct {
     handle:        ^Terminal_Handle,
     columns, rows: u16,
     cells:         []Terminal_Cell,
+    base16:        [16]u32,  // as last given to the vt
 }
 
 terminal: Terminal
@@ -62,18 +67,25 @@ NAVIGATION_SEQUENCES := [ui.Navigation]string {
     .TAB       = "",
 }
 
-// The shell, sized to the area; false when it cannot start.
+// The shell, sized to the area and in the theme's colors; false when it cannot start.
 terminal_ready :: proc(figer: ^Figer) -> bool {
     columns, rows := u16(figer.screen.columns), u16(area_rows(figer))
+    base16 := ui.palette(figer)
     if terminal.handle == nil {
         terminal.handle = terminal_open(columns, rows)
         if terminal.handle == nil {
             say(figer, "the terminal cannot start a shell")
             return false
         }
+        terminal_theme_set(terminal.handle, &base16)
+        terminal.base16 = base16
         ui.reader_start(terminal.handle, proc(handle: ^Terminal_Handle) -> bool { return terminal_wait(handle) })
     } else if columns != terminal.columns || rows != terminal.rows {
         terminal_resize(terminal.handle, columns, rows)
+    }
+    if base16 != terminal.base16 {
+        terminal_theme_set(terminal.handle, &base16)
+        terminal.base16 = base16
     }
     if columns != terminal.columns || rows != terminal.rows {
         delete(terminal.cells)
@@ -128,9 +140,20 @@ terminal_draw :: proc(figer: ^Figer) {
                 mu.draw_rect(ctx, at, ctx.style.colors[.TEXT])
                 ink = ctx.style.colors[.WINDOW_BG]
             }
-            if cell.codepoint > ' ' {
-                bytes, length := utf8.encode_rune(cell.codepoint)
-                mu.draw_text(ctx, nil, string(bytes[:length]), {at.x, at.y}, ink)
+            face: ui.Face
+            if cell.flags & TERMINAL_BOLD != 0 {
+                face += {.Bold}
+            }
+            if cell.flags & TERMINAL_ITALIC != 0 {
+                face += {.Italic}
+            }
+            if cell.flags & TERMINAL_UNDERLINE != 0 {
+                face += {.Underline}
+            }
+            // an underlined blank still draws, so its line shows
+            if cell.codepoint > ' ' || .Underline in face {
+                bytes, length := utf8.encode_rune(max(cell.codepoint, ' '))
+                mu.draw_text(ctx, ui.face_font(face), string(bytes[:length]), {at.x, at.y}, ink)
             }
         }
     }

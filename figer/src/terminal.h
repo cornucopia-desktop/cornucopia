@@ -14,6 +14,9 @@ enum {
     TERMINAL_OWN_BACKGROUND = 1 << 1,  // else the theme's background
     TERMINAL_WIDE = 1 << 2,            // two columns; the next cell is its spacer
     TERMINAL_SPACER = 1 << 3,          // the second column of a wide cell: draw nothing
+    TERMINAL_BOLD = 1 << 4,
+    TERMINAL_ITALIC = 1 << 5,
+    TERMINAL_UNDERLINE = 1 << 6,
 };
 
 typedef struct {
@@ -34,6 +37,8 @@ terminal *terminal_open(uint16_t columns, uint16_t rows);
 bool      terminal_wait(terminal *terminal);
 void      terminal_send(terminal *terminal, const char *bytes, size_t length);
 void      terminal_resize(terminal *terminal, uint16_t columns, uint16_t rows);
+// The theme's base16, 0xRRGGBBAA: base00 to base0F become the 16 ANSI colors and the defaults.
+void      terminal_theme_set(terminal *terminal, const uint32_t base16[16]);
 // The screen as it stands, in a view whose cells hold the size last given.
 void      terminal_view_take(terminal *terminal, terminal_view *view);
 

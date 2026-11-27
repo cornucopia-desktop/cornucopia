@@ -119,8 +119,27 @@ static uint32_t word(GhosttyColorRgb color) {
     return (uint32_t)color.r << 24 | (uint32_t)color.g << 16 | (uint32_t)color.b << 8 | 0xff;
 }
 
-// (hole terminal-palette :tags figer :sev polish) the 16 ANSI colors are ghostty's own, not the theme's base16; bold, italic and underline are not drawn.
-// One cell: its text, its colors with inverse applied, and its width.
+static GhosttyColorRgb color_from_word(uint32_t word) {
+    return (GhosttyColorRgb){.r = word >> 24, .g = word >> 16 & 0xff, .b = word >> 8 & 0xff};
+}
+
+// The base16 slot of each ANSI color, as base16-shell maps them.
+static const uint8_t ANSI_BASE16[16] = {0x0, 0x8, 0xB, 0xA, 0xD, 0xE, 0xC, 0x5, 0x3, 0x8, 0xB, 0xA, 0xD, 0xE, 0xC, 0x7};
+
+void terminal_theme_set(terminal *terminal, const uint32_t base16[16]) {
+    GhosttyColorRgb palette[256];
+    GhosttyColorRgb foreground = color_from_word(base16[0x5]), background = color_from_word(base16[0x0]);
+    pthread_mutex_lock(&terminal->lock);
+    ghostty_terminal_get(terminal->vt, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, palette);
+    for (size_t index = 0; index < 16; index++)
+        palette[index] = color_from_word(base16[ANSI_BASE16[index]]);
+    ghostty_terminal_set(terminal->vt, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, palette);
+    ghostty_terminal_set(terminal->vt, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &foreground);
+    ghostty_terminal_set(terminal->vt, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &background);
+    pthread_mutex_unlock(&terminal->lock);
+}
+
+// One cell: its text, its colors with inverse applied, its face and its width.
 static terminal_cell cell_take(GhosttyRenderStateRowCells cells, const GhosttyRenderStateColors *colors) {
     terminal_cell taken = {0};
     uint32_t      length = 0;
@@ -143,6 +162,12 @@ static terminal_cell cell_take(GhosttyRenderStateRowCells cells, const GhosttyRe
         foreground = background, background = swapped;
         taken.flags |= TERMINAL_OWN_FOREGROUND | TERMINAL_OWN_BACKGROUND;
     }
+    if (style.flags & GHOSTTY_STYLE_FLAG_BOLD)
+        taken.flags |= TERMINAL_BOLD;
+    if (style.flags & GHOSTTY_STYLE_FLAG_ITALIC)
+        taken.flags |= TERMINAL_ITALIC;
+    if (GHOSTTY_STYLE_UNDERLINE(style) != GHOSTTY_SGR_UNDERLINE_NONE)
+        taken.flags |= TERMINAL_UNDERLINE;
     taken.foreground = word(foreground), taken.background = word(background);
     GhosttyCell     raw;
     GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;

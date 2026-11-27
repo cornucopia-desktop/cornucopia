@@ -235,6 +235,7 @@ line_clone :: proc(line: Line, allocator: runtime.Allocator) -> Line {
 
 // What runs off the frame: after a number block and pearline's functions, pearuser's file
 // operations, else sh -c. Its text is the caller's to own.
+// (hole pick-block :tags pearuser :sev gap :needs (picker)) |pick| runs as sh -c pick; neo_frizbee is not exported.
 @(private = "file")
 step_work :: proc(pearuser: ^Pearuser, step: string) -> (work: Work, off_frame: bool) {
     if _, is_number := number_block_read(step); is_number {

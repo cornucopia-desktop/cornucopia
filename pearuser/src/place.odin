@@ -20,6 +20,7 @@ Sink :: struct {
     write: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool),
 }
 
+// (hole fff-sources :tags pearuser :sev gap :needs (picker fff-index)) no pick, pick-folder or grep source.
 SOURCES := [?]Source {
     {">", own_read},
     {"tab", tab_read},

@@ -38,6 +38,7 @@ field_draw :: proc(pearuser: ^Pearuser, field: ^Field, rect: mu.Rect) -> (typed:
 }
 
 // The bottom strip while it is typed in; enter runs it.
+// (hole command-line-completion :tags pearuser :sev gap :needs (picker)) a path being typed is not completed.
 command_line_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     if typed, entered := field_draw(pearuser, &pearuser.command_line, rect); entered {
         command_line_run(pearuser, typed)

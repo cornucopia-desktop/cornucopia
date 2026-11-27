@@ -1,29 +1,28 @@
-// An image file in a tab, decoded by stb_image, shown whole in the area.
+// An image file in a tab, decoded by libicons' stb_image, shown whole in the area.
 package image
 
 import "core:fmt"
 import "core:strings"
+import icons "../../../libicons/src"
 import ui "../../../libsc2ui/src"
 import mu "../../../vendor/microui"
-import stbi "vendor:stb/image"
 
 Image :: struct {
     path:          string,
     width, height: int,
-    pixels:        []u8,  // RGBA, from stb
+    pixels:        []u8,  // RGBA
 }
 
-// false when stb cannot read it.
-open :: proc(image: ^Image, path: string) -> (problem: string, ok: bool) {
-    width, height, channels: i32
-    pixels := stbi.load(strings.clone_to_cstring(path, context.temp_allocator), &width, &height, &channels, 4)
-    if pixels == nil {
-        return string(stbi.failure_reason()), false
+// false when stb_image cannot read it.
+open :: proc(image: ^Image, path: string) -> (ok: bool) {
+    decoded: icons.Image
+    if !icons.by_file(strings.clone_to_cstring(path, context.temp_allocator), &decoded) {
+        return false
     }
     image.path = strings.clone(path)
-    image.width, image.height = int(width), int(height)
-    image.pixels = pixels[:width * height * 4]
-    return "", true
+    image.width, image.height = int(decoded.width), int(decoded.height)
+    image.pixels = ([^]u8)(decoded.pixels)[:image.width * image.height * 4]
+    return true
 }
 
 // Shrunk to fit and never grown, centered. The stored image covers the whole area, so the host's
@@ -58,8 +57,27 @@ paint :: proc(image: ^Image, pixels: []u8, room_width, room_height: int) {
     for &byte in pixels {
         byte = 0  // see-through around it
     }
-    target := pixels[(top * room_width + left) * 4:]
-    stbi.resize_uint8(raw_data(image.pixels), i32(image.width), i32(image.height), 0, raw_data(target), i32(width), i32(height), i32(room_width * 4), 4)
+    // each pixel shown is the average of the box of the image's pixels under it
+    for row in 0 ..< height {
+        for column in 0 ..< width {
+            first_row, last_row := row * image.height / height, max((row + 1) * image.height / height, row * image.height / height + 1)
+            first_column, last_column := column * image.width / width, max((column + 1) * image.width / width, column * image.width / width + 1)
+            sums: [4]int
+            for source_row in first_row ..< last_row {
+                for source_column in first_column ..< last_column {
+                    source := image.pixels[(source_row * image.width + source_column) * 4:]
+                    for channel in 0 ..< 4 {
+                        sums[channel] += int(source[channel])
+                    }
+                }
+            }
+            count := (last_row - first_row) * (last_column - first_column)
+            target := pixels[((top + row) * room_width + left + column) * 4:]
+            for channel in 0 ..< 4 {
+                target[channel] = u8(sums[channel] / count)
+            }
+        }
+    }
 }
 
 // Lines carry an image as PAM, encoded to the file's own format only on save.

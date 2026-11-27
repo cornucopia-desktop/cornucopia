@@ -106,7 +106,7 @@ nm_network_pick :: proc(figer: ^Figer, network: Nm_Network) {
     }
 }
 
-// (hole nm-iwd :tags figer :sev gap) nm drives NetworkManager only; on a system with iwd and no NetworkManager every read fails.
+// (hole nm-iwd :tags (figer post-release-feature) :sev gap) nm drives NetworkManager only; on a system with iwd and no NetworkManager every read fails.
 nm_read_begin :: proc() {
     allocator := read_allocator(&nm_read)
     nm_report = {

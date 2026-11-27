@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# (hole test-tags-unplug :tags test) unplugging an output and plugging it back (sway's evacuate and restore) is untested; it needs wlr-randr or an output-management client to turn HEADLESS-2 off and on.
+# (hole test-tags-unplug :tags (test post-release-tests) :sev gap) unplugging an output and plugging it back (sway's evacuate and restore) is untested; it needs wlr-randr or an output-management client to turn HEADLESS-2 off and on.
 """Shared tags on two monitors, as sway's workspaces work, and the monitor forms that place
 monitors and assign them tags (decision 16), read from oranger.sock.
 Usage: test.py oranger/build/oranger. Needs foot."""

@@ -154,7 +154,7 @@ pkg_mark :: proc(figer: ^Figer, chosen: Pkg_Package, mode: string) {
     read_change_start_as_root(&pkg_read, "xbps-pkgdb", "-m", mode, "--", chosen.name)
 }
 
-// (hole pkg-pacman :tags figer :sev gap) pkg drives xbps only; on a system with pacman and no xbps every read fails.
+// (hole pkg-pacman :tags (figer post-release-feature) :sev gap) pkg drives xbps only; on a system with pacman and no xbps every read fails.
 pkg_read_begin :: proc() {
     allocator := read_allocator(&pkg_read)
     pkg_report.installed = make([dynamic]Pkg_Package, allocator)

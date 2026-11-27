@@ -116,7 +116,7 @@ svc_act :: proc(figer: ^Figer, event: Event) {
     }
 }
 
-// (hole svc-backends :tags figer :sev gap) svc drives dinit only; on a system run by runit or systemd every read fails.
+// (hole svc-backends :tags (figer post-release-feature) :sev gap) svc drives dinit only; on a system run by runit or systemd every read fails.
 svc_read_begin :: proc() {
     allocator := read_allocator(&svc_read)
     svc_report = make([dynamic]Svc_Service, allocator)

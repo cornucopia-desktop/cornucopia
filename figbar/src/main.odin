@@ -606,7 +606,7 @@ tray_item_draw :: proc(figbar: ^Figbar, topic: string, column: i32) {
     payload := figbar.source.facts[topic]
     rect := mu.Rect{column, 0, ui.ICON_COLUMNS, 1}
     pixmap, name := kipp.value(payload, "pixmap"), kipp.value(payload, "icon")
-    // (hole tray-icon-path :tags bar :sev polish) icon_path= is not looked in; libicons takes no folder of its own.
+    // (hole tray-icon-path :tags (bar pre-release) :sev polish) icon_path= is not looked in; libicons takes no folder of its own.
     switch {
     case pixmap != "": ui.icon(figbar, ui.Icon_Path(pixmap), rect, colors[BAR])
     case name != "":   ui.icon(figbar, ui.Icon_Name(name), rect, colors[BAR])
@@ -673,5 +673,5 @@ popup_reap :: proc(figbar: ^Figbar) {
     }
 }
 
-// (hole bar-monitors :tags bar :sev gap) one bar, on the output the compositor picks; each monitor should have its own, and sc2's placement cannot name an output yet.
-// (hole bar-weather :tags bar) no weather piece; it needs a kippsrv source publishing weather/now (old fig's lib.weather), and a click should start a weather popup.
+// (hole bar-monitors :tags (bar post-release-feature) :sev gap) one bar, on the output the compositor picks; each monitor should have its own, and sc2's placement cannot name an output yet.
+// (hole bar-weather :tags (bar pre-release)) no weather piece; it needs a kippsrv source publishing weather/now (old fig's lib.weather), and a click should start a weather popup.

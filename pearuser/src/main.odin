@@ -48,6 +48,7 @@ main :: proc() {
     pearuser.lua = lua_start(&pearuser)
     pearuser.workspace = os.get_working_directory(context.allocator) or_else strings.clone("/")
     listing.open(&pearuser.workspace_listing, pearuser.workspace)
+    terminal.open(&pearuser.t0, pearuser.workspace)
     append(&pearuser.opening, ..os.args[1:])
     if len(os.args) == 1 {
         append(&pearuser.opening, pearuser.workspace)

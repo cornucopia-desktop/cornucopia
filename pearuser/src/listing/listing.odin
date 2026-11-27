@@ -42,6 +42,23 @@ open_at :: proc(listing: ^Listing, directory, name: string) {
     }
 }
 
+close :: proc(listing: ^Listing) {
+    for entry in listing.entries {
+        delete(entry.name)
+    }
+    for folder in listing.back {
+        delete(folder)
+    }
+    for folder in listing.forward {
+        delete(folder)
+    }
+    delete(listing.entries)
+    delete(listing.back)
+    delete(listing.forward)
+    delete(listing.list.selected)
+    delete(listing.directory)
+}
+
 // Goes to directory from the one shown, which back returns to.
 go :: proc(listing: ^Listing, directory: string) {
     history_push(listing)

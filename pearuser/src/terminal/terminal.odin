@@ -10,6 +10,17 @@ Terminal :: struct {
     shell: libterminal.Terminal,
 }
 
+// A shell that starts in folder the first time it shows.
+open :: proc(terminal: ^Terminal, folder: string) {
+    terminal.shell.folder = strings.clone(folder)
+}
+
+// Hangs up its shell.
+close :: proc(terminal: ^Terminal) {
+    libterminal.close(&terminal.shell)
+    delete(terminal.shell.folder)
+}
+
 // The shell's working folder; none before it starts. Temp-allocated.
 folder :: proc(terminal: ^Terminal) -> (path: string, ok: bool) {
     return libterminal.folder(&terminal.shell)

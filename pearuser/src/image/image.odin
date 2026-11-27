@@ -25,6 +25,12 @@ open :: proc(image: ^Image, path: string) -> (ok: bool) {
     return true
 }
 
+close :: proc(image: ^Image) {
+    decoded := icons.Image{i32(image.width), i32(image.height), ([^]u32)(raw_data(image.pixels))}
+    icons.free(&decoded)
+    delete(image.path)
+}
+
 // Shrunk to fit and never grown, centered. The stored image covers the whole area, so the host's
 // scale to the cells leaves it undistorted.
 draw :: proc(app: ^ui.App, image: ^Image) {

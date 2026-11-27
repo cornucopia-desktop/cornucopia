@@ -28,6 +28,11 @@ open :: proc(text: ^Text, path: string) -> os.Error {
     return nil
 }
 
+close :: proc(text: ^Text) {
+    document_destroy(&text.document)
+    delete(text.path)
+}
+
 // What it says goes to the status line.
 save :: proc(text: ^Text) -> (said: string, ok: bool) {
     bytes := document_string(&text.document, context.temp_allocator)

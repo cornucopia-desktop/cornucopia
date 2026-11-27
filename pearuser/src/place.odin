@@ -43,6 +43,8 @@ SINKS := [?]Sink {
     {"history", history_write},
     {"status", status_write},
     {"bookmarks", bookmarks_write},
+    {"close", close_write},
+    {"terminal", terminal_write},
 }
 
 place_read :: proc(pearuser: ^Pearuser, name: string) -> (value, problem: string, ok: bool) {
@@ -104,6 +106,38 @@ own_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: b
         return "", true
     }
     return "this view takes no value", false
+}
+
+// A tab's number written closes it.
+@(private = "file")
+close_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
+    number, number_problem, is_number := number_read("close", value)
+    if !is_number {
+        return number_problem, false
+    }
+    switch {
+    case number == 0:
+        return "t0 does not close", false
+    case number < 1 || number > len(pearuser.tabs):
+        return fmt.tprintf("no tab %d", number), false
+    }
+    tab_close(pearuser, Tab_Index(number - 1))
+    return "", true
+}
+
+// A folder written turns the shown tab into a shell there.
+@(private = "file")
+terminal_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
+    index, is_tab := pearuser.shown.(Tab_Index)
+    if !is_tab {
+        return "t0 is a terminal already", false
+    }
+    folder := path_read(value)
+    if !os.is_dir(folder) {
+        return fmt.tprintf("not a folder: %s", folder), false
+    }
+    tab_terminal(&pearuser.tabs[index], folder)
+    return "", true
 }
 
 // Folders, one a line, each added to the config as a (bookmark :path ...) form.

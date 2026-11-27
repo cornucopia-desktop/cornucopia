@@ -56,7 +56,7 @@ view_for_path :: proc(configuration: ^Configuration, path: string) -> View_Kind 
 }
 
 // Makes the tab and shows it. New tabs start locked or not as config says.
-// (hole tab-open :tags pearuser :sev gap) the archive and .conf views never open, and no tab opens as a terminal.
+// (hole tab-open :tags pearuser :sev gap) the archive view never opens.
 tab_open :: proc(pearuser: ^Pearuser, path: string) {
     #partial switch view_for_path(&pearuser.configuration, path) {
     case .Listing:
@@ -81,6 +81,45 @@ tab_open :: proc(pearuser: ^Pearuser, path: string) {
         tab_add(pearuser, shown)
     case:
         say(pearuser, fmt.tprintf("no view opens %s yet", path))
+    }
+}
+
+// The tab to its left is shown if it was, else the first, else t0.
+tab_close :: proc(pearuser: ^Pearuser, index: Tab_Index) {
+    tab_body_close(&pearuser.tabs[index].body)
+    ordered_remove(&pearuser.tabs, int(index))
+    shown, is_tab := pearuser.shown.(Tab_Index)
+    switch {
+    case !is_tab || shown < index:
+    case shown > index || index > 0:
+        pearuser.shown = shown - 1
+    case len(pearuser.tabs) > 0:
+        pearuser.shown = Tab_Index(0)
+    case:
+        pearuser.shown = T0{}
+    }
+}
+
+// The tab becomes a shell in folder.
+tab_terminal :: proc(tab: ^Tab, folder: string) {
+    tab_body_close(&tab.body)
+    shell: terminal.Terminal
+    terminal.open(&shell, folder)
+    tab.body = shell
+}
+
+@(private = "file")
+tab_body_close :: proc(body: ^Tab_Body) {
+    switch &shown in body {
+    case listing.Listing:
+        listing.close(&shown)
+    case text.Text:
+        text.close(&shown)
+    case image.Image:
+        image.close(&shown)
+    case terminal.Terminal:
+        terminal.close(&shown)
+    case archive.Archive, conf.Conf, grammar.Grammar:
     }
 }
 

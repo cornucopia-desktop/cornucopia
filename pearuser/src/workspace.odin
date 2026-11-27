@@ -76,10 +76,9 @@ history_step :: proc(pearuser: ^Pearuser, step: proc(listing: ^listing.Listing) 
     }
 }
 
-// Places: home, then the bookmarks; one entered takes the shown listing there, else opens a tab.
-// Workspace: a listing of t0's cwd; a file entered opens a tab. Each takes the keys only once
-// clicked.
-// (hole places-drives :tags pearuser :sev gap) places shows no drives; where they come from is open (ws.md).
+// Places: home, the bookmarks, then the drives; one entered takes the shown listing there, else
+// opens a tab, and a drive is mounted or unlocked first. Workspace: a listing of t0's cwd; a file
+// entered opens a tab. Each takes the keys only once clicked.
 sidebar_body_draw :: proc(pearuser: ^Pearuser) {
     mu.layout_row(pearuser.ctx, {-1}, -1)
     switch pearuser.sidebar {
@@ -93,33 +92,53 @@ sidebar_body_draw :: proc(pearuser: ^Pearuser) {
     }
 }
 
-// ui.list hands its row proc only the app, so the places being drawn sit here.
+Place_Folder :: distinct string
+Place_Drive :: distinct int  // into drives.devices
+
+Place_Row :: union #no_nil {
+    Place_Folder,
+    Place_Drive,
+}
+
+// Temp-allocated.
+places_rows :: proc(pearuser: ^Pearuser) -> []Place_Row {
+    rows := make([dynamic]Place_Row, context.temp_allocator)
+    append(&rows, Place_Folder(os.get_env("HOME", context.temp_allocator)))
+    for bookmark in pearuser.configuration.bookmarks {
+        append(&rows, Place_Folder(home_expand(bookmark)))
+    }
+    for index in drives_shown(&pearuser.drives) {
+        append(&rows, Place_Drive(index))
+    }
+    return rows[:]
+}
+
+// ui.list hands its row proc only the app, so the rows being drawn sit here.
 @(private = "file")
-places_drawn: []string
+places_drawn: []Place_Row
 
 @(private = "file")
 places_draw :: proc(pearuser: ^Pearuser) {
-    places := make([dynamic]string, context.temp_allocator)
-    append(&places, os.get_env("HOME", context.temp_allocator))
-    for bookmark in pearuser.configuration.bookmarks {
-        append(&places, home_expand(bookmark))
-    }
-    places_drawn = places[:]
+    places_drawn = places_rows(pearuser)
     pearuser.places.focus_only = true
-    result := ui.list(pearuser, &pearuser.places, len(places), proc(app: ^ui.App, index: int) -> ui.Item {
-        return {icon = ui.Icon_Path(places_drawn[index]), label = home_shorten(places_drawn[index])}
+    result := ui.list(pearuser, &pearuser.places, len(places_drawn), proc(app: ^ui.App, index: int) -> ui.Item {
+        switch row in places_drawn[index] {
+        case Place_Folder:
+            return {icon = ui.Icon_Path(string(row)), label = home_shorten(string(row))}
+        case Place_Drive:
+            return {label = drive_label(&(^Pearuser)(app).drives, int(row))}
+        }
+        return {}
     })
     if .SUBMIT not_in result {
         return
     }
-    place := places[pearuser.places.cursor]
-    if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
-        if shown, is_listing := &pearuser.tabs[index].body.(listing.Listing); is_listing {
-            listing.go(shown, place)
-            return
-        }
+    switch row in places_drawn[pearuser.places.cursor] {
+    case Place_Folder:
+        folder_open(pearuser, string(row))
+    case Place_Drive:
+        drive_enter(pearuser, int(row))
     }
-    tab_open(pearuser, place)
 }
 
 // ~ is home. Temp-allocated.

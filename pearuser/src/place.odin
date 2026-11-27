@@ -30,6 +30,7 @@ SOURCES := [?]Source {
     {"cl", command_line_read},
     {"history", history_read},
     {"grammars", grammars_read},
+    {"drive", drive_read},
 }
 
 SINKS := [?]Sink {
@@ -45,6 +46,7 @@ SINKS := [?]Sink {
     {"bookmarks", bookmarks_write},
     {"close", close_write},
     {"terminal", terminal_write},
+    {"eject", eject_write},
 }
 
 place_read :: proc(pearuser: ^Pearuser, name: string) -> (value, problem: string, ok: bool) {
@@ -106,6 +108,24 @@ own_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: b
         return "", true
     }
     return "this view takes no value", false
+}
+
+// The drive under the places cursor: its device's path.
+@(private = "file")
+drive_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
+    rows := places_rows(pearuser)
+    if pearuser.places.cursor < len(rows) {
+        if row, is_drive := rows[pearuser.places.cursor].(Place_Drive); is_drive {
+            return pearuser.drives.devices[row].path, "", true
+        }
+    }
+    return "", "the places cursor is not on a drive", false
+}
+
+// A device's path written unmounts, locks or powers it off, as figer's eject does.
+@(private = "file")
+eject_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
+    return drive_eject(pearuser, strings.trim_space(value))
 }
 
 // A tab's number written closes it.

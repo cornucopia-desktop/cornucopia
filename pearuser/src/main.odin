@@ -30,6 +30,7 @@ Pearuser :: struct {
     lua:               ^lua.State,  // pearline's functions
     waiting:           [dynamic]^Waiting,  // lines at a shell step
     bash_check:        Maybe(time.Tick),  // when to see if bash from the command line still runs
+    drives:            Drives,  // in places
 }
 
 // What the area holds.
@@ -49,6 +50,7 @@ main :: proc() {
     pearuser.workspace = os.get_working_directory(context.allocator) or_else strings.clone("/")
     listing.open(&pearuser.workspace_listing, pearuser.workspace)
     terminal.open(&pearuser.t0, pearuser.workspace)
+    drives_start(&pearuser)
     append(&pearuser.opening, ..os.args[1:])
     if len(os.args) == 1 {
         append(&pearuser.opening, pearuser.workspace)
@@ -64,6 +66,7 @@ frame :: proc(app: ^ui.App) {
     ctx := pearuser.ctx
     waiting_take(pearuser)
     bash_check_take(pearuser)
+    drives_take(pearuser)
     binds_take(pearuser)
     workspace_follow(pearuser)
     for path in pearuser.opening {

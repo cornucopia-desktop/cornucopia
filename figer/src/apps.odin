@@ -16,6 +16,8 @@ Apps :: struct {
 Desktop_Entry :: struct {
     id, name, exec: string,
     terminal:       bool,
+    no_display:     bool,      // a handler only, for :defaults, not for the list
+    mime_types:     []string,
 }
 
 // What a row of the list starts.
@@ -26,7 +28,8 @@ Apps_Target :: union {
 
 apps: Apps
 apps_targets: [dynamic]Apps_Target
-apps_entries: [dynamic]Desktop_Entry
+desktop_entries: [dynamic]Desktop_Entry
+desktop_entries_read_done: bool
 apps_read: bool
 apps_query: string
 
@@ -38,7 +41,7 @@ apps_register :: proc "contextless" () {
 
 apps_fill :: proc(figer: ^Figer, query: string) {
     if !apps_read {
-        apps_entries_read()
+        desktop_entries_read()
         apps_read = true
         apps_filter(query)
     }
@@ -66,9 +69,9 @@ apps_filter :: proc(query: string) {
     }
     wanted := strings.to_lower(query, context.temp_allocator)
     for starts in ([?]bool{true, false}) {
-        for entry in apps_entries {
+        for entry in desktop_entries {
             name := strings.to_lower(entry.name, context.temp_allocator)
-            if strings.has_prefix(name, wanted) == starts && strings.contains(name, wanted) {
+            if !entry.no_display && strings.has_prefix(name, wanted) == starts && strings.contains(name, wanted) {
                 append(&apps.apps.items, ui.Item{ui.Icon_App(entry.id), entry.name})
                 append(&apps_targets, entry)
             }
@@ -94,8 +97,12 @@ apps_act :: proc(figer: ^Figer, event: Event) {
     }
 }
 
-// Every shown Application entry in the data dirs, sorted by name; an earlier dir's id wins.
-apps_entries_read :: proc() {
+// Every Application entry in the data dirs, once, sorted by name; an earlier dir's id wins.
+desktop_entries_read :: proc() {
+    if desktop_entries_read_done {
+        return
+    }
+    desktop_entries_read_done = true
     seen: map[string]bool
     defer delete(seen)
     for folder in data_folders() {
@@ -106,12 +113,12 @@ apps_entries_read :: proc() {
                 continue
             }
             seen[strings.clone(id)] = true
-            if entry, shown := desktop_entry_read(path, id); shown {
-                append(&apps_entries, entry)
+            if entry, valid := desktop_entry_read(path, id); valid {
+                append(&desktop_entries, entry)
             }
         }
     }
-    slice.sort_by(apps_entries[:], proc(first, second: Desktop_Entry) -> bool {
+    slice.sort_by(desktop_entries[:], proc(first, second: Desktop_Entry) -> bool {
         return strings.to_lower(first.name, context.temp_allocator) < strings.to_lower(second.name, context.temp_allocator)
     })
 }
@@ -134,9 +141,9 @@ data_folders :: proc() -> []string {
     return folders[:]
 }
 
-// The [Desktop Entry] group's key=value lines. shown is false for an entry that is not an
-// Application, is hidden, or has no Name or Exec.
-desktop_entry_read :: proc(path, id: string) -> (entry: Desktop_Entry, shown: bool) {
+// The [Desktop Entry] group's key=value lines. valid is false for an entry that is not an
+// Application, is Hidden (the spec's deleted), or has no Name or Exec.
+desktop_entry_read :: proc(path, id: string) -> (entry: Desktop_Entry, valid: bool) {
     data, error := os.read_entire_file(path, context.temp_allocator)
     if error != nil {
         return
@@ -163,8 +170,12 @@ desktop_entry_read :: proc(path, id: string) -> (entry: Desktop_Entry, shown: bo
             entry.exec = exec_clean(strings.trim_space(value))
         case "Terminal":
             entry.terminal = strings.trim_space(value) == "true"
-        case "NoDisplay", "Hidden":
-            hidden |= strings.trim_space(value) == "true"
+        case "NoDisplay":
+            entry.no_display = strings.trim_space(value) == "true"
+        case "Hidden":
+            hidden = strings.trim_space(value) == "true"
+        case "MimeType":
+            entry.mime_types = strings.split(strings.clone(strings.trim_right(strings.trim_space(value), ";")), ";")
         }
     }
     entry.id = strings.clone(id)

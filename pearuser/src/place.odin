@@ -20,7 +20,8 @@ Sink :: struct {
     write: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool),
 }
 
-// (hole fff-sources :tags pearuser :sev gap :needs (picker fff-index)) no pick, pick-folder or grep source.
+// pick and pick-folder are the picker's: Pick sources, which line_run opens.
+// (hole grep-source :tags pearuser :sev gap) no grep source: fff's live grep is not bound.
 SOURCES := [?]Source {
     {">", own_read},
     {"tab", tab_read},
@@ -290,7 +291,6 @@ workspace_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string,
 }
 
 // The shown tab's; t0's is the workspace.
-@(private = "file")
 folder_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
     index, is_tab := pearuser.shown.(Tab_Index)
     if !is_tab {

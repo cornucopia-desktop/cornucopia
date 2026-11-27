@@ -37,6 +37,8 @@ Pearuser :: struct {
     extract_folder:    Maybe(string),  // made at the first extraction, removed at quit
     passwords:         map[string]string,  // by archive, once given
     question:          Question,  // the popup, while one is up
+    finder:            Maybe(Finder),  // fff's index, of the folder the last pick was from
+    picker:            ^Picker,  // while a pick is asked
 }
 
 // What the area holds.
@@ -62,6 +64,7 @@ main :: proc() {
         append(&pearuser.opening, pearuser.workspace)
     }
     code := ui.run(&pearuser)
+    finder_close(&pearuser)
     if folder, made := pearuser.extract_folder.?; made {
         os.remove_all(folder)
     }
@@ -80,6 +83,7 @@ frame :: proc(app: ^ui.App) {
     archive_reads_take(pearuser)
     extractions_take(pearuser)
     question_draw(pearuser)
+    picker_draw(pearuser)
     binds_take(pearuser)
     shells_ended_take(pearuser)
     workspace_follow(pearuser)

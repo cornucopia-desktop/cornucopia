@@ -1,0 +1,26 @@
+diff --git a/crates/fff-core/src/ignore.rs b/crates/fff-core/src/ignore.rs
+index 4589285..1a7eea7 100644
+--- a/crates/fff-core/src/ignore.rs
++++ b/crates/fff-core/src/ignore.rs
+@@ -65,7 +65,7 @@ pub(crate) const IGNORED_DIRS: &[&str] = &[
+ ];
+ 
+ #[cfg(all(not(feature = "zlob"), feature = "ripgrep"))]
+-pub(crate) fn non_git_repo_overrides(base_path: &Path) -> Option<ignore::overrides::Override> {
++pub fn non_git_repo_overrides(base_path: &Path) -> Option<ignore::overrides::Override> {
+     use ignore::overrides::OverrideBuilder;
+ 
+     let mut builder = OverrideBuilder::new(base_path);
+diff --git a/crates/fff-core/src/lib.rs b/crates/fff-core/src/lib.rs
+index d963603..a3ebc24 100644
+--- a/crates/fff-core/src/lib.rs
++++ b/crates/fff-core/src/lib.rs
+@@ -154,7 +154,7 @@ pub mod simd_string_utils;
+ 
+ mod error;
+ mod git_status_worker;
+-mod ignore;
++pub mod ignore;
+ mod scan;
+ mod score;
+ mod sort_buffer;

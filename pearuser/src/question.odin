@@ -9,6 +9,7 @@ import mu "../../vendor/microui"
 Question :: union {
     Password_Question,
     Size_Question,
+    Index_Question,
 }
 
 // An archive's password; once given, what asked is tried again.
@@ -39,6 +40,12 @@ Size_Question :: struct {
     size:          u64,
 }
 
+// A folder past (pick :warning); yes indexes it and shows the picker.
+Index_Question :: struct {
+    folder: string,
+    picker: ^Picker,
+}
+
 QUESTION_COLUMNS :: 40
 
 // The popup, while a question is up; nothing under it gets this frame's keys.
@@ -48,6 +55,8 @@ question_draw :: proc(pearuser: ^Pearuser) {
         password_question_draw(pearuser, &question)
     case Size_Question:
         size_question_draw(pearuser, &question)
+    case Index_Question:
+        index_question_draw(pearuser, &question)
     case:
         return
     }
@@ -81,8 +90,41 @@ password_question_draw :: proc(pearuser: ^Pearuser, question: ^Password_Question
 
 @(private = "file")
 size_question_draw :: proc(pearuser: ^Pearuser, question: ^Size_Question) {
+    switch yes_no_draw(pearuser, fmt.tprintf("%s is %d MB. Extract it?", filepath.base(question.path), question.size / 1_000_000)) {
+    case .Yes:
+        extraction_start(pearuser, question.archive, question.path)
+        question_end(pearuser)
+    case .No:
+        question_end(pearuser)
+    case .Unanswered:
+    }
+}
+
+@(private = "file")
+index_question_draw :: proc(pearuser: ^Pearuser, question: ^Index_Question) {
+    asked := fmt.tprintf("indexing %s would take over %d MB. Index it?", question.folder, pearuser.configuration.pick_warning)
+    switch yes_no_draw(pearuser, asked) {
+    case .Yes:
+        picker_show(pearuser, question.picker, question.folder)
+        question.picker = nil  // shown or freed by picker_show
+        question_end(pearuser)
+    case .No:
+        question_end(pearuser)
+    case .Unanswered:
+    }
+}
+
+@(private = "file")
+Answer :: enum {
+    Unanswered,
+    Yes,
+    No,
+}
+
+// asked over yes and no buttons; enter is yes, escape no.
+@(private = "file")
+yes_no_draw :: proc(pearuser: ^Pearuser, asked: string) -> Answer {
     ctx := pearuser.ctx
-    asked := fmt.tprintf("%s is %d MB. Extract it?", filepath.base(question.path), question.size / 1_000_000)
     ui.popup_begin(pearuser, "question", max(ctx.text_width(nil, asked), QUESTION_COLUMNS), 2)
     mu.layout_row(ctx, {-1}, 1)
     mu.label(ctx, asked)
@@ -91,12 +133,13 @@ size_question_draw :: proc(pearuser: ^Pearuser, question: ^Size_Question) {
     no := .SUBMIT in mu.button(ctx, "no")
     ui.popup_end(pearuser)
     presses := ui.navigation_presses(pearuser)
-    if yes || presses[.ENTER] > 0 {
-        extraction_start(pearuser, question.archive, question.path)
-        question_end(pearuser)
-    } else if no || presses[.ESCAPE] > 0 {
-        question_end(pearuser)
+    switch {
+    case yes || presses[.ENTER] > 0:
+        return .Yes
+    case no || presses[.ESCAPE] > 0:
+        return .No
     }
+    return .Unanswered
 }
 
 @(private = "file")
@@ -114,6 +157,11 @@ question_end :: proc(pearuser: ^Pearuser) {
     case Size_Question:
         delete(question.archive)
         delete(question.path)
+    case Index_Question:
+        delete(question.folder)
+        if question.picker != nil {
+            picker_free(question.picker)
+        }
     }
     pearuser.question = nil
 }

@@ -23,7 +23,21 @@ Step :: union #no_nil {
 Line_Source :: union #no_nil {
     Place_Name,
     Literal,
+    Pick,
 }
+
+// pick or pick-folder, and where from: the workspace, or the shown tab's folder when `.` follows.
+Pick :: struct {
+    kind: Pick_Kind,
+    root: Pick_Root,
+}
+
+Pick_Root :: enum {
+    Workspace,
+    Shown_Folder,
+}
+
+PICK_SINK :: "tabs"  // where a pick line with no sink writes
 
 Line :: struct {
     source: Line_Source,
@@ -60,6 +74,10 @@ line_parse :: proc(typed: string) -> (line: Line, problem: string, ok: bool) {
         append(&line.steps, opener == '|' ? Step(Block(step_text)) : Step(Gate(step_text)))
         position = end + 1
     }
+    if _, is_pick := line.source.(Pick); is_pick && len(line.steps) == 0 {
+        line.sink = PICK_SINK
+        return line, "", true
+    }
     sink, ends_in_name := pop_safe(&line.steps)
     line.sink, ends_in_name = sink.(Place_Name)
     if !ends_in_name {
@@ -68,7 +86,7 @@ line_parse :: proc(typed: string) -> (line: Line, problem: string, ok: bool) {
     return line, "", true
 }
 
-// A quoted literal or a place's name, and where it ends.
+// A quoted literal, a pick, or a place's name, and where it ends.
 @(private = "file")
 source_read :: proc(text: string) -> (source: Line_Source, end: int, problem: string, ok: bool) {
     if strings.has_prefix(text, "'") || strings.has_prefix(text, "\"") {
@@ -82,7 +100,15 @@ source_read :: proc(text: string) -> (source: Line_Source, end: int, problem: st
     if end == 0 {
         return source, 0, "a line starts with a source", false
     }
-    return Place_Name(text[:end]), end, "", true
+    kind, is_pick := pick_kind_find(text[:end])
+    if !is_pick {
+        return Place_Name(text[:end]), end, "", true
+    }
+    after := space_skip(text, end)
+    if word_end_find(text, after) == after + 1 && text[after] == '.' {
+        return Pick{kind, .Shown_Folder}, after + 1, "", true
+    }
+    return Pick{kind, .Workspace}, end, "", true
 }
 
 // A line stopped at a shell step until its child ends. Its arena holds the line and the value.
@@ -99,6 +125,8 @@ line_run :: proc(pearuser: ^Pearuser, line: Line) {
     switch source in line.source {
     case Literal:
         line_continue(pearuser, line, 0, string(source))
+    case Pick:
+        picker_open(pearuser, source, line, 0)
     case Place_Name:
         if value, problem, ok := place_read(pearuser, string(source)); ok {
             line_continue(pearuser, line, 0, value)
@@ -160,7 +188,6 @@ waiting_finish :: proc(pearuser: ^Pearuser, waiting: ^Waiting) {
     line_continue(pearuser, waiting.line, waiting.step + 1, value)
 }
 
-@(private = "file")
 line_continue :: proc(pearuser: ^Pearuser, line: Line, first: int, value: string) {
     value := value
     problem: string
@@ -209,7 +236,6 @@ line_wait :: proc(pearuser: ^Pearuser, line: Line, step: int, value, text: strin
     append(&pearuser.waiting, waiting)
 }
 
-@(private = "file")
 line_clone :: proc(line: Line, allocator: runtime.Allocator) -> Line {
     context.allocator = allocator
     cloned := Line{sink = Place_Name(strings.clone(string(line.sink)))}
@@ -218,6 +244,8 @@ line_clone :: proc(line: Line, allocator: runtime.Allocator) -> Line {
         cloned.source = Place_Name(strings.clone(string(source)))
     case Literal:
         cloned.source = Literal(strings.clone(string(source)))
+    case Pick:
+        cloned.source = source
     }
     cloned.steps = make([dynamic]Step, 0, len(line.steps))
     for step in line.steps {
@@ -235,7 +263,7 @@ line_clone :: proc(line: Line, allocator: runtime.Allocator) -> Line {
 
 // What runs off the frame: after a number block and pearline's functions, pearuser's file
 // operations, else sh -c. Its text is the caller's to own.
-// (hole pick-block :tags pearuser :sev gap :needs (picker)) |pick| runs as sh -c pick; neo_frizbee is not exported.
+// (hole pick-block :tags pearuser :sev gap) |pick| runs as sh -c pick; neo_frizbee is not exported.
 @(private = "file")
 step_work :: proc(pearuser: ^Pearuser, step: string) -> (work: Work, off_frame: bool) {
     if _, is_number := number_block_read(step); is_number {

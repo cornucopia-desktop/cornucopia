@@ -2,6 +2,7 @@ package pearuser
 
 import "core:fmt"
 import "core:mem/virtual"
+import "core:strconv"
 import "core:strings"
 import forms "../../libforms/src"
 import ui "../../libsc2ui/src"
@@ -58,6 +59,7 @@ Configuration :: struct {
     bookmarks: []string,
     locked:    bool,  // a new tab starts locked
     language:  Language,
+    pick_warning: int,  // MB fff's index of a folder may take before a popup asks
 }
 
 VIEW_NAMES := [View_Kind]string {
@@ -87,6 +89,12 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
     configuration.bookmarks = bookmarks_read(file)
     configuration.locked = setting_text(configuration, file, "tabs", "locked") == "true"
     configuration.language, _ = choice_read(setting_text(configuration, file, "command-line", "language"), LANGUAGE_NAMES)
+    warning, parsed := strconv.parse_int(setting_text(configuration, file, "pick", "warning"))
+    if !parsed {
+        fmt.eprintln("pearuser: :warning in (pick) is not a number of MB, so the built-in one")
+        warning, _ = strconv.parse_int(setting_text(configuration, configuration.built_in, "pick", "warning"))
+    }
+    configuration.pick_warning = warning
 }
 
 @(private = "file")

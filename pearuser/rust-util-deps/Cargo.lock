@@ -1234,7 +1234,9 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "fff-c",
+ "fff-search",
  "hatchzip-core",
+ "ignore",
 ]
 
 [[package]]

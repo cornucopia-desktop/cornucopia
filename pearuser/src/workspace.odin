@@ -14,7 +14,6 @@ Sidebar_Tab :: enum {
 
 // t0's cwd, once t0 has started. When it moves, each unlocked listing goes there and each unlocked
 // terminal not running a job cds there.
-// (hole fff-index :tags pearuser :sev gap) no fff index of the workspace; fff is linked but never called.
 workspace_follow :: proc(pearuser: ^Pearuser) {
     folder, ok := terminal.folder(&pearuser.t0)
     if !ok || folder == pearuser.workspace {

@@ -73,7 +73,7 @@ path_bar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
 }
 
 // Enter goes there: ~ is home, a relative path is under the shown folder.
-// (hole path-bar-completion :tags pearuser :sev gap :needs (picker fff-index)) typing a path offers nothing.
+// (hole path-bar-completion :tags pearuser :sev gap) typing a path offers nothing.
 @(private = "file")
 path_typing_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     typed, entered := field_draw(pearuser, &pearuser.path_bar.field, rect)

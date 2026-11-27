@@ -15,14 +15,32 @@ folder :: proc(terminal: ^Terminal) -> (path: string, ok: bool) {
     return libterminal.folder(&terminal.shell)
 }
 
-// A cd typed into the shell, unless it has not started or a job is running.
-go :: proc(terminal: ^Terminal, folder: string) {
-    if terminal.shell.handle == nil || libterminal.busy(terminal.shell.handle) {
-        return
+Refusal :: enum {
+    Not_Started,
+    Busy,
+    Unquotable,
+}
+
+REFUSAL_TEXTS := [Refusal]string {
+    .Not_Started = "its shell has not started",
+    .Busy        = "a job is running",
+    .Unquotable  = "the path cannot be quoted",
+}
+
+// A cd typed into the shell.
+go :: proc(terminal: ^Terminal, folder: string) -> Maybe(Refusal) {
+    if terminal.shell.handle == nil {
+        return .Not_Started
     }
-    if quoted, ok := libterminal.quote(folder); ok {
-        libterminal.send(&terminal.shell, strings.concatenate({"cd ", quoted, "\r"}, context.temp_allocator))
+    if libterminal.busy(terminal.shell.handle) {
+        return .Busy
     }
+    quoted, ok := libterminal.quote(folder)
+    if !ok {
+        return .Unquotable
+    }
+    libterminal.send(&terminal.shell, strings.concatenate({"cd ", quoted, "\r"}, context.temp_allocator))
+    return nil
 }
 
 // The shell starts the first time it shows. It gets the keys while nothing else has them,

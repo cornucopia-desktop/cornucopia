@@ -2,6 +2,7 @@ package pearuser
 
 import "core:fmt"
 import "core:mem/virtual"
+import "core:strconv"
 import "core:strings"
 import forms "../../libforms/src"
 import ui "../../libsc2ui/src"
@@ -31,14 +32,53 @@ Row_Entry :: union #no_nil {
 }
 
 Bind_Action :: distinct string  // an action's name
-Bind_Line :: distinct string
+Bind_Send :: distinct string  // a line run at once
+Bind_Stage :: distinct string  // a line put in the command line, run on enter
+Bind_Tab :: distinct int  // (:tab N), counted from 1
+
+// pearuser's own, which a bind calls as (:NAME).
+Verb :: enum {
+    T0,
+    Lock,
+    New_Tab,
+    Open_In_Tab,
+    Workspace,
+    Command_Line,
+    Grammars,
+    Back,
+    Forward,
+}
+
+VERB_NAMES := [Verb]string {
+    .T0           = ":t0",
+    .Lock         = ":lock",
+    .New_Tab      = ":new-tab",
+    .Open_In_Tab  = ":open-in-tab",
+    .Workspace    = ":workspace",
+    .Command_Line = ":command-line",
+    .Grammars     = ":grammars",
+    .Back         = ":back",
+    .Forward      = ":forward",
+}
+
+Bind_Call :: union #no_nil {
+    Bind_Action,
+    Bind_Send,
+    Bind_Stage,
+    Bind_Tab,
+    Verb,
+}
+
+// Where a bind's chord counts.
+Everywhere :: struct {}
 
 Bind :: struct {
-    keys: string,
-    call: union #no_nil {
-        Bind_Action,
-        Bind_Line,
+    chord: ui.Chord,
+    scope: union #no_nil {
+        Everywhere,
+        View_Kind,
     },
+    call:  Bind_Call,
 }
 
 Language :: enum {
@@ -113,22 +153,23 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
     binds := make([dynamic]Bind)
     for &form in forms_of(configuration, file, {"bind"}) {
         source := file_of(configuration, file, "bind")
-        bind := Bind{keys = strings.clone(string(forms.field_text(source, &form, "keys")))}
-        call := forms.items(&form)[len(forms.items(&form)) - 1]
-        call_items := forms.items(&call)
-        if len(call_items) != 2 {
-            fmt.eprintfln("pearuser: a bind ends in (:action NAME) or (:line \"LINE\"), at line %d", form.line)
+        keys := string(forms.field_text(source, &form, "keys"))
+        chord, chord_known := ui.chord_read(keys)
+        if !chord_known {
+            fmt.eprintfln("pearuser: no such chord %q, at line %d", keys, form.line)
             continue
         }
-        switch string(call_items[0].text) {
-        case ":action":
-            bind.call = Bind_Action(strings.clone(string(call_items[1].text)))
-        case ":line":
-            bind.call = Bind_Line(strings.clone(string(call_items[1].text)))
-        case:
-            fmt.eprintfln("pearuser: a bind ends in (:action NAME) or (:line \"LINE\"), at line %d", form.line)
+        bind := Bind{chord = chord, scope = Everywhere{}}
+        if forms.field(source, &form, "view") != nil {
+            bind.scope = choice_read(string(forms.field_text(source, &form, "view")), VIEW_NAMES) or_continue
+        }
+        call_form := forms.items(&form)[len(forms.items(&form)) - 1]
+        call, call_known := bind_call_read(forms.items(&call_form))
+        if !call_known {
+            fmt.eprintfln("pearuser: a bind ends in (:action NAME), (:send \"LINE\"), (:stage \"LINE\"), (:tab N) or a verb, at line %d", form.line)
             continue
         }
+        bind.call = call
         append(&binds, bind)
     }
     configuration.binds = binds[:]
@@ -141,6 +182,33 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
     configuration.bookmarks = bookmarks[:]
     configuration.locked = setting_text(configuration, file, "tabs", "locked") == "true"
     configuration.language, _ = choice_read(setting_text(configuration, file, "command-line", "language"), LANGUAGE_NAMES)
+}
+
+// (:action NAME), (:send "LINE"), (:stage "LINE"), (:tab N) or a verb.
+@(private = "file")
+bind_call_read :: proc(items: []forms.Value) -> (call: Bind_Call, ok: bool) {
+    if len(items) == 0 {
+        return
+    }
+    name := string(items[0].text)
+    switch {
+    case name == ":action" && len(items) == 2:
+        return Bind_Action(strings.clone(string(items[1].text))), true
+    case name == ":send" && len(items) == 2:
+        return Bind_Send(strings.clone(string(items[1].text))), true
+    case name == ":stage" && len(items) == 2:
+        return Bind_Stage(strings.clone(string(items[1].text))), true
+    case name == ":tab" && len(items) == 2:
+        number, number_ok := strconv.parse_int(string(items[1].text))
+        return Bind_Tab(number), number_ok && number >= 1
+    case len(items) == 1:
+        for verb_name, verb in VERB_NAMES {
+            if verb_name == name {
+                return verb, true
+            }
+        }
+    }
+    return
 }
 
 // The forms of these kinds in the user's file, or in the built-in one when the user's has none.

@@ -66,7 +66,6 @@ sidebar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
 }
 
 // Back or forward in the shown listing; other tabs have no history.
-@(private = "file")
 history_step :: proc(pearuser: ^Pearuser, step: proc(listing: ^listing.Listing) -> bool) {
     if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
         if shown, is_listing := &pearuser.tabs[index].body.(listing.Listing); is_listing {

@@ -90,6 +90,54 @@ tab_add :: proc(pearuser: ^Pearuser, body: Tab_Body) {
     pearuser.shown = Tab_Index(len(pearuser.tabs) - 1)
 }
 
+// The grammar tab, the one already open or a new one.
+grammars_show :: proc(pearuser: ^Pearuser) {
+    for &tab, index in pearuser.tabs {
+        if _, is_grammar := tab.body.(grammar.Grammar); is_grammar {
+            pearuser.shown = Tab_Index(index)
+            return
+        }
+    }
+    tab_add(pearuser, grammar.Grammar{})
+}
+
+// The grammar tab has no view rule, so none of these.
+tab_view :: proc(tab: ^Tab) -> (view: View_Kind, ok: bool) {
+    switch _ in tab.body {
+    case listing.Listing:
+        return .Listing, true
+    case archive.Archive:
+        return .Archive, true
+    case text.Text:
+        return .Text, true
+    case conf.Conf:
+        return .Conf, true
+    case image.Image:
+        return .Image, true
+    case terminal.Terminal:
+        return .Terminal, true
+    case grammar.Grammar:
+    }
+    return {}, false
+}
+
+// Where a cd from this tab goes: a listing's folder under the cursor, else the one it shows; a
+// file's folder; a terminal's cwd. Temp-allocated.
+tab_folder :: proc(tab: ^Tab) -> (folder: string, ok: bool) {
+    #partial switch &body in tab.body {
+    case listing.Listing:
+        if path, on_entry := listing.cursor_path(&body); on_entry && os.is_dir(path) {
+            return path, true
+        }
+        return body.directory, true
+    case terminal.Terminal:
+        return terminal.folder(&body)
+    }
+    path := tab_path(tab) or_return
+    context.allocator = context.temp_allocator
+    return filepath.dir(path), true
+}
+
 tab_draw :: proc(pearuser: ^Pearuser, tab: ^Tab) {
     switch &body in tab.body {
     case listing.Listing:

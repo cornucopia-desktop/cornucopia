@@ -20,6 +20,7 @@ Pearuser :: struct {
     path_bar:      Path_Bar,
     opening:       [dynamic]string,  // paths the next frame opens, once the config is read
     status:        strings.Builder,  // the bottom strip, while nothing is typed there
+    command_line:  Command_Line,
 }
 
 // What the area holds.
@@ -49,7 +50,7 @@ main :: proc() {
 frame :: proc(app: ^ui.App) {
     pearuser := (^Pearuser)(app)
     ctx := pearuser.ctx
-    keys_take(pearuser)
+    binds_take(pearuser)
     workspace_follow(pearuser)
     for path in pearuser.opening {
         tab_open(pearuser, path)
@@ -99,6 +100,10 @@ area_draw :: proc(pearuser: ^Pearuser) {
 
 // The status; the command line takes the strip while it is typed in.
 bottom_strip_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
+    if pearuser.command_line.typing {
+        command_line_draw(pearuser, rect)
+        return
+    }
     status := strings.to_string(pearuser.status)
     mu.draw_text(pearuser.ctx, nil, ui.label_cut(status, int(rect.w)), {rect.x, rect.y}, pearuser.ctx.style.colors[.TEXT])
 }
@@ -111,36 +116,4 @@ say :: proc(pearuser: ^Pearuser, message: string) {
 
 // (hole button-row :tags pearuser :sev gap :needs (line-run)) the shown tab's view has no buttons; its actions are not drawn or run.
 button_row :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
-}
-
-// Evdev's: 0 comes after 9.
-DIGIT_SCANCODES := [10]int{11, 2, 3, 4, 5, 6, 7, 8, 9, 10}
-L_SCANCODE :: 38
-
-// alt+1..9 show tabs, alt+0 t0, alt+l locks or unlocks the shown tab; t0 has no lock.
-keys_take :: proc(pearuser: ^Pearuser) {
-    if .ALT not_in pearuser.ctx.key_down_bits {
-        return
-    }
-    if ui.key_went_down(pearuser, DIGIT_SCANCODES[0]) {
-        pearuser.shown = T0{}
-    }
-    for digit in 1 ..= min(9, len(pearuser.tabs)) {
-        if ui.key_went_down(pearuser, DIGIT_SCANCODES[digit]) {
-            pearuser.shown = Tab_Index(digit - 1)
-        }
-    }
-    if index, is_tab := pearuser.shown.(Tab_Index); is_tab && ui.key_went_down(pearuser, L_SCANCODE) {
-        pearuser.tabs[index].locked = !pearuser.tabs[index].locked
-    }
-}
-
-// (hole binds :tags pearuser :sev gap :needs (line-run)) a bind's chord runs nothing.
-binds_take :: proc(pearuser: ^Pearuser) {
-}
-
-// A pearuser line or bash, as config says. Bash runs in t0; if t0 is still busy after 500ms, t0
-// is shown.
-// (hole command-line :tags pearuser :sev gap :needs (line-run)) the bottom strip takes no text; nothing reaches a line or t0.
-command_line_run :: proc(pearuser: ^Pearuser, line: string) {
 }

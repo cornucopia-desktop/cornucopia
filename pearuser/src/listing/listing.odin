@@ -101,6 +101,14 @@ draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
     return
 }
 
+// The entry under the cursor; none in an empty folder. Temp-allocated.
+cursor_path :: proc(listing: ^Listing) -> (path: string, ok: bool) {
+    if len(listing.entries) == 0 {
+        return
+    }
+    return path_of(listing, listing.entries[listing.list.cursor].name), true
+}
+
 // Temp-allocated.
 path_of :: proc(listing: ^Listing, name: string) -> string {
     return filepath.join({listing.directory, name}, context.temp_allocator) or_else ""

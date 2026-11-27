@@ -1,7 +1,8 @@
 // :svc, system services through dinitctl, as root: dinit's socket is root's alone. Enter on a
 // service opens it in place, and it stays open until enter closes it: Running and At boot start,
 // stop, enable and disable it, and Log shows its log in the terminal. With no query the list has
-// what runs, failed or starts at boot; a query finds any.
+// what runs, failed or starts at boot; a query finds any. A change made outside figer shows when
+// figer opens again.
 package figer
 
 import "base:runtime"
@@ -12,7 +13,7 @@ import "core:strings"
 // dinit's own defaults; /lib/dinit.d is /usr/lib/dinit.d on a merged /usr.
 SVC_FOLDERS :: [?]string{"/etc/dinit.d", "/run/dinit.d", "/usr/local/lib/dinit.d", "/lib/dinit.d"}
 SVC_BOOT_ENABLED :: "/etc/dinit.d/boot.d"     // the boot service's, where dinitctl enable links
-SVC_BOOT_DISTRO :: "/usr/lib/dinit.d/boot.d"  // dinit-chimera's system service's
+SVC_BOOT_SYSTEM :: "/usr/lib/dinit.d/boot.d"  // dinit-chimera's system service's; dinitctl changes none
 
 Svc :: struct {
     services: Outline,
@@ -35,7 +36,7 @@ Svc_State :: enum {
 Svc_Boot :: enum {
     Off,
     Enabled,  // by a link in SVC_BOOT_ENABLED
-    Distro,   // by a link in SVC_BOOT_DISTRO
+    System,   // by a link in SVC_BOOT_SYSTEM
 }
 
 Svc_Service :: struct {
@@ -67,7 +68,6 @@ svc_register :: proc "contextless" () {
     append(&homes, Home{"svc", paged(svc_page, &svc, svc_fill, svc_act)})
 }
 
-// (hole svc-outside-change :tags figer :sev polish) svc reads on open and after its own changes; a service that starts or stops otherwise is not shown until figer opens again.
 svc_fill :: proc(figer: ^Figer, query: string) {
     if !svc_read_started {
         svc_read_started = true
@@ -100,7 +100,11 @@ svc_act :: proc(figer: ^Figer, event: Event) {
         case "running":
             read_change_start_as_root(&svc_read, "dinitctl", "--system", item.running ? "start" : "stop", name)
         case "boot":
-            // (hole svc-distro-boot :tags figer :sev polish) a service the distro starts, linked in /usr/lib/dinit.d/boot.d, cannot be turned off; dinitctl disable takes only /etc/dinit.d/boot.d, and its refusal is all the CL shows.
+            if svc_listed[event.row].boot == .System {
+                say(figer, "the system starts this at boot; dinitctl cannot turn it off")
+                svc_filter()
+                return
+            }
             read_change_start_as_root(&svc_read, "dinitctl", "--system", item.boot ? "enable" : "disable", name)
         }
     case Item_Press:
@@ -175,13 +179,13 @@ svc_show :: proc() {
         }
     }
     enabled := svc_folder_names(SVC_BOOT_ENABLED)
-    distro := svc_folder_names(SVC_BOOT_DISTRO)
+    system := svc_folder_names(SVC_BOOT_SYSTEM)
     for &service in svc_report {
         switch {
         case slice.contains(enabled, service.name):
             service.boot = .Enabled
-        case slice.contains(distro, service.name):
-            service.boot = .Distro
+        case slice.contains(system, service.name):
+            service.boot = .System
         }
         service.label = svc_label(service, allocator)
     }
@@ -239,8 +243,8 @@ svc_label :: proc(service: Svc_Service, allocator: runtime.Allocator) -> string 
     case .Off:
     case .Enabled:
         append(&parts, "at boot")
-    case .Distro:
-        append(&parts, "at boot, by the distro")
+    case .System:
+        append(&parts, "at boot, by the system")
     }
     return strings.join(parts[:], " · ", allocator)
 }

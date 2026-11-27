@@ -488,6 +488,7 @@ int droponto(Monitor *monitor, int side, double x, double y);
 void additem(int side, const char *uri, double x, double y);
 void closeitems(void);
 void drawitems(Monitor *monitor, int side, PixelBuffer *buffer);
+char *fileuri(const char *path);
 int moveitem(double x, double y);
 void openitems(void);
 int pressitem(Monitor *monitor, int side, double x, double y, uint32_t button);

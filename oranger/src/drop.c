@@ -6,21 +6,27 @@
 /* Drags into and out of the trays.
  * In: a drag let go over a tray. The tray has no surface, so wlroots would cancel it; oranger
  * takes the drop itself: it has the source write its text/uri-list into a pipe and ends the drag.
- * Each URI read becomes an item where it was let go. One drop is read at a time.
+ * Each URI read becomes an item where it was let go. When some are remote and the source also
+ * offers image/png, as a browser does for an image, the remote ones are taken as that image, saved
+ * under $XDG_RUNTIME_DIR/oranger/drops (so it and its item go at logout). One drop is read at a time.
  * Out: a held item leaving its tray is a drag of oranger's own source, run by wlroots as a
  * client's: a left drag moves, a right one copies. A move taken by a tray, or a link's taken by an
  * app, takes the item out; a path item an app took leaves with its file, as an app may take a
  * move and leave the file where it is. */
 
+typedef struct {
+	char *bytes; /* ends in a '\0' past length */
+	size_t length;
+} Received;
+
 static struct {
-	enum { Idle, Reading } state;
+	enum { Idle, ReadingURIs, ReadingImage } state;
 	struct wlr_data_source *source; /* NULL once its client destroyed it */
 	struct wl_listener sourcedestroy;
 	struct wl_event_source *reading;
 	int side;
 	double x, y; /* fractions of the tray */
-	char *text;
-	size_t length;
+	Received uris, image;
 } drop;
 
 static struct {
@@ -33,19 +39,25 @@ static struct {
 	struct wl_listener dragdestroy;
 } dragout;
 
+static int
+offers(struct wlr_data_source *source, const char *type)
+{
+	char **offered;
+	wl_array_for_each(offered, &source->mime_types) {
+		if (!strcmp(*offered, type))
+			return 1;
+	}
+	return 0;
+}
+
 /* URIs to copy: a tray never takes a move, which would have the source delete its files. A
  * source that set no actions (older than version 3) copies. */
 static int
 offersuris(struct wlr_data_source *source)
 {
-	char **offered;
 	if (source->actions >= 0 && !(source->actions & WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY))
 		return 0;
-	wl_array_for_each(offered, &source->mime_types) {
-		if (!strcmp(*offered, "text/uri-list"))
-			return 1;
-	}
-	return 0;
+	return offers(source, "text/uri-list");
 }
 
 static void
@@ -55,44 +67,116 @@ sourcegone(struct wl_listener *listener, void *data)
 	drop.source = NULL;
 }
 
-/* each line of text/uri-list that is no comment */
-/* (hole tray-remote-image :tags (oranger pre-release) :sev gap) a remote image becomes a link item; it should be downloaded to a temp folder and taken as a path item. */
-static void
-takeuris(void)
+/* a line of text/uri-list naming no file; the line may run on past its URI */
+static int
+isremote(const char *line)
 {
+	return !strchr("#\r\n", *line) && strncmp(line, "file://", 7);
+}
+
+/* the received image as a new file; returns its URI, or NULL when it cannot be written */
+static char *
+saveimage(void)
+{
+	static unsigned int count;
+	char path[PATH_MAX];
+	int descriptor;
+	ssize_t written = -1;
+
+	snprintf(path, sizeof(path), "%s/oranger/drops/drop-%lld-%u.png", getenv("XDG_RUNTIME_DIR"),
+			(long long)time(NULL), count++);
+	makeparents(path);
+	if ((descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644)) >= 0) {
+		written = write(descriptor, drop.image.bytes, drop.image.length);
+		close(descriptor);
+	}
+	if (written == (ssize_t)drop.image.length)
+		return fileuri(path);
+	fprintf(stderr, "oranger: cannot write a dropped image to %s, so it is taken as a link\n", path);
+	if (descriptor >= 0)
+		unlink(path);
+	return NULL;
+}
+
+/* each line of text/uri-list that is no comment, the remote ones as the image when one came */
+static void
+takedrop(void)
+{
+	char *image = drop.image.length ? saveimage() : NULL;
 	char *line, *rest;
-	for (line = strtok_r(drop.text, "\r\n", &rest); line; line = strtok_r(NULL, "\r\n", &rest)) {
-		if (*line != '#')
+
+	for (line = strtok_r(drop.uris.bytes, "\r\n", &rest); line; line = strtok_r(NULL, "\r\n", &rest)) {
+		if (*line != '#' && !(image && isremote(line))) /* strtok_r drops blank lines */
 			additem(drop.side, line, drop.x, drop.y);
 	}
+	if (image)
+		additem(drop.side, image, drop.x, drop.y);
+	free(image);
+}
+
+static int
+wantsimage(void)
+{
+	char *line;
+	if (!drop.source || !offers(drop.source, "image/png"))
+		return 0;
+	for (line = drop.uris.bytes; line; line = strchr(line, '\n')) {
+		line += *line == '\n';
+		if (isremote(line))
+			return 1;
+	}
+	return 0;
+}
+
+static int readdrop(int descriptor, uint32_t mask, void *data);
+
+/* the source writes that type into a pipe, read by readdrop; returns whether it began */
+static int
+receive(const char *type)
+{
+	int ends[2];
+	if (pipe(ends))
+		return 0;
+	fcntl(ends[0], F_SETFD, FD_CLOEXEC);
+	fcntl(ends[1], F_SETFD, FD_CLOEXEC);
+	fcntl(ends[0], F_SETFL, O_NONBLOCK);
+	drop.reading = wl_event_loop_add_fd(event_loop, ends[0], WL_EVENT_READABLE, readdrop, NULL);
+	wlr_data_source_send(drop.source, type, ends[1]);
+	return 1;
 }
 
 static int
 readdrop(int descriptor, uint32_t mask, void *data)
 {
+	Received *received = drop.state == ReadingURIs ? &drop.uris : &drop.image;
 	char chunk[4096];
 	ssize_t count;
 
 	while ((count = read(descriptor, chunk, sizeof(chunk))) > 0) {
-		drop.text = erealloc(drop.text, drop.length + (size_t)count + 1);
-		memcpy(drop.text + drop.length, chunk, (size_t)count);
-		drop.length += (size_t)count;
-		drop.text[drop.length] = '\0';
+		received->bytes = erealloc(received->bytes, received->length + (size_t)count + 1);
+		memcpy(received->bytes + received->length, chunk, (size_t)count);
+		received->length += (size_t)count;
+		received->bytes[received->length] = '\0';
 	}
 	if (count < 0 && errno == EAGAIN)
 		return 0;
+	wl_event_source_remove(drop.reading);
+	close(descriptor);
 
-	if (drop.text)
-		takeuris();
+	if (drop.state == ReadingURIs && wantsimage()) {
+		drop.state = ReadingImage;
+		if (receive("image/png"))
+			return 0;
+	}
+	if (drop.uris.bytes)
+		takedrop();
 	if (drop.source) {
 		wl_list_remove(&drop.sourcedestroy.link);
 		wlr_data_source_dnd_finish(drop.source);
 	}
-	wl_event_source_remove(drop.reading);
-	close(descriptor);
-	free(drop.text);
-	drop.text = NULL;
-	drop.length = 0;
+	free(drop.uris.bytes);
+	free(drop.image.bytes);
+	drop.uris = drop.image = (Received){0};
 	drop.state = Idle;
 	return 0;
 }
@@ -105,18 +189,15 @@ droponto(Monitor *monitor, int side, double x, double y)
 	struct wlr_data_source *source = seat->drag ? seat->drag->source : NULL;
 	struct wlr_box *tray = &monitor->trays[side].box;
 	enum wl_data_device_manager_dnd_action action;
-	int ends[2];
 
-	if (!source || drop.state == Reading || !offersuris(source) || pipe(ends))
+	if (!source || drop.state != Idle || !offersuris(source))
 		return 0;
-	fcntl(ends[0], F_SETFD, FD_CLOEXEC);
-	fcntl(ends[1], F_SETFD, FD_CLOEXEC);
-	fcntl(ends[0], F_SETFL, O_NONBLOCK);
-	drop.state = Reading;
 	drop.source = source;
+	if (!receive("text/uri-list"))
+		return 0;
+	drop.state = ReadingURIs;
 	drop.sourcedestroy.notify = sourcegone;
 	wl_signal_add(&source->events.destroy, &drop.sourcedestroy);
-	drop.reading = wl_event_loop_add_fd(event_loop, ends[0], WL_EVENT_READABLE, readdrop, NULL);
 	drop.side = side;
 	drop.x = (x - tray->x) / tray->width;
 	drop.y = (y - tray->y) / tray->height;
@@ -129,7 +210,6 @@ droponto(Monitor *monitor, int side, double x, double y)
 			? WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE : WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY;
 	wlr_data_source_accept(source, wl_display_next_serial(display), "text/uri-list");
 	wlr_data_source_dnd_action(source, action);
-	wlr_data_source_send(source, "text/uri-list", ends[1]);
 	wlr_data_source_dnd_drop(source);
 	wlr_seat_pointer_end_grab(seat);
 	return 1;

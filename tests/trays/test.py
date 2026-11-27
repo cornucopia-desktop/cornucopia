@@ -224,6 +224,18 @@ try:
           "URIs dragged from another app and let go over a tray become its items")
     check(all(abs(y - 0.25) < 0.15 for uri, _, y in dropped if uri != "file:///home/b.pdf"),
           "dropped items land where they were let go, pushed apart")
+
+    # a browser's image: the page's URL, and the image itself as image/png
+    image = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../vendor/stb/data/easy_font_raw.png")
+    oranger.start([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "dragsource.py"),
+                   "--png", image, "https://example.com/page/photo/1"])
+    check(oranger.wait_for({"title/HEADLESS-1": "text=image source"}), "the image drag source opens")
+    oranger.point(point, 960, 540, "drag", 120, 810)
+    taken = [uri for uri, _, _ in until(left, lambda now: len(now) == 4) if uri not in [uri for uri, _, _ in dropped]]
+    saved = taken[0][len("file://"):] if len(taken) == 1 and taken[0].startswith("file://") else None
+    check(saved is not None and saved.startswith(oranger.scratch + "/runtime/oranger/drops/")
+          and open(saved, "rb").read() == open(image, "rb").read(),
+          "a remote URI dragged with an image is taken as that image, saved under the runtime folder")
 finally:
     oranger.stop()
 

@@ -67,7 +67,7 @@ percentdecode(const char *text)
 	return result;
 }
 
-static char *
+char *
 fileuri(const char *path)
 {
 	char *uri = ecalloc(strlen("file://") + 3 * strlen(path) + 1, 1);

@@ -1,5 +1,5 @@
 // :pw, audio through pactl: the default output and input with their volume and mute, and the
-// streams, where enter mutes or unmutes one.
+// streams. Enter on a stream opens it in place, with its own volume and mute.
 package figer
 
 import "base:runtime"
@@ -16,7 +16,13 @@ Pw :: struct {
     input:         Cycle,
     input_volume:  int,
     input_mute:    bool,
-    streams:       Rows,
+    streams:       Outline,
+}
+
+// An open stream's form.
+Pw_Item :: struct {
+    volume: int,
+    mute:   bool,
 }
 
 // The fields read from pactl -f json.
@@ -44,7 +50,9 @@ Pactl_Volume :: struct {
 
 pw: Pw
 pw_sinks, pw_sources: [dynamic]Pactl_Device  // in the order of the cycles' choices
-pw_streams: []Pactl_Stream                    // in the order of the list's rows
+pw_streams: []Pactl_Stream                    // in the order of the outline's items
+pw_items: []Pw_Item                           // the streams' forms
+pw_opened: map[string]bool                    // by stream index, so it outlives a read
 pw_read_done: bool
 pw_watch: Watch
 pw_arena: virtual.Arena  // what the last read holds; the next frees it
@@ -57,6 +65,9 @@ pw_register :: proc "contextless" () {
 
 pw_fill :: proc(figer: ^Figer, query: string) {
     watch_start(figer, &pw_watch, "pactl", "subscribe")
+    if !pw_read_done {
+        pw.streams.form = pw_item_page.controls
+    }
     if !pw_read_done || watch_changed(&pw_watch) {
         pw_read(figer)
         pw_read_done = true
@@ -81,10 +92,17 @@ pw_act :: proc(figer: ^Figer, event: Event) {
             pw_device_set(figer, pw_sources[:], pw.input, "set-source-mute", pw.input_mute ? "1" : "0")
         }
     case Pick:
-        // (hole pw-stream-volume :tags figer :sev polish) a stream's volume is shown but cannot be stepped; a list row takes only enter.
-        stream := pw_streams[event.row]
-        pactl(figer, "set-sink-input-mute", fmt.tprint(stream.index), stream.mute ? "0" : "1")
-    case Press:
+        outline_flip(&pw.streams, event.row, &pw_opened, fmt.tprint(pw_streams[event.row].index))
+        return
+    case Item_Change:
+        index := fmt.tprint(pw_streams[event.row].index)
+        item := pw_items[event.row]
+        switch event.name {
+        case "volume":
+            pactl(figer, "set-sink-input-volume", index, pw_percent(item.volume))
+        case "mute":
+            pactl(figer, "set-sink-input-mute", index, item.mute ? "1" : "0")
+        }
     }
     pw_read(figer)
 }
@@ -112,9 +130,10 @@ pw_read :: proc(figer: ^Figer) {
     pw_sinks = make([dynamic]Pactl_Device, allocator)
     pw_sources = make([dynamic]Pactl_Device, allocator)
     pw_streams = nil
+    pw_items = nil
     pw.output.choices = make([dynamic]string, allocator)
     pw.input.choices = make([dynamic]string, allocator)
-    pw.streams.items = make([dynamic]ui.Item, allocator)
+    pw.streams.items = make([dynamic]Outline_Item, allocator)
 
     info: Pactl_Info
     sinks, sources: []Pactl_Device
@@ -132,12 +151,14 @@ pw_read :: proc(figer: ^Figer) {
     }
     pw.output_volume, pw.output_mute = pw_cycle_fill(&pw.output, pw_sinks[:], info.default_sink_name)
     pw.input_volume, pw.input_mute = pw_cycle_fill(&pw.input, pw_sources[:], info.default_source_name)
-    for stream in pw_streams {
+    pw_items = make([]Pw_Item, len(pw_streams), allocator)
+    for stream, index in pw_streams {
         icon: ui.Icon
         if binary, found := stream.properties["application.process.binary"]; found {
             icon = ui.Icon_App(binary)
         }
-        append(&pw.streams.items, ui.Item{icon, pw_stream_label(stream, allocator)})
+        pw_items[index] = {pactl_percent(stream.volume), stream.mute}
+        append(&pw.streams.items, Outline_Item{label = pw_stream_label(stream, allocator), open = pw_opened[fmt.tprint(stream.index)], record = &pw_items[index], icon = icon})
     }
 }
 

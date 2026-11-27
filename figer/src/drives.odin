@@ -70,7 +70,7 @@ drives_fill :: proc(figer: ^Figer, query: string) {
     }
     drives.chosen = ""
     if index, found := drives_under_cursor(); found {
-        drives.chosen = drives_summary(index, true)
+        drives.chosen = drives_summary_full(index)
     }
 }
 
@@ -106,7 +106,7 @@ drives_enter :: proc(figer: ^Figer, index: int) {
         }
         read_change_start(&drives_read, "udisksctl", "lock", "--no-user-interaction", "-b", device.path)
     case !drives_has_filesystem(device):
-        say(figer, drives_summary(index, true))
+        say(figer, drives_summary_full(index))
     case len(device.mounts) > 0:
         for mount in device.mounts {
             if !strings.has_prefix(mount, "/run/media/") && !strings.has_prefix(mount, "/media/") {
@@ -272,11 +272,33 @@ drives_label :: proc(index: int, allocator: runtime.Allocator) -> string {
     }
     name := device.depth > 0 && device.label != "" ? device.label : device.name
     indent := strings.repeat("  ", device.depth, context.temp_allocator)
-    return fmt.aprintf("%s%s %s · %s", indent, mark, name, drives_summary(index, false), allocator = allocator)
+    return fmt.aprintf("%s%s %s · %s", indent, mark, name, drives_summary(index), allocator = allocator)
 }
 
-// `ext4  931.5G  /run/media/me/disk  37% used`. Short: the shortest mount, and how many more.
-drives_summary :: proc(index: int, every_mount: bool) -> string {
+// `ext4  931.5G  /run/media/me/disk +1  37% used`: the shortest mount, and how many more.
+drives_summary :: proc(index: int) -> string {
+    mounts := drives_known[index].mounts
+    if len(mounts) == 0 {
+        return drives_join(drives_summary_parts(index, mounts)[:])
+    }
+    shortest := mounts[0]
+    for mount in mounts {
+        if len(mount) < len(shortest) {
+            shortest = mount
+        }
+    }
+    more := len(mounts) > 1 ? fmt.tprintf(" +%d", len(mounts) - 1) : ""
+    return drives_join(drives_summary_parts(index, {strings.concatenate({shortest, more}, context.temp_allocator)})[:])
+}
+
+// The path, then the summary with every mount.
+drives_summary_full :: proc(index: int) -> string {
+    parts := drives_summary_parts(index, drives_known[index].mounts)
+    inject_at(&parts, 0, drives_known[index].path)
+    return drives_join(parts[:])
+}
+
+drives_summary_parts :: proc(index: int, mounts: []string) -> [dynamic]string {
     device := drives_known[index]
     parts := make([dynamic]string, context.temp_allocator)
     switch {
@@ -289,25 +311,16 @@ drives_summary :: proc(index: int, every_mount: bool) -> string {
         append(&parts, "LUKS", device.size, drives_below(index) == 0 ? "locked" : "open")
     case:
         append(&parts, device.fstype, device.size)
-        if every_mount {
-            append(&parts, ..device.mounts)
-        } else if len(device.mounts) > 0 {
-            shortest := device.mounts[0]
-            for mount in device.mounts {
-                if len(mount) < len(shortest) {
-                    shortest = mount
-                }
-            }
-            more := len(device.mounts) > 1 ? fmt.tprintf(" +%d", len(device.mounts) - 1) : ""
-            append(&parts, strings.concatenate({shortest, more}, context.temp_allocator))
-        }
+        append(&parts, ..mounts)
         if device.used != "" {
             append(&parts, strings.concatenate({device.used, " used"}, context.temp_allocator))
         }
     }
-    if every_mount {
-        inject_at(&parts, 0, device.path)
-    }
+    return parts
+}
+
+// The parts that are not empty, two spaces apart.
+drives_join :: proc(parts: []string) -> string {
     kept := make([dynamic]string, context.temp_allocator)
     for part in parts {
         if part != "" {

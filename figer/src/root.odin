@@ -83,10 +83,11 @@ root_draw :: proc(figer: ^Figer) {
 
 // Takes the probe or the check when it ends; called each frame. A wrong password is asked again.
 root_end :: proc(figer: ^Figer) {
-    if (root.stage != .Probing && root.stage != .Checking) || !job_ended(root.check) {
-        return
-    }
-    if root.stage == .Probing {
+    #partial switch root.stage {
+    case .Probing:
+        if !job_ended(root.check) {
+            return
+        }
         if _, ran := job_end_quietly(root.check); !ran {
             root.stage = .Asking
             return
@@ -96,18 +97,21 @@ root_end :: proc(figer: ^Figer) {
             job_begin(job)
         }
         clear(&root.waiting)
-        return
+    case .Checking:
+        if !job_ended(root.check) {
+            return
+        }
+        if _, ran := job_end(figer, root.check); !ran {
+            root_forget()
+            root.stage = .Asking
+            return
+        }
+        root.stage = .Held
+        for job in root.waiting {
+            root_begin(job)
+        }
+        clear(&root.waiting)
     }
-    if _, ran := job_end(figer, root.check); !ran {
-        root_forget()
-        root.stage = .Asking
-        return
-    }
-    root.stage = .Held
-    for job in root.waiting {
-        root_begin(job)
-    }
-    clear(&root.waiting)
 }
 
 // Gives job the password and its newline; the job zeroes its own copy.

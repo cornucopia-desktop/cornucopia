@@ -58,7 +58,6 @@ power_act :: proc(figer: ^Figer, event: Event) {
             }
             command_run(figer, power_session_tool(), event.name)
         }
-    case Pick:
     }
 }
 

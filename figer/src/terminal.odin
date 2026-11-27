@@ -159,7 +159,6 @@ terminal_draw :: proc(figer: ^Figer) {
     }
 }
 
-// The command goes to the shell, and the terminal shows.
 // text in single quotes, for a line run types. Text with a control character, which the
 // terminal would take as a key, is refused.
 terminal_quote :: proc(text: string) -> (quoted: string, ok: bool) {
@@ -172,6 +171,7 @@ terminal_quote :: proc(text: string) -> (quoted: string, ok: bool) {
     return strings.concatenate({"'", inner, "'"}, context.temp_allocator), true
 }
 
+// The command goes to the shell, and the terminal shows.
 run :: proc(figer: ^Figer, command: string) {
     if !terminal_ready(figer) {
         return

@@ -4,6 +4,7 @@ package pearuser
 import "core:os"
 import "core:strings"
 import "core:time"
+import "core:unicode/utf8"
 import ui "../../libsc2ui/src"
 import mu "../../vendor/microui"
 import lua "vendor:lua/5.4"
@@ -140,14 +141,14 @@ button_row :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
             if entry.view != view {
                 continue
             }
-            columns := ui.text_width(nil, entry.glyph) + 2
-            mu.layout_set_next(ctx, {left, rect.y, columns, 1}, false)
+            glyph, _ := utf8.decode_rune_in_string(entry.glyph)
+            mu.layout_set_next(ctx, {left, rect.y, 2, 1}, false)
             mu.push_id(ctx, uintptr(index))
-            if .SUBMIT in ui.text_button(pearuser, entry.glyph) {
+            if .SUBMIT in ui.glyph_button(pearuser, glyph) {
                 line_parse_run(pearuser, entry.line)
             }
             mu.pop_id(ctx)
-            left += columns + 1
+            left += 3
         case Separator:
             if entry.view != view {
                 continue

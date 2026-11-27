@@ -41,15 +41,15 @@ sidebar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     ctx := pearuser.ctx
     band(pearuser, rect, 1)
     band(pearuser, {rect.x, rect.y, rect.w, 1}, 2)
-    mu.layout_set_next(ctx, {rect.x, rect.y, 3, 1}, false)
-    if .SUBMIT in ui.text_button(pearuser, "←") {
+    mu.layout_set_next(ctx, {rect.x, rect.y, 2, 1}, false)
+    if .SUBMIT in ui.glyph_button(pearuser, '\U000f004d') {
         history_step(pearuser, listing.back)
     }
-    mu.layout_set_next(ctx, {rect.x + 4, rect.y, 3, 1}, false)
-    if .SUBMIT in ui.text_button(pearuser, "→") {
+    mu.layout_set_next(ctx, {rect.x + 3, rect.y, 2, 1}, false)
+    if .SUBMIT in ui.glyph_button(pearuser, '\U000f0054') {
         history_step(pearuser, listing.forward)
     }
-    mu.draw_text(ctx, nil, "pearuser", {rect.x + 9, rect.y}, ctx.style.colors[.TEXT])
+    mu.draw_text(ctx, nil, "pearuser", {rect.x + 7, rect.y}, ctx.style.colors[.TEXT])
     mu.layout_set_next(ctx, {rect.x, rect.y + 1, 8, 1}, false)
     if .SUBMIT in ui.text_button(pearuser, "places", lit = pearuser.sidebar == .Places) {
         pearuser.sidebar = .Places

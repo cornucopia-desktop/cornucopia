@@ -1,16 +1,36 @@
 package pearuser
 
+import "core:strings"
 import ui "../../libsc2ui/src"
 import mu "../../vendor/microui"
+import "listing"
+import "terminal"
 
 Sidebar_Tab :: enum {
     Places,
     Workspace,
 }
 
-// t0's cwd.
-// (hole workspace-follow :tags pearuser :sev gap) the workspace is never read; unlocked tabs do not follow, and busy terminals are not skipped.
+// t0's cwd, once t0 has started. When it moves, each unlocked listing goes there and each unlocked
+// terminal not running a job cds there.
 workspace_follow :: proc(pearuser: ^Pearuser) {
+    folder, ok := terminal.folder(&pearuser.t0)
+    if !ok || folder == pearuser.workspace {
+        return
+    }
+    delete(pearuser.workspace)
+    pearuser.workspace = strings.clone(folder)
+    for &tab in pearuser.tabs {
+        if tab.locked {
+            continue
+        }
+        #partial switch &body in tab.body {
+        case listing.Listing:
+            listing.open(&body, pearuser.workspace)
+        case terminal.Terminal:
+            terminal.go(&body, pearuser.workspace)
+        }
+    }
 }
 
 // Its two tabs in the tab row's line, then the shown one's body.
@@ -30,6 +50,6 @@ sidebar_draw :: proc(pearuser: ^Pearuser, rows: i32) {
 }
 
 // Places: home, bookmarks, drives. Workspace: a listing of t0's cwd.
-// (hole places-sidebar :tags pearuser :sev gap :needs (workspace-follow)) neither places nor the workspace listing is drawn.
+// (hole places-sidebar :tags pearuser :sev gap) neither places nor the workspace listing is drawn.
 sidebar_body_draw :: proc(pearuser: ^Pearuser) {
 }

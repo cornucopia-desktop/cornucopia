@@ -35,7 +35,7 @@ main :: proc() {
     pearuser := Pearuser{app = {app_id = "pearuser", config_path = "pearuser/pearuser.conf", frame = frame, config = config_read}}
     if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install(&pearuser))
     if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())
-    pearuser.workspace = os.get_working_directory(context.allocator) or_else "/"
+    pearuser.workspace = os.get_working_directory(context.allocator) or_else strings.clone("/")
     for path in os.args[1:] {
         tab_open(&pearuser, path)
     }
@@ -51,6 +51,7 @@ frame :: proc(app: ^ui.App) {
     pearuser := (^Pearuser)(app)
     ctx := pearuser.ctx
     keys_take(pearuser)
+    workspace_follow(pearuser)
     area_rows := max(i32(pearuser.screen.rows) - FRAME_ROWS, 1)
     mu.layout_row(ctx, {-1}, 1)
     path_bar_draw(pearuser, mu.layout_next(ctx))

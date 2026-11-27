@@ -19,7 +19,7 @@ Root_Stage :: enum {
 
 Root :: struct {
     stage:    Root_Stage,
-    password: Text,
+    password: ui.Secret,
     waiting:  [dynamic]^Job,  // for the password
     check:    ^Job,           // while Probing or Checking
 }
@@ -63,10 +63,7 @@ root_draw :: proc(figer: ^Figer) {
         mu.label(ctx, "checking")
         return
     }
-    buffer := root.password.buffer[:]
-    mu.set_focus(ctx, mu.get_id(ctx, uintptr(&buffer[0])))
-    if .SUBMIT in mu.textbox(ctx, buffer, &root.password.length, {.MASKED}) {
-        ui.navigation_take(figer, .ENTER)
+    if ui.secret_field(figer, &root.password) {
         root.stage = .Checking
         root.check = job_new("sudo", "-S", "-p", "", "-v")
         root_begin(root.check)
@@ -118,7 +115,7 @@ root_end :: proc(figer: ^Figer) {
 @(private = "file")
 root_begin :: proc(job: ^Job) {
     input: [len(root.password.buffer) + 1]u8
-    length := copy(input[:], root.password.buffer[:root.password.length])
+    length := copy(input[:], ui.secret_text(&root.password))
     input[length] = '\n'
     job_begin_with_input(job, input[:length + 1])
     mem.zero_explicit(&input, len(input))
@@ -126,6 +123,5 @@ root_begin :: proc(job: ^Job) {
 
 @(private = "file")
 root_forget :: proc() {
-    mem.zero_explicit(&root.password.buffer, len(root.password.buffer))
-    root.password.length = 0
+    ui.secret_forget(&root.password)
 }

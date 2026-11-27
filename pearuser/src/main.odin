@@ -26,7 +26,7 @@ Pearuser :: struct {
     path_bar:          Path_Bar,
     opening:           [dynamic]string,  // paths the next frame opens, once the config is read
     status:            strings.Builder,  // the bottom strip, while nothing is typed there
-    command_line:      Command_Line,
+    command_line:      Field,  // the bottom strip, while typed in
     lua:               ^lua.State,  // pearline's functions
     waiting:           [dynamic]^Waiting,  // lines at a shell step
     bash_check:        Maybe(time.Tick),  // when to see if bash from the command line still runs

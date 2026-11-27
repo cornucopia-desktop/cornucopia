@@ -8,32 +8,39 @@ import ui "../../libsc2ui/src"
 import mu "../../vendor/microui"
 import "terminal"
 
-// The bottom strip while it is typed in; otherwise it shows the status.
-Command_Line :: struct {
+// A one-line textbox in place of a bar, typed in until enter, escape or a click away.
+Field :: struct {
     typing: bool,
     text:   [1024]u8,
     length: int,
 }
 
 // Takes the keys, text already in it.
-command_line_open :: proc(pearuser: ^Pearuser, text: string) {
-    line := &pearuser.command_line
-    line.length = copy(line.text[:], text)
-    line.typing = true
-    mu.set_focus(pearuser.ctx, mu.get_id(pearuser.ctx, uintptr(&line.text)))
+field_open :: proc(pearuser: ^Pearuser, field: ^Field, text: string) {
+    field.length = copy(field.text[:], text)
+    field.typing = true
+    mu.set_focus(pearuser.ctx, mu.get_id(pearuser.ctx, uintptr(&field.text)))
 }
 
-// Enter runs it; escape or a click away gives the status back.
-command_line_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
-    line := &pearuser.command_line
+// The text, trimmed, once enter is pressed.
+field_draw :: proc(pearuser: ^Pearuser, field: ^Field, rect: mu.Rect) -> (typed: string, entered: bool) {
     ctx := pearuser.ctx
-    id := mu.get_id(ctx, uintptr(&line.text))
-    result := mu.textbox_raw(ctx, line.text[:], &line.length, id, rect)
+    id := mu.get_id(ctx, uintptr(&field.text))
+    result := mu.textbox_raw(ctx, field.text[:], &field.length, id, rect)
     if .SUBMIT in result {
-        line.typing = false
-        command_line_run(pearuser, strings.trim_space(string(line.text[:line.length])))
-    } else if ui.navigation_presses(pearuser)[.ESCAPE] > 0 || ctx.focus_id != id {
-        line.typing = false
+        field.typing = false
+        return strings.trim_space(string(field.text[:field.length])), true
+    }
+    if ui.navigation_presses(pearuser)[.ESCAPE] > 0 || ctx.focus_id != id {
+        field.typing = false
+    }
+    return
+}
+
+// The bottom strip while it is typed in; enter runs it.
+command_line_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
+    if typed, entered := field_draw(pearuser, &pearuser.command_line, rect); entered {
+        command_line_run(pearuser, typed)
     }
 }
 

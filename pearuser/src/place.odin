@@ -312,14 +312,14 @@ cursor_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
 
 @(private = "file")
 command_line_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
-    line := &pearuser.command_line
-    return strings.clone(string(line.text[:line.length]), context.temp_allocator), "", true
+    field := &pearuser.command_line
+    return strings.clone(string(field.text[:field.length]), context.temp_allocator), "", true
 }
 
 // Text written is staged: the command line opens with it, and enter runs it.
 @(private = "file")
 command_line_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
-    command_line_open(pearuser, value)
+    field_open(pearuser, &pearuser.command_line, value)
     return "", true
 }
 
@@ -378,16 +378,6 @@ shown_tab :: proc(pearuser: ^Pearuser) -> (tab: ^Tab, problem: string, ok: bool)
 }
 
 @(private = "file")
-shown_listing :: proc(pearuser: ^Pearuser) -> (shown: ^listing.Listing, problem: string, ok: bool) {
-    if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
-        if body, is_listing := &pearuser.tabs[index].body.(listing.Listing); is_listing {
-            return body, "", true
-        }
-    }
-    return nil, "the shown tab is not a listing", false
-}
-
-@(private = "file")
 number_read :: proc(place, value: string) -> (number: int, problem: string, ok: bool) {
     number, ok = strconv.parse_int(strings.trim_space(value))
     if !ok {
@@ -396,8 +386,3 @@ number_read :: proc(place, value: string) -> (number: int, problem: string, ok: 
     return number, "", true
 }
 
-// Temp-allocated.
-@(private = "file")
-path_read :: proc(value: string) -> string {
-    return home_expand(strings.trim_space(value))
-}

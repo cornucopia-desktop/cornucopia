@@ -81,40 +81,49 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
     }
     free_all(virtual.arena_allocator(&configuration.arena))
     context.allocator = virtual.arena_allocator(&configuration.arena)
+    configuration.views = views_read(file_of(configuration, file, "view"))
+    configuration.row = row_read(file_of(configuration, file, "action", "separator"))
+    configuration.binds = binds_read(file_of(configuration, file, "bind"))
+    configuration.bookmarks = bookmarks_read(file)
+    configuration.locked = setting_text(configuration, file, "tabs", "locked") == "true"
+    configuration.language, _ = choice_read(setting_text(configuration, file, "command-line", "language"), LANGUAGE_NAMES)
+}
+
+@(private = "file")
+views_read :: proc(source: ^forms.File) -> []View_Rule {
     views := make([dynamic]View_Rule)
-    for &form in forms_of(configuration, file, {"view"}) {
-        source := file_of(configuration, file, "view")
-        kind, known := choice_read(string(forms.field_text(source, &form, "kind")), VIEW_NAMES)
-        if !known {
-            continue
-        }
+    for &form in forms_of(source, {"view"}) {
+        kind := choice_read(string(forms.field_text(source, &form, "kind")), VIEW_NAMES) or_continue
         extensions := make([dynamic]string)
         for &extension in forms.items(forms.field(source, &form, "extensions")) {
             append(&extensions, strings.to_lower(string(extension.text)))
         }
         append(&views, View_Rule{kind, extensions[:]})
     }
-    configuration.views = views[:]
+    return views[:]
+}
+
+@(private = "file")
+row_read :: proc(source: ^forms.File) -> []Row_Entry {
     row := make([dynamic]Row_Entry)
-    for &form in forms_of(configuration, file, {"action", "separator"}) {
-        source := file_of(configuration, file, "action", "separator")
-        view, known := choice_read(string(forms.field_text(source, &form, "view")), VIEW_NAMES)
-        if !known {
-            continue
-        }
+    for &form in forms_of(source, {"action", "separator"}) {
+        view := choice_read(string(forms.field_text(source, &form, "view")), VIEW_NAMES) or_continue
         if forms.kind(&form) == "separator" {
             append(&row, Separator{view})
-        } else {
-            text :: proc(source: ^forms.File, form: ^forms.Value, key: cstring) -> string {
-                return strings.clone(string(forms.field_text(source, form, key)))
-            }
-            append(&row, Action{view, text(source, &form, "name"), text(source, &form, "glyph"), text(source, &form, "line")})
+            continue
         }
+        text :: proc(source: ^forms.File, form: ^forms.Value, key: cstring) -> string {
+            return strings.clone(string(forms.field_text(source, form, key)))
+        }
+        append(&row, Action{view, text(source, &form, "name"), text(source, &form, "glyph"), text(source, &form, "line")})
     }
-    configuration.row = row[:]
+    return row[:]
+}
+
+@(private = "file")
+binds_read :: proc(source: ^forms.File) -> []Bind {
     binds := make([dynamic]Bind)
-    for &form in forms_of(configuration, file, {"bind"}) {
-        source := file_of(configuration, file, "bind")
+    for &form in forms_of(source, {"bind"}) {
         keys := string(forms.field_text(source, &form, "keys"))
         chord, chord_known := ui.chord_read(keys)
         if !chord_known {
@@ -128,22 +137,22 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
         bind.line = strings.clone(string(forms.field_text(source, &form, "line")))
         append(&binds, bind)
     }
-    configuration.binds = binds[:]
-    bookmarks := make([dynamic]string)
-    for &form in forms.items(forms.all(file)) {
-        if forms.kind(&form) == "bookmark" {
-            append(&bookmarks, strings.clone(string(forms.field_text(file, &form, "path"))))
-        }
-    }
-    configuration.bookmarks = bookmarks[:]
-    configuration.locked = setting_text(configuration, file, "tabs", "locked") == "true"
-    configuration.language, _ = choice_read(setting_text(configuration, file, "command-line", "language"), LANGUAGE_NAMES)
+    return binds[:]
 }
 
-// The forms of these kinds in the user's file, or in the built-in one when the user's has none.
+// From the user's file only.
 @(private = "file")
-forms_of :: proc(configuration: ^Configuration, file: ^forms.File, kinds: []cstring) -> []forms.Value {
-    source := file_of(configuration, file, ..kinds)
+bookmarks_read :: proc(file: ^forms.File) -> []string {
+    bookmarks := make([dynamic]string)
+    for &form in forms_of(file, {"bookmark"}) {
+        append(&bookmarks, strings.clone(string(forms.field_text(file, &form, "path"))))
+    }
+    return bookmarks[:]
+}
+
+// The forms of these kinds in source.
+@(private = "file")
+forms_of :: proc(source: ^forms.File, kinds: []cstring) -> []forms.Value {
     found := make([dynamic]forms.Value, context.temp_allocator)
     for form in forms.items(forms.all(source)) {
         form := form
@@ -156,14 +165,11 @@ forms_of :: proc(configuration: ^Configuration, file: ^forms.File, kinds: []cstr
     return found[:]
 }
 
+// The user's file when it has a form of these kinds, else the built-in one.
 @(private = "file")
 file_of :: proc(configuration: ^Configuration, file: ^forms.File, kinds: ..cstring) -> ^forms.File {
-    for &form in forms.items(forms.all(file)) {
-        for kind in kinds {
-            if forms.kind(&form) == kind {
-                return file
-            }
-        }
+    if len(forms_of(file, kinds)) > 0 {
+        return file
     }
     return configuration.built_in
 }

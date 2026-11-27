@@ -59,7 +59,6 @@ run :: proc(terminal: ^Terminal, command: string) -> Maybe(Refusal) {
     return nil
 }
 
-// Whether a job is running in it.
 busy :: proc(terminal: ^Terminal) -> bool {
     return terminal.shell.handle != nil && libterminal.busy(terminal.shell.handle)
 }

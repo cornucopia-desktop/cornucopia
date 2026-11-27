@@ -11,7 +11,6 @@ import "core:thread"
 import libdrives "../../libdrives/src"
 import libterminal "../../libterminal/src"
 import ui "../../libsc2ui/src"
-import "listing"
 import "terminal"
 
 Drives :: struct {
@@ -111,21 +110,29 @@ drive_label :: proc(drives: ^Drives, index: int) -> string {
     return fmt.tprintf("%s %s", mounted ? "●" : "○", libdrives.name_of(drives.devices[index]))
 }
 
+// A mount started opens the drive once a read shows it mounted.
 drive_enter :: proc(pearuser: ^Pearuser, index: int) {
     drives := &pearuser.drives
+    problem: string
+    started := true
     switch enter in libdrives.enter(drives.devices, index) {
     case libdrives.Unlock:
-        drives_in_t0(pearuser, "udisksctl unlock -b ", enter.path)
+        problem, started = drives_in_t0(pearuser, "udisksctl unlock -b ", enter.path)
     case libdrives.Mount_Quietly:
-        drives_quietly(pearuser, "udisksctl mount --no-user-interaction -b ", enter.path)
-        drives_opening_set(drives, enter.path)
+        if problem, started = drives_quietly(pearuser, "udisksctl mount --no-user-interaction -b ", enter.path); started {
+            drives_opening_set(drives, enter.path)
+        }
     case libdrives.Mount_In_Terminal:
-        drives_in_t0(pearuser, "udisksctl mount -b ", enter.path)
-        drives_opening_set(drives, enter.path)
+        if problem, started = drives_in_t0(pearuser, "udisksctl mount -b ", enter.path); started {
+            drives_opening_set(drives, enter.path)
+        }
     case libdrives.Open:
         folder_open(pearuser, enter.mount)
     case libdrives.Describe:
         say(pearuser, enter.text)
+    }
+    if !started {
+        say(pearuser, problem)
     }
 }
 
@@ -138,26 +145,15 @@ drive_eject :: proc(pearuser: ^Pearuser, path: string) -> (problem: string, ok: 
     }
     switch eject in libdrives.eject(drives.devices, index) {
     case libdrives.Unmount:
-        drives_quietly(pearuser, "udisksctl unmount --no-user-interaction -b ", eject.path)
+        return drives_quietly(pearuser, "udisksctl unmount --no-user-interaction -b ", eject.path)
     case libdrives.Lock:
-        drives_quietly(pearuser, "udisksctl lock --no-user-interaction -b ", eject.path)
+        return drives_quietly(pearuser, "udisksctl lock --no-user-interaction -b ", eject.path)
     case libdrives.Power_Off:
-        drives_quietly(pearuser, "udisksctl power-off --no-user-interaction -b ", eject.path)
+        return drives_quietly(pearuser, "udisksctl power-off --no-user-interaction -b ", eject.path)
     case libdrives.Refuse:
         return eject.reason, false
     }
-    return "", true
-}
-
-// The shown listing goes there, else a tab opens on it.
-folder_open :: proc(pearuser: ^Pearuser, folder: string) {
-    if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
-        if shown, is_listing := &pearuser.tabs[index].body.(listing.Listing); is_listing {
-            listing.go(shown, folder)
-            return
-        }
-    }
-    tab_open(pearuser, folder)
+    return
 }
 
 @(private = "file")
@@ -171,32 +167,30 @@ drive_find :: proc(drives: ^Drives, path: string) -> (index: int, found: bool) {
 }
 
 @(private = "file")
-drives_in_t0 :: proc(pearuser: ^Pearuser, command, path: string) {
+drives_in_t0 :: proc(pearuser: ^Pearuser, command, path: string) -> (problem: string, ok: bool) {
     quoted, quotable := libterminal.quote(path)
     if !quotable {
-        say(pearuser, "this path holds a control character, so it cannot be typed in t0")
-        return
+        return "this path holds a control character, so it cannot be typed in t0", false
     }
     if refusal, refused := terminal.run(&pearuser.t0, strings.concatenate({command, quoted}, context.temp_allocator)).?; refused {
-        say(pearuser, fmt.tprintf("t0 cannot run it: %s", terminal.REFUSAL_TEXTS[refusal]))
-        return
+        return fmt.tprintf("t0 cannot run it: %s", terminal.REFUSAL_TEXTS[refusal]), false
     }
     pearuser.shown = T0{}
+    return "", true
 }
 
-// One at a time; its failure goes to the status line.
+// One at a time; a failure once it runs goes to the status line.
 @(private = "file")
-drives_quietly :: proc(pearuser: ^Pearuser, command, path: string) {
+drives_quietly :: proc(pearuser: ^Pearuser, command, path: string) -> (problem: string, ok: bool) {
     if _, running := pearuser.drives.doing.?; running {
-        say(pearuser, "udisksctl is still busy")
-        return
+        return "udisksctl is still busy", false
     }
     quoted, quotable := libterminal.quote(path)
     if !quotable {
-        say(pearuser, "this path holds a control character")
-        return
+        return "this path holds a control character", false
     }
     pearuser.drives.doing = drives_run(strings.concatenate({command, quoted}, context.temp_allocator))
+    return "", true
 }
 
 @(private = "file")

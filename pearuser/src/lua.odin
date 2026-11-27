@@ -57,7 +57,6 @@ lua_start :: proc(pearuser: ^Pearuser) -> ^lua.State {
     return state
 }
 
-// Whether pearline has a function of this name.
 lua_function_find :: proc(state: ^lua.State, name: string) -> bool {
     lua.getglobal(state, "pearline")
     lua.getfield(state, -1, strings.clone_to_cstring(name, context.temp_allocator))

@@ -20,11 +20,13 @@ Step :: union #no_nil {
     Place_Name,
 }
 
+Line_Source :: union #no_nil {
+    Place_Name,
+    Literal,
+}
+
 Line :: struct {
-    source: union #no_nil {
-        Place_Name,
-        Literal,
-    },
+    source: Line_Source,
     steps:  [dynamic]Step,
     sink:   Place_Name,
 }
@@ -34,18 +36,9 @@ line_parse :: proc(typed: string) -> (line: Line, problem: string, ok: bool) {
     context.allocator = context.temp_allocator
     text := strings.trim_space(typed)
     position: int
-    if strings.has_prefix(text, "'") || strings.has_prefix(text, "\"") {
-        literal, end, closed := literal_read(text)
-        if !closed {
-            return line, "a quoted source is never closed", false
-        }
-        line.source, position = literal, end
-    } else {
-        position = word_end_find(text, 0)
-        if position == 0 {
-            return line, "a line starts with a source", false
-        }
-        line.source = Place_Name(text[:position])
+    line.source, position, problem, ok = source_read(text)
+    if !ok {
+        return
     }
     for {
         position = space_skip(text, position)
@@ -75,6 +68,23 @@ line_parse :: proc(typed: string) -> (line: Line, problem: string, ok: bool) {
     return line, "", true
 }
 
+// A quoted literal or a place's name, and where it ends.
+@(private = "file")
+source_read :: proc(text: string) -> (source: Line_Source, end: int, problem: string, ok: bool) {
+    if strings.has_prefix(text, "'") || strings.has_prefix(text, "\"") {
+        literal, literal_end, closed := literal_read(text)
+        if !closed {
+            return source, 0, "a quoted source is never closed", false
+        }
+        return literal, literal_end, "", true
+    }
+    end = word_end_find(text, 0)
+    if end == 0 {
+        return source, 0, "a line starts with a source", false
+    }
+    return Place_Name(text[:end]), end, "", true
+}
+
 // A line stopped at a shell step until its child ends. Its arena holds the line and the value.
 Waiting :: struct {
     arena: virtual.Arena,
@@ -98,7 +108,6 @@ line_run :: proc(pearuser: ^Pearuser, line: Line) {
     }
 }
 
-// Parses typed and runs it.
 line_parse_run :: proc(pearuser: ^Pearuser, typed: string) {
     line, problem, ok := line_parse(typed)
     if !ok {
@@ -284,42 +293,49 @@ gate_run :: proc(pearuser: ^Pearuser, value, step: string) -> (passed: bool, pro
     return lua_call_gate(pearuser.lua, words, value)
 }
 
+// Where words_split stands: between words, or in one outside quotes or inside either kind.
+@(private = "file")
+Word_Position :: enum {
+    Between,
+    Outside,
+    Single,
+    Double,
+}
+
 // A step's words as sh splits them: quotes keep spaces in and are taken off, \ escapes outside
 // single quotes. Temp-allocated.
 @(private = "file")
 words_split :: proc(text: string) -> []string {
     words := make([dynamic]string, context.temp_allocator)
     word := strings.builder_make(context.temp_allocator)
-    in_word := false
-    quote := Quote.Outside
+    position := Word_Position.Between
     for index := 0; index < len(text); index += 1 {
         character := text[index]
         switch {
-        case quote == .Single && character == '\'':
-            quote = .Outside
-        case quote == .Double && character == '"':
-            quote = .Outside
-        case quote != .Single && character == '\\' && index + 1 < len(text):
+        case position == .Single && character == '\'', position == .Double && character == '"':
+            position = .Outside
+        case position != .Single && character == '\\' && index + 1 < len(text):
             index += 1
             strings.write_byte(&word, text[index])
-        case quote != .Outside:
+            position = position == .Between ? .Outside : position
+        case position == .Single || position == .Double:
             strings.write_byte(&word, character)
         case character == '\'':
-            quote, in_word = .Single, true
+            position = .Single
         case character == '"':
-            quote, in_word = .Double, true
+            position = .Double
         case character == ' ' || character == '\t':
-            if in_word {
+            if position == .Outside {
                 append(&words, strings.clone(strings.to_string(word), context.temp_allocator))
                 strings.builder_reset(&word)
-                in_word = false
             }
+            position = .Between
         case:
             strings.write_byte(&word, character)
-            in_word = true
+            position = .Outside
         }
     }
-    if in_word {
+    if position != .Between {
         append(&words, strings.to_string(word))
     }
     return words[:]

@@ -229,8 +229,7 @@ tab_name :: proc(tab: ^Tab) -> string {
     if path, ok := tab_path(tab); ok {
         return filepath.base(path)
     }
-    #partial switch body in tab.body {
-    case grammar.Grammar:
+    if _, is_grammar := tab.body.(grammar.Grammar); is_grammar {
         return "grammars"
     }
     return "terminal"
@@ -283,4 +282,22 @@ tab_row_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
         mu.pop_id(ctx)
         left += columns + 1
     }
+}
+
+shown_listing :: proc(pearuser: ^Pearuser) -> (shown: ^listing.Listing, problem: string, ok: bool) {
+    if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
+        if body, is_listing := &pearuser.tabs[index].body.(listing.Listing); is_listing {
+            return body, "", true
+        }
+    }
+    return nil, "the shown tab is not a listing", false
+}
+
+// The shown listing goes there, else a tab opens on it.
+folder_open :: proc(pearuser: ^Pearuser, folder: string) {
+    if shown, _, is_listing := shown_listing(pearuser); is_listing {
+        listing.go(shown, folder)
+        return
+    }
+    tab_open(pearuser, folder)
 }

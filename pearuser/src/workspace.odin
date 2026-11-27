@@ -80,10 +80,8 @@ sidebar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
 
 // Back or forward in the shown listing; other tabs have no history.
 history_step :: proc(pearuser: ^Pearuser, step: proc(listing: ^listing.Listing) -> bool) {
-    if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
-        if shown, is_listing := &pearuser.tabs[index].body.(listing.Listing); is_listing {
-            step(shown)
-        }
+    if shown, _, is_listing := shown_listing(pearuser); is_listing {
+        step(shown)
     }
 }
 
@@ -124,16 +122,12 @@ places_rows :: proc(pearuser: ^Pearuser) -> []Place_Row {
     return rows[:]
 }
 
-// ui.list hands its row proc only the app, so the rows being drawn sit here.
-@(private = "file")
-places_drawn: []Place_Row
-
 @(private = "file")
 places_draw :: proc(pearuser: ^Pearuser) {
-    places_drawn = places_rows(pearuser)
+    rows := places_rows(pearuser)
     pearuser.places.focus_only = true
-    result := ui.list(pearuser, &pearuser.places, len(places_drawn), proc(app: ^ui.App, index: int) -> ui.Item {
-        switch row in places_drawn[index] {
+    result := ui.list(pearuser, &pearuser.places, len(rows), rows, proc(app: ^ui.App, rows: []Place_Row, index: int) -> ui.Item {
+        switch row in rows[index] {
         case Place_Folder:
             return {icon = ui.Icon_Path(string(row)), label = home_shorten(string(row))}
         case Place_Drive:
@@ -144,7 +138,7 @@ places_draw :: proc(pearuser: ^Pearuser) {
     if .SUBMIT not_in result {
         return
     }
-    switch row in places_drawn[pearuser.places.cursor] {
+    switch row in rows[pearuser.places.cursor] {
     case Place_Folder:
         folder_open(pearuser, string(row))
     case Place_Drive:
@@ -152,19 +146,3 @@ places_draw :: proc(pearuser: ^Pearuser) {
     }
 }
 
-// ~ is home. Temp-allocated.
-home_expand :: proc(path: string) -> string {
-    if path == "~" || strings.has_prefix(path, "~/") {
-        return strings.concatenate({os.get_env("HOME", context.temp_allocator), path[1:]}, context.temp_allocator)
-    }
-    return path
-}
-
-// Home as ~. Temp-allocated.
-home_shorten :: proc(path: string) -> string {
-    home := os.get_env("HOME", context.temp_allocator)
-    if home != "" && (path == home || strings.has_prefix(path, strings.concatenate({home, "/"}, context.temp_allocator))) {
-        return strings.concatenate({"~", path[len(home):]}, context.temp_allocator)
-    }
-    return path
-}

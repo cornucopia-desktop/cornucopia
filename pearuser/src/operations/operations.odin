@@ -1,12 +1,14 @@
 // Copy, move and trash, as oter's fsop does them: cp and mv, never overwriting. These block; the
 // line runs them off the frame.
-package listing
+package operations
 
 import "core:c/libc"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
+import "core:slice"
 import "core:strings"
+import ui "../../../libsc2ui/src"
 
 // Each path into folder under its own name. A name already there stops it before anything is
 // done. The new paths, one a line.
@@ -21,11 +23,7 @@ move :: proc(paths: []string, folder: string) -> (placed, problem: string, ok: b
 // Into the home trash as the freedesktop spec has it: the file under Trash/files, a .trashinfo
 // with its old path and the time under Trash/info. Where each went, one a line.
 trash :: proc(paths: []string) -> (placed, problem: string, ok: bool) {
-    data := os.get_env("XDG_DATA_HOME", context.temp_allocator)
-    if data == "" {
-        data = fmt.tprintf("%s/.local/share", os.get_env("HOME", context.temp_allocator))
-    }
-    files, info := fmt.tprintf("%s/Trash/files", data), fmt.tprintf("%s/Trash/info", data)
+    files, info := fmt.tprintf("%s/Trash/files", ui.data_home()), fmt.tprintf("%s/Trash/info", ui.data_home())
     for folder in ([]string{files, info}) {
         if problem := os.make_directory_all(folder); problem != nil && problem != .Exist {
             return "", fmt.tprintf("cannot make %s: %s", folder, os.error_string(problem)), false
@@ -54,6 +52,9 @@ send :: proc(paths: []string, folder: string, program: []string) -> (placed, pro
         target := fmt.tprintf("%s/%s", strings.trim_right(folder, "/"), filepath.base(path))
         if os.exists(target) {
             return "", fmt.tprintf("%s is there already", target), false
+        }
+        if slice.contains(targets[:], target) {
+            return "", fmt.tprintf("two of the paths are called %s", filepath.base(path)), false
         }
         if folder == path || strings.has_prefix(folder, strings.concatenate({path, "/"}, context.temp_allocator)) {
             return "", fmt.tprintf("%s cannot go inside itself", path), false
@@ -90,9 +91,13 @@ info_reserve :: proc(info, path: string) -> (name: string, ok: bool) {
         if problem != nil {
             return
         }
-        defer os.close(file)
         _, written := os.write_string(file, contents)
-        return name, written == nil
+        os.close(file)
+        if written != nil {
+            os.remove(fmt.tprintf("%s/%s.trashinfo", info, name))
+            return
+        }
+        return name, true
     }
     return
 }

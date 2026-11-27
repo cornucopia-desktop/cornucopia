@@ -4,12 +4,11 @@ package pearuser
 
 import "core:fmt"
 import "core:os"
-import "core:path/filepath"
 import "core:strings"
 import "core:sync"
 import "core:thread"
 import ui "../../libsc2ui/src"
-import "listing"
+import "operations"
 
 Shell_Work :: distinct string  // sh -c this, the value on stdin
 
@@ -127,15 +126,15 @@ file_run :: proc(run: ^Step_Run, work: File_Work) {
     case strings.trim_space(run.input) == "":
         problem = fmt.tprintf("%s takes paths, one a line", FILE_OPERATION_NAMES[work.operation])
     case work.operation == .Trash && len(work.arguments) == 0:
-        placed, problem, ok = listing.trash(paths)
+        placed, problem, ok = operations.trash(paths)
     case work.operation != .Trash && len(work.arguments) == 1:
-        folder := folder_resolve(work.arguments[0], run.folder)
+        folder := path_resolve(work.arguments[0], run.folder)
         if !os.is_dir(folder) {
             problem = fmt.tprintf("not a folder: %s", folder)
         } else if work.operation == .Copy {
-            placed, problem, ok = listing.copy(paths, folder)
+            placed, problem, ok = operations.copy(paths, folder)
         } else {
-            placed, problem, ok = listing.move(paths, folder)
+            placed, problem, ok = operations.move(paths, folder)
         }
     case work.operation == .Trash:
         problem = "trash takes no words"
@@ -147,12 +146,3 @@ file_run :: proc(run: ^Step_Run, work: File_Work) {
     run.exit_code = ok ? 0 : 1
 }
 
-// ~ is home; a relative one is under the workspace. Temp-allocated.
-@(private = "file")
-folder_resolve :: proc(argument, workspace: string) -> string {
-    expanded := home_expand(argument)
-    if filepath.is_abs(expanded) {
-        return expanded
-    }
-    return filepath.join({workspace, expanded}, context.temp_allocator) or_else expanded
-}

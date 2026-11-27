@@ -1,6 +1,7 @@
 package ui
 
 import "core:math/bits"
+import "core:slice"
 import "core:strings"
 import shapes "../../libshapes/src"
 import mu "../../vendor/microui"
@@ -94,6 +95,32 @@ box :: proc(state: ^State, rect: mu.Rect, look: Box, glyph: rune = 0, ink: u32 =
     }
     append(&images.drawn, image)
     mu.draw_image(&state.ctx, rect, u32(len(images.drawn) - 1))
+}
+
+// An image the app paints itself, stored under key until the cache starts over.
+picture_find :: proc(app: ^App, key: string) -> (image: Image, found: bool) {
+    images := &container_of(app.ctx, State, "ctx").images
+    return images.icons[strings.concatenate({"picture ", key}, context.temp_allocator)]
+}
+
+// Room for a new one under key, width × height; its pixels, RGBA bytes row by row, are the app's
+// to fill. False when the budget is spent.
+picture_store :: proc(app: ^App, key: string, width, height: int) -> (image: Image, pixels: []u8, ok: bool) {
+    images := &container_of(app.ctx, State, "ctx").images
+    words: []u32
+    image, words, ok = image_store(images, app.screen, width, height)
+    if !ok {
+        return
+    }
+    images.icons[strings.concatenate({"picture ", key})] = image
+    return image, slice.to_bytes(words), true
+}
+
+// Draws it over rect this frame, scaled by the host to fit.
+picture_draw :: proc(app: ^App, rect: mu.Rect, image: Image) {
+    images := &container_of(app.ctx, State, "ctx").images
+    append(&images.drawn, image)
+    mu.draw_image(app.ctx, rect, u32(len(images.drawn) - 1))
 }
 
 // Room for a new image in sc2's pixel area; false when the budget is spent.

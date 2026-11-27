@@ -23,6 +23,7 @@ Pearuser :: struct {
     status:        strings.Builder,  // the bottom strip, while nothing is typed there
     command_line:  Command_Line,
     lua:           ^lua.State,  // pearline's functions
+    waiting:       [dynamic]^Waiting,  // lines at a shell step
 }
 
 // What the area holds.
@@ -53,6 +54,7 @@ main :: proc() {
 frame :: proc(app: ^ui.App) {
     pearuser := (^Pearuser)(app)
     ctx := pearuser.ctx
+    waiting_take(pearuser)
     binds_take(pearuser)
     workspace_follow(pearuser)
     for path in pearuser.opening {

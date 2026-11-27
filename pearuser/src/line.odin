@@ -2,7 +2,10 @@
 // into the next. A name between steps is written and the value goes on.
 package pearuser
 
+import "base:runtime"
 import "core:fmt"
+import "core:mem/virtual"
+import "core:os"
 import "core:strconv"
 import "core:strings"
 
@@ -72,38 +75,26 @@ line_parse :: proc(typed: string) -> (line: Line, problem: string, ok: bool) {
     return line, "", true
 }
 
-// Runs it on the spot. A problem stops it and goes to the status line.
+// A line stopped at a shell step until its child ends. Its arena holds the line and the value.
+Waiting :: struct {
+    arena: virtual.Arena,
+    line:  Line,
+    step:  int,  // the shell step's
+    value: string,  // what went into it
+    shell: ^Shell_Run,
+}
+
+// Runs it until it ends or reaches a shell step. A problem stops it and goes to the status line.
 line_run :: proc(pearuser: ^Pearuser, line: Line) {
-    value, problem: string
-    ok: bool
     switch source in line.source {
     case Literal:
-        value, ok = string(source), true
+        line_continue(pearuser, line, 0, string(source))
     case Place_Name:
-        value, problem, ok = place_read(pearuser, string(source))
-    }
-    for step in line.steps {
-        if !ok {
-            break
+        if value, problem, ok := place_read(pearuser, string(source)); ok {
+            line_continue(pearuser, line, 0, value)
+        } else {
+            say(pearuser, problem)
         }
-        switch step in step {
-        case Block:
-            value, problem, ok = block_run(pearuser, value, string(step))
-        case Gate:
-            passed: bool
-            passed, problem, ok = gate_run(pearuser, value, string(step))
-            if ok && !passed {
-                return
-            }
-        case Place_Name:
-            problem, ok = place_write(pearuser, string(step), value)
-        }
-    }
-    if ok {
-        problem, ok = place_write(pearuser, string(line.sink), value)
-    }
-    if !ok {
-        say(pearuser, problem)
     }
 }
 
@@ -117,54 +108,166 @@ line_parse_run :: proc(pearuser: ^Pearuser, typed: string) {
     line_run(pearuser, line)
 }
 
-// A signed number adds itself to the value. Else the first word names a pearline function, or
-// the step runs with sh -c. Temp-allocated.
+// Lines whose shell step's child has ended go on.
+waiting_take :: proc(pearuser: ^Pearuser) {
+    for index := 0; index < len(pearuser.waiting); {
+        waiting := pearuser.waiting[index]
+        if !shell_run_done(waiting.shell) {
+            index += 1
+            continue
+        }
+        ordered_remove(&pearuser.waiting, index)
+        waiting_finish(pearuser, waiting)
+    }
+}
+
+// A shell block's stdout is the new value; a nonzero exit stops the line, its stderr the
+// problem. A shell gate passes on exit 0; any other stops the line quietly.
+@(private = "file")
+waiting_finish :: proc(pearuser: ^Pearuser, waiting: ^Waiting) {
+    run := waiting.shell
+    defer {
+        shell_run_free(run)
+        virtual.arena_destroy(&waiting.arena)
+        free(waiting)
+    }
+    if run.problem != nil {
+        say(pearuser, fmt.tprintf("sh does not start: %s", os.error_string(run.problem)))
+        return
+    }
+    _, is_gate := waiting.line.steps[waiting.step].(Gate)
+    value := waiting.value
+    switch {
+    case is_gate && run.exit_code != 0:
+        return
+    case run.exit_code != 0:
+        errors := strings.trim_space(string(run.errors))
+        say(pearuser, errors != "" ? errors : fmt.tprintf("%s exited %d", run.command, run.exit_code))
+        return
+    case !is_gate:
+        value = strings.clone(string(run.output), context.temp_allocator)
+    }
+    line_continue(pearuser, waiting.line, waiting.step + 1, value)
+}
+
+@(private = "file")
+line_continue :: proc(pearuser: ^Pearuser, line: Line, first: int, value: string) {
+    value := value
+    problem: string
+    ok := true
+    for index in first ..< len(line.steps) {
+        switch step in line.steps[index] {
+        case Block:
+            if step_is_shell(pearuser, string(step)) {
+                line_wait(pearuser, line, index, value, string(step))
+                return
+            }
+            value, problem, ok = block_run(pearuser, value, string(step))
+        case Gate:
+            if step_is_shell(pearuser, string(step)) {
+                line_wait(pearuser, line, index, value, string(step))
+                return
+            }
+            passed: bool
+            passed, problem, ok = gate_run(pearuser, value, string(step))
+            if ok && !passed {
+                return
+            }
+        case Place_Name:
+            problem, ok = place_write(pearuser, string(step), value)
+        }
+        if !ok {
+            say(pearuser, problem)
+            return
+        }
+    }
+    if problem, ok = place_write(pearuser, string(line.sink), value); !ok {
+        say(pearuser, problem)
+    }
+}
+
+// Starts the step's child; the line goes on once it ends.
+@(private = "file")
+line_wait :: proc(pearuser: ^Pearuser, line: Line, step: int, value, command: string) {
+    waiting := new(Waiting)
+    allocator := virtual.arena_allocator(&waiting.arena)
+    waiting.line = line_clone(line, allocator)
+    waiting.step = step
+    waiting.value = strings.clone(value, allocator)
+    waiting.shell = new_clone(Shell_Run{command = strings.clone(command), input = strings.clone(value), folder = strings.clone(pearuser.workspace)})
+    shell_run_start(waiting.shell)
+    append(&pearuser.waiting, waiting)
+}
+
+@(private = "file")
+line_clone :: proc(line: Line, allocator: runtime.Allocator) -> Line {
+    context.allocator = allocator
+    cloned := Line{sink = Place_Name(strings.clone(string(line.sink)))}
+    switch source in line.source {
+    case Place_Name:
+        cloned.source = Place_Name(strings.clone(string(source)))
+    case Literal:
+        cloned.source = Literal(strings.clone(string(source)))
+    }
+    cloned.steps = make([dynamic]Step, 0, len(line.steps))
+    for step in line.steps {
+        switch step in step {
+        case Block:
+            append(&cloned.steps, Block(strings.clone(string(step))))
+        case Gate:
+            append(&cloned.steps, Gate(strings.clone(string(step))))
+        case Place_Name:
+            append(&cloned.steps, Place_Name(strings.clone(string(step))))
+        }
+    }
+    return cloned
+}
+
+// Neither a number block nor a pearline function: sh -c runs it.
+@(private = "file")
+step_is_shell :: proc(pearuser: ^Pearuser, step: string) -> bool {
+    if _, is_number := number_block_read(step); is_number {
+        return false
+    }
+    words := words_split(step)
+    return len(words) > 0 && !lua_function_find(pearuser.lua, words[0])
+}
+
+// A signed number: |+1|, |-1|.
+@(private = "file")
+number_block_read :: proc(step: string) -> (added: int, ok: bool) {
+    if !strings.has_prefix(step, "+") && !strings.has_prefix(step, "-") {
+        return
+    }
+    return strconv.parse_int(step)
+}
+
+// A number block adds itself to the value; else the first word names a pearline function.
+// Temp-allocated.
 @(private = "file")
 block_run :: proc(pearuser: ^Pearuser, value, step: string) -> (result, problem: string, ok: bool) {
-    if strings.has_prefix(step, "+") || strings.has_prefix(step, "-") {
-        if added, is_number := strconv.parse_int(step); is_number {
-            number, value_is_number := strconv.parse_int(strings.trim_space(value))
-            if !value_is_number {
-                return "", fmt.tprintf("%s adds to a number, not %q", step, value), false
-            }
-            return fmt.tprint(number + added), "", true
+    if added, is_number := number_block_read(step); is_number {
+        number, value_is_number := strconv.parse_int(strings.trim_space(value))
+        if !value_is_number {
+            return "", fmt.tprintf("%s adds to a number, not %q", step, value), false
         }
+        return fmt.tprint(number + added), "", true
     }
     words := words_split(step)
     if len(words) == 0 {
         return "", "a block is empty", false
     }
-    if lua_function_find(pearuser.lua, words[0]) {
-        return lua_call_block(pearuser.lua, words, value)
-    }
-    return shell_block_run(value, step)
+    return lua_call_block(pearuser.lua, words, value)
 }
 
-// A gate passes the value on unchanged; a false one stops the line.
+// A pearline function's; a gate passes the value on unchanged, and a false one stops the line.
 @(private = "file")
 gate_run :: proc(pearuser: ^Pearuser, value, step: string) -> (passed: bool, problem: string, ok: bool) {
     words := words_split(step)
     if len(words) == 0 {
         return false, "a gate is empty", false
     }
-    if lua_function_find(pearuser.lua, words[0]) {
-        return lua_call_gate(pearuser.lua, words, value)
-    }
-    return shell_gate_run(value, step)
-}
-
-// The value on stdin; its stdout is the new value. A nonzero exit stops the line, its stderr
-// the problem.
-// (hole shell-steps :tags pearuser :sev gap) shell steps do not run; only Lua and number blocks do.
-@(private = "file")
-shell_block_run :: proc(value, step: string) -> (result, problem: string, ok: bool) {
-    return "", fmt.tprintf("shell steps do not run yet: %s", step), false
-}
-
-// True on exit 0; its stdout is dropped.
-@(private = "file")
-shell_gate_run :: proc(value, step: string) -> (passed: bool, problem: string, ok: bool) {
-    return false, fmt.tprintf("shell steps do not run yet: %s", step), false
+    return lua_call_gate(pearuser.lua, words, value)
 }
 
 // A step's words as sh splits them: quotes keep spaces in and are taken off, \ escapes outside

@@ -119,6 +119,39 @@ selected_paths :: proc(listing: ^Listing) -> string {
     return strings.join(paths[:], "\n", context.temp_allocator)
 }
 
+// Selects these, one path a line, and nothing else; each must be an entry of the shown folder,
+// or nothing changes.
+select_paths :: proc(listing: ^Listing, paths: string) -> (missing: string, ok: bool) {
+    indexes := make([dynamic]int, context.temp_allocator)
+    for path in strings.split_lines(strings.trim_space(paths), context.temp_allocator) {
+        index, found := entry_find(listing, path)
+        if !found {
+            return path, false
+        }
+        append(&indexes, index)
+    }
+    slice.fill(listing.list.selected[:], false)
+    for index in indexes {
+        listing.list.selected[index] = true
+    }
+    return "", true
+}
+
+@(private = "file")
+entry_find :: proc(listing: ^Listing, path: string) -> (index: int, found: bool) {
+    context.allocator = context.temp_allocator
+    if filepath.dir(path) != listing.directory {
+        return
+    }
+    name := filepath.base(path)
+    for entry, candidate in listing.entries {
+        if entry.name == name {
+            return candidate, true
+        }
+    }
+    return
+}
+
 // Temp-allocated.
 path_of :: proc(listing: ^Listing, name: string) -> string {
     return filepath.join({listing.directory, name}, context.temp_allocator) or_else ""

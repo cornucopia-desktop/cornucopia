@@ -5,6 +5,7 @@ import "core:fmt"
 import "core:os"
 import "core:strconv"
 import "core:strings"
+import ui "../../libsc2ui/src"
 import "listing"
 import "terminal"
 import "text"
@@ -41,6 +42,7 @@ SINKS := [?]Sink {
     {"cl", command_line_write},
     {"history", history_write},
     {"status", status_write},
+    {"bookmarks", bookmarks_write},
 }
 
 place_read :: proc(pearuser: ^Pearuser, name: string) -> (value, problem: string, ok: bool) {
@@ -83,8 +85,8 @@ own_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
     return "", "nothing is selected", false
 }
 
-// A text tab puts it in place of the selection, or at the caret.
-// (hole line-ends :tags pearuser :sev gap) < in a listing does nothing; what it should do is open (ws.md).
+// A text tab puts it in place of the selection, or at the caret. A listing selects the paths,
+// one a line, which must all be in its folder.
 @(private = "file")
 own_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
     index, is_tab := pearuser.shown.(Tab_Index)
@@ -95,8 +97,38 @@ own_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: b
     case text.Text:
         text.selection_replace(&body, value)
         return "", true
+    case listing.Listing:
+        if missing, selected := listing.select_paths(&body, value); !selected {
+            return fmt.tprintf("not in this folder: %s", missing), false
+        }
+        return "", true
     }
     return "this view takes no value", false
+}
+
+// Folders, one a line, each added to the config as a (bookmark :path ...) form.
+@(private = "file")
+bookmarks_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
+    forms_text := strings.builder_make(context.temp_allocator)
+    for line in strings.split_lines(strings.trim_space(value), context.temp_allocator) {
+        folder := path_read(line)
+        if !os.is_dir(folder) {
+            return fmt.tprintf("not a folder: %s", folder), false
+        }
+        quoted, _ := strings.replace_all(home_shorten(folder), "\\", "\\\\", context.temp_allocator)
+        quoted, _ = strings.replace_all(quoted, "\"", "\\\"", context.temp_allocator)
+        fmt.sbprintf(&forms_text, "(bookmark :path \"%s\")\n", quoted)
+    }
+    config := fmt.tprintf("%s/%s", ui.config_home(), pearuser.config_path)
+    file, open_problem := os.open(config, {.Write, .Append, .Create})
+    if open_problem != nil {
+        return fmt.tprintf("cannot open %s: %s", config, os.error_string(open_problem)), false
+    }
+    defer os.close(file)
+    if _, write_problem := os.write_string(file, strings.to_string(forms_text)); write_problem != nil {
+        return fmt.tprintf("cannot write %s: %s", config, os.error_string(write_problem)), false
+    }
+    return "", true
 }
 
 // The shown tab's number, counted from 1; t0 is 0.

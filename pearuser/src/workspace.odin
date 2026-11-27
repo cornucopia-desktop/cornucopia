@@ -131,7 +131,6 @@ home_expand :: proc(path: string) -> string {
 }
 
 // Home as ~. Temp-allocated.
-@(private = "file")
 home_shorten :: proc(path: string) -> string {
     home := os.get_env("HOME", context.temp_allocator)
     if home != "" && (path == home || strings.has_prefix(path, strings.concatenate({home, "/"}, context.temp_allocator))) {

@@ -18,7 +18,27 @@ Layer :: struct {
     glyphs:        []rune,   // the grid's slices are temporary and end with the tick
     foregrounds:   []u32,
     backgrounds:   []u32,
+    faces:         []Face,
     wide:          []bool,
+}
+
+// How text draws beyond its color. It rides on microui's font handle: draw_text(ctx, face_font(face), ...).
+Face_Mark :: enum u8 {
+    Bold,
+    Italic,
+    Underline,
+}
+
+Face :: bit_set[Face_Mark; u8]
+
+face_font :: proc(face: Face) -> mu.Font {
+    return mu.Font(uintptr(transmute(u8)face))
+}
+
+// Each cell's colors and face, as one sc2 style.
+Cell_Style :: struct {
+    foreground, background: u32,
+    face:                   Face,
 }
 
 Placed :: struct {
@@ -29,7 +49,7 @@ Placed :: struct {
 // The last frame's layers, kept for the next tick's mouse.
 Picture :: struct {
     layers: [dynamic]Layer,
-    styles: map[[2]u32]u16,  // foreground and background to sc2 style, rebuilt each frame
+    styles: map[Cell_Style]u16,  // rebuilt each frame
 }
 
 ICON_GLYPHS := [mu.Icon]rune {
@@ -74,11 +94,11 @@ render :: proc(picture: ^Picture, ctx: ^mu.Context, screen: ^sc2.Screen, images:
         case ^mu.Command_Rect:
             fill(layer, rect_intersect(variant.rect, clip), color_word(variant.color), false)
         case ^mu.Command_Text:
-            write(layer, variant.pos, variant.str, color_word(variant.color), clip)
+            write(layer, variant.pos, variant.str, color_word(variant.color), transmute(Face)u8(uintptr(variant.font)), clip)
         case ^mu.Command_Icon:
             centre := mu.Vec2{variant.rect.x + (variant.rect.w - 1) / 2, variant.rect.y + (variant.rect.h - 1) / 2}
             glyph, length := utf8.encode_rune(ICON_GLYPHS[variant.id])
-            write(layer, centre, string(glyph[:length]), color_word(variant.color), clip)
+            write(layer, centre, string(glyph[:length]), color_word(variant.color), {}, clip)
         case ^mu.Command_Jump:
         }
     }
@@ -95,6 +115,7 @@ layer_open :: proc(picture: ^Picture, shown: mu.Rect, eighths: mu.Vec2, parent: 
         glyphs = make([]rune, count, context.temp_allocator),
         foregrounds = make([]u32, count, context.temp_allocator),
         backgrounds = make([]u32, count, context.temp_allocator),
+        faces = make([]Face, count, context.temp_allocator),
         wide = make([]bool, count, context.temp_allocator),
     }
     for &glyph in layer.glyphs {
@@ -121,6 +142,7 @@ fill :: proc(layer: ^Layer, rect: mu.Rect, color: u32, clearing: bool) {
         for column in area.x ..< area.x + area.w {
             index := int(row) * layer.columns + int(column)
             layer.glyphs[index] = ' '
+            layer.faces[index] = {}
             layer.wide[index] = false
             layer.backgrounds[index] = color
         }
@@ -129,7 +151,7 @@ fill :: proc(layer: ^Layer, rect: mu.Rect, color: u32, clearing: bool) {
 
 // Text keeps the background under it. A wide glyph takes its cell and the next; one cut by the
 // clip is dropped, and combining marks are dropped, since a cell holds one codepoint.
-write :: proc(layer: ^Layer, position: mu.Vec2, text: string, color: u32, clip: mu.Rect) {
+write :: proc(layer: ^Layer, position: mu.Vec2, text: string, color: u32, face: Face, clip: mu.Rect) {
     area := grid_rect(layer, clip)
     row := position.y - layer.shown.y
     if row < area.y || row >= area.y + area.h {
@@ -145,6 +167,7 @@ write :: proc(layer: ^Layer, position: mu.Vec2, text: string, color: u32, clip: 
             index := int(row) * layer.columns + int(column)
             layer.glyphs[index] = character
             layer.foregrounds[index] = color
+            layer.faces[index] = face
             layer.wide[index] = width == 2
             if width == 2 {
                 layer.glyphs[index + 1] = ' '
@@ -191,12 +214,15 @@ cells_commit :: proc(picture: ^Picture, screen: ^sc2.Screen) {
             }
         }
         for glyph, cell in layer.glyphs {
-            pair := [2]u32{layer.foregrounds[cell], layer.backgrounds[cell]}
-            style, known := picture.styles[pair]
+            cell_style := Cell_Style{layer.foregrounds[cell], layer.backgrounds[cell], layer.faces[cell]}
+            style, known := picture.styles[cell_style]
             if !known && len(picture.styles) < sc2.STYLE_CAPACITY {
                 style = u16(len(picture.styles))
-                picture.styles[pair] = style
-                screen.styles[style] = {foreground = pair[0], background = pair[1]}
+                picture.styles[cell_style] = style
+                screen.styles[style] = {
+                    foreground = cell_style.foreground, background = cell_style.background,
+                    bold = u8(.Bold in cell_style.face), italic = u8(.Italic in cell_style.face), underline = u8(.Underline in cell_style.face),
+                }
             }
             screen.cells[storage + cell] = sc2.cell(glyph, style, layer.wide[cell])
         }

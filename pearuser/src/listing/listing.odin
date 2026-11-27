@@ -7,6 +7,7 @@ import "core:slice"
 import "core:strings"
 import ui "../../../libsc2ui/src"
 import mu "../../../vendor/microui"
+import "../hz"
 
 Entry :: struct {
     name:         string,
@@ -14,12 +15,19 @@ Entry :: struct {
 }
 
 Listing :: struct {
+    archive:   Maybe(Archive_Contents),  // the last entered, kept so back and forward reach it
     directory: string,
     entries:   [dynamic]Entry,
     list:      ui.List,
     problem:   os.Error,  // from reading the folder
     back:      [dynamic]string,  // folders left, the nearest last
     forward:   [dynamic]string,  // folders gone back from, the nearest last
+}
+
+// Inside it, a listing's directory is file, then the path inside it.
+Archive_Contents :: struct {
+    file:  string,
+    items: []hz.Item,
 }
 
 // Lists directory, the cursor on its first entry.
@@ -38,6 +46,19 @@ open_at :: proc(listing: ^Listing, directory, name: string) {
     }
 }
 
+// Goes into the archive file as into a folder. Takes items.
+archive_enter :: proc(listing: ^Listing, file: string, items: []hz.Item) {
+    contents := Archive_Contents{strings.clone(file), items}  // file may be the held archive's own
+    archive_drop(listing)
+    listing.archive = contents
+    go(listing, file)
+}
+
+// The held archive, while the listing shows a folder inside it.
+in_archive :: proc(listing: ^Listing) -> (contents: Archive_Contents, inside: bool) {
+    return archive_holding(listing, listing.directory)
+}
+
 close :: proc(listing: ^Listing) {
     for entry in listing.entries {
         delete(entry.name)
@@ -53,6 +74,24 @@ close :: proc(listing: ^Listing) {
     delete(listing.forward)
     delete(listing.list.selected)
     delete(listing.directory)
+    archive_drop(listing)
+}
+
+@(private = "file")
+archive_drop :: proc(listing: ^Listing) {
+    if contents, held := listing.archive.?; held {
+        delete(contents.file)
+        hz.items_delete(contents.items)
+    }
+    listing.archive = nil
+}
+
+// The held archive, if directory is in it.
+@(private = "file")
+archive_holding :: proc(listing: ^Listing, directory: string) -> (contents: Archive_Contents, inside: bool) {
+    contents = listing.archive.? or_return
+    rest := strings.trim_prefix(directory, contents.file)
+    return contents, len(rest) < len(directory) && (rest == "" || rest[0] == '/')
 }
 
 // Read again, the cursor kept on its entry while it is there.
@@ -98,7 +137,7 @@ draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
     presses := ui.navigation_presses(app)
     result := ui.list(app, &listing.list, len(listing.entries), listing, proc(app: ^ui.App, listing: ^Listing, index: int) -> ui.Item {
         entry := listing.entries[index]
-        return {icon = ui.Icon_Path(path_of(listing, entry.name)), label = entry.name}
+        return {icon = icon(listing, entry), label = entry.name}
     })
     if !focused || len(listing.entries) == 0 {
         return
@@ -119,6 +158,18 @@ draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
         }
     }
     return
+}
+
+// Inside an archive there is no file on disk to look at.
+@(private = "file")
+icon :: proc(listing: ^Listing, entry: Entry) -> ui.Icon {
+    if _, inside := in_archive(listing); !inside {
+        return ui.Icon_Path(path_of(listing, entry.name))
+    }
+    if entry.is_directory {
+        return ui.Icon_Name("folder")
+    }
+    return ui.Icon_File_Name(entry.name)
 }
 
 // The entry under the cursor; none in an empty folder. Temp-allocated.
@@ -220,6 +271,16 @@ entries_read :: proc(listing: ^Listing, directory: string) {
     kept := strings.clone(directory)  // directory may be listing.directory itself
     delete(listing.directory)
     listing.directory = kept
+    if contents, inside := in_archive(listing); inside {
+        archive_read(listing, contents)
+    } else {
+        folder_read(listing)
+    }
+    slice.sort_by(listing.entries[:], entry_less)
+}
+
+@(private = "file")
+folder_read :: proc(listing: ^Listing) {
     infos, problem := os.read_all_directory_by_path(listing.directory, context.temp_allocator)
     listing.problem = problem
     for info in infos {
@@ -230,5 +291,27 @@ entries_read :: proc(listing: ^Listing, directory: string) {
         }
         append(&listing.entries, Entry{strings.clone(info.name), is_directory})
     }
-    slice.sort_by(listing.entries[:], entry_less)
+}
+
+// The items right under the shown folder. A folder the archive only implies, by a deeper path,
+// is listed too.
+@(private = "file")
+archive_read :: proc(listing: ^Listing, contents: Archive_Contents) {
+    inner := strings.trim_prefix(strings.trim_prefix(listing.directory, contents.file), "/")
+    seen := make(map[string]bool, context.temp_allocator)
+    for item in contents.items {
+        rest := item.path
+        if inner != "" {
+            if !strings.has_prefix(rest, inner) || !strings.has_prefix(rest[len(inner):], "/") {
+                continue
+            }
+            rest = rest[len(inner) + 1:]
+        }
+        name, _, deeper := strings.partition(rest, "/")
+        if name == "" || name in seen {
+            continue
+        }
+        seen[name] = true
+        append(&listing.entries, Entry{strings.clone(name), item.is_directory || deeper != ""})
+    }
 }

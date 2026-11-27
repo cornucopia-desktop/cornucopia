@@ -8,6 +8,7 @@ import "core:unicode/utf8"
 import ui "../../libsc2ui/src"
 import mu "../../vendor/microui"
 import lua "vendor:lua/5.4"
+import "archive"
 import "listing"
 import "terminal"
 
@@ -31,6 +32,9 @@ Pearuser :: struct {
     waiting:           [dynamic]^Waiting,  // lines at a shell step
     bash_check:        Maybe(time.Tick),  // when to see if bash from the command line still runs
     drives:            Drives,  // in places
+    archive_reads:     [dynamic]Archive_Read,
+    extractions:       [dynamic]^archive.Extraction,
+    extract_folder:    Maybe(string),  // made at the first extraction, removed at quit
 }
 
 // What the area holds.
@@ -55,7 +59,11 @@ main :: proc() {
     if len(os.args) == 1 {
         append(&pearuser.opening, pearuser.workspace)
     }
-    os.exit(ui.run(&pearuser))
+    code := ui.run(&pearuser)
+    if folder, made := pearuser.extract_folder.?; made {
+        os.remove_all(folder)
+    }
+    os.exit(code)
 }
 
 // The sidebar down the left, its title row beside the path bar. Right of it from the top: path
@@ -67,6 +75,8 @@ frame :: proc(app: ^ui.App) {
     waiting_take(pearuser)
     bash_check_take(pearuser)
     drives_take(pearuser)
+    archive_reads_take(pearuser)
+    extractions_take(pearuser)
     binds_take(pearuser)
     workspace_follow(pearuser)
     for path in pearuser.opening {
@@ -111,7 +121,7 @@ area_draw :: proc(pearuser: ^Pearuser) {
     case T0:
         terminal.draw(pearuser, &pearuser.t0)
     case Tab_Index:
-        tab_draw(pearuser, &pearuser.tabs[index])
+        tab_draw(pearuser, index)
     }
 }
 
@@ -127,8 +137,12 @@ bottom_strip_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
 
 // Puts message in the status line.
 say :: proc(pearuser: ^Pearuser, message: string) {
-    strings.builder_reset(&pearuser.status)
+    status_clear(pearuser)
     strings.write_string(&pearuser.status, message)
+}
+
+status_clear :: proc(pearuser: ^Pearuser) {
+    strings.builder_reset(&pearuser.status)
 }
 
 // The shown view's actions and separators, in config order. A click runs the action's line.

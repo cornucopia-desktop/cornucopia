@@ -6,7 +6,6 @@ import "core:path/filepath"
 import "core:strings"
 import ui "../../libsc2ui/src"
 import mu "../../vendor/microui"
-import "archive"
 import "conf"
 import "grammar"
 import "image"
@@ -31,7 +30,6 @@ Tab :: struct {
 
 Tab_Body :: union #no_nil {
     listing.Listing,
-    archive.Archive,
     text.Text,
     conf.Conf,
     image.Image,
@@ -56,13 +54,18 @@ view_for_path :: proc(configuration: ^Configuration, path: string) -> View_Kind 
 }
 
 // Makes the tab and shows it. New tabs start locked or not as config says.
-// (hole tab-open :tags pearuser :sev gap) the archive view never opens.
 tab_open :: proc(pearuser: ^Pearuser, path: string) {
     #partial switch view_for_path(&pearuser.configuration, path) {
     case .Listing:
         shown: listing.Listing
         listing.open(&shown, path)
         tab_add(pearuser, shown)
+    case .Archive:
+        shown: listing.Listing
+        listing.open_at(&shown, filepath.dir(path), filepath.base(path))
+        tab_add(pearuser, shown)
+        index := Tab_Index(len(pearuser.tabs) - 1)
+        archive_open(pearuser, index, &pearuser.tabs[index].body.(listing.Listing), path)
     case .Text, .Conf:
         shown: text.Text
         if problem := text.open(&shown, path); problem != nil {
@@ -119,7 +122,7 @@ tab_body_close :: proc(body: ^Tab_Body) {
         image.close(&shown)
     case terminal.Terminal:
         terminal.close(&shown)
-    case archive.Archive, conf.Conf, grammar.Grammar:
+    case conf.Conf, grammar.Grammar:
     }
 }
 
@@ -153,11 +156,12 @@ shown_view :: proc(pearuser: ^Pearuser) -> (view: View_Kind, ok: bool) {
 
 // The grammar tab has no view rule, so none of these.
 tab_view :: proc(tab: ^Tab) -> (view: View_Kind, ok: bool) {
-    switch _ in tab.body {
+    switch &body in tab.body {
     case listing.Listing:
+        if _, inside := listing.in_archive(&body); inside {
+            return .Archive, true
+        }
         return .Listing, true
-    case archive.Archive:
-        return .Archive, true
     case text.Text:
         return .Text, true
     case conf.Conf:
@@ -184,14 +188,12 @@ tab_folder :: proc(tab: ^Tab) -> (folder: string, ok: bool) {
     return filepath.dir(path), true
 }
 
-tab_draw :: proc(pearuser: ^Pearuser, tab: ^Tab) {
-    switch &body in tab.body {
+tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
+    switch &body in pearuser.tabs[index].body {
     case listing.Listing:
         if file, opened := listing.draw(pearuser, &body); opened {
-            tab_open(pearuser, file)
+            listing_file_open(pearuser, index, &body, file)
         }
-    case archive.Archive:
-        archive.draw(pearuser, &body)
     case text.Text:
         if said, saying := text.draw(pearuser, &body).?; saying {
             say(pearuser, said)
@@ -207,13 +209,23 @@ tab_draw :: proc(pearuser: ^Pearuser, tab: ^Tab) {
     }
 }
 
+// In an archive, a file is extracted first. An archive is gone into, as a folder is.
+@(private = "file")
+listing_file_open :: proc(pearuser: ^Pearuser, index: Tab_Index, shown: ^listing.Listing, file: string) {
+    if contents, inside := listing.in_archive(shown); inside {
+        extraction_start(pearuser, contents.file, file)
+    } else if view_for_path(&pearuser.configuration, file) == .Archive {
+        archive_open(pearuser, index, shown, file)
+    } else {
+        tab_open(pearuser, file)
+    }
+}
+
 // The grammar tab has none; a terminal's is its cwd, which workspace-follow reads.
 tab_path :: proc(tab: ^Tab) -> (path: string, ok: bool) {
     switch body in tab.body {
     case listing.Listing:
         return body.directory, true
-    case archive.Archive:
-        return body.archive_path, true
     case text.Text:
         return body.path, true
     case conf.Conf:

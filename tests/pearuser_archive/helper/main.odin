@@ -2,7 +2,8 @@
 // the listing shows: `at <folder>`, then its entries, `folder ` or `file ` before each.
 // Usage: helper list <archive> [<path in it>]   its root, or there
 //        helper back-forward <archive>          its root, back out of it, forward into it again
-//        helper extract <archive> <path in it> <folder>
+//        helper sizes <archive>                 `<bytes> <path>` for each item
+//        helper extract <archive> <path in it> <folder> [<password>]
 package main
 
 import "core:fmt"
@@ -33,9 +34,20 @@ main :: proc() {
             listing.forward(&shown)
             print(&shown)
         }
+    case "sizes":
+        items, _ := hz.list(os.args[2])
+        for item in items {
+            fmt.println(item.size, item.path)
+        }
     case "extract":
-        problem, message := hz.extract(os.args[2], {os.args[3]}, os.args[4], proc "c" (data: rawptr, index: uint, percent: u8, state: hz.State) {}, nil)
-        fmt.println(problem == .None ? "ok" : fmt.tprint("problem", problem, message))
+        report :: proc "c" (data: rawptr, index: uint, percent: u8, state: hz.State) {}
+        problem: hz.Error
+        if len(os.args) == 6 {
+            problem, _ = hz.extract_with_password(os.args[2], os.args[5], {os.args[3]}, os.args[4], report, nil)
+        } else {
+            problem, _ = hz.extract(os.args[2], {os.args[3]}, os.args[4], report, nil)
+        }
+        fmt.println(problem == .None ? "ok" : fmt.tprint("problem", problem))
     }
 }
 

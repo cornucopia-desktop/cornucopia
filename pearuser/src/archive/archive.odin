@@ -12,7 +12,8 @@ import "../hz"
 
 // Until done is set, only its thread touches items and problem.
 Read :: struct {
-    path:    string,
+    path:     string,
+    password: Maybe(string),
     items:   []hz.Item,
     problem: hz.Error,
     done:    bool,
@@ -22,16 +23,21 @@ Read :: struct {
 // touches problem and message.
 Extraction :: struct {
     archive, inner, folder: string,
+    password:               Maybe(string),
     problem:                hz.Error,
     message:                string,
     done:                   bool,
 }
 
-read_start :: proc(path: string) -> ^Read {
+read_start :: proc(path: string, password: Maybe(string)) -> ^Read {
     read := new(Read)
-    read.path = strings.clone(path)
+    read^ = {path = strings.clone(path), password = password_clone(password)}
     thread.create_and_start_with_poly_data(read, proc(read: ^Read) {
-        read.items, read.problem = hz.list(read.path)
+        if password, given := read.password.?; given {
+            read.items, read.problem = hz.list_with_password(read.path, password)
+        } else {
+            read.items, read.problem = hz.list(read.path)
+        }
         free_all(context.temp_allocator)
         sync.atomic_store(&read.done, true)
         ui.wake()
@@ -46,11 +52,11 @@ read_done :: proc(read: ^Read) -> bool {
 read_free :: proc(read: ^Read) {
     hz.items_delete(read.items)
     delete(read.path)
+    password_delete(read.password)
     free(read)
 }
 
 // Why a read failed. Temp-allocated.
-// (hole archive-password :tags pearuser :sev gap) a locked archive only says so; no popup asks for its password (decision 29).
 refusal :: proc(read: ^Read) -> string {
     name := filepath.base(read.path)
     switch read.problem {
@@ -66,12 +72,18 @@ refusal :: proc(read: ^Read) -> string {
 }
 
 // path is under the archive's own; the file is extracted under folder.
-extraction_start :: proc(archive, path, folder: string) -> ^Extraction {
+extraction_start :: proc(archive, path, folder: string, password: Maybe(string)) -> ^Extraction {
     extraction := new(Extraction)
-    inner := strings.trim_prefix(strings.trim_prefix(path, archive), "/")
-    extraction^ = {archive = strings.clone(archive), inner = strings.clone(inner), folder = strings.clone(folder)}
+    extraction^ = {archive = strings.clone(archive), inner = strings.clone(inner_path(archive, path)), folder = strings.clone(folder), password = password_clone(password)}
     thread.create_and_start_with_poly_data(extraction, proc(extraction: ^Extraction) {
-        problem, message := hz.extract(extraction.archive, {extraction.inner}, extraction.folder, proc "c" (data: rawptr, index: uint, percent: u8, state: hz.State) {}, nil)
+        report :: proc "c" (data: rawptr, index: uint, percent: u8, state: hz.State) {}
+        problem: hz.Error
+        message: string
+        if password, given := extraction.password.?; given {
+            problem, message = hz.extract_with_password(extraction.archive, password, {extraction.inner}, extraction.folder, report, nil)
+        } else {
+            problem, message = hz.extract(extraction.archive, {extraction.inner}, extraction.folder, report, nil)
+        }
         extraction.problem, extraction.message = problem, strings.clone(message)
         free_all(context.temp_allocator)
         sync.atomic_store(&extraction.done, true)
@@ -94,5 +106,26 @@ extraction_free :: proc(extraction: ^Extraction) {
     delete(extraction.inner)
     delete(extraction.folder)
     delete(extraction.message)
+    password_delete(extraction.password)
     free(extraction)
+}
+
+// path, a path under archive's own, as the archive stores it.
+inner_path :: proc(archive, path: string) -> string {
+    return strings.trim_prefix(strings.trim_prefix(path, archive), "/")
+}
+
+@(private = "file")
+password_clone :: proc(password: Maybe(string)) -> Maybe(string) {
+    if text, given := password.?; given {
+        return strings.clone(text)
+    }
+    return nil
+}
+
+@(private = "file")
+password_delete :: proc(password: Maybe(string)) {
+    if text, given := password.?; given {
+        delete(text)
+    }
 }

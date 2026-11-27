@@ -65,7 +65,7 @@ tab_open :: proc(pearuser: ^Pearuser, path: string) {
         listing.open_at(&shown, filepath.dir(path), filepath.base(path))
         tab_add(pearuser, shown)
         index := Tab_Index(len(pearuser.tabs) - 1)
-        archive_open(pearuser, index, &pearuser.tabs[index].body.(listing.Listing), path)
+        archive_open(pearuser, index, pearuser.tabs[index].body.(listing.Listing).directory, path)
     case .Text, .Conf:
         shown: text.Text
         if problem := text.open(&shown, path); problem != nil {
@@ -235,9 +235,9 @@ tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
 @(private = "file")
 listing_file_open :: proc(pearuser: ^Pearuser, index: Tab_Index, shown: ^listing.Listing, file: string) {
     if contents, inside := listing.in_archive(shown); inside {
-        extraction_start(pearuser, contents.file, file)
+        extraction_ask(pearuser, contents, file)
     } else if view_for_path(&pearuser.configuration, file) == .Archive {
-        archive_open(pearuser, index, shown, file)
+        archive_open(pearuser, index, shown.directory, file)
     } else {
         tab_open(pearuser, file)
     }

@@ -24,12 +24,14 @@ Report :: proc "c" (data: rawptr, index: uint, percent: u8, state: State)
 
 Item :: struct {
     path:         string,
+    size:         u64,  // bytes, once extracted
     is_directory: bool,
 }
 
 @(private)
 C_Item :: struct {
     path:         cstring,
+    size:         u64,
     is_directory: bool,
 }
 
@@ -62,7 +64,7 @@ list_with_password :: proc(path, password: string, allocator := context.allocato
     items = make([]Item, list.count, allocator)
     for &item, index in items {
         stored := list.items[index]
-        item = {strings.clone_from_cstring(stored.path, allocator), stored.is_directory}
+        item = {strings.clone_from_cstring(stored.path, allocator), stored.size, stored.is_directory}
     }
     return
 }
@@ -70,7 +72,7 @@ list_with_password :: proc(path, password: string, allocator := context.allocato
 items_clone :: proc(items: []Item, allocator := context.allocator) -> []Item {
     cloned := make([]Item, len(items), allocator)
     for item, index in items {
-        cloned[index] = {strings.clone(item.path, allocator), item.is_directory}
+        cloned[index] = {strings.clone(item.path, allocator), item.size, item.is_directory}
     }
     return cloned
 }

@@ -35,6 +35,8 @@ Pearuser :: struct {
     archive_reads:     [dynamic]Archive_Read,
     extractions:       [dynamic]^archive.Extraction,
     extract_folder:    Maybe(string),  // made at the first extraction, removed at quit
+    passwords:         map[string]string,  // by archive, once given
+    question:          Question,  // the popup, while one is up
 }
 
 // What the area holds.
@@ -77,6 +79,7 @@ frame :: proc(app: ^ui.App) {
     drives_take(pearuser)
     archive_reads_take(pearuser)
     extractions_take(pearuser)
+    question_draw(pearuser)
     binds_take(pearuser)
     shells_ended_take(pearuser)
     workspace_follow(pearuser)

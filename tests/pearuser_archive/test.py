@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """pearuser's listing in an archive, through hatchzip: a zip and a tar.gz list as folders, folders
-the archive only implies are listed, back and forward cross its edge, and a file comes out whole. Usage:
+the archive only implies are listed, back and forward cross its edge, a file comes out whole, each
+item's size comes through for the size warning, and a locked zip asks for its password. Usage:
 test.py. Needs odin, cargo, and ../build.sh run once for the libs."""
-import io, os, subprocess, sys, tarfile, tempfile, zipfile
+import io, os, struct, subprocess, sys, tarfile, tempfile, zipfile, zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import headless
@@ -13,6 +14,43 @@ scratch = tempfile.mkdtemp()
 helper = scratch + "/helper"
 subprocess.run(["cargo", "build", "-q", "--release", "--manifest-path", f"{repository}/pearuser/rust-util-deps/Cargo.toml"], check=True)
 subprocess.run(["odin", "build", f"{repository}/tests/pearuser_archive/helper", "-out:" + helper], check=True)
+
+
+def locked_zip(path, name, data, password):
+    """A stored zip of one file, under PKWARE's traditional encryption."""
+    keys = [0x12345678, 0x23456789, 0x34567890]
+
+    def crc_byte(crc, byte):
+        return (crc >> 8) ^ crc_table[(crc ^ byte) & 0xFF]
+
+    def update(plain):
+        keys[0] = crc_byte(keys[0], plain)
+        keys[1] = ((keys[1] + (keys[0] & 0xFF)) * 134775813 + 1) & 0xFFFFFFFF
+        keys[2] = crc_byte(keys[2], keys[1] >> 24)
+
+    for byte in password:
+        update(byte)
+    crc = zlib.crc32(data)
+    sealed = bytearray()
+    for plain in os.urandom(11) + bytes([crc >> 24]) + data:
+        mask = (keys[2] | 2) & 0xFFFF
+        sealed.append(plain ^ ((mask * (mask ^ 1)) >> 8) & 0xFF)
+        update(plain)
+    name = name.encode()
+    fields = struct.pack("<HHHHHIII", 20, 1, 0, 0, 0, crc, len(sealed), len(data))
+    local = b"PK\x03\x04" + fields + struct.pack("<HH", len(name), 0) + name
+    central = b"PK\x01\x02" + struct.pack("<H", 20) + fields + struct.pack("<HHHHHII", len(name), 0, 0, 0, 0, 0, 0) + name
+    end = b"PK\x05\x06" + struct.pack("<HHHHIIH", 0, 0, 1, 1, len(central), len(local) + len(sealed), 0)
+    with open(path, "wb") as file:
+        file.write(local + sealed + central + end)
+
+
+crc_table = []
+for index in range(256):
+    value = index
+    for _ in range(8):
+        value = (value >> 1) ^ 0xEDB88320 if value & 1 else value >> 1
+    crc_table.append(value)
 
 
 def run(*words):
@@ -45,6 +83,20 @@ for name in ("a.zip", "a.tar.gz"):
     os.makedirs(folder)
     check(run("extract", path, "docs/readme.txt", folder) == ["ok"] and open(folder + "/readme.txt", "rb").read() == b"read me",
           f"{name}: a file comes out whole, under its own name")
+
+check(sorted(run("sizes", scratch + "/a.zip")) == ["1 docs/deep/x.txt", "3 top.txt", "7 docs/readme.txt"],
+      "each item's size comes through")
+
+locked = scratch + "/locked.zip"
+locked_zip(locked, "secret.txt", b"hidden", b"right")
+with zipfile.ZipFile(locked) as archive:
+    assert archive.read("secret.txt", pwd=b"right") == b"hidden", "the test's own zip is sealed wrongly"
+os.makedirs(scratch + "/out-locked")
+check(run("extract", locked, "secret.txt", scratch + "/out-locked") == ["problem Password"], "a locked file asks for a password")
+check(run("extract", locked, "secret.txt", scratch + "/out-locked", "wrong") == ["problem Wrong_Password"],
+      "a wrong password is told apart")
+check(run("extract", locked, "secret.txt", scratch + "/out-locked", "right") == ["ok"]
+      and open(scratch + "/out-locked/secret.txt", "rb").read() == b"hidden", "the right password opens it")
 
 with open(scratch + "/plain.txt", "w") as file:
     file.write("not an archive")

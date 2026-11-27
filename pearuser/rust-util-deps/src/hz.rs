@@ -23,6 +23,7 @@ pub const HZ_SKIPPED: c_int = 2;
 #[repr(C)]
 pub struct HzItem {
     pub path: *mut c_char,
+    pub size: u64,
     pub is_dir: bool,
 }
 
@@ -72,6 +73,7 @@ pub unsafe extern "C" fn hz_list(path: *const c_char, password: *const c_char, o
         .filter_map(|i| {
             Some(HzItem {
                 path: CString::new(i.path.as_os_str().as_bytes()).ok()?.into_raw(),
+                size: i.size,
                 is_dir: i.kind == Kind::Dir,
             })
         })

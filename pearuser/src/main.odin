@@ -30,9 +30,9 @@ T0 :: struct {}
 Tab_Index :: distinct int  // into tabs
 
 main :: proc() {
-    if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install())
-    if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())
     pearuser := Pearuser{app = {app_id = "pearuser", config_path = "pearuser/pearuser.conf", frame = frame, config = config_read}}
+    if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install(&pearuser))
+    if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())
     os.exit(ui.run(&pearuser))
 }
 

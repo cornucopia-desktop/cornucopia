@@ -23,16 +23,20 @@ clipboard_open :: proc(state: ^State) {
         return true
     }
     state.ctx.textbox_state.get_clipboard = proc(user_data: rawptr) -> (string, bool) {
-        state := (^State)(user_data)
-        screen := state.app.screen
-        if screen.paste_offered & sc2.DATA_TEXT != 0 {
-            screen.paste_request_data = sc2.DATA_TEXT
-            screen.paste_request += 1
-            state.clipboard.requested = true
-        }
+        clipboard_request((^State)(user_data).app)
         return "", false
     }
     state.ctx.textbox_state.clipboard_user_data = state
+}
+
+// Asks for the clipboard's text, which comes in later as typed text.
+clipboard_request :: proc(app: ^App) {
+    screen := app.screen
+    if screen.paste_offered & sc2.DATA_TEXT != 0 {
+        screen.paste_request_data = sc2.DATA_TEXT
+        screen.paste_request += 1
+        container_of(app.ctx, State, "ctx").clipboard.requested = true
+    }
 }
 
 // Offers text on the clipboard.

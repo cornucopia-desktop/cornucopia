@@ -101,6 +101,17 @@ grammar_tab_index :: proc(pearuser: ^Pearuser) -> Tab_Index {
     return Tab_Index(len(pearuser.tabs) - 1)
 }
 
+// t0 is a terminal; the grammar tab has no view.
+shown_view :: proc(pearuser: ^Pearuser) -> (view: View_Kind, ok: bool) {
+    switch index in pearuser.shown {
+    case T0:
+        return .Terminal, true
+    case Tab_Index:
+        return tab_view(&pearuser.tabs[index])
+    }
+    return {}, false
+}
+
 // The grammar tab has no view rule, so none of these.
 tab_view :: proc(tab: ^Tab) -> (view: View_Kind, ok: bool) {
     switch _ in tab.body {

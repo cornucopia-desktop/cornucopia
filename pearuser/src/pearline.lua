@@ -20,3 +20,10 @@ function pearline.printf(value, format, ...)
     format = format:gsub("\\(.)", function(escaped) return ESCAPES[escaped] or "\\" .. escaped end)
     return string.format(format, ...)
 end
+
+-- The folder a path sits in.
+function pearline.parent(value)
+    local parent = value:gsub("/+$", ""):match("^(.*)/[^/]*$")
+    if parent == nil then error("no folder above " .. value) end
+    return parent == "" and "/" or parent
+end

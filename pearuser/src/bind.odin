@@ -14,19 +14,12 @@ binds_take :: proc(pearuser: ^Pearuser) {
     }
 }
 
-// t0 counts as a terminal.
 @(private = "file")
 bind_counts :: proc(pearuser: ^Pearuser, bind: Bind) -> bool {
     view, scoped := bind.scope.(View_Kind)
     if !scoped {
         return true
     }
-    switch index in pearuser.shown {
-    case T0:
-        return view == .Terminal
-    case Tab_Index:
-        tab_view_kind, has_view := tab_view(&pearuser.tabs[index])
-        return has_view && view == tab_view_kind
-    }
-    return false
+    shown, has_view := shown_view(pearuser)
+    return has_view && shown == view
 }

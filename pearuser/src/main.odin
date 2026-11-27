@@ -119,6 +119,34 @@ say :: proc(pearuser: ^Pearuser, message: string) {
     strings.write_string(&pearuser.status, message)
 }
 
-// (hole button-row :tags pearuser :sev gap) the shown tab's view has no buttons; its actions are not drawn or run.
+// The shown view's actions and separators, in config order. A click runs the action's line.
 button_row :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
+    ctx := pearuser.ctx
+    view, has_view := shown_view(pearuser)
+    if !has_view {
+        return
+    }
+    left := rect.x
+    for entry, index in pearuser.configuration.row {
+        switch entry in entry {
+        case Action:
+            if entry.view != view {
+                continue
+            }
+            columns := ui.text_width(nil, entry.glyph) + 2
+            mu.layout_set_next(ctx, {left, rect.y, columns, 1}, false)
+            mu.push_id(ctx, uintptr(index))
+            if .SUBMIT in ui.text_button(pearuser, entry.glyph) {
+                line_parse_run(pearuser, entry.line)
+            }
+            mu.pop_id(ctx)
+            left += columns + 1
+        case Separator:
+            if entry.view != view {
+                continue
+            }
+            mu.draw_text(ctx, nil, "|", {left, rect.y}, ctx.style.colors[.TEXT])
+            left += 2
+        }
+    }
 }

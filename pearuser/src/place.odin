@@ -35,6 +35,7 @@ SINKS := [?]Sink {
     {"tabs", tabs_write},
     {"lock", lock_write},
     {"workspace", workspace_write},
+    {"folder", folder_write},
     {"cl", command_line_write},
     {"history", history_write},
     {"status", status_write},
@@ -153,6 +154,21 @@ folder_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
         return folder, "", true
     }
     return "", "this tab has no folder", false
+}
+
+// A listing goes there.
+@(private = "file")
+folder_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
+    shown, listing_problem, is_listing := shown_listing(pearuser)
+    if !is_listing {
+        return listing_problem, false
+    }
+    folder := path_read(value)
+    if !os.is_dir(folder) {
+        return fmt.tprintf("not a folder: %s", folder), false
+    }
+    listing.go(shown, folder)
+    return "", true
 }
 
 // The entry under a listing's cursor.

@@ -38,6 +38,9 @@ foreign terminal_library {
     @(link_name = "terminal_send")
     send_bytes :: proc(handle: ^Handle, bytes: [^]u8, length: uint) ---
     resize :: proc(handle: ^Handle, columns, rows: u16) ---
+    @(link_name = "terminal_folder")
+    folder_read :: proc(handle: ^Handle, path: [^]u8, size: uint) -> bool ---
+    busy :: proc(handle: ^Handle) -> bool ---
     theme_set :: proc(handle: ^Handle, base16: ^[16]u32) ---
     view_take :: proc(handle: ^Handle, view: ^View) ---
 }
@@ -109,6 +112,18 @@ keys :: proc(app: ^ui.App) -> string {
         }
     }
     return strings.to_string(made)
+}
+
+// The shell's working folder; none before it starts or when /proc does not say. Temp-allocated.
+folder :: proc(terminal: ^Terminal) -> (path: string, ok: bool) {
+    if terminal.handle == nil {
+        return
+    }
+    buffer := make([]u8, 4096, context.temp_allocator)
+    if !folder_read(terminal.handle, raw_data(buffer), len(buffer)) {
+        return
+    }
+    return string(cstring(raw_data(buffer))), true
 }
 
 send :: proc(terminal: ^Terminal, bytes: string) {

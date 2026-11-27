@@ -37,6 +37,10 @@ terminal *terminal_open(uint16_t columns, uint16_t rows);
 bool      terminal_wait(terminal *terminal);
 void      terminal_send(terminal *terminal, const char *bytes, size_t length);
 void      terminal_resize(terminal *terminal, uint16_t columns, uint16_t rows);
+// The shell's working folder, read from /proc; false when it cannot be read.
+bool      terminal_folder(terminal *terminal, char *path, size_t size);
+// Whether a job, not the shell, has the terminal.
+bool      terminal_busy(terminal *terminal);
 // The theme's base16, 0xRRGGBBAA: base00 to base0F become the 16 ANSI colors and the defaults.
 void      terminal_theme_set(terminal *terminal, const uint32_t base16[16]);
 // The screen as it stands, in a view whose cells hold the size last given.

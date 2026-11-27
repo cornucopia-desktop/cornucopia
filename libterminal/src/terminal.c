@@ -1,6 +1,7 @@
 #include <errno.h>
 #include <pthread.h>
 #include <pty.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -14,6 +15,7 @@ extern char **environ;
 
 struct terminal {
     int                pty;
+    pid_t              shell;
     GhosttyTerminal    vt;
     GhosttyRenderState render;
     pthread_mutex_t    lock;  // the vt: the waiting thread writes it, the frame reads it
@@ -69,6 +71,7 @@ terminal *terminal_open(uint16_t columns, uint16_t rows) {
         environment = nullptr;
         goto failed;
     }
+    opened->shell = child;
     return opened;
 
 failed:
@@ -104,6 +107,22 @@ void terminal_send(terminal *terminal, const char *bytes, size_t length) {
             return;
         bytes += written, length -= written;
     }
+}
+
+bool terminal_folder(terminal *terminal, char *path, size_t size) {
+    char link[64];
+    snprintf(link, sizeof link, "/proc/%d/cwd", terminal->shell);
+    ssize_t length = readlink(link, path, size - 1);
+    if (length < 0)
+        return false;
+    path[length] = 0;
+    return true;
+}
+
+// The shell leads its own process group; a job in the foreground has another.
+bool terminal_busy(terminal *terminal) {
+    pid_t group = tcgetpgrp(terminal->pty);
+    return group > 0 && group != terminal->shell;
 }
 
 void terminal_resize(terminal *terminal, uint16_t columns, uint16_t rows) {

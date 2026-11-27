@@ -18,8 +18,8 @@ Drives :: struct {
     arena:   virtual.Arena,  // the devices'
     devices: []libdrives.Device,
     changed: bool,  // set by the monitor's thread
-    reading: Maybe(^Shell_Run),  // lsblk
-    doing:   Maybe(^Shell_Run),  // a quiet udisksctl
+    reading: Maybe(^Step_Run),  // lsblk
+    doing:   Maybe(^Step_Run),  // a quiet udisksctl
     opening: Maybe(string),  // a device's path, opened once a read shows it mounted
 }
 
@@ -49,17 +49,17 @@ drives_start :: proc(pearuser: ^Pearuser) {
 // Takes finished runs and starts a read when one is due.
 drives_take :: proc(pearuser: ^Pearuser) {
     drives := &pearuser.drives
-    if run, running := drives.doing.?; running && shell_run_done(run) {
+    if run, running := drives.doing.?; running && step_run_done(run) {
         if run.exit_code != 0 {
             say(pearuser, strings.trim_space(string(run.errors)))
             drives_opening_drop(drives)
         }
-        shell_run_free(run)
+        step_run_free(run)
         drives.doing = nil
     }
-    if run, running := drives.reading.?; running && shell_run_done(run) {
+    if run, running := drives.reading.?; running && step_run_done(run) {
         drives_read_take(pearuser, run)
-        shell_run_free(run)
+        step_run_free(run)
         drives.reading = nil
     }
     if _, running := drives.reading.?; !running && sync.atomic_exchange(&drives.changed, false) {
@@ -68,7 +68,7 @@ drives_take :: proc(pearuser: ^Pearuser) {
 }
 
 @(private = "file")
-drives_read_take :: proc(pearuser: ^Pearuser, run: ^Shell_Run) {
+drives_read_take :: proc(pearuser: ^Pearuser, run: ^Step_Run) {
     drives := &pearuser.drives
     if run.exit_code != 0 {
         return
@@ -200,9 +200,9 @@ drives_quietly :: proc(pearuser: ^Pearuser, command, path: string) {
 }
 
 @(private = "file")
-drives_run :: proc(command: string) -> ^Shell_Run {
-    run := new_clone(Shell_Run{command = strings.clone(command), input = strings.clone(""), folder = strings.clone("/")})
-    shell_run_start(run)
+drives_run :: proc(command: string) -> ^Step_Run {
+    run := new_clone(Step_Run{work = Shell_Work(strings.clone(command)), text = strings.clone(command), input = strings.clone(""), folder = strings.clone("/")})
+    step_run_start(run)
     return run
 }
 

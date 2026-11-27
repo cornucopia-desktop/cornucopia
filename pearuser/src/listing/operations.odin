@@ -1,6 +1,131 @@
+// Copy, move and trash, as oter's fsop does them: cp and mv, never overwriting. These block; the
+// line runs them off the frame.
 package listing
 
-// Copy, move and trash as jobs off the frame loop, from oter's fsop; sel says what they act on.
-// (hole file-operations :tags pearuser :sev gap) no file can be copied, moved or trashed; which places or steps do it is open (ws.md).
-operations_start :: proc(sources: []string, destination: string) {
+import "core:c/libc"
+import "core:fmt"
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+
+// Each path into folder under its own name. A name already there stops it before anything is
+// done. The new paths, one a line.
+copy :: proc(paths: []string, folder: string) -> (placed, problem: string, ok: bool) {
+    return send(paths, folder, {"cp", "-aT", "--update=none", "--"})
+}
+
+move :: proc(paths: []string, folder: string) -> (placed, problem: string, ok: bool) {
+    return send(paths, folder, {"mv", "-T", "--update=none", "--"})
+}
+
+// Into the home trash as the freedesktop spec has it: the file under Trash/files, a .trashinfo
+// with its old path and the time under Trash/info. Where each went, one a line.
+trash :: proc(paths: []string) -> (placed, problem: string, ok: bool) {
+    data := os.get_env("XDG_DATA_HOME", context.temp_allocator)
+    if data == "" {
+        data = fmt.tprintf("%s/.local/share", os.get_env("HOME", context.temp_allocator))
+    }
+    files, info := fmt.tprintf("%s/Trash/files", data), fmt.tprintf("%s/Trash/info", data)
+    for folder in ([]string{files, info}) {
+        if problem := os.make_directory_all(folder); problem != nil && problem != .Exist {
+            return "", fmt.tprintf("cannot make %s: %s", folder, os.error_string(problem)), false
+        }
+    }
+    placed_paths := make([dynamic]string, context.temp_allocator)
+    for path in paths {
+        name, reserved := info_reserve(info, path)
+        if !reserved {
+            return strings.join(placed_paths[:], "\n", context.temp_allocator), fmt.tprintf("cannot write a .trashinfo for %s", path), false
+        }
+        target := fmt.tprintf("%s/%s", files, name)
+        if errors, moved := program_run({"mv", "-T", "--", path, target}); !moved {
+            os.remove(fmt.tprintf("%s/%s.trashinfo", info, name))
+            return strings.join(placed_paths[:], "\n", context.temp_allocator), errors, false
+        }
+        append(&placed_paths, target)
+    }
+    return strings.join(placed_paths[:], "\n", context.temp_allocator), "", true
+}
+
+@(private = "file")
+send :: proc(paths: []string, folder: string, program: []string) -> (placed, problem: string, ok: bool) {
+    targets := make([dynamic]string, context.temp_allocator)
+    for path in paths {
+        target := fmt.tprintf("%s/%s", strings.trim_right(folder, "/"), filepath.base(path))
+        if os.exists(target) {
+            return "", fmt.tprintf("%s is there already", target), false
+        }
+        if folder == path || strings.has_prefix(folder, strings.concatenate({path, "/"}, context.temp_allocator)) {
+            return "", fmt.tprintf("%s cannot go inside itself", path), false
+        }
+        append(&targets, target)
+    }
+    for path, index in paths {
+        command := make([dynamic]string, context.temp_allocator)
+        append(&command, ..program)
+        append(&command, path, targets[index])
+        if errors, ran := program_run(command[:]); !ran {
+            return strings.join(targets[:index], "\n", context.temp_allocator), errors, false
+        }
+    }
+    return strings.join(targets[:], "\n", context.temp_allocator), "", true
+}
+
+// NAME.trashinfo made new under info, its name taken by the file: the spec's way of claiming a
+// name no other trasher takes. Its NAME, with a number added when the plain one is taken.
+@(private = "file")
+info_reserve :: proc(info, path: string) -> (name: string, ok: bool) {
+    base := filepath.base(path)
+    absolute, _ := filepath.abs(path, context.temp_allocator)
+    now := libc.time(nil)
+    stamp: [32]u8
+    length := libc.strftime(raw_data(stamp[:]), len(stamp), "%Y-%m-%dT%H:%M:%S", libc.localtime(&now))
+    contents := fmt.tprintf("[Trash Info]\nPath=%s\nDeletionDate=%s\n", path_escape(absolute), string(stamp[:length]))
+    for number in 1 ..= 1000 {
+        name = number == 1 ? base : fmt.tprintf("%s.%d", base, number)
+        file, problem := os.open(fmt.tprintf("%s/%s.trashinfo", info, name), {.Write, .Create, .Excl})
+        if problem == .Exist {
+            continue
+        }
+        if problem != nil {
+            return
+        }
+        defer os.close(file)
+        _, written := os.write_string(file, contents)
+        return name, written == nil
+    }
+    return
+}
+
+// The spec's Path: percent-escaped, / kept.
+@(private = "file")
+path_escape :: proc(path: string) -> string {
+    escaped := strings.builder_make(context.temp_allocator)
+    for character in transmute([]u8)path {
+        switch character {
+        case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '/', '-', '_', '.', '~':
+            strings.write_byte(&escaped, character)
+        case:
+            fmt.sbprintf(&escaped, "%%%02X", character)
+        }
+    }
+    return strings.to_string(escaped)
+}
+
+// Its stderr when it fails. Temp-allocated.
+@(private = "file")
+program_run :: proc(command: []string) -> (errors: string, ok: bool) {
+    errors_read, errors_write := os.pipe() or_else panic("pearuser: no pipe")
+    defer os.close(errors_read)
+    process, problem := os.process_start({command = command, stderr = errors_write})
+    os.close(errors_write)
+    if problem != nil {
+        return fmt.tprintf("%s does not start: %s", command[0], os.error_string(problem)), false
+    }
+    bytes, _ := os.read_entire_file_from_file(errors_read, context.temp_allocator)
+    state, _ := os.process_wait(process)
+    if state.exit_code != 0 {
+        return strings.trim_space(string(bytes)), false
+    }
+    return "", true
 }

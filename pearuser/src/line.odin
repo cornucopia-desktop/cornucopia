@@ -81,7 +81,7 @@ Waiting :: struct {
     line:  Line,
     step:  int,  // the shell step's
     value: string,  // what went into it
-    shell: ^Shell_Run,
+    shell: ^Step_Run,
 }
 
 // Runs it until it ends or reaches a shell step. A problem stops it and goes to the status line.
@@ -112,7 +112,7 @@ line_parse_run :: proc(pearuser: ^Pearuser, typed: string) {
 waiting_take :: proc(pearuser: ^Pearuser) {
     for index := 0; index < len(pearuser.waiting); {
         waiting := pearuser.waiting[index]
-        if !shell_run_done(waiting.shell) {
+        if !step_run_done(waiting.shell) {
             index += 1
             continue
         }
@@ -127,10 +127,11 @@ waiting_take :: proc(pearuser: ^Pearuser) {
 waiting_finish :: proc(pearuser: ^Pearuser, waiting: ^Waiting) {
     run := waiting.shell
     defer {
-        shell_run_free(run)
+        step_run_free(run)
         virtual.arena_destroy(&waiting.arena)
         free(waiting)
     }
+    listings_refresh(pearuser)
     if run.problem != nil {
         say(pearuser, fmt.tprintf("sh does not start: %s", os.error_string(run.problem)))
         return
@@ -142,7 +143,7 @@ waiting_finish :: proc(pearuser: ^Pearuser, waiting: ^Waiting) {
         return
     case run.exit_code != 0:
         errors := strings.trim_space(string(run.errors))
-        say(pearuser, errors != "" ? errors : fmt.tprintf("%s exited %d", run.command, run.exit_code))
+        say(pearuser, errors != "" ? errors : fmt.tprintf("%s exited %d", run.text, run.exit_code))
         return
     case !is_gate:
         value = strings.clone(string(run.output), context.temp_allocator)
@@ -158,14 +159,14 @@ line_continue :: proc(pearuser: ^Pearuser, line: Line, first: int, value: string
     for index in first ..< len(line.steps) {
         switch step in line.steps[index] {
         case Block:
-            if step_is_shell(pearuser, string(step)) {
-                line_wait(pearuser, line, index, value, string(step))
+            if work, off_frame := step_work(pearuser, string(step)); off_frame {
+                line_wait(pearuser, line, index, value, string(step), work)
                 return
             }
             value, problem, ok = block_run(pearuser, value, string(step))
         case Gate:
-            if step_is_shell(pearuser, string(step)) {
-                line_wait(pearuser, line, index, value, string(step))
+            if work, off_frame := step_work(pearuser, string(step)); off_frame {
+                line_wait(pearuser, line, index, value, string(step), work)
                 return
             }
             passed: bool
@@ -186,16 +187,16 @@ line_continue :: proc(pearuser: ^Pearuser, line: Line, first: int, value: string
     }
 }
 
-// Starts the step's child; the line goes on once it ends.
+// Starts the step's work; the line goes on once it ends.
 @(private = "file")
-line_wait :: proc(pearuser: ^Pearuser, line: Line, step: int, value, command: string) {
+line_wait :: proc(pearuser: ^Pearuser, line: Line, step: int, value, text: string, work: Work) {
     waiting := new(Waiting)
     allocator := virtual.arena_allocator(&waiting.arena)
     waiting.line = line_clone(line, allocator)
     waiting.step = step
     waiting.value = strings.clone(value, allocator)
-    waiting.shell = new_clone(Shell_Run{command = strings.clone(command), input = strings.clone(value), folder = strings.clone(pearuser.workspace)})
-    shell_run_start(waiting.shell)
+    waiting.shell = new_clone(Step_Run{work = work, text = strings.clone(text), input = strings.clone(value), folder = strings.clone(pearuser.workspace)})
+    step_run_start(waiting.shell)
     append(&pearuser.waiting, waiting)
 }
 
@@ -223,14 +224,27 @@ line_clone :: proc(line: Line, allocator: runtime.Allocator) -> Line {
     return cloned
 }
 
-// Neither a number block nor a pearline function: sh -c runs it.
+// What runs off the frame: after a number block and pearline's functions, pearuser's file
+// operations, else sh -c. Its text is the caller's to own.
 @(private = "file")
-step_is_shell :: proc(pearuser: ^Pearuser, step: string) -> bool {
+step_work :: proc(pearuser: ^Pearuser, step: string) -> (work: Work, off_frame: bool) {
     if _, is_number := number_block_read(step); is_number {
-        return false
+        return
     }
     words := words_split(step)
-    return len(words) > 0 && !lua_function_find(pearuser.lua, words[0])
+    if len(words) == 0 || lua_function_find(pearuser.lua, words[0]) {
+        return
+    }
+    for name, operation in FILE_OPERATION_NAMES {
+        if name == words[0] {
+            arguments := make([]string, len(words) - 1)
+            for word, index in words[1:] {
+                arguments[index] = strings.clone(word)
+            }
+            return File_Work{operation, arguments}, true
+        }
+    }
+    return Shell_Work(strings.clone(step)), true
 }
 
 // A signed number: |+1|, |-1|.

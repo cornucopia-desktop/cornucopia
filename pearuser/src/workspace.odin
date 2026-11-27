@@ -35,6 +35,17 @@ workspace_follow :: proc(pearuser: ^Pearuser) {
     }
 }
 
+// Every listing read again, the sidebar's too: a step may have changed what they show.
+listings_refresh :: proc(pearuser: ^Pearuser) {
+    for &tab in pearuser.tabs {
+        #partial switch &body in tab.body {
+        case listing.Listing:
+            listing.refresh(&body)
+        }
+    }
+    listing.refresh(&pearuser.workspace_listing)
+}
+
 // Back, forward and the title beside the path bar; the switch between its two tabs beside the
 // button row; the shown one's body down the rest. A rule at its right edge.
 sidebar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {

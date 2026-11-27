@@ -59,6 +59,15 @@ close :: proc(listing: ^Listing) {
     delete(listing.directory)
 }
 
+// Read again, the cursor kept on its entry while it is there.
+refresh :: proc(listing: ^Listing) {
+    if len(listing.entries) == 0 {
+        open(listing, listing.directory)
+        return
+    }
+    open_at(listing, listing.directory, strings.clone(listing.entries[listing.list.cursor].name, context.temp_allocator))
+}
+
 // Goes to directory from the one shown, which back returns to.
 go :: proc(listing: ^Listing, directory: string) {
     history_push(listing)

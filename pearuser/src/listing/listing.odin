@@ -55,6 +55,7 @@ archive_enter :: proc(listing: ^Listing, file: string, items: []hz.Item) {
 }
 
 // The held archive, while the listing shows a folder inside it.
+// (hole archive-copy-out :tags pearuser :sev gap) a path inside an archive is not on disk, so |copy|, > and folder places refuse it; nothing extracts it first.
 in_archive :: proc(listing: ^Listing) -> (contents: Archive_Contents, inside: bool) {
     return archive_holding(listing, listing.directory)
 }

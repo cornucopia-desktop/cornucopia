@@ -76,6 +76,7 @@ extraction_start :: proc(archive, path, folder: string, password: Maybe(string))
     extraction := new(Extraction)
     extraction^ = {archive = strings.clone(archive), inner = strings.clone(inner_path(archive, path)), folder = strings.clone(folder), password = password_clone(password)}
     thread.create_and_start_with_poly_data(extraction, proc(extraction: ^Extraction) {
+        // (hole extraction-progress :tags pearuser :sev gap) hz's percent is dropped; a big file shows only "extracting x…".
         report :: proc "c" (data: rawptr, index: uint, percent: u8, state: hz.State) {}
         problem: hz.Error
         message: string

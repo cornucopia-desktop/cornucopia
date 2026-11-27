@@ -232,6 +232,7 @@ tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
 }
 
 // In an archive, a file is extracted first. An archive is gone into, as a folder is.
+// (hole archive-folder-extract :tags pearuser :sev gap) a folder or a selection in an archive cannot be extracted whole.
 @(private = "file")
 listing_file_open :: proc(pearuser: ^Pearuser, index: Tab_Index, shown: ^listing.Listing, file: string) {
     if contents, inside := listing.in_archive(shown); inside {

@@ -364,3 +364,7 @@ bool icons_by_path(const char *path, int32_t size, icons_image *image) {
         return true;
     return mime_icon(type, size, image);
 }
+
+bool icons_by_file_name(const char *name, int32_t size, icons_image *image) {
+    return size > 0 && mime_icon(mime_type(name), size, image);
+}

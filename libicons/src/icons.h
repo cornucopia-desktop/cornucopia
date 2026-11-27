@@ -21,6 +21,8 @@ void icons_theme(const char *name);
 bool icons_by_name(const char *name, int32_t size, icons_image *image);
 bool icons_by_app(const char *app_id, int32_t size, icons_image *image);
 bool icons_by_path(const char *path, int32_t size, icons_image *image);
+// A file not on disk, as inside an archive: its type's icon, by its name alone.
+bool icons_by_file_name(const char *name, int32_t size, icons_image *image);
 // name in an application's own icon folder alone; the theme is the caller's to try after.
 bool icons_by_name_in(const char *folder, const char *name, int32_t size, icons_image *image);
 // The image file at its own size: any image stb_image reads, no svg.

@@ -15,6 +15,7 @@ Icon :: union {
     Icon_Name_In,
     Icon_App,
     Icon_Path,
+    Icon_File_Name,
 }
 
 Icon_Name :: distinct string  // in the icon theme
@@ -24,6 +25,7 @@ Icon_Name_In :: struct {
 }
 Icon_App :: distinct string   // an app id, through its desktop entry
 Icon_Path :: distinct string  // a file: its thumbnail, else its type's icon
+Icon_File_Name :: distinct string  // a file not on disk, as inside an archive: its type's icon
 
 Item :: struct {
     icon:  Icon,
@@ -85,6 +87,8 @@ icon_draw :: proc(state: ^State, icon: Icon, rect: mu.Rect, background: u32) {
         key = fmt.tprintf("app %x %s", background, source)
     case Icon_Path:
         key = fmt.tprintf("path %x %s", background, source)
+    case Icon_File_Name:
+        key = fmt.tprintf("file name %x %s", background, source)
     }
     image, known := images.icons[key]
     if !known {
@@ -123,6 +127,8 @@ icon_paint :: proc(state: ^State, icon: Icon, background: u32) -> Image {
         ok = icons.by_app(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
     case Icon_Path:
         ok = icons.by_path(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
+    case Icon_File_Name:
+        ok = icons.by_file_name(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
     }
     if !ok {
         return {}

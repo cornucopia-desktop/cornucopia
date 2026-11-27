@@ -79,6 +79,15 @@ config_write :: proc(app: ^App, path: string) {
     }
 }
 
+// $XDG_DATA_HOME, else ~/.local/share. Temp-allocated.
+data_home :: proc() -> string {
+    data := os.get_env("XDG_DATA_HOME", context.temp_allocator)
+    if data != "" {
+        return data
+    }
+    return strings.concatenate({os.get_env("HOME", context.temp_allocator), "/.local/share"}, context.temp_allocator)
+}
+
 config_home :: proc() -> string {
     config := os.get_env("XDG_CONFIG_HOME", context.temp_allocator)
     if config != "" {

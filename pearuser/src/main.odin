@@ -8,7 +8,6 @@ import mu "../../vendor/microui"
 import "terminal"
 
 SIDEBAR_COLUMNS :: 24
-FRAME_ROWS :: 4  // path bar, button row, tab row, bottom strip
 
 Pearuser :: struct {
     using app:     ui.App,
@@ -44,8 +43,9 @@ main :: proc() {
     os.exit(ui.run(&pearuser))
 }
 
-// From the top: path bar, button row, then the sidebar beside the tab row and the area, and the
-// bottom strip.
+// The sidebar down the left, its title row beside the path bar. Right of it from the top: path
+// bar, button row, tab row, the area. The bottom strip under both. Neighbouring bands differ in
+// shade.
 frame :: proc(app: ^ui.App) {
     pearuser := (^Pearuser)(app)
     ctx := pearuser.ctx
@@ -55,23 +55,37 @@ frame :: proc(app: ^ui.App) {
         tab_open(pearuser, path)
     }
     clear(&pearuser.opening)
-    area_rows := max(i32(pearuser.screen.rows) - FRAME_ROWS, 1)
-    mu.layout_row(ctx, {-1}, 1)
-    path_bar_draw(pearuser, mu.layout_next(ctx))
-    button_row(pearuser, mu.layout_next(ctx))
-    mu.layout_row(ctx, {SIDEBAR_COLUMNS, -1}, area_rows + 1)
-    mu.layout_begin_column(ctx)
-    sidebar_draw(pearuser, area_rows)
-    mu.layout_end_column(ctx)
-    mu.layout_begin_column(ctx)
-    tab_row_draw(pearuser)
-    mu.layout_row(ctx, {-1}, area_rows)
-    mu.layout_begin_column(ctx)
+    columns, rows := i32(pearuser.screen.columns), i32(pearuser.screen.rows)
+    left := i32(SIDEBAR_COLUMNS)
+    width := max(columns - left, 1)
+    path := mu.Rect{left, 0, width, 1}
+    buttons := mu.Rect{left, 1, width, 1}
+    tabs := mu.Rect{left, 2, width, 1}
+    area := mu.Rect{left, 3, width, max(rows - 4, 1)}
+    strip := mu.Rect{0, rows - 1, columns, 1}
+    band(pearuser, path, 2)
+    band(pearuser, buttons, 1)
+    band(pearuser, tabs, 2)
+    band(pearuser, strip, 2)
+    sidebar_draw(pearuser, {0, 0, left, rows - 1})
+    path_bar_draw(pearuser, path)
+    button_row(pearuser, buttons)
+    tab_row_draw(pearuser, tabs)
+    column_begin(ctx, area)
     area_draw(pearuser)
     mu.layout_end_column(ctx)
-    mu.layout_end_column(ctx)
-    mu.layout_row(ctx, {-1}, 1)
-    bottom_strip_draw(pearuser, mu.layout_next(ctx))
+    bottom_strip_draw(pearuser, strip)
+}
+
+// rect filled with base16 slot shade.
+band :: proc(pearuser: ^Pearuser, rect: mu.Rect, shade: int) {
+    mu.draw_rect(pearuser.ctx, rect, ui.color(ui.palette(pearuser)[shade]))
+}
+
+// Lays out inside rect, until mu.layout_end_column.
+column_begin :: proc(ctx: ^mu.Context, rect: mu.Rect) {
+    mu.layout_set_next(ctx, rect, false)
+    mu.layout_begin_column(ctx)
 }
 
 area_draw :: proc(pearuser: ^Pearuser) {

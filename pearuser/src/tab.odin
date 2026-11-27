@@ -145,10 +145,8 @@ tab_name :: proc(tab: ^Tab) -> string {
 // Tabs from the left, each with its alt digit; t0 pinned at the right end. A click shows one.
 // An unlocked tab, which follows the workspace, is marked ↻. When they do not all fit, the row
 // starts as far left as still shows the shown tab.
-tab_row_draw :: proc(pearuser: ^Pearuser) {
+tab_row_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     ctx := pearuser.ctx
-    mu.layout_row(ctx, {-1}, 1)
-    rect := mu.layout_next(ctx)
     t0_columns := ui.text_width(nil, "t0") + 2
     t0_rect := mu.Rect{rect.x + rect.w - t0_columns, rect.y, t0_columns, 1}
     mu.layout_set_next(ctx, t0_rect, false)

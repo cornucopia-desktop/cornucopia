@@ -1,5 +1,5 @@
-// Steps that run off the frame, each on a thread of its own that wakes a tick when it ends:
-// shell steps, and pearuser's file operations.
+// Work that runs off the frame, each on a thread of its own that wakes a tick when it ends: bash,
+// programs, and pearuser's file operations.
 package pearuser
 
 import "core:fmt"
@@ -14,7 +14,8 @@ import "archive"
 import "hz"
 import "operations"
 
-Shell_Work :: distinct string  // sh -c this, the value on stdin
+Shell_Work :: distinct string  // bash -c this, the input on stdin
+Program_Work :: distinct []string  // a program and its arguments, no shell
 
 File_Operation :: enum {
     Copy,
@@ -56,6 +57,7 @@ Archive_Lock :: struct {
 
 Work :: union #no_nil {
     Shell_Work,
+    Program_Work,
     Copy_Work,
     Move_Work,
     Extract_Work,
@@ -65,7 +67,7 @@ Work :: union #no_nil {
 // Until done is set, only its thread touches what is past folder.
 Step_Run :: struct {
     work:           Work,
-    text:           string,  // the step as written, for problems
+    text:           string,  // what runs, for problems
     input, folder:  string,  // folder: where it runs, the workspace
     output, errors: []u8,
     exit_code:      int,
@@ -83,7 +85,9 @@ step_run_start :: proc(run: ^Step_Run) {
         }
         switch work in run.work {
         case Shell_Work:
-            shell_run(run, string(work))
+            program_run(run, {"bash", "-c", string(work)})
+        case Program_Work:
+            program_run(run, ([]string)(work))
         case Copy_Work, Move_Work, Extract_Work, Trash_Work:
             file_run(run, work)
         }
@@ -98,6 +102,11 @@ step_run_free :: proc(run: ^Step_Run) {
     switch work in run.work {
     case Shell_Work:
         delete(string(work))
+    case Program_Work:
+        for word in work {
+            delete(word)
+        }
+        delete(([]string)(work))
     case Copy_Work:
         delete(work.folder)
         passwords_delete(work.passwords)
@@ -120,14 +129,14 @@ step_run_free :: proc(run: ^Step_Run) {
 }
 
 @(private = "file")
-shell_run :: proc(run: ^Step_Run, command: string) {
+program_run :: proc(run: ^Step_Run, command: []string) {
     stdin_read, stdin_write := os.pipe() or_else panic("pearuser: no pipe")
     stdout_read, stdout_write := os.pipe() or_else panic("pearuser: no pipe")
     stderr_read, stderr_write := os.pipe() or_else panic("pearuser: no pipe")
     defer os.close(stdout_read)
     defer os.close(stderr_read)
     process: os.Process
-    process, run.problem = os.process_start({command = {"sh", "-c", command}, working_dir = run.folder, stdin = stdin_read, stdout = stdout_write, stderr = stderr_write})
+    process, run.problem = os.process_start({command = command, working_dir = run.folder, stdin = stdin_read, stdout = stdout_write, stderr = stderr_write})
     os.close(stdin_read)
     os.close(stdout_write)
     os.close(stderr_write)

@@ -1,41 +1,256 @@
--- (hole shipped-ops :tags lines :needs (lua-api lua-api-waiting) :sev gap) these are blocks on a value, not ops on pearuser's state.
--- pearline's shipped functions. A block is called with the value and then the step's other
--- words, and gives back a string; a gate gives back a boolean. Yours, in
--- ~/.config/pearuser/lua/, replace these by name:
---   function pearline.upper(value) return value:upper() end
+-- pearline's shipped ops and shorthands, as ../../figlibs/libpearline/README.md says. They make
+-- the choices; the pearuser table's primitives only do. Yours, in ~/.config/pearuser/pearline.lua,
+-- replace these by name, unless a --IGNORE line follows yours:
+--   function pearline.upper() return line_input():upper() end
 
-pearline["not"] = function(value)
-    if value == "true" then return "false" end
-    if value == "false" then return "true" end
-    error(string.format("not takes true or false, not %q", value))
+-- Shared by the ops, global so an op copied into your file still reaches them.
+helpers = {}
+
+function helpers.lines(text)
+    local found = {}
+    for line in text:gmatch("[^\n]+") do found[#found + 1] = line end
+    return found
 end
 
--- The programs' own, without starting one.
-function pearline.cat(value)
+-- The words given, else the input's lines.
+function helpers.given(...)
+    if select("#", ...) > 0 then return { ... } end
+    return helpers.lines(line_input())
+end
+
+function helpers.number(word)
+    local value = math.tointeger(tonumber(word))
+    if value == nil then error(string.format("%q is not a whole number", tostring(word)), 0) end
     return value
 end
 
-local ESCAPES = { n = "\n", t = "\t", ["\\"] = "\\" }
-
-function pearline.printf(value, format, ...)
-    format = format:gsub("\\(.)", function(escaped) return ESCAPES[escaped] or "\\" .. escaped end)
-    return string.format(format, ...)
-end
-
--- value put in place of the %s in text: cursor |format 'at %s'| status
-function pearline.format(value, text)
-    return (text:gsub("%%s", function() return value end))
-end
-
--- A path without its archive suffix, a.tar.gz's too: the folder it would extract to.
-function pearline.unpacked(value)
-    local path = value:gsub("/+$", ""):gsub("%.[^./]+$", "")
-    return (path:gsub("%.tar$", ""))
+function helpers.quoted(word)
+    return "'" .. word:gsub("'", [['\'']]) .. "'"
 end
 
 -- The folder a path sits in.
-function pearline.parent(value)
-    local parent = value:gsub("/+$", ""):match("^(.*)/[^/]*$")
-    if parent == nil then error("no folder above " .. value) end
-    return parent == "" and "/" or parent
+function helpers.parent(path)
+    local folder = path:gsub("/+$", ""):match("^(.*)/[^/]*$")
+    if folder == nil then error("no folder above " .. path, 0) end
+    return folder == "" and "/" or folder
+end
+
+-- The paths, and the folder they go to: the last word.
+function helpers.paths_and_folder(name, ...)
+    local words = { ... }
+    if #words < 2 then error(name .. " takes paths, then a folder", 0) end
+    local folder = table.remove(words)
+    for index, path in ipairs(words) do words[index] = pearuser.paths.resolve(path) end
+    return words, pearuser.paths.resolve(folder)
+end
+
+-- A text tab's selected text; a listing's selected paths, or the cursor's entry when none are.
+function helpers.selection()
+    local shown = pearuser.tabs.shown()
+    if pearuser.tabs.view(shown) == "text" then return pearuser.text.selection(shown) end
+    local paths = pearuser.listing.selection(shown)
+    if #paths == 0 then return { pearuser.listing.cursor(shown) } end
+    return paths
+end
+
+-- The workspace: t0's folder.
+function pearline.workspace()
+    return pearuser.workspace.folder()
+end
+
+defshorthand("s", helpers.selection)
+defshorthand("w", pearline.workspace)
+
+-- Show tab NUMBER; 0 is t0.
+function pearline.show_tab(word)
+    pearuser.tabs.show(helpers.number(word))
+end
+
+-- Show the tab after the shown one.
+function pearline.next_tab()
+    pearuser.tabs.show(math.min(pearuser.tabs.shown() + 1, pearuser.tabs.count()))
+end
+
+-- Show the tab before the shown one.
+function pearline.previous_tab()
+    pearuser.tabs.show(math.max(pearuser.tabs.shown() - 1, 0))
+end
+
+-- Open each PATH, or each line of the input, in a new tab. PATH:LINE opens a file with the caret
+-- on LINE.
+function pearline.open_tab(...)
+    for _, path in ipairs(helpers.given(...)) do
+        local resolved = pearuser.paths.resolve(path)
+        local file, line = resolved:match("^(.*):(%d+)$")
+        if file and not pearuser.paths.exists(resolved) then
+            pearuser.tabs.open_at(file, helpers.number(line))
+        else
+            pearuser.tabs.open(resolved)
+        end
+    end
+end
+
+-- Close tab NUMBER, or the shown one.
+function pearline.close_tab(word)
+    pearuser.tabs.close(word and helpers.number(word) or pearuser.tabs.shown())
+end
+
+-- Lock the shown tab, or unlock it: an unlocked listing or terminal follows the workspace.
+function pearline.toggle_lock()
+    local shown = pearuser.tabs.shown()
+    if pearuser.tabs.locked(shown) then pearuser.tabs.unlock(shown) else pearuser.tabs.lock(shown) end
+end
+
+-- Give the keys to the sidebar, or back to the area.
+function pearline.toggle_sidebar()
+    if pearuser.sidebar.focused() then pearuser.sidebar.unfocus() else pearuser.sidebar.focus() end
+end
+
+-- Make the shown tab a shell in its folder.
+function pearline.make_terminal()
+    local shown = pearuser.tabs.shown()
+    pearuser.tabs.make_terminal(shown, pearuser.tabs.folder(shown))
+end
+
+-- Make the shown tab a listing of its folder, unless it is a terminal running a job.
+function pearline.make_listing()
+    local shown = pearuser.tabs.shown()
+    pearuser.tabs.make_listing(shown, pearuser.tabs.folder(shown))
+end
+
+-- Make FOLDER, or the shown tab's folder, the workspace: t0 cds there.
+function pearline.make_workspace(folder)
+    pearuser.workspace.go(folder and pearuser.paths.resolve(folder) or pearuser.tabs.folder(pearuser.tabs.shown()))
+end
+
+-- Show the grammar tab, opening it if none is.
+function pearline.show_grammars()
+    pearuser.tabs.show(pearuser.tabs.grammars())
+end
+
+-- Go to FOLDER, or the input's, in the shown pearuser.listing.
+function pearline.go_to(...)
+    pearuser.listing.go(pearuser.tabs.shown(), pearuser.paths.resolve(helpers.given(...)[1]))
+end
+
+-- Go to the folder above in the shown pearuser.listing.
+function pearline.go_up()
+    local shown = pearuser.tabs.shown()
+    pearuser.listing.go(shown, helpers.parent(pearuser.tabs.folder(shown)))
+end
+
+-- Go back in the shown listing's history.
+function pearline.back()
+    pearuser.listing.back(pearuser.tabs.shown())
+end
+
+-- Go forward in the shown listing's history.
+function pearline.forward()
+    pearuser.listing.forward(pearuser.tabs.shown())
+end
+
+-- Select each PATH, or each line of the input, in the shown listing, and nothing else.
+function pearline.select_paths(...)
+    local paths = helpers.given(...)
+    for index, path in ipairs(paths) do paths[index] = pearuser.paths.resolve(path) end
+    pearuser.listing.select(pearuser.tabs.shown(), paths)
+end
+
+-- Put the input in place of the shown text tab's selection, or at the caret.
+function pearline.replace_selection()
+    pearuser.text.replace_selection(pearuser.tabs.shown(), line_input())
+end
+
+-- Pick a file under FOLDER, or the workspace; . is the shown tab's folder.
+function pearline.pick(folder)
+    return pearuser.pick.file(pearuser.paths.resolve(folder or pearuser.workspace.folder()))
+end
+
+-- Pick a folder under FOLDER, or the workspace; . is the shown tab's folder.
+function pearline.pick_folder(folder)
+    return pearuser.pick.folder(pearuser.paths.resolve(folder or pearuser.workspace.folder()))
+end
+
+-- Find a line of a file under FOLDER, or the workspace, by its text. Gives PATH:LINE, the path
+-- relative to the workspace when inside it.
+function pearline.pick_grep(folder)
+    local path, line = pearuser.pick.grep(pearuser.paths.resolve(folder or pearuser.workspace.folder()))
+    local workspace = pearuser.workspace.folder():gsub("/+$", "") .. "/"
+    if path:sub(1, #workspace) == workspace then path = path:sub(#workspace + 1) end
+    return path .. ":" .. line
+end
+
+-- Pick one of the input's lines.
+function pearline.pick_line()
+    return pearuser.pick.line(helpers.lines(line_input()))
+end
+
+-- Copy PATHS into FOLDER, the last word; nothing is overwritten. Paths inside an archive are
+-- extracted first. Gives where they are now.
+function pearline.copy(...)
+    return table.concat(pearuser.files.copy(helpers.paths_and_folder("copy", ...)), "\n")
+end
+
+-- Move PATHS into FOLDER, the last word; nothing is overwritten. Gives where they are now.
+function pearline.move(...)
+    return table.concat(pearuser.files.move(helpers.paths_and_folder("move", ...)), "\n")
+end
+
+-- Extract archives, and paths inside them, into FOLDER, the last word, made when it is not
+-- there. Gives where they are now.
+function pearline.extract(...)
+    return table.concat(pearuser.files.extract(helpers.paths_and_folder("extract", ...)), "\n")
+end
+
+-- Move each PATH, or each line of the input, to the trash. Gives where they are now.
+function pearline.trash(...)
+    local paths = helpers.given(...)
+    for index, path in ipairs(paths) do paths[index] = pearuser.paths.resolve(path) end
+    return table.concat(pearuser.files.trash(paths), "\n")
+end
+
+-- Stage extract for the selection, each into a folder named as the archive without its suffix.
+function pearline.stage_extract()
+    local staged = {}
+    for _, path in ipairs(helpers.selection()) do
+        local folder = path:gsub("/+$", ""):gsub("%.[^./]+$", ""):gsub("%.tar$", "")
+        staged[#staged + 1] = "extract " .. helpers.quoted(path) .. " " .. helpers.quoted(folder .. "/")
+    end
+    pearuser.command_line.stage(table.concat(staged, " && "))
+end
+
+-- Eject the drive under the places cursor: unmount it, lock it, or power off a removable disk.
+function pearline.eject()
+    pearuser.drives.eject(pearuser.drives.cursor())
+end
+
+-- Bookmark FOLDER, or the shown tab's folder, in places.
+function pearline.bookmark(folder)
+    pearuser.bookmarks.add(folder and pearuser.paths.resolve(folder) or pearuser.tabs.folder(pearuser.tabs.shown()))
+end
+
+-- Take FOLDER's bookmark, or the shown tab's folder's, out of places.
+function pearline.unbookmark(folder)
+    pearuser.bookmarks.remove(folder and pearuser.paths.resolve(folder) or pearuser.tabs.folder(pearuser.tabs.shown()))
+end
+
+-- Put WORDS in the command line, for enter to run.
+function pearline.stage(...)
+    pearuser.command_line.stage(table.concat({ ... }, " "))
+end
+
+-- Say WORDS, or the input, in the status line.
+function pearline.say(...)
+    pearuser.say(select("#", ...) > 0 and table.concat({ ... }, " ") or line_input())
+end
+
+-- Open your Lua over the shipped ops: each of yours in place of the shipped one of its name. A
+-- save writes your file; an edit to a shipped op makes it yours.
+function pearline.edit_lua()
+    pearuser.overlay.open()
+end
+
+-- In the Lua overlay, use the shipped op at the caret in place of yours, or yours again.
+function pearline.toggle_op()
+    pearuser.overlay.toggle(pearuser.tabs.shown())
 end

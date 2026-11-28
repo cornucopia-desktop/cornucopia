@@ -73,20 +73,19 @@ command_line_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     }
 }
 
-// What the last word, from word_start, can be: the first word a source; a word with a slash (/) or
-// starting with a tilde (~) a path, resolved as line_path_resolve does; any other word a place.
-// Nothing inside an open |step| or ?gate?.
-// (hole op-completion :tags lines :needs (pearline shipped-ops) :sev gap) the first word completes sources and places, not op names; a %word completes nothing; no description shows.
+// What the last word, from word_start, can be: an op's name when it starts a step, a shorthand
+// when it starts with %, a path when it has a slash (/) or starts with a tilde (~), resolved as
+// line_path_resolve does.
 @(private = "file")
 command_line_completion_fill :: proc(pearuser: ^Pearuser, text: string, word_start: int) -> bool {
     completion := &pearuser.command_line_completion
-    if strings.count(text, "|") % 2 == 1 || strings.count(text, "?") % 2 == 1 {
-        return false
-    }
     word := text[word_start:]
+    before := strings.trim_right_space(text[:word_start])
     switch {
-    case word_start == 0:
-        completion_fill_names(completion, .Sources)
+    case before == "" || strings.has_suffix(before, "|") || strings.has_suffix(before, "&&") || strings.has_suffix(before, ";"):
+        completion_fill_names(pearuser, completion, .Ops)
+    case strings.has_prefix(word, "%"):
+        completion_fill_names(pearuser, completion, .Shorthands)
     case strings.contains(word, "/") || strings.has_prefix(word, "~"):
         folder_part := word[:strings.last_index_byte(word, '/') + 1]
         last := word[len(folder_part):]
@@ -96,19 +95,19 @@ command_line_completion_fill :: proc(pearuser: ^Pearuser, text: string, word_sta
         }
         completion_fill_folder(completion, folder, strings.has_prefix(last, "."))
     case:
-        completion_fill_names(completion, .Places)
+        return false
     }
     return true
 }
 
 BASH_SHOW_AFTER :: 500 * time.Millisecond
 
-// A pearuser line or bash, as config says. Bash runs in t0; if t0 is still busy after
+// A pearline line or bash, as config says. Bash runs in t0; if t0 is still busy after
 // BASH_SHOW_AFTER, t0 is shown.
 command_line_run :: proc(pearuser: ^Pearuser, line: string) {
     switch pearuser.configuration.language {
     case .Pearline:
-        line_parse_run(pearuser, line)
+        line_start(pearuser, line)
     case .Bash:
         if refusal, refused := terminal.run(&pearuser.t0, line).?; refused {
             say(pearuser, fmt.tprintf("t0 cannot run it: %s", terminal.REFUSAL_TEXTS[refusal]))

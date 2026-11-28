@@ -1,150 +1,268 @@
-// pearline's Lua functions: blocks and gates. pearline.lua's first, then the user's files from
-// <config>/pearuser/lua/, each function kept in the table pearline under its name. A user's
-// replaces a shipped one of the same name, and the status says so.
+// The Lua state lines run in: libpearline's ops table and shorthands, the pearuser table of
+// primitives, the shipped pearline.lua, then the user's one file, <config>/pearuser/pearline.lua,
+// loaded by libpearline.
 package pearuser
 
+import "core:c"
 import "core:fmt"
 import "core:os"
 import "core:slice"
 import "core:strings"
-import "core:time"
+import pearline "figlibs:libpearline/src"
 import ui "figlibs:libsc2ui/src"
 import lua "vendor:lua/5.4"
+import "text"
 
 PEARLINE :: #load("pearline.lua", string)
+PEARLINE_CHUNK :: "=pearline.lua"
 
-// (hole lua-overlay-view :tags lines :needs shipped-ops :sev gap) no tab shows the shipped ops with the user's in their place, and there is no edit_op; replaced names go to the status line only.
-// Names pearline.lua had whose function the user's files replaced, space-separated.
-REPLACED_FIND :: `
-local replaced = {}
-for name, function_shipped in pairs(pearline_shipped) do
-    if pearline[name] ~= function_shipped then replaced[#replaced + 1] = name end
-end
-table.sort(replaced)
-return table.concat(replaced, " ")`
+HOST :: "pearuser.host"  // the registry's light userdata: the ^Pearuser
 
-// Made once, at start. Problems go to the status line.
-lua_start :: proc(pearuser: ^Pearuser) -> ^lua.State {
+// What Odin gives to Lua.
+Lua_Value :: union #no_nil {
+    string,
+    int,
+    bool,
+    []string,
+}
+
+// An op's or a shorthand's name, and the -- lines above its function.
+Described :: struct {
+    name, description: string,
+}
+
+// Made once, at start, as pearuser.lua. Problems go to the status line.
+lua_start :: proc(pearuser: ^Pearuser) {
     state := lua.L_newstate()
     lua.L_openlibs(state)
-    // (hole lua-api :tags lines :sev gap) Lua gets no pearuser table: ops cannot read or change tabs, listings, the workspace, drives or bookmarks.
-    lua.newtable(state)
-    lua.setglobal(state, "pearline")
-    if problem, ok := chunk_run(state, PEARLINE, "pearline.lua", 0); !ok {
-        say(pearuser, problem)
-    }
-    chunk_run(state, "pearline_shipped = {} for name, shipped in pairs(pearline) do pearline_shipped[name] = shipped end", "pearuser", 0)
-    folder := fmt.tprintf("%s/pearuser/lua", ui.config_home())
-    infos, _ := os.read_all_directory_by_path(folder, context.temp_allocator)
-    slice.sort_by(infos, proc(first, second: os.File_Info) -> bool { return first.name < second.name })
-    for info in infos {
-        if !strings.has_suffix(info.name, ".lua") {
-            continue
-        }
-        text, read_problem := os.read_entire_file(info.fullpath, context.temp_allocator)
-        if read_problem != nil {
-            say(pearuser, fmt.tprintf("cannot read %s: %s", info.fullpath, os.error_string(read_problem)))
-            continue
-        }
-        if problem, ok := chunk_run(state, string(text), info.name, 0); !ok {
-            say(pearuser, problem)
-        }
-    }
-    if _, ok := chunk_run(state, REPLACED_FIND, "pearuser", 1); ok {
-        if replaced := string(lua.tostring(state, -1)); replaced != "" {
-            say(pearuser, fmt.tprintf("your Lua replaces pearline's %s", replaced))
-        }
+    lua.pushlightuserdata(state, pearuser)
+    lua.setfield(state, lua.REGISTRYINDEX, HOST)
+    host := pearline.Host{piece_run, words_expand, line_say}
+    pearline.open(state, &host)
+    primitives_open(state)
+    if !pearline.ship(state, strings.clone_to_cstring(PEARLINE, context.temp_allocator), PEARLINE_CHUNK) {
+        say(pearuser, lua_string(state, -1))
         lua.pop(state, 1)
     }
-    return state
+    pearuser.lua = state
+    if told := user_lua_load(pearuser); len(told) > 0 {
+        say(pearuser, strings.join(told, "; ", context.temp_allocator))
+    }
 }
 
-lua_function_find :: proc(state: ^lua.State, name: string) -> bool {
-    lua.getglobal(state, "pearline")
-    lua.getfield(state, -1, strings.clone_to_cstring(name, context.temp_allocator))
-    found := lua.isfunction(state, -1)
-    lua.pop(state, 2)
-    return found
+// The user's file over the shipped Lua, again; gives what libpearline tells the user.
+// Temp-allocated.
+user_lua_load :: proc(pearuser: ^Pearuser) -> []string {
+    state := pearuser.lua
+    pearline.user_load(state, strings.clone_to_cstring(user_lua_path(), context.temp_allocator))
+    told := make([dynamic]string, context.temp_allocator)
+    for index in 1 ..= lua.rawlen(state, -1) {
+        lua.rawgeti(state, -1, lua.Integer(index))
+        append(&told, lua_string(state, -1))
+        lua.pop(state, 1)
+    }
+    lua.pop(state, 1)
+    return told[:]
 }
 
-// A block must give back a string. Temp-allocated.
-lua_call_block :: proc(state: ^lua.State, words: []string, value: string) -> (output, problem: string, ok: bool) {
-    if call_problem, called := lua_call(state, words, value); !called {
-        return "", call_problem, false
-    }
-    defer lua.pop(state, 1)
-    if lua.type(state, -1) != .STRING {
-        return "", fmt.tprintf("%s gave a %s; a block gives a string", words[0], lua.typename(state, lua.type(state, -1))), false
-    }
-    return lua_string(state, -1), "", true
+// Temp-allocated.
+user_lua_path :: proc() -> string {
+    return fmt.tprintf("%s/pearuser/pearline.lua", ui.config_home())
 }
 
-// A gate must give back a boolean.
-lua_call_gate :: proc(state: ^lua.State, words: []string, value: string) -> (passed: bool, problem: string, ok: bool) {
-    if call_problem, called := lua_call(state, words, value); !called {
-        return false, call_problem, false
-    }
-    defer lua.pop(state, 1)
-    if lua.type(state, -1) != .BOOLEAN {
-        return false, fmt.tprintf("%s gave a %s; a gate gives a boolean", words[0], lua.typename(state, lua.type(state, -1))), false
-    }
-    return bool(lua.toboolean(state, -1)), "", true
+// A text tab of the shipped Lua with the user's functions in place: libpearline's overlay. A save
+// writes the user's file, never the shipped Lua.
+Lua_Overlay :: struct {
+    text: text.Text,
 }
 
-// The function called with the value and the step's other words; its one result left on the
-// stack.
-@(private = "file")
-lua_call :: proc(state: ^lua.State, words: []string, value: string) -> (problem: string, ok: bool) {
-    lua.getglobal(state, "pearline")
-    lua.getfield(state, -1, strings.clone_to_cstring(words[0], context.temp_allocator))
-    lua.L_checkstack(state, i32(len(words)), "pearline: too many words")
-    lua.pushlstring(state, cstring(raw_data(value)), len(value))
-    for word in words[1:] {
-        lua.pushlstring(state, cstring(raw_data(word)), len(word))
+// Opens it in a new tab.
+lua_overlay_open :: proc(pearuser: ^Pearuser) -> (problem: string, ok: bool) {
+    contents, read_problem, read := overlay_read(pearuser)
+    if !read {
+        return read_problem, false
     }
-    deadline = time.tick_add(time.tick_now(), LUA_TIME_LIMIT)
-    lua.sethook(state, watchdog, lua.MASKCOUNT, 10000)
-    called := lua.pcall(state, i32(len(words)), 1, 0)
-    lua.sethook(state, nil, {}, 0)
-    lua.remove(state, -2)  // pearline
-    if lua.Status(called) != .OK {
+    shown: Lua_Overlay
+    text.open_contents(&shown.text, user_lua_path(), contents)
+    highlight_start(pearuser, &shown.text)
+    tab_add(pearuser, shown)
+    return "", true
+}
+
+// Writes the user's file, loads it again and shows the overlay as it is now.
+lua_overlay_save :: proc(pearuser: ^Pearuser, overlay: ^Lua_Overlay) {
+    state := pearuser.lua
+    edited := text.document_string(&overlay.text.document, context.temp_allocator)
+    if !pearline.overlay_save(state, strings.clone_to_cstring(edited, context.temp_allocator)) {
+        say(pearuser, fmt.tprintf("not saved: %s", lua_string(state, -1)))
+        lua.pop(state, 1)
+        return
+    }
+    told := user_lua_load(pearuser)
+    overlay_show(pearuser, overlay)
+    said := make([dynamic]string, context.temp_allocator)
+    append(&said, fmt.tprintf("saved %s", user_lua_path()))
+    append(&said, ..told)
+    say(pearuser, strings.join(said[:], "; ", context.temp_allocator))
+}
+
+// The function at the caret goes between the user's and the shipped one.
+lua_overlay_toggle :: proc(pearuser: ^Pearuser, overlay: ^Lua_Overlay) -> (problem: string, ok: bool) {
+    state := pearuser.lua
+    shown := text.document_string(&overlay.text.document, context.temp_allocator)
+    if !pearline.overlay_toggle(state, strings.clone_to_cstring(shown, context.temp_allocator), i32(text.caret_line(&overlay.text) + 1)) {
         problem = lua_string(state, -1)
         lua.pop(state, 1)
         return problem, false
     }
+    told := user_lua_load(pearuser)
+    overlay_show(pearuser, overlay)
+    if len(told) > 0 {
+        say(pearuser, strings.join(told, "; ", context.temp_allocator))
+    }
     return "", true
 }
 
-// Runs text, leaving results on the stack.
 @(private = "file")
-chunk_run :: proc(state: ^lua.State, text, name: string, results: i32) -> (problem: string, ok: bool) {
-    loaded := lua.L_loadbuffer(state, raw_data(text), len(text), strings.clone_to_cstring(name, context.temp_allocator))
-    if loaded == .OK && lua.Status(lua.pcall(state, 0, results, 0)) == .OK {
-        return "", true
+overlay_show :: proc(pearuser: ^Pearuser, overlay: ^Lua_Overlay) {
+    if contents, problem, ok := overlay_read(pearuser); ok {
+        text.contents_replace(&overlay.text, contents)
+        text.highlight_stop(&overlay.text)
+        highlight_start(pearuser, &overlay.text)
+    } else {
+        say(pearuser, problem)
     }
-    problem = lua_string(state, -1)
-    lua.pop(state, 1)
-    return problem, false
 }
 
 // Temp-allocated.
 @(private = "file")
-lua_string :: proc(state: ^lua.State, index: i32) -> string {
-    length: uint
-    text := lua.tolstring(state, index, &length)
-    return strings.clone(string((cast([^]u8)text)[:length]), context.temp_allocator)
+overlay_read :: proc(pearuser: ^Pearuser) -> (contents, problem: string, ok: bool) {
+    state := pearuser.lua
+    read := pearline.overlay_push(state)
+    defer lua.pop(state, 1)
+    if !read {
+        return "", fmt.tprintf("cannot show your Lua: %s", lua_string(state, -1)), false
+    }
+    return lua_string(state, -1), "", true
 }
 
-LUA_TIME_LIMIT :: time.Second
+// The pearuser a Lua state runs for.
+pearuser_of :: proc(state: ^lua.State) -> ^Pearuser {
+    lua.getfield(state, lua.REGISTRYINDEX, HOST)
+    pearuser := (^Pearuser)(lua.touserdata(state, -1))
+    lua.pop(state, 1)
+    return pearuser
+}
 
-// When the running function is stopped. One Lua state, run on the frame, so one deadline.
-@(private = "file")
-deadline: time.Tick
-
-// Every 10000 instructions, a function past its time is stopped with an error.
-@(private = "file")
-watchdog :: proc "c" (state: ^lua.State, debug: ^lua.Debug) {
-    if time.tick_diff(deadline, time.tick_now()) > 0 {
-        lua.L_error(state, "a pearline function ran past its 1 second limit")
+lua_value_push :: proc(state: ^lua.State, value: Lua_Value) {
+    switch value in value {
+    case string:
+        lua.pushlstring(state, cstring(raw_data(value)), len(value))
+    case int:
+        lua.pushinteger(state, lua.Integer(value))
+    case bool:
+        lua.pushboolean(state, b32(value))
+    case []string:
+        lua.createtable(state, c.int(len(value)), 0)
+        for each, index in value {
+            lua_value_push(state, each)
+            lua.rawseti(state, -2, lua.Integer(index + 1))
+        }
     }
+}
+
+// The ops, by name.
+lua_ops :: proc(pearuser: ^Pearuser) -> []Described {
+    lua.getglobal(pearuser.lua, "pearline")
+    return described_take(pearuser.lua)
+}
+
+// The shorthands, by name, % left off.
+lua_shorthands :: proc(pearuser: ^Pearuser) -> []Described {
+    pearline.shorthands_push(pearuser.lua)
+    return described_take(pearuser.lua)
+}
+
+// The functions in the table on top of the stack, which is popped. Temp-allocated.
+@(private = "file")
+described_take :: proc(state: ^lua.State) -> []Described {
+    found := make([dynamic]Described, context.temp_allocator)
+    lua.pushnil(state)
+    for lua.next(state, -2) != 0 {
+        if lua.type(state, -2) == .STRING && lua.type(state, -1) == .FUNCTION {
+            append(&found, Described{lua_string(state, -2), description_take(state)})
+        } else {
+            lua.pop(state, 1)
+        }
+    }
+    lua.pop(state, 1)
+    slice.sort_by(found[:], proc(first, second: Described) -> bool { return first.name < second.name })
+    return found[:]
+}
+
+// The -- lines right above the function on top of the stack, which is popped, joined by spaces.
+// Temp-allocated.
+@(private = "file")
+description_take :: proc(state: ^lua.State) -> string {
+    debug: lua.Debug
+    lua.getinfo(state, ">S", &debug)
+    source := string(debug.source)
+    text := ""
+    switch {
+    case source == PEARLINE_CHUNK:
+        text = PEARLINE
+    case strings.has_prefix(source, "@"):
+        read, problem := os.read_entire_file(source[1:], context.temp_allocator)
+        if problem != nil {
+            return ""
+        }
+        text = string(read)
+    case:
+        return ""
+    }
+    lines := strings.split_lines(text, context.temp_allocator)
+    first := int(debug.linedefined) - 1
+    for first > 0 && strings.has_prefix(strings.trim_left_space(lines[first - 1]), "--") {
+        first -= 1
+    }
+    comments := make([dynamic]string, context.temp_allocator)
+    for line in lines[first:max(first, int(debug.linedefined) - 1)] {
+        append(&comments, strings.trim_space(strings.trim_left(strings.trim_left_space(line), "-")))
+    }
+    return strings.join(comments[:], " ", context.temp_allocator)
+}
+
+// libpearline's piece_run(text, input): bash -c text in the workspace; gives the output and
+// the exit status.
+@(private = "file")
+piece_run :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    text := lua_string(state, 1)
+    return waiting_start(pearuser, state, .Piece, text, lua_string(state, 2), Shell_Work(strings.clone(text)))
+}
+
+// libpearline's words_expand(text): the words bash makes of text.
+@(private = "file")
+words_expand :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    text := lua_string(state, 1)
+    script := fmt.tprintf("set -- %s && for word do printf '%%s\\0' \"$word\"; done", text)
+    return waiting_start(pearuser, state, .Words, text, "", Shell_Work(strings.clone(script)))
+}
+
+// libpearline's say(text), and the primitive say(text).
+line_say :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    say(pearuser_of(state), lua_string(state, 1))
+    return 0
+}
+
+// Temp-allocated.
+lua_string :: proc(state: ^lua.State, index: i32) -> string {
+    length: uint
+    text := lua.L_tostring(state, index, &length)
+    defer lua.pop(state, 1)
+    return strings.clone(string((cast([^]u8)text)[:length]), context.temp_allocator)
 }

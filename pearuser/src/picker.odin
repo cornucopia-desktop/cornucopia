@@ -1,28 +1,24 @@
 // One picker for every fuzzy pick: a popup with a query field over the best matches from fff's
-// index of the folder it picks from (decision 37), its files' lines that grep finds, or the lines
-// a |pick| block was given. Enter picks the row under the cursor, and the line that asked goes on
-// with it.
+// index of the folder it picks from (decision 37), its files' lines that grep finds, or given
+// lines. Enter picks the row under the cursor, and the line that asked goes on with it; escape
+// ends that line.
 package pearuser
 
 import "core:fmt"
 import "core:mem/virtual"
 import "core:path/filepath"
+import "core:strconv"
 import "core:strings"
 import ui "figlibs:libsc2ui/src"
 import mu "../../vendor/microui"
+import lua "vendor:lua/5.4"
 import "fff"
 
-// One a Pick source names.
+// What fff's index is picked for.
 Pick_Kind :: enum {
     File,
     Folder,
     Grep,
-}
-
-PICK_SOURCES := [Pick_Kind]string {
-    .File   = "pick",
-    .Folder = "pick-folder",
-    .Grep   = "grep",
 }
 
 PICKER_COLUMNS :: 80
@@ -38,7 +34,7 @@ Picker_Source :: union #no_nil {
 
 Given_Lines :: distinct []string
 
-// Its arena holds the line, which goes on from step next, and the given lines.
+// Its arena holds the given lines.
 Picker :: struct {
     source:      Picker_Source,
     query:       [256]u8,
@@ -49,8 +45,7 @@ Picker :: struct {
     found_arena: virtual.Arena,
     list:        ui.List,
     arena:       virtual.Arena,
-    line:        Line,
-    next:        int,
+    line:        ^lua.State,  // waits for the pick
 }
 
 // What the last search left for the next frame, the query unchanged.
@@ -83,32 +78,11 @@ Grep_Shown :: struct {
     match_start, match_end: int,
 }
 
-pick_kind_find :: proc(name: string) -> (kind: Pick_Kind, found: bool) {
-    for source, each in PICK_SOURCES {
-        if source == name {
-            return each, true
-        }
-    }
-    return
-}
-
-// line waits at step next for the pick. fff's index moves to the folder picked from first.
-// (hole lua-api-waiting :tags lines :needs (lua-api line-coroutine) :sev gap) pick, the file operations and programs go on with a line's next step, not by resuming a yielded coroutine.
-picker_open :: proc(pearuser: ^Pearuser, pick: Pick, line: Line, next: int) {
-    if popup_refused(pearuser) {
-        return
-    }
-    folder := pearuser.workspace
-    if pick.root == .Shown_Folder {
-        shown_folder, problem, ok := folder_read(pearuser)
-        if !ok {
-            say(pearuser, problem)
-            return
-        }
-        folder = shown_folder
-    }
-    picker := picker_new(line, next)
-    picker.source = pick.kind
+// fff's index moves to folder first. No popup is up.
+picker_open :: proc(pearuser: ^Pearuser, kind: Pick_Kind, folder: string, line: ^lua.State) {
+    picker := new(Picker)
+    picker.line = line
+    picker.source = kind
     if !finder_within_warning(pearuser, folder) {
         pearuser.question = Index_Question{strings.clone(folder), picker}
         return
@@ -116,14 +90,12 @@ picker_open :: proc(pearuser: ^Pearuser, pick: Pick, line: Line, next: int) {
     picker_show(pearuser, picker, folder)
 }
 
-// A |pick| block: picks one of value's lines, and line goes on from step next with it.
-picker_open_lines :: proc(pearuser: ^Pearuser, value: string, line: Line, next: int) {
-    if popup_refused(pearuser) {
-        return
-    }
-    picker := picker_new(line, next)
+// One of lines, empty ones left out. No popup is up.
+picker_open_lines :: proc(pearuser: ^Pearuser, lines: []string, line: ^lua.State) {
+    picker := new(Picker)
+    picker.line = line
     given := make([dynamic]string, virtual.arena_allocator(&picker.arena))
-    for each in strings.split_lines(value, context.temp_allocator) {
+    for each in lines {
         if each != "" {
             append(&given, strings.clone(each, virtual.arena_allocator(&picker.arena)))
         }
@@ -132,17 +104,10 @@ picker_open_lines :: proc(pearuser: ^Pearuser, value: string, line: Line, next: 
     pearuser.picker = picker
 }
 
-@(private = "file")
-picker_new :: proc(line: Line, next: int) -> ^Picker {
-    picker := new(Picker)
-    picker.next = next
-    picker.line = line_clone(line, virtual.arena_allocator(&picker.arena))
-    return picker
-}
-
-// Once folder is indexed; else the pick is dropped.
+// Once folder is indexed; else the line ends.
 picker_show :: proc(pearuser: ^Pearuser, picker: ^Picker, folder: string) {
     if _, placed := finder_place(pearuser, folder); !placed {
+        line_drop(pearuser, picker.line)
         picker_free(picker)
         return
     }
@@ -175,30 +140,37 @@ picker_draw :: proc(pearuser: ^Pearuser) {
     ui.input_take(pearuser)
     switch {
     case (entered || chosen) && len(picker.found) > 0:
-        picked := picker.found[picker.list.cursor].value
-        if kind, indexed := picker.source.(Pick_Kind); indexed {
-            finder := pearuser.finder.?
-            switch kind {
-            case .File, .Folder:
-                fff.pick_record(finder.index, query, picked)
-                picked = filepath.join({finder.folder, strings.trim_suffix(picked, "/")}, context.temp_allocator) or_else ""
-            case .Grep:
-                picked = path_within(filepath.join({finder.folder, picked}, context.temp_allocator) or_else "", pearuser.workspace)
-            }
+        picked := strings.clone(picker.found[picker.list.cursor].value, context.temp_allocator)
+        line := picker.line
+        kind, indexed := picker.source.(Pick_Kind)
+        if indexed && kind != .Grep {
+            fff.pick_record(pearuser.finder.?.index, query, picked)
         }
-        line, next := picker.line, picker.next
         pearuser.picker = nil
-        line_continue(pearuser, line, next, picked)
         picker_free(picker)
+        if !indexed {
+            line_give(pearuser, line, picked)
+            return
+        }
+        finder := pearuser.finder.?
+        switch kind {
+        case .File, .Folder:
+            line_give(pearuser, line, filepath.join({finder.folder, strings.trim_suffix(picked, "/")}, context.temp_allocator) or_else "")
+        case .Grep:
+            colon := strings.last_index_byte(picked, ':')
+            number, _ := strconv.parse_int(picked[colon + 1:])
+            line_give(pearuser, line, filepath.join({finder.folder, picked[:colon]}, context.temp_allocator) or_else "", number)
+        }
     case presses[.ESCAPE] > 0:
         picker_close(pearuser)
     }
 }
 
-// The line that asked is dropped.
+// The line that asked ends.
 picker_close :: proc(pearuser: ^Pearuser) {
     if picker := pearuser.picker; picker != nil {
         pearuser.picker = nil
+        line_drop(pearuser, picker.line)
         picker_free(picker)
     }
 }

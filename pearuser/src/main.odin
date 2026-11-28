@@ -33,8 +33,8 @@ Pearuser :: struct {
     status:            strings.Builder,  // the bottom strip, while nothing is typed there
     command_line:      Field,  // the bottom strip, while typed in
     command_line_completion: Completion,
-    lua:               ^lua.State,  // pearline's functions
-    waiting:           [dynamic]^Waiting,  // lines at a shell step
+    lua:               ^lua.State,  // where lines run
+    waiting:           [dynamic]^Waiting,  // lines waiting on a run off the frame
     bash_check:        Maybe(time.Tick),  // when to see if bash from the command line still runs
     drives:            Drives,  // in places
     archive_reads:     [dynamic]Archive_Read,
@@ -65,7 +65,7 @@ main :: proc() {
     pearuser := Pearuser{app = {app_id = "pearuser", config_path = "pearuser/pearuser.conf", frame = frame, config = config_read, config_built_in = BUILT_IN}}
     if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install(&pearuser))
     if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())
-    pearuser.lua = lua_start(&pearuser)
+    lua_start(&pearuser)
     pearuser.workspace = os.get_working_directory(context.allocator) or_else strings.clone("/")
     listing.open(&pearuser.workspace_listing, pearuser.workspace)
     terminal.open(&pearuser.t0, pearuser.workspace)
@@ -88,6 +88,9 @@ main :: proc() {
 frame :: proc(app: ^ui.App) {
     pearuser := (^Pearuser)(app)
     ctx := pearuser.ctx
+    if ui.non_modifier_key_pressed(pearuser) || ctx.mouse_pressed_bits != {} {
+        status_clear(pearuser)  // a message stays until the next input
+    }
     waiting_take(pearuser)
     bash_check_take(pearuser)
     drives_take(pearuser)
@@ -214,7 +217,7 @@ button_row :: proc(pearuser: ^Pearuser, rect: mu.Rect) -> (hovered: Maybe(Action
             mu.layout_set_next(ctx, button, false)
             mu.push_id(ctx, uintptr(index))
             if .SUBMIT in ui.glyph_button(pearuser, glyph) {
-                line_parse_run(pearuser, entry.line)
+                line_start(pearuser, entry.line)
             }
             mu.pop_id(ctx)
             left += 3

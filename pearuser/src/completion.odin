@@ -15,14 +15,14 @@ COMPLETION_ROWS :: 10
 COMPLETION_MATCHES :: 200
 
 Candidate :: struct {
-    text: string,
-    kind: Candidate_Kind,
+    text, description: string,
+    kind:              Candidate_Kind,
 }
 
 Candidate_Kind :: enum {
     File,
     Folder,
-    Name,  // a place's or a source's
+    Name,  // an op's or a shorthand's
 }
 
 // Where the candidates came from, so they are made again only when it changes.
@@ -37,8 +37,8 @@ Completed_Folder :: struct {
 }
 
 Completed_Names :: enum {
-    Sources,
-    Places,
+    Ops,
+    Shorthands,  // each with its %
 }
 
 // Stepping while the field holds what the grid's cursor wrote.
@@ -65,6 +65,7 @@ Completion :: struct {
     shown:        [dynamic]int,  // into candidates, best first
     phase:        Completion_Phase,
     source:       Completion_Source,
+    name_width:   int,  // the widest shown candidate's text, which its description follows
     column_width: int,  // the widest shown candidate, and a column of space
     grid:         ui.Grid,
 }
@@ -86,29 +87,26 @@ completion_fill_folder :: proc(completion: ^Completion, folder: string, hidden: 
     for entry in entries {
         if hidden || !strings.has_prefix(entry.name, ".") {
             is_folder := entry.type == .Directory || os.is_dir(entry.fullpath)
-            append(&completion.candidates, Candidate{strings.clone(entry.name), is_folder ? .Folder : .File})
+            append(&completion.candidates, Candidate{text = strings.clone(entry.name), kind = is_folder ? .Folder : .File})
         }
     }
 }
 
-// The source names, or the place names.
-completion_fill_names :: proc(completion: ^Completion, names: Completed_Names) {
+// The ops, or the shorthands, each with its description.
+completion_fill_names :: proc(pearuser: ^Pearuser, completion: ^Completion, names: Completed_Names) {
     if held, filled := completion.source.(Completed_Names); filled && held == names {
         return
     }
     completion_clear(completion)
     completion.source = names
     switch names {
-    case .Sources:
-        for source in SOURCES {
-            append(&completion.candidates, Candidate{strings.clone(source.name), .Name})
+    case .Ops:
+        for op in lua_ops(pearuser) {
+            append(&completion.candidates, Candidate{strings.clone(op.name), strings.clone(op.description), .Name})
         }
-        for source in PICK_SOURCES {
-            append(&completion.candidates, Candidate{strings.clone(source), .Name})
-        }
-    case .Places:
-        for sink in SINKS {
-            append(&completion.candidates, Candidate{strings.clone(sink.name), .Name})
+    case .Shorthands:
+        for shorthand in lua_shorthands(pearuser) {
+            append(&completion.candidates, Candidate{strings.concatenate({"%", shorthand.name}), strings.clone(shorthand.description), .Name})
         }
     }
 }
@@ -116,6 +114,7 @@ completion_fill_names :: proc(completion: ^Completion, names: Completed_Names) {
 completion_clear :: proc(completion: ^Completion) {
     for candidate in completion.candidates {
         delete(candidate.text)
+        delete(candidate.description)
     }
     clear(&completion.candidates)
     clear(&completion.shown)
@@ -202,10 +201,13 @@ completion_match :: proc(pearuser: ^Pearuser, completion: ^Completion, kept, que
     }
     completion_forget_match(completion)
     completion.phase = Matched{strings.clone(kept), strings.clone(query)}
-    completion.column_width = 0
+    completion.name_width, completion.column_width = 0, 0
+    for index in completion.shown {
+        completion.name_width = max(completion.name_width, int(ui.text_width(nil, completion.candidates[index].text)))
+    }
     for index in completion.shown {
         candidate := completion.candidates[index]
-        width := int(ui.text_width(nil, candidate.text))
+        width := int(ui.text_width(nil, completion_label(completion, candidate)))
         if candidate.kind != .Name {
             width += ui.ICON_COLUMNS + 1
         }
@@ -257,7 +259,17 @@ completion_item :: proc(app: ^ui.App, completion: ^Completion, index: int) -> ui
         return {ui.Icon_File_Name(candidate.text), candidate.text}
     case .Name:
     }
-    return {nil, candidate.text}
+    return {nil, completion_label(completion, candidate)}
+}
+
+// A name, then its description in a column of its own. Temp-allocated.
+@(private = "file")
+completion_label :: proc(completion: ^Completion, candidate: Candidate) -> string {
+    if candidate.description == "" {
+        return candidate.text
+    }
+    padding := completion.name_width - int(ui.text_width(nil, candidate.text)) + 2
+    return strings.concatenate({candidate.text, strings.repeat(" ", padding, context.temp_allocator), candidate.description}, context.temp_allocator)
 }
 
 // What a candidate puts in place of the word it completes: a folder ends in a slash (/), so its

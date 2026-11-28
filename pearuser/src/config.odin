@@ -145,7 +145,6 @@ binds_read :: proc(source: ^forms.File) -> []Bind {
         if forms.field(source, &form, "view") != nil {
             bind.scope = choice_read(string(forms.field_text(source, &form, "view")), VIEW_NAMES) or_continue
         }
-        // (hole conf-lines :tags lines :needs (pearline shipped-ops) :sev gap) pearuser.conf's binds and buttons name places and steps, not ops and shorthands.
         bind.line = strings.clone(string(forms.field_text(source, &form, "line")))
         append(&binds, bind)
     }

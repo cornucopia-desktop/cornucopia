@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""pearuser's listing selection: `<` selects paths in a listing read again since it was last drawn,
-as after a shell step, and refuses a path from another folder. Usage: test.py. Needs odin, cargo,
+"""pearuser's listing selection: pearuser.listing.select selects paths in a listing read again since
+it was last drawn, as after a run off the frame, and refuses a path from another folder. Usage: test.py. Needs odin, cargo,
 and ../build.sh run once for the libs."""
 import os, subprocess, sys, tempfile
 

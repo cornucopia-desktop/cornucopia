@@ -35,7 +35,7 @@ Extraction_Retry :: struct {
     path: string,
 }
 
-// A line stopped at a copy out of the archive; the step runs again.
+// A line waiting on a copy or extract out of the archive; the work runs again.
 Step_Retry :: struct {
     waiting: ^Waiting,
 }
@@ -101,11 +101,15 @@ password_question_draw :: proc(pearuser: ^Pearuser, question: ^Password_Question
         case Extraction_Retry:
             extraction_start(pearuser, question.archive, retry.path)
         case Step_Retry:
-            line_continue(pearuser, retry.waiting.line, retry.waiting.step, retry.waiting.value)
+            waiting_restart(pearuser, retry.waiting)
         }
         question_end(pearuser)
     } else if ui.navigation_presses(pearuser)[.ESCAPE] > 0 {
         say(pearuser, fmt.tprintf("no password given for %s", name))
+        if retry, is_step := question.retry.(Step_Retry); is_step {
+            line_drop(pearuser, retry.waiting.line)
+            waiting_free(retry.waiting)
+        }
         question_end(pearuser)
     }
 }
@@ -175,8 +179,7 @@ question_end :: proc(pearuser: ^Pearuser) {
             delete(retry.from)
         case Extraction_Retry:
             delete(retry.path)
-        case Step_Retry:
-            waiting_free(retry.waiting)
+        case Step_Retry:  // running again, or ended when refused
         }
     case Size_Question:
         delete(question.archive)
@@ -184,6 +187,7 @@ question_end :: proc(pearuser: ^Pearuser) {
     case Index_Question:
         delete(question.folder)
         if question.picker != nil {
+            line_drop(pearuser, question.picker.line)
             picker_free(question.picker)
         }
     }

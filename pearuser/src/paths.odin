@@ -22,31 +22,21 @@ home_shorten :: proc(path: string) -> string {
     return path
 }
 
-// A path written to a sink. Temp-allocated.
-path_read :: proc(value: string) -> string {
-    return home_expand(strings.trim_space(value))
-}
-
 // A path in a line: one starting at . or .. is under the shown tab's folder, as in `pick .`; any
 // other relative path is under the workspace. Temp-allocated.
 line_path_resolve :: proc(pearuser: ^Pearuser, path: string) -> (resolved, problem: string, ok: bool) {
     if path != "." && path != ".." && !strings.has_prefix(path, "./") && !strings.has_prefix(path, "../") {
         return path_resolve(path, pearuser.workspace), "", true
     }
-    folder, folder_problem, has_folder := folder_read(pearuser)
-    if !has_folder {
-        return "", folder_problem, false
+    folder := pearuser.workspace
+    if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
+        shown_folder, has_folder := tab_folder(&pearuser.tabs[index])
+        if !has_folder {
+            return "", "the shown tab has no folder", false
+        }
+        folder = shown_folder
     }
     return path_resolve(path, folder), "", true
-}
-
-// path relative to folder when it is inside it, else path as it is. Temp-allocated.
-path_within :: proc(path, folder: string) -> string {
-    relative, problem := filepath.rel(folder, path, context.temp_allocator)
-    if problem != .None || relative == ".." || strings.has_prefix(relative, "../") {
-        return path
-    }
-    return relative
 }
 
 // ~ is home; a relative path is under folder. Temp-allocated.

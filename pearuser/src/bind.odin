@@ -9,7 +9,7 @@ binds_take :: proc(pearuser: ^Pearuser) {
     for bind in pearuser.configuration.binds {
         if bind_counts(pearuser, bind) && ui.chord_went_down(pearuser, bind.chord) {
             ui.input_take(pearuser)
-            line_parse_run(pearuser, bind.line)
+            line_start(pearuser, bind.line)
             return
         }
     }

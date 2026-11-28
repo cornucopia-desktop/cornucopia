@@ -200,22 +200,21 @@ cursor_path :: proc(listing: ^Listing) -> (path: string, ok: bool) {
     return path_of(listing, listing.entries[listing.list.cursor].name), true
 }
 
-// One path a line. Temp-allocated.
-selected_paths :: proc(listing: ^Listing) -> string {
+// Temp-allocated.
+selected_paths :: proc(listing: ^Listing) -> []string {
     paths := make([dynamic]string, context.temp_allocator)
     for selected, index in listing.list.selected {
         if selected {
             append(&paths, path_of(listing, listing.entries[index].name))
         }
     }
-    return strings.join(paths[:], "\n", context.temp_allocator)
+    return paths[:]
 }
 
-// Selects these, one path a line, and nothing else; each must be an entry of the shown folder,
-// or nothing changes.
-select_paths :: proc(listing: ^Listing, paths: string) -> (missing: string, ok: bool) {
+// Selects these and nothing else; each must be an entry of the shown folder, or nothing changes.
+select_paths :: proc(listing: ^Listing, paths: []string) -> (missing: string, ok: bool) {
     indexes := make([dynamic]int, context.temp_allocator)
-    for path in strings.split_lines(strings.trim_space(paths), context.temp_allocator) {
+    for path in paths {
         index, found := entry_find(listing, path)
         if !found {
             return path, false

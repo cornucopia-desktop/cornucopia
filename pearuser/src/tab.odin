@@ -31,6 +31,7 @@ Tab :: struct {
 Tab_Body :: union #no_nil {
     listing.Listing,
     text.Text,
+    Lua_Overlay,
     conf.Conf,
     image.Image,
     terminal.Terminal,
@@ -141,6 +142,8 @@ tab_body_close :: proc(body: ^Tab_Body) {
         listing.close(&shown)
     case text.Text:
         text.close(&shown)
+    case Lua_Overlay:
+        text.close(&shown.text)
     case image.Image:
         image.close(&shown)
     case terminal.Terminal:
@@ -188,7 +191,7 @@ tab_view :: proc(tab: ^Tab) -> (view: View_Kind, ok: bool) {
             return .Archive, true
         }
         return .Listing, true
-    case text.Text:
+    case text.Text, Lua_Overlay:
         return .Text, true
     case conf.Conf:
         return .Conf, true
@@ -221,8 +224,13 @@ tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
             listing_file_open(pearuser, index, &body, file)
         }
     case text.Text:
-        if said, saying := text.draw(pearuser, &body).?; saying {
+        if text.draw(pearuser, &body) {
+            said, _ := text.save(&body)
             say(pearuser, said)
+        }
+    case Lua_Overlay:
+        if text.draw(pearuser, &body.text) {
+            lua_overlay_save(pearuser, &body)
         }
     case conf.Conf:
         conf.draw(pearuser, &body)
@@ -256,6 +264,8 @@ tab_path :: proc(tab: ^Tab) -> (path: string, ok: bool) {
         return body.directory, true
     case text.Text:
         return body.path, true
+    case Lua_Overlay:
+        return body.text.path, true
     case conf.Conf:
         return body.path, true
     case image.Image:

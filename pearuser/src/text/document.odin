@@ -15,7 +15,7 @@ Document :: struct {
     cursors: [dynamic]Cursor,
     primary: int,
     undo:    Undo,
-    version: int,  // one more at each change
+    changes: [dynamic]Change,  // since the text tab last took them
 }
 
 Position :: struct {
@@ -28,6 +28,13 @@ Position :: struct {
 Cursor :: struct {
     anchor, head: Position,
     goal:         int,
+}
+
+// One splice, in the order made: [start, old_end) became [start, new_end), with their positions
+// as they were then.
+Change :: struct {
+    start, old_end, new_end:                            int,
+    start_position, old_end_position, new_end_position: Position,
 }
 
 // The bytes in [start, end) become text. caret_shift moves the caret left of the text's end, in
@@ -59,6 +66,7 @@ document_init :: proc(document: ^Document) {
 document_destroy :: proc(document: ^Document) {
     table_destroy(&document.table)
     delete(document.cursors)
+    delete(document.changes)
     undo_destroy(document)
 }
 
@@ -68,7 +76,6 @@ document_set_text :: proc(document: ^Document, text: string) {
     undo_destroy(document)
     table_load(&document.table, normalize(text))
     document_reset_cursor(document, {})
-    document.version += 1
 }
 
 // With the trailing newline the load dropped.
@@ -433,7 +440,12 @@ apply :: proc(document: ^Document, edits_given: []Edit) -> (changed: bool, batch
         edit := edits[index]
         changed ||= edit.start != edit.end || len(edit.text) > 0
         removed[index] = string(table_read(&document.table, edit.start, edit.end, context.temp_allocator))
+        start_position, old_end_position := document_position(document, edit.start), document_position(document, edit.end)
         table_splice(&document.table, edit.start, edit.end, transmute([]u8)edit.text)
+        new_end := edit.start + len(edit.text)
+        if edit.start != edit.end || new_end != edit.start {
+            append(&document.changes, Change{edit.start, edit.end, new_end, start_position, old_end_position, document_position(document, new_end)})
+        }
     }
     for edit, index in edits {
         if removed[index] != "" || edit.text != "" {
@@ -449,9 +461,6 @@ apply :: proc(document: ^Document, edits_given: []Edit) -> (changed: bool, batch
     }
     document.primary = 0
     cursors_merge(document)
-    if changed {
-        document.version += 1
-    }
     return
 }
 

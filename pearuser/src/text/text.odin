@@ -20,7 +20,6 @@ Text :: struct {
     dragging:    bool,
     fig_forms:   bool,  // judged fig forms when it opened: it cannot be saved while a piece is broken
     highlighter: Maybe(grammar.Highlighter),
-    highlighted: int,  // the document version its tree is of
 }
 
 open :: proc(text: ^Text, path: string) -> os.Error {
@@ -33,9 +32,7 @@ open :: proc(text: ^Text, path: string) -> os.Error {
 }
 
 close :: proc(text: ^Text) {
-    if highlighter, has := &text.highlighter.?; has {
-        grammar.highlighter_close(highlighter)
-    }
+    highlight_stop(text)
     document_destroy(&text.document)
     delete(text.path)
 }
@@ -46,8 +43,16 @@ highlight :: proc(text: ^Text, name: string) -> (problem: string, ok: bool) {
     if !opened {
         return open_problem, false
     }
-    text.highlighter, text.highlighted = highlighter, text.document.version
+    text.highlighter = highlighter
+    clear(&text.document.changes)
     return "", true
+}
+
+highlight_stop :: proc(text: ^Text) {
+    if highlighter, has := &text.highlighter.?; has {
+        grammar.highlighter_close(highlighter)
+    }
+    text.highlighter = nil
 }
 
 // What it says goes to the status line.
@@ -100,10 +105,7 @@ draw :: proc(app: ^ui.App, text: ^Text) -> (said: Maybe(string)) {
     if moved {
         follow(text, int(body.h), int(body.w))
     }
-    if highlighter, has := &text.highlighter.?; has && text.highlighted != document.version {
-        grammar.parse(highlighter, document_string(document, context.temp_allocator))
-        text.highlighted = document.version
-    }
+    changes_take(text)
     lines_draw(app, text, area, body, gutter)
     return
 }
@@ -308,6 +310,27 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
             }
         }
     }
+}
+
+// The document's splices, into the tree. Taken with no tree too, so they do not pile up.
+@(private = "file")
+changes_take :: proc(text: ^Text) {
+    document := &text.document
+    defer clear(&document.changes)
+    highlighter, has := &text.highlighter.?
+    if !has || len(document.changes) == 0 {
+        return
+    }
+    splices := make([]grammar.Splice, len(document.changes), context.temp_allocator)
+    for change, index in document.changes {
+        splices[index] = {
+            change.start, change.old_end, change.new_end,
+            {change.start_position.line, change.start_position.column},
+            {change.old_end_position.line, change.old_end_position.column},
+            {change.new_end_position.line, change.new_end_position.column},
+        }
+    }
+    grammar.reparse(highlighter, document_string(document, context.temp_allocator), splices)
 }
 
 // Each cell's color: text, unless a span paints it. Temp-allocated.

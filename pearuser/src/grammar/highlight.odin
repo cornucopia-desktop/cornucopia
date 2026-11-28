@@ -20,6 +20,13 @@ Highlighter :: struct {
     source:     string,  // what tree is of
 }
 
+// One change to the text: [start, old_end) became [start, new_end). Points are a line and a byte
+// column.
+Splice :: struct {
+    start, old_end, new_end:                   int,
+    start_point, old_end_point, new_end_point: [2]int,
+}
+
 // Cells to color: lines, byte columns, and a base16 slot.
 Span :: struct {
     start_line, start_column: int,
@@ -80,14 +87,36 @@ highlighter_close :: proc(highlighter: ^Highlighter) {
     unload(&highlighter.loaded)
 }
 
-// (hole incremental-parse :tags pearuser :sev polish) each change parses the whole text again, no ts.tree_edit: about 100ms at 440KB.
-parse :: proc(highlighter: ^Highlighter, source: string) {
-    if highlighter.tree != nil {
-        ts.tree_delete(highlighter.tree)
+// The new source, after its splices in the order they were made: the tree they leave alone is kept.
+reparse :: proc(highlighter: ^Highlighter, source: string, splices: []Splice) {
+    for splice in splices {
+        input_edit := ts.Input_Edit{
+            start_byte = u32(splice.start),
+            old_end_byte = u32(splice.old_end),
+            new_end_byte = u32(splice.new_end),
+            start_point = point(splice.start_point),
+            old_end_point = point(splice.old_end_point),
+            new_end_point = point(splice.new_end_point),
+        }
+        ts.tree_edit(highlighter.tree, &input_edit)
     }
+    parse(highlighter, source)
+}
+
+@(private = "file")
+parse :: proc(highlighter: ^Highlighter, source: string) {
+    old := highlighter.tree
     delete(highlighter.source)
     highlighter.source = strings.clone(source)
-    highlighter.tree = ts.parser_parse_string(highlighter.parser, highlighter.source)
+    highlighter.tree = ts.parser_parse_string(highlighter.parser, highlighter.source, old)
+    if old != nil {
+        ts.tree_delete(old)
+    }
+}
+
+@(private = "file")
+point :: proc(line_and_column: [2]int) -> ts.Point {
+    return {u32(line_and_column[0]), u32(line_and_column[1])}
 }
 
 // The captures over lines [first, last) with a slot, in painting order: largest first, so a

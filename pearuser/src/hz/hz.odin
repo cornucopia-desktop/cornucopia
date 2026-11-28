@@ -51,13 +51,18 @@ foreign rust_util_deps {
 
 // Every item of the archive at path, paths as stored. Read-only.
 list :: proc(path: string, allocator := context.allocator) -> (items: []Item, problem: Error) {
-    return list_with_password(path, "", allocator)
+    return list_c(path, nil, allocator)
 }
 
 list_with_password :: proc(path, password: string, allocator := context.allocator) -> (items: []Item, problem: Error) {
+    return list_c(path, strings.clone_to_cstring(password, context.temp_allocator), allocator)
+}
+
+// password is nil for none.
+@(private)
+list_c :: proc(path: string, password: cstring, allocator := context.allocator) -> (items: []Item, problem: Error) {
     list: C_List
-    path_c, password_c := strings.clone_to_cstring(path, context.temp_allocator), strings.clone_to_cstring(password, context.temp_allocator)
-    if problem = hz_list(path_c, password_c, &list); problem != .None {
+    if problem = hz_list(strings.clone_to_cstring(path, context.temp_allocator), password, &list); problem != .None {
         return
     }
     defer hz_free(&list)
@@ -87,18 +92,24 @@ items_delete :: proc(items: []Item, allocator := context.allocator) {
 // Each of picks (paths inside the archive, a file or a folder's tree) to destination/<its name>.
 // One already there is skipped. message is temp-allocated.
 extract :: proc(archive: string, picks: []string, destination: string, report: Report, data: rawptr) -> (problem: Error, message: string) {
-    return extract_with_password(archive, "", picks, destination, report, data)
+    return extract_c(archive, nil, picks, destination, report, data)
 }
 
 extract_with_password :: proc(archive, password: string, picks: []string, destination: string, report: Report, data: rawptr) -> (problem: Error, message: string) {
+    return extract_c(archive, strings.clone_to_cstring(password, context.temp_allocator), picks, destination, report, data)
+}
+
+// password is nil for none.
+@(private)
+extract_c :: proc(archive: string, password: cstring, picks: []string, destination: string, report: Report, data: rawptr) -> (problem: Error, message: string) {
     picks_c := make([]cstring, len(picks), context.temp_allocator)
     for pick, index in picks {
         picks_c[index] = strings.clone_to_cstring(pick, context.temp_allocator)
     }
     message_c: cstring
-    archive_c, password_c := strings.clone_to_cstring(archive, context.temp_allocator), strings.clone_to_cstring(password, context.temp_allocator)
+    archive_c := strings.clone_to_cstring(archive, context.temp_allocator)
     destination_c := strings.clone_to_cstring(destination, context.temp_allocator)
-    problem = hz_extract(archive_c, password_c, raw_data(picks_c), len(picks_c), destination_c, report, data, &message_c)
+    problem = hz_extract(archive_c, password, raw_data(picks_c), len(picks_c), destination_c, report, data, &message_c)
     if message_c != nil {
         message = strings.clone_from_cstring(message_c, context.temp_allocator)
         hz_free_str(message_c)

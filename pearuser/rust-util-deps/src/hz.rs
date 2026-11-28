@@ -40,9 +40,12 @@ unsafe fn path<'a>(p: *const c_char) -> &'a Path {
     Path::new(OsStr::from_bytes(unsafe { CStr::from_ptr(p) }.to_bytes()))
 }
 
-/// "" is no password.
+/// Null is no password.
 unsafe fn password<'a>(p: *const c_char) -> Option<&'a str> {
-    unsafe { CStr::from_ptr(p) }.to_str().ok().filter(|s| !s.is_empty())
+    if p.is_null() {
+        return None;
+    }
+    unsafe { CStr::from_ptr(p) }.to_str().ok()
 }
 
 fn open(path: &Path, password: Option<&str>) -> Result<archive::Opened> {

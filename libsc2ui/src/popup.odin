@@ -12,19 +12,20 @@ Secret :: struct {
     length: int,
 }
 
-// Which side of a panel its shadow falls on: half a cell, dark, so its edge shows.
+// Which side of a panel its shadow falls on: half a cell, dark, so its edge shows. A cell's
+// column of it falls on the right too.
 Shadow_Side :: enum {
     Below,
     Above,
 }
 
-// A panel at rect, its widgets laid out over all of it, its shadow on the row past side. They go
-// between this and overlay_end; called each frame it shows.
+// A panel at rect, its widgets laid out over all of it, its shadow on the row past side and the
+// column past its right. They go between this and overlay_end; called each frame it shows.
 overlay_begin :: proc(app: ^App, name: string, rect: mu.Rect, side: Shadow_Side) {
     ctx := app.ctx
     state := container_of(ctx, State, "ctx")
-    shade := mu.Rect{rect.x, rect.y + rect.h, rect.w, 1}
-    whole := mu.Rect{rect.x, rect.y, rect.w, rect.h + 1}
+    shade := mu.Rect{rect.x, rect.y + rect.h, rect.w + 1, 1}
+    whole := mu.Rect{rect.x, rect.y, rect.w + 1, rect.h + 1}
     if side == .Above {
         shade.y, whole.y = rect.y - 1, rect.y - 1
     }
@@ -35,6 +36,7 @@ overlay_begin :: proc(app: ^App, name: string, rect: mu.Rect, side: Shadow_Side)
     colors := ctx.style.colors
     box(state, rect, shapes.panel(color_word(colors[.TITLE_BG]), color_word(colors[.TEXT])))
     shadow(state, shade, side == .Below ? .Shadow_Below : .Shadow_Above)
+    mu.draw_rect(ctx, {rect.x + rect.w, rect.y, 1, rect.h}, {0, 0, 0, 255})
     mu.layout_set_next(ctx, rect, false)
     mu.layout_begin_column(ctx)
 }

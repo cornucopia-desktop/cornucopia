@@ -39,7 +39,7 @@ if [ "$public" = 0 ]; then
 		-Ddefault_library=static -Dexamples=false -Dxwayland=enabled -Dxcb-errors=disabled \
 		-Dbackends=drm,libinput,x11 -Drenderers=gles2,vulkan -Dallocators=gbm,udmabuf
 	ninja -C vendor/wlroots/build
-	for library in libsc2ui libsc2fields libforms libbase16 libicons libshapes libterminal; do
+	for library in libsc2ui libsc2fields libforms libbase16 libicons libshapes libterminal libpearline; do
 		"$library/build.sh"
 	done
 	oranger/build.sh

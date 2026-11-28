@@ -4,9 +4,10 @@ set -eu
 cd "$(dirname "$0")"
 root="${DESTDIR:-}/usr"
 
-install -Dm755 oranger/build/oranger vendor/sc2/build/sc2host figbar/build/figbar figbar/build/figbar-calendar \
-	figbar/build/figbar-notifications figbar/build/figbar-tray-menu figbar/build/figbar-weather figer/build/figer \
-	formjecter/build/formjecter vendor/kippsrv/bin/kippsrv vendor/kippsrv/bin/kippbus \
+install -Dm755 oranger/build/oranger vendor/sc2/build/sc2host \
+	figshell/build/figshell-bar figshell/build/figshell-calendar figshell/build/figshell-notifications \
+	figshell/build/figshell-tray-menu figshell/build/figshell-weather figer/build/figer formjecter/build/formjecter \
+	vendor/kippsrv/bin/kippsrv vendor/kippsrv/bin/kippbus \
 	session/fig-session session/fig-startup session/fig-autostart session/fig-weather session/fig-brightness \
 	-t "$root/bin"
 install -Dm644 oranger/src/oranger.1 -t "$root/share/man/man1"

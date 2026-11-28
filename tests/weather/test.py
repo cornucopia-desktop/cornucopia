@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The weather: formjecter's built-in config puts global.conf's (weather :place :units) into the
 session's copy of weather-fig.lua under $XDG_DATA_HOME, kippsrv runs fig-weather with them, and
-the source retains weather/now and the three days after today with the fields figbar and
-figbar-weather read. fig-weather is a stand-in printing Open-Meteo's recorded answer.
+the source retains weather/now and the three days after today with the fields figshell-bar
+and figshell-weather read. fig-weather is a stand-in printing Open-Meteo's recorded answer.
 Usage: test.py formjecter/build/formjecter. Runs kippsrv's release from vendor/kippsrv in a scratch
 home, never the machine's own."""
 import os, shutil, signal, subprocess, sys, tempfile, time

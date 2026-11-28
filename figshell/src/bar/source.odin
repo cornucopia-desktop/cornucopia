@@ -1,4 +1,4 @@
-package figbar
+package bar
 
 import "core:strings"
 import "core:sync"
@@ -19,7 +19,7 @@ Source :: struct {
 SUBSCRIPTIONS :: [?]string{"tag/*", "client/*", "focus", "notif/*", "tray/*", "weather/now"}
 
 source_open :: proc(source: ^Source, path: string) {
-    source.client = kipp.client_make(path, "figbar")
+    source.client = kipp.client_make(path, "figshell-bar")
     for pattern in SUBSCRIPTIONS {
         kipp.subscribe(&source.client, pattern)  // kept, and sent on each connect
     }

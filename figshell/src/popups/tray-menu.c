@@ -1,7 +1,7 @@
 // A tray item's menu, from kippbus's tray/<item>/menu/<id> facts: the top level, and a level for each
 // submenu opened. Up and Down move, Return, Right or a click opens a submenu or runs an entry, Left or
 // Escape goes back a level, and Escape at the top closes.
-//     sc2host figbar-tray-menu SOCKET ITEM
+//     sc2host figshell-tray-menu SOCKET ITEM
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

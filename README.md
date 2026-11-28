@@ -38,7 +38,7 @@ kippsrv and kippbus are static builds and need nothing.
 |---|---|
 | `oranger/` | the WM, a dwl fork that speaks kipp |
 | `session/` | `fig-session`, the session root, and the services it runs |
-| `figbar/` | the status bar |
+| `figshell/` | the shell: the status bar and its popups |
 | `figer/` | launcher and configurer |
 | `formjecter/` | puts global.conf's values into other programs' config lines |
 | `figlibs/libsc2ui/` | UI library on sc2, and the theme reader |

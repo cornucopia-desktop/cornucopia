@@ -1,7 +1,7 @@
 // What has arrived: kippbus's notif/<id> facts, newest last, the selected one's body under the
 // list. Opening it marks all read. Typing filters on the summary and the app, Up and Down move,
 // Return runs the notification's exec= and dismisses it, Delete dismisses, Escape closes.
-//     sc2host figbar-notifications SOCKET
+//     sc2host figshell-notifications SOCKET
 #include <stdlib.h>
 #include <string.h>
 

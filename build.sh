@@ -43,7 +43,7 @@ if [ "$public" = 0 ]; then
 		"figlibs/$library/build.sh"
 	done
 	oranger/build.sh
-	figbar/build.sh
+	figshell/build.sh
 	figer/build.sh
 	pearuser/build.sh
 	formjecter/build.sh

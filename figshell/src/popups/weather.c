@@ -1,6 +1,6 @@
 // The weather, under its bar piece: kippsrv's weather/now over the three days of weather/day/*.
 // Escape or Return closes it; there is nothing to press.
-//     sc2host figbar-weather SOCKET
+//     sc2host figshell-weather SOCKET
 #include <stdio.h>
 #include <time.h>
 

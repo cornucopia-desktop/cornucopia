@@ -1,6 +1,6 @@
-// What figbar's popups share: an sc2 popup in the bar's look (figbar.conf's), closed when it loses the
-// keyboard, inside a round border; kippsrv's facts; keys and clicks. figbar starts each one as
-//     sc2host figbar-NAME SOCKET [ARGUMENT]
+// What figshell's popups share: an sc2 popup in the bar's look (figshell.conf's), closed when it loses the
+// keyboard, inside a round border; kippsrv's facts; keys and clicks. the bar starts each one as
+//     sc2host figshell-NAME SOCKET [ARGUMENT]
 #ifndef POPUP_H
 #define POPUP_H
 

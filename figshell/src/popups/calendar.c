@@ -1,6 +1,6 @@
 // The calendar, under the date: a month grid, today lit, and a bar for how much of the year has
 // gone. Left and right (or h and l) walk the months, t comes back to today, Escape or Return closes.
-//     sc2host figbar-calendar SOCKET
+//     sc2host figshell-calendar SOCKET
 #include <stdio.h>
 #include <time.h>
 

@@ -17,8 +17,8 @@ static void text_copy(char *field, size_t size, const char *text) {
     field[size - 1] = 0;
 }
 
-// figbar.conf's (look :theme :font :cells), which take global.conf's by from; the shipped global.conf's
-// for a key it lacks, as figbar does. A file that will not read has no keys.
+// figshell.conf's (look :theme :font :cells), which take global.conf's by from; the shipped global.conf's
+// for a key it lacks, as the bar does. A file that will not read has no keys.
 static const char *look_text(forms_file *config, forms_file *global, const char *key) {
     const char *text = forms_find_text(config, key);
     return *text ? text : forms_find_text(global, key);
@@ -26,7 +26,7 @@ static const char *look_text(forms_file *config, forms_file *global, const char 
 
 static void look_read(sc2_screen *screen) {
     char path[4096] = "";
-    forms_path("~/.config/figbar/figbar.conf", path, sizeof path);
+    forms_path("~/.config/figshell/figshell.conf", path, sizeof path);
     forms_file *config = forms_read(path), *global = forms_read("/usr/share/fig/global.conf");
     text_copy(screen->scheme_path, sizeof screen->scheme_path, look_text(config, global, "theme"));
     text_copy(screen->font_path, sizeof screen->font_path, look_text(config, global, "font"));

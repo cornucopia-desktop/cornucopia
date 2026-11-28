@@ -11,7 +11,7 @@ App :: struct {
     app_id:   string,
     surface:  Surface,              // where sc2host shows the app; the zero value is a window
     frame:    proc(app: ^App),  // the app's widgets, inside the full window; runs each tick
-    config_path: string,        // the config it reads, under the config home: "figbar/figbar.conf", "fig/global.conf"
+    config_path: string,        // the config it reads, under the config home: "figshell/figshell.conf", "fig/global.conf"
     config:   proc(app: ^App, file: ^forms.File),  // that file, at each load; nil to read only the look
     config_built_in: string,                      // that file as shipped, written to the config home when it is missing
     font:     string,           // the font file glyph images use; empty for sc2's default

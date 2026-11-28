@@ -326,67 +326,47 @@ gate_run :: proc(pearuser: ^Pearuser, value, step: string) -> (passed: bool, pro
     return lua_call_gate(pearuser.lua, words, value)
 }
 
-// Where words_split stands: between words, or in one outside quotes or inside either kind.
-@(private = "file")
-Word_Position :: enum {
-    Between,
-    Outside,
-    Single,
-    Double,
-}
-
-// A step's words as sh splits them: quotes keep spaces in and are taken off, \ escapes outside
-// single quotes. Temp-allocated.
+// A step's words as sh splits them, quotes taken off. Temp-allocated.
 @(private = "file")
 words_split :: proc(text: string) -> []string {
     words := make([dynamic]string, context.temp_allocator)
     word := strings.builder_make(context.temp_allocator)
-    position := Word_Position.Between
-    for index := 0; index < len(text); index += 1 {
-        character := text[index]
+    in_word := false
+    quote := Quote.Outside
+    for index := 0; index < len(text); {
+        character, kind, next := shell_byte_read(text, index, &quote)
+        index = next
         switch {
-        case position == .Single && character == '\'', position == .Double && character == '"':
-            position = .Outside
-        case position != .Single && character == '\\' && index + 1 < len(text):
-            index += 1
-            strings.write_byte(&word, text[index])
-            position = position == .Between ? .Outside : position
-        case position == .Single || position == .Double:
-            strings.write_byte(&word, character)
-        case character == '\'':
-            position = .Single
-        case character == '"':
-            position = .Double
-        case character == ' ' || character == '\t':
-            if position == .Outside {
+        case kind == .Bare && (character == ' ' || character == '\t'):
+            if in_word {
                 append(&words, strings.clone(strings.to_string(word), context.temp_allocator))
                 strings.builder_reset(&word)
             }
-            position = .Between
+            in_word = false
+        case kind == .Mark:
+            in_word = true  // '' is an empty word
         case:
             strings.write_byte(&word, character)
-            position = .Outside
+            in_word = true
         }
     }
-    if position != .Between {
+    if in_word {
         append(&words, strings.to_string(word))
     }
     return words[:]
 }
 
-// '' keeps its text as is; "" takes \" and \\.
+// The quoted text after the quote text starts with, and where its closing quote ends.
 @(private = "file")
 literal_read :: proc(text: string) -> (literal: Literal, end: int, closed: bool) {
-    quote := text[0]
     built := strings.builder_make()
-    for end = 1; end < len(text); end += 1 {
-        character := text[end]
-        if character == quote {
-            return Literal(strings.to_string(built)), end + 1, true
-        }
-        if quote == '"' && character == '\\' && end + 1 < len(text) {
-            end += 1
-            character = text[end]
+    quote := Quote.Outside
+    _, _, end = shell_byte_read(text, 0, &quote)
+    for end < len(text) {
+        character, kind, next := shell_byte_read(text, end, &quote)
+        end = next
+        if kind == .Mark {
+            return Literal(strings.to_string(built)), end, true
         }
         strings.write_byte(&built, character)
     }
@@ -411,32 +391,53 @@ word_end_find :: proc(text: string, position: int) -> int {
     return position
 }
 
+// The first closer outside shell quotes and backslashes.
+@(private = "file")
+step_end_find :: proc(text: string, position: int, closer: u8) -> (end: int, closed: bool) {
+    quote := Quote.Outside
+    for end = position; end < len(text); {
+        character, kind, next := shell_byte_read(text, end, &quote)
+        if kind == .Bare && character == closer {
+            return end, true
+        }
+        end = next
+    }
+    return end, false
+}
+
+@(private = "file")
 Quote :: enum {
     Outside,
     Single,
     Double,
 }
 
-// The first closer outside shell quotes and backslashes.
 @(private = "file")
-step_end_find :: proc(text: string, position: int, closer: u8) -> (end: int, closed: bool) {
-    quote := Quote.Outside
-    for end = position; end < len(text); end += 1 {
-        character := text[end]
-        switch {
-        case quote == .Single:
-            quote = character == '\'' ? .Outside : quote
-        case character == '\\':
-            end += 1
-        case quote == .Double:
-            quote = character == '"' ? .Outside : quote
-        case character == '\'':
-            quote = .Single
-        case character == '"':
-            quote = .Double
-        case character == closer:
-            return end, true
-        }
+Shell_Byte :: enum {
+    Bare,  // outside quotes, not escaped: it may close a step or end a word
+    Literal,  // quoted or escaped: text
+    Mark,  // a quote that opens or closes: taken off
+}
+
+// The byte at index as sh reads it, and where the next one starts. '' keeps its text as is;
+// elsewhere a backslash makes the byte after it Literal.
+@(private = "file")
+shell_byte_read :: proc(text: string, index: int, quote: ^Quote) -> (character: u8, kind: Shell_Byte, next: int) {
+    character = text[index]
+    switch {
+    case quote^ == .Single && character == '\'', quote^ == .Double && character == '"':
+        quote^ = .Outside
+        return character, .Mark, index + 1
+    case quote^ != .Single && character == '\\' && index + 1 < len(text):
+        return text[index + 1], .Literal, index + 2
+    case quote^ != .Outside:
+        return character, .Literal, index + 1
+    case character == '\'':
+        quote^ = .Single
+        return character, .Mark, index + 1
+    case character == '"':
+        quote^ = .Double
+        return character, .Mark, index + 1
     }
-    return end, false
+    return character, .Bare, index + 1
 }

@@ -33,6 +33,17 @@ fetch() {
 echo "==> tree-sitter (the runtime, linked in; v0.27.2)"
 fetch tree-sitter "https://github.com/tree-sitter/tree-sitter.git" \
     "3fb7be49145acfb07e33b61ed5689e2b6771b2e9"
+(
+    cd "$VENDOR/tree-sitter"
+    cc -c -O2 -fPIC -Ilib/include -Ilib/src lib/src/lib.c -o lib.o
+    ar rcs libtree-sitter.a lib.o
+    rm -f lib.o
+)
+echo "  built libtree-sitter.a"
+
+echo "==> odin-tree-sitter (Odin bindings for the runtime; slopd's pin)"
+fetch odin-tree-sitter "https://github.com/laytan/odin-tree-sitter.git" \
+    "8a33ed2be99736437c00df98cb26e01c2a772b61"
 
 echo "==> hatchzip (archives as folders, under hz; oter's pin)"
 fetch hatchzip "https://github.com/xevrion/hatchzip.git" \

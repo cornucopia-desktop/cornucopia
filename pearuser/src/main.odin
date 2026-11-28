@@ -10,6 +10,7 @@ import ui "../../libsc2ui/src"
 import mu "../../vendor/microui"
 import lua "vendor:lua/5.4"
 import "archive"
+import "grammar"
 import "listing"
 import "terminal"
 
@@ -39,6 +40,7 @@ Pearuser :: struct {
     extractions:       [dynamic]^archive.Extraction,
     extract_folder:    Maybe(string),  // made at the first extraction, removed at quit
     passwords:         map[string]string,  // by archive, once given
+    grammar_builds:    [dynamic]^grammar.Build,
     question:          Question,  // the popup, while one is up
     finder:            Maybe(Finder),  // fff's index, of the folder the last pick was from
     picker:            ^Picker,  // while a pick is asked
@@ -90,6 +92,7 @@ frame :: proc(app: ^ui.App) {
     drives_take(pearuser)
     archive_reads_take(pearuser)
     extractions_take(pearuser)
+    grammar_builds_take(pearuser)
     question_draw(pearuser)
     picker_draw(pearuser)
     binds_take(pearuser)

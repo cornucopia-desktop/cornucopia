@@ -144,7 +144,9 @@ tab_body_close :: proc(body: ^Tab_Body) {
         image.close(&shown)
     case terminal.Terminal:
         terminal.close(&shown)
-    case conf.Conf, grammar.Grammar:
+    case grammar.Grammar:
+        grammar.close(&shown)
+    case conf.Conf:
     }
 }
 
@@ -161,7 +163,9 @@ grammar_tab_index :: proc(pearuser: ^Pearuser) -> Tab_Index {
             return Tab_Index(index)
         }
     }
-    tab_add(pearuser, grammar.Grammar{})
+    shown: grammar.Grammar
+    grammar.open(&shown)
+    tab_add(pearuser, shown)
     return Tab_Index(len(pearuser.tabs) - 1)
 }
 
@@ -227,7 +231,9 @@ tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
     case terminal.Terminal:
         terminal.draw(pearuser, &body)
     case grammar.Grammar:
-        grammar.draw(pearuser, &body)
+        if language, chosen := grammar.draw(pearuser, &body, pearuser.grammar_builds[:]); chosen {
+            grammar_build(pearuser, language)
+        }
     }
 }
 

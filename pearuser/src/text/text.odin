@@ -227,6 +227,7 @@ follow :: proc(text: ^Text, rows, columns: int) {
 
 // Line numbers in the gutter, then each shown line with its selections and carets.
 @(private = "file")
+// (hole text-highlight :tags pearuser :sev gap) one color for all text; a built grammar is loaded only to check the build.
 lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) {
     ctx := app.ctx
     document := &text.document

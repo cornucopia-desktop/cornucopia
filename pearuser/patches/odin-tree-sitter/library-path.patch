@@ -1,0 +1,16 @@
+diff --git a/bindings.odin b/bindings.odin
+index 2f7a226..649dc0d 100644
+--- a/bindings.odin
++++ b/bindings.odin
+@@ -3,9 +3,9 @@ package ts
+ // This file contains the general bindings.
+ 
+ when ODIN_OS == .Windows {
+-	foreign import ts "tree-sitter/libtree-sitter.lib"
++	foreign import ts "../tree-sitter/libtree-sitter.lib"
+ } else {
+-	foreign import ts "tree-sitter/libtree-sitter.a"
++	foreign import ts "../tree-sitter/libtree-sitter.a"
+ }
+ 
+ /****************************/

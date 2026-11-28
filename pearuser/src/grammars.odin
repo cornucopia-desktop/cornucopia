@@ -79,10 +79,17 @@ grammar_builds_take :: proc(pearuser: ^Pearuser) {
 texts_of_language :: proc(pearuser: ^Pearuser, name: string) -> []^text.Text {
     texts := make([dynamic]^text.Text, context.temp_allocator)
     for &tab in pearuser.tabs {
-        if shown, is_text := &tab.body.(text.Text); is_text {
-            if language, known := grammar.language_for_path(shown.path); known && language == name {
-                append(&texts, shown)
-            }
+        shown: ^text.Text
+        #partial switch &body in tab.body {
+        case text.Text:
+            shown = &body
+        case Lua_Overlay:
+            shown = &body.text
+        case:
+            continue
+        }
+        if language, known := grammar.language_for_path(shown.path); known && language == name {
+            append(&texts, shown)
         }
     }
     return texts[:]

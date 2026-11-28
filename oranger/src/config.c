@@ -12,10 +12,6 @@
 #include "icons.h"
 
 /* a file built into the binary, \0 ended; the path is from the Makefile's folder */
-#define EMBED(NAME, PATH) \
-	__asm__(".section .rodata\n.global " #NAME "\n" #NAME ":\n.incbin \"" PATH "\"\n.byte 0\n.previous\n"); \
-	extern const char NAME[]
-
 /* written out when the user has none, and the value of every key the user leaves out */
 EMBED(defaultconfig, "src/oranger.conf");
 /* for when the configured scheme cannot be read */
@@ -66,7 +62,7 @@ static const char *const knownkeys[][14] = {
 	{ "tray", "left", "right", "toggle", "friction", "click", "opacity" },
 	{ "opacity", "value", "apps" },
 	{ "nightlight", "temperature" },
-	{ "wallpaper", "name", "image", "folder", "list", "sec-delay", "fit", "order" },
+	{ "wallpaper", "name", "image", "folder", "list", "color", "sec-delay", "fit", "order" },
 	{ "assign", "app", "title", "tag" },
 	{ "bind", "keys", "button" },
 	{ "action", "name", "glyph", "run", "running" },
@@ -113,7 +109,11 @@ static const Choice fits[] = {
 	{ "fill", FitFill }, { "fit", FitFit }, { "center", FitCenter }, { "tile", FitTile },
 	{ "stretch", FitStretch }, { NULL, 0 } };
 static const Choice orders[] = { { "name", OrderName }, { "shuffle", OrderShuffle }, { NULL, 0 } };
-static const char *const sourcekeys[] = { [SourceImage] = "image", [SourceFolder] = "folder", [SourceList] = "list" };
+static const char *const sourcekeys[] = { [SourceImage] = "image", [SourceFolder] = "folder", [SourceList] = "list",
+	[SourceColor] = "color" };
+/* a monitor's :wallpaper can name these with no form of their own */
+static const WallpaperForm builtinwallpapers[] = {
+	{ .name = "orange-slices", .source = SourceBuiltin, .builtin = BuiltinOrangeSlices, .fit = FitFill } };
 static const Choice eventmodes[] = {
 	{ "on", LIBINPUT_CONFIG_SEND_EVENTS_ENABLED }, { "off", LIBINPUT_CONFIG_SEND_EVENTS_DISABLED },
 	{ "off-with-mouse", LIBINPUT_CONFIG_SEND_EVENTS_DISABLED_ON_EXTERNAL_MOUSE }, { NULL, 0 } };
@@ -597,7 +597,17 @@ formchoice(const forms_value *form, const char *key, const Choice *choices)
 	return choices[0].value;
 }
 
-/* (wallpaper :name NAME :image|:folder|:list "PATH" :sec-delay N :fit NAME :order NAME) */
+/* "#RRGGBB" as opaque RGBA */
+static int
+readcolor(const char *text, uint32_t *rgba)
+{
+	if (text[0] != '#' || strlen(text) != 7 || strspn(text + 1, "0123456789abcdefABCDEF") != 6)
+		return 0;
+	*rgba = (uint32_t)strtoul(text + 1, NULL, 16) << 8 | 0xff;
+	return 1;
+}
+
+/* (wallpaper :name NAME :image|:folder|:list "PATH"|:color "#RRGGBB" :sec-delay N :fit NAME :order NAME) */
 static void
 readwallpaper(const forms_value *form)
 {
@@ -611,25 +621,31 @@ readwallpaper(const forms_value *form)
 		problem(form, "needs a :name, shorter than %zu characters", sizeof(wallpaper.name));
 		return;
 	}
-	for (source = SourceImage; source <= SourceList; source++) {
-		if (!(value = forms_field(userconfig, form, sourcekeys[source])))
-			continue;
-		sources++;
-		wallpaper.source = source;
-		if (value->type == FORMS_LIST || !forms_path(value->text, wallpaper.path, sizeof(wallpaper.path))) {
-			problem(form, ":%s needs a full path, or one starting with ~/", sourcekeys[source]);
-			return;
+	for (source = SourceImage; source <= SourceColor; source++) {
+		if (forms_field(userconfig, form, sourcekeys[source])) {
+			sources++;
+			wallpaper.source = source;
 		}
 	}
 	if (sources != 1) {
-		problem(form, "needs one of :image, :folder and :list");
+		problem(form, "needs one of :image, :folder, :list and :color");
+		return;
+	}
+	value = forms_field(userconfig, form, sourcekeys[wallpaper.source]);
+	if (wallpaper.source == SourceColor) {
+		if (value->type == FORMS_LIST || !readcolor(value->text, &wallpaper.color)) {
+			problem(form, ":color needs \"#RRGGBB\"");
+			return;
+		}
+	} else if (value->type == FORMS_LIST || !forms_path(value->text, wallpaper.path, sizeof(wallpaper.path))) {
+		problem(form, ":%s needs a full path, or one starting with ~/", sourcekeys[wallpaper.source]);
 		return;
 	}
 	if (delay && delay->type != FORMS_LIST)
 		wallpaper.seconds = (int)strtol(delay->text, &end, 10);
-	if (wallpaper.source == SourceImage && delay) {
-		problem(form, "an :image takes no :sec-delay");
-	} else if (wallpaper.source != SourceImage && (!delay || *end || wallpaper.seconds < 1)) {
+	if (!slideshow(&wallpaper) && delay) {
+		problem(form, ":%s takes no :sec-delay", sourcekeys[wallpaper.source]);
+	} else if (slideshow(&wallpaper) && (!delay || *end || wallpaper.seconds < 1)) {
 		problem(form, ":%s needs :sec-delay, in whole seconds above 0", sourcekeys[wallpaper.source]);
 		return;
 	}
@@ -640,12 +656,16 @@ readwallpaper(const forms_value *form)
 	wallpaperforms[wallpaperformcount++] = wallpaper;
 }
 
-/* the first (wallpaper :name NAME) form; NULL when there is none */
+/* the first (wallpaper :name NAME) form, else the one built in by that name; NULL when there is none */
 static const WallpaperForm *
 wallpaperfind(const char *name)
 {
 	const WallpaperForm *wallpaper;
 	for (wallpaper = wallpaperforms; wallpaper < wallpaperforms + wallpaperformcount; wallpaper++) {
+		if (!strcmp(wallpaper->name, name))
+			return wallpaper;
+	}
+	for (wallpaper = builtinwallpapers; wallpaper < builtinwallpapers + LENGTH(builtinwallpapers); wallpaper++) {
 		if (!strcmp(wallpaper->name, name))
 			return wallpaper;
 	}

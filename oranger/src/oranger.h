@@ -207,7 +207,8 @@ typedef struct {
 	int hidden;
 } Tray;
 
-enum { SourceImage, SourceFolder, SourceList }; /* a wallpaper's :image, :folder or :list */
+enum { SourceImage, SourceFolder, SourceList, SourceColor, SourceBuiltin }; /* a wallpaper's :image, :folder, :list or :color; or built in */
+enum { BuiltinOrangeSlices };
 enum { FitFill, FitFit, FitCenter, FitTile, FitStretch };
 enum { OrderName, OrderShuffle };
 
@@ -215,7 +216,9 @@ enum { OrderName, OrderShuffle };
 typedef struct {
 	char name[64];
 	int source;
-	char path[4096]; /* full */
+	char path[4096]; /* full; for an :image, :folder or :list */
+	int builtin; /* for one built in */
+	uint32_t color; /* RGBA, for a :color */
 	int seconds; /* :sec-delay, for a :folder or a :list */
 	int fit;
 	int order;
@@ -229,8 +232,8 @@ typedef struct {
 	WallpaperForm form;
 	char **paths; /* a :folder's or :list's, in the order shown */
 	size_t pathcount, position;
-	int haspath;
-	char path[4096]; /* the image shown, or being read */
+	int drawn; /* its file, built-in image or color is shown, or being read */
+	char path[4096]; /* the file shown, or being read */
 	int width, height; /* the pixels it is drawn at; none while the monitor is disabled */
 	unsigned long serial; /* the latest read's; an older read is dropped */
 } Wallpaper;
@@ -532,6 +535,7 @@ int trayat(Monitor *monitor, double x, double y, int *side);
 void toggletray(const Arg *argument);
 
 /* wallpaper.c */
+int slideshow(const WallpaperForm *form);
 void createwallpaper(Monitor *monitor);
 void destroywallpaper(Monitor *monitor);
 void placewallpaper(Monitor *monitor);

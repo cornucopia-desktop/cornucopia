@@ -13,14 +13,17 @@ typedef struct {
 	struct wl_list link;
 	Monitor *monitor; /* NULL once the monitor is gone */
 	unsigned long serial;
-	char path[4096];
-	int fit;
+	WallpaperForm form;
+	char path[4096]; /* the file, for an :image, :folder or :list */
 	PixelBuffer *buffer; /* the monitor's size, made on the main thread, filled on the task's */
 	int read; /* the file decoded */
 } Task;
 
 static struct wl_list tasks; /* Task.link; the main thread's alone */
 static int taskpipe[2];
+
+EMBED(orangeslices, "assets/orange-slices-by-anastasiya-trefelova.png");
+static const char *const builtins[][2] = { [BuiltinOrangeSlices] = { orangeslices, orangeslicesend } };
 
 /* the region of the image, averaged into the box of the buffer: ARGB premultiplied */
 static void
@@ -102,6 +105,17 @@ compose(PixelBuffer *buffer, const icons_image *image, int fit)
 	}
 }
 
+/* the task's file, or the image built in */
+static int
+readimage(const Task *task, icons_image *image)
+{
+	const char *const *bytes = builtins[task->form.builtin];
+
+	if (task->form.source != SourceBuiltin)
+		return icons_by_file(task->path, image);
+	return icons_by_memory((const unsigned char *)bytes[0], (size_t)(bytes[1] - bytes[0]), image);
+}
+
 /* the task's own thread */
 static void *
 readtask(void *data)
@@ -109,9 +123,12 @@ readtask(void *data)
 	Task *task = data;
 	icons_image image;
 
-	/* (hole wallpaper-recolour :tags (oranger post-release-feature) :sev gap) an image of 16 colours or fewer is drawn as read; its colours should become the theme's base16 ones */
-	if ((task->read = icons_by_file(task->path, &image))) {
-		compose(task->buffer, &image, task->fit);
+	if (task->form.source == SourceColor) {
+		fill(task->buffer, (struct wlr_box){ 0, 0, task->buffer->width, task->buffer->height }, task->form.color);
+		task->read = 1;
+	} else if ((task->read = readimage(task, &image))) {
+		/* (hole wallpaper-recolour :tags (oranger post-release-feature) :sev gap) an image of 16 colours or fewer is drawn as read; its colours should become the theme's base16 ones */
+		compose(task->buffer, &image, task->form.fit);
 		icons_free(&image);
 	}
 	if (write(taskpipe[1], &task, sizeof(task)) != sizeof(task))
@@ -119,20 +136,25 @@ readtask(void *data)
 	return NULL;
 }
 
-/* the path read and drawn at the monitor's size, in place of the one shown when done */
+int
+slideshow(const WallpaperForm *form)
+{
+	return form->source == SourceFolder || form->source == SourceList;
+}
+
+/* the file, built-in image or color drawn at the monitor's size, in place of the one shown when done */
 static void
-drawwallpaper(Monitor *monitor, const char *path)
+drawwallpaper(Monitor *monitor)
 {
 	Wallpaper *wallpaper = &monitor->wallpaper;
 	Task *task = ecalloc(1, sizeof(*task));
 	pthread_t thread;
 
-	snprintf(task->path, sizeof(task->path), "%s", path);
-	snprintf(wallpaper->path, sizeof(wallpaper->path), "%s", task->path);
-	wallpaper->haspath = 1;
+	wallpaper->drawn = 1;
 	task->monitor = monitor;
 	task->serial = ++wallpaper->serial;
-	task->fit = wallpaper->form.fit;
+	task->form = wallpaper->form;
+	snprintf(task->path, sizeof(task->path), "%s", wallpaper->path);
 	task->buffer = createpixels(monitor->geometry, monitor->wlr_output->scale);
 	wallpaper->width = task->buffer->width;
 	wallpaper->height = task->buffer->height;
@@ -140,6 +162,13 @@ drawwallpaper(Monitor *monitor, const char *path)
 	if (pthread_create(&thread, NULL, readtask, task))
 		die("oranger: cannot start a thread to read the wallpaper");
 	pthread_detach(thread);
+}
+
+static void
+drawfile(Monitor *monitor, const char *path)
+{
+	snprintf(monitor->wallpaper.path, sizeof(monitor->wallpaper.path), "%s", path);
+	drawwallpaper(monitor);
 }
 
 static int
@@ -232,7 +261,11 @@ nextwallpaper(Monitor *monitor)
 	Wallpaper *wallpaper = &monitor->wallpaper;
 
 	if (wallpaper->form.source == SourceImage) {
-		drawwallpaper(monitor, wallpaper->form.path);
+		drawfile(monitor, wallpaper->form.path);
+		return;
+	}
+	if (!slideshow(&wallpaper->form)) {
+		drawwallpaper(monitor);
 		return;
 	}
 	if (wallpaper->position == wallpaper->pathcount) {
@@ -249,7 +282,7 @@ nextwallpaper(Monitor *monitor)
 				wallpaper->form.path, wallpaper->form.name);
 		return;
 	}
-	drawwallpaper(monitor, wallpaper->paths[wallpaper->position++]);
+	drawfile(monitor, wallpaper->paths[wallpaper->position++]);
 }
 
 static int
@@ -268,10 +301,11 @@ showtask(Monitor *monitor, Task *task)
 		showpixels(wallpaper->buffer, task->buffer, (struct wlr_box){ monitor->geometry.x, monitor->geometry.y,
 				monitor->geometry.width, monitor->geometry.height });
 	} else {
-		fprintf(stderr, "oranger: cannot read the wallpaper %s\n", task->path);
+		fprintf(stderr, "oranger: cannot read the wallpaper %s\n",
+				task->form.source == SourceBuiltin ? task->form.name : task->path);
 		wlr_buffer_drop(&task->buffer->base);
 	}
-	if (wallpaper->form.source != SourceImage)
+	if (slideshow(&wallpaper->form))
 		wl_event_source_timer_update(wallpaper->timer, wallpaper->form.seconds * 1000);
 }
 
@@ -337,7 +371,8 @@ static int
 sameform(const WallpaperForm *one, const WallpaperForm *other)
 {
 	return one->source == other->source && one->seconds == other->seconds && one->fit == other->fit
-			&& one->order == other->order && !strcmp(one->path, other->path);
+			&& one->order == other->order && !strcmp(one->path, other->path)
+			&& one->builtin == other->builtin && one->color == other->color;
 }
 
 /* After the monitors change or a reload: a new form starts its slideshow again, a new size
@@ -356,7 +391,7 @@ placewallpaper(Monitor *monitor)
 	if (!monitorwallpaper(monitor->wlr_output, &form)) {
 		stopwallpaper(wallpaper);
 		forgetpaths(wallpaper);
-		wallpaper->hasform = wallpaper->haspath = 0;
+		wallpaper->hasform = wallpaper->drawn = 0;
 		return;
 	}
 	wlr_scene_node_set_position(&wallpaper->buffer->node, monitor->geometry.x, monitor->geometry.y);
@@ -365,11 +400,11 @@ placewallpaper(Monitor *monitor)
 		wl_event_source_timer_update(wallpaper->timer, 0);
 		forgetpaths(wallpaper);
 		wallpaper->hasform = 1;
-		wallpaper->haspath = 0;
+		wallpaper->drawn = 0;
 		wallpaper->form = form;
 		nextwallpaper(monitor);
-	} else if (wallpaper->haspath && (wallpaper->width != (int)((float)monitor->geometry.width * monitor->wlr_output->scale + 0.5f)
+	} else if (wallpaper->drawn && (wallpaper->width != (int)((float)monitor->geometry.width * monitor->wlr_output->scale + 0.5f)
 			|| wallpaper->height != (int)((float)monitor->geometry.height * monitor->wlr_output->scale + 0.5f))) {
-		drawwallpaper(monitor, wallpaper->path);
+		drawwallpaper(monitor);
 	}
 }

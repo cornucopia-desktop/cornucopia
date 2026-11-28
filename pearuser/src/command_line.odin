@@ -17,32 +17,85 @@ Field :: struct {
 
 // Takes the keys, text already in it.
 field_open :: proc(pearuser: ^Pearuser, field: ^Field, text: string) {
-    field.length = copy(field.text[:], text)
     field.typing = true
     mu.set_focus(pearuser.ctx, mu.get_id(pearuser.ctx, uintptr(&field.text)))
+    field_set(pearuser, field, text)
 }
 
-// The text, trimmed, once enter is pressed.
+// The text, the cursor at its end and nothing selected.
+field_set :: proc(pearuser: ^Pearuser, field: ^Field, text: string) {
+    field.length = copy(field.text[:], text)
+    state := &pearuser.ctx.textbox_state
+    state.id = u64(mu.get_id(pearuser.ctx, uintptr(&field.text)))
+    state.selection = {field.length, field.length}
+}
+
+// The text, trimmed, once enter is pressed. Enter and escape go no further than the field.
 field_draw :: proc(pearuser: ^Pearuser, field: ^Field, rect: mu.Rect) -> (typed: string, entered: bool) {
     ctx := pearuser.ctx
     id := mu.get_id(ctx, uintptr(&field.text))
     result := mu.textbox_raw(ctx, field.text[:], &field.length, id, rect)
     if .SUBMIT in result {
+        ui.navigation_take(pearuser, .ENTER)
         field.typing = false
         return strings.trim_space(string(field.text[:field.length])), true
     }
-    if ui.navigation_presses(pearuser)[.ESCAPE] > 0 || ctx.focus_id != id {
+    if ui.navigation_presses(pearuser)[.ESCAPE] > 0 {
+        ui.navigation_take(pearuser, .ESCAPE)
+        field.typing = false
+    }
+    if ctx.focus_id != id {
         field.typing = false
     }
     return
 }
 
-// The bottom strip while it is typed in; enter runs it.
-// (hole command-line-completion :tags pearuser :sev gap) a path being typed is not completed.
+// The bottom strip while it is typed in; enter runs it. Above it, pearline's candidates for the
+// last word.
 command_line_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
-    if typed, entered := field_draw(pearuser, &pearuser.command_line, rect); entered {
+    field := &pearuser.command_line
+    if pearuser.configuration.language == .Pearline {
+        text := string(field.text[:field.length])
+        word_start := strings.last_index_byte(text, ' ') + 1
+        if command_line_completion_fill(pearuser, text, word_start) {
+            word := text[word_start:]
+            last := word[strings.last_index_byte(word, '/') + 1:]
+            if accepted, chosen := completion_draw(pearuser, &pearuser.command_line_completion, rect, .Above, last); chosen {
+                kept := text[:len(text) - len(last)]
+                field_set(pearuser, field, strings.concatenate({kept, completion_text(accepted)}, context.temp_allocator))
+            }
+        }
+    }
+    typed, entered := field_draw(pearuser, field, rect)
+    if !field.typing {
+        completion_clear(&pearuser.command_line_completion)
+    }
+    if entered {
         command_line_run(pearuser, typed)
     }
+}
+
+// What the last word, from word_start, can be: the first word a source; a word with a slash (/) or
+// starting with a tilde (~) a path, under the workspace when relative; any other word a place.
+// Nothing inside an open |step| or ?gate?.
+@(private = "file")
+command_line_completion_fill :: proc(pearuser: ^Pearuser, text: string, word_start: int) -> bool {
+    completion := &pearuser.command_line_completion
+    if strings.count(text, "|") % 2 == 1 || strings.count(text, "?") % 2 == 1 {
+        return false
+    }
+    word := text[word_start:]
+    switch {
+    case word_start == 0:
+        completion_fill_names(completion, .Sources)
+    case strings.contains(word, "/") || strings.has_prefix(word, "~"):
+        folder_part := word[:strings.last_index_byte(word, '/') + 1]
+        last := word[len(folder_part):]
+        completion_fill_folder(completion, path_resolve(folder_part, pearuser.workspace), strings.has_prefix(last, "."))
+    case:
+        completion_fill_names(completion, .Places)
+    }
+    return true
 }
 
 BASH_SHOW_AFTER :: 500 * time.Millisecond

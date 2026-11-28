@@ -9,8 +9,9 @@ import mu "../../vendor/microui"
 TYPING_COLUMNS :: 4  // always empty at the right end; a click there types the path
 
 Path_Bar :: struct {
-    scroll: i32,  // columns the buttons sit right of showing their end
-    field:  Field,
+    scroll:     i32,  // columns the buttons sit right of showing their end
+    field:      Field,
+    completion: Completion,
 }
 
 // The shown tab's path as text, each folder in it a button under the mouse; t0's is the workspace.
@@ -72,16 +73,27 @@ path_bar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     }
 }
 
-// Enter goes there: ~ is home, a relative path is under the shown folder.
-// (hole path-bar-completion :tags pearuser :sev gap) typing a path offers nothing.
+// Enter goes there: ~ is home, a relative path is under the shown folder. Below it, the entries
+// of the typed folder that match its last part; hidden ones once that starts with a period (.).
 @(private = "file")
 path_typing_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
-    typed, entered := field_draw(pearuser, &pearuser.path_bar.field, rect)
-    if !entered {
-        return
-    }
+    bar := &pearuser.path_bar
     base := shown_path(pearuser)
-    path_go(pearuser, path_resolve(typed, os.is_dir(base) ? base : filepath.dir(base)))
+    base = os.is_dir(base) ? base : filepath.dir(base)
+    text := string(bar.field.text[:bar.field.length])
+    slash := strings.last_index_byte(text, '/')
+    folder_part, last := text[:slash + 1], text[slash + 1:]
+    completion_fill_folder(&bar.completion, path_resolve(folder_part, base), strings.has_prefix(last, "."))
+    if accepted, chosen := completion_draw(pearuser, &bar.completion, rect, .Below, last); chosen {
+        field_set(pearuser, &bar.field, strings.concatenate({folder_part, completion_text(accepted)}, context.temp_allocator))
+    }
+    typed, entered := field_draw(pearuser, &bar.field, rect)
+    if !bar.field.typing {
+        completion_clear(&bar.completion)
+    }
+    if entered {
+        path_go(pearuser, path_resolve(typed, base))
+    }
 }
 
 // The root's own / stands for the first.

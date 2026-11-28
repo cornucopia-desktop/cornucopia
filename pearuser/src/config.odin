@@ -60,6 +60,7 @@ Configuration :: struct {
     locked:    bool,  // a new tab starts locked
     language:  Language,
     pick_warning: int,  // MB fff's index of a folder may take before a popup asks
+    folders_first: bool,  // completions list folders before files
 }
 
 VIEW_NAMES := [View_Kind]string {
@@ -95,6 +96,7 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
         warning, _ = strconv.parse_int(setting_text(configuration, configuration.built_in, "pick", "warning"))
     }
     configuration.pick_warning = warning
+    configuration.folders_first = setting_text(configuration, file, "complete", "folders-first") == "true"
 }
 
 @(private = "file")

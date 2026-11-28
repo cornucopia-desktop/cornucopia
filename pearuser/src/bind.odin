@@ -14,12 +14,30 @@ binds_take :: proc(pearuser: ^Pearuser) {
     }
 }
 
+// A chord without alt or ctrl counts only while nothing that takes typed text has the keys.
 @(private = "file")
 bind_counts :: proc(pearuser: ^Pearuser, bind: Bind) -> bool {
+    if bind.chord.modifiers & {.Alt, .Ctrl} == {} && keys_typed(pearuser) {
+        return false
+    }
     view, scoped := bind.scope.(View_Kind)
     if !scoped {
         return true
     }
     shown, has_view := shown_view(pearuser)
     return has_view && shown == view
+}
+
+// Whether the keys go to something that takes typed text: a field being typed in, or the area
+// while it shows text, a .conf file or a terminal.
+@(private = "file")
+keys_typed :: proc(pearuser: ^Pearuser) -> bool {
+    if pearuser.path_bar.field.typing || pearuser.command_line.typing {
+        return true
+    }
+    if pearuser.pane != .Area {
+        return false
+    }
+    view, has_view := shown_view(pearuser)
+    return has_view && (view == .Text || view == .Conf || view == .Terminal)
 }

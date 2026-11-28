@@ -87,9 +87,19 @@ history_step :: proc(pearuser: ^Pearuser, step: proc(listing: ^listing.Listing) 
 
 // Places: home, the bookmarks, then the drives; one entered takes the shown listing there, else
 // opens a tab, and a drive is mounted or unlocked first. Workspace: a listing of t0's cwd; a file
-// entered opens a tab. Each takes the keys only once clicked.
+// entered opens a tab. The shown one takes the keys while the sidebar is the pane that has them;
+// a click on it makes it so.
 sidebar_body_draw :: proc(pearuser: ^Pearuser) {
-    mu.layout_row(pearuser.ctx, {-1}, -1)
+    ctx := pearuser.ctx
+    mu.layout_row(ctx, {-1}, -1)
+    shown := pearuser.sidebar == .Places ? &pearuser.places : &pearuser.workspace_listing.list
+    id := mu.get_id(ctx, uintptr(shown))
+    if pearuser.pane == .Sidebar && ctx.focus_id == 0 {
+        mu.set_focus(ctx, id)
+    }
+    defer if ctx.focus_id == id {
+        pearuser.pane = .Sidebar
+    }
     switch pearuser.sidebar {
     case .Places:
         places_draw(pearuser)

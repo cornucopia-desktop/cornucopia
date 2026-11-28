@@ -22,12 +22,14 @@ Pearuser :: struct {
     t0:                terminal.Terminal,  // alt+0; its cwd is the workspace
     workspace:         string,
     sidebar:           Sidebar_Tab,
+    pane:              Pane,  // which takes the keys when no field or popup has them
     places:            ui.List,  // the sidebar's places
     workspace_listing: listing.Listing,  // the sidebar's
     path_bar:          Path_Bar,
     opening:           [dynamic]string,  // paths the next frame opens, once the config is read
     status:            strings.Builder,  // the bottom strip, while nothing is typed there
     command_line:      Field,  // the bottom strip, while typed in
+    command_line_completion: Completion,
     lua:               ^lua.State,  // pearline's functions
     waiting:           [dynamic]^Waiting,  // lines at a shell step
     bash_check:        Maybe(time.Tick),  // when to see if bash from the command line still runs
@@ -39,6 +41,11 @@ Pearuser :: struct {
     question:          Question,  // the popup, while one is up
     finder:            Maybe(Finder),  // fff's index, of the folder the last pick was from
     picker:            ^Picker,  // while a pick is asked
+}
+
+Pane :: enum {
+    Area,
+    Sidebar,
 }
 
 // What the area holds.
@@ -99,6 +106,9 @@ frame :: proc(app: ^ui.App) {
     tabs := mu.Rect{left, 2, width, 1}
     area := mu.Rect{left, 3, width, max(rows - 4, 1)}
     strip := mu.Rect{0, rows - 1, columns, 1}
+    if .LEFT in ctx.mouse_pressed_bits && ctx.mouse_pos.x >= left {
+        pearuser.pane = .Area  // a click right of the sidebar
+    }
     band(pearuser, path, 2)
     band(pearuser, buttons, 1)
     band(pearuser, tabs, 2)

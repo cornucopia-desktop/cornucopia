@@ -6,6 +6,7 @@ import "core:os"
 import "core:strconv"
 import "core:strings"
 import ui "../../libsc2ui/src"
+import mu "../../vendor/microui"
 import "listing"
 import "terminal"
 import "text"
@@ -26,6 +27,7 @@ SOURCES := [?]Source {
     {">", own_read},
     {"tab", tab_read},
     {"lock", lock_read},
+    {"sidebar", sidebar_read},
     {"workspace", workspace_read},
     {"folder", folder_read},
     {"cursor", cursor_read},
@@ -40,6 +42,7 @@ SINKS := [?]Sink {
     {"tab", tab_write},
     {"tabs", tabs_write},
     {"lock", lock_write},
+    {"sidebar", sidebar_write},
     {"workspace", workspace_write},
     {"folder", folder_write},
     {"cl", command_line_write},
@@ -268,6 +271,26 @@ lock_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: 
         tab.locked = false
     case:
         return fmt.tprintf("lock takes true or false, not %q", value), false
+    }
+    return "", true
+}
+
+// Whether the sidebar is the pane that has the keys.
+@(private = "file")
+sidebar_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
+    return pearuser.pane == .Sidebar ? "true" : "false", "", true
+}
+
+@(private = "file")
+sidebar_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
+    switch strings.trim_space(value) {
+    case "true":
+        pearuser.pane = .Sidebar
+    case "false":
+        pearuser.pane = .Area
+        mu.set_focus(pearuser.ctx, 0)
+    case:
+        return fmt.tprintf("sidebar takes true or false, not %q", value), false
     }
     return "", true
 }

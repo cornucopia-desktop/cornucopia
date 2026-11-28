@@ -15,38 +15,14 @@ Demo :: struct {
     level:     mu.Real,
     pressed:   rune,
     lines:     ui.List,
-    command:   ui.Command_Line,
     opened:    int,
     typed:     [128]u8,
     typed_length: int,
 }
 
 main :: proc() {
-    demo := Demo{app = {app_id = "demo", config_path = "fig/global.conf", frame = frame, commands = COMMANDS[:], uses_fields = true}, level = 40}
+    demo := Demo{app = {app_id = "demo", config_path = "fig/global.conf", frame = frame, uses_fields = true}, level = 40}
     os.exit(ui.run(&demo))
-}
-
-// :put sets the textbox from the feed or its arguments, :click counts, :typed hands the text on,
-// :copy puts it on the clipboard.
-COMMANDS := [?]ui.Command {
-    {"put", proc(app: ^ui.App, arguments, feed: string) -> (string, bool) {
-        demo := (^Demo)(app)
-        demo.typed_length = copy(demo.typed[:], feed != "" ? feed : arguments)
-        return "", true
-    }},
-    {"click", proc(app: ^ui.App, arguments, feed: string) -> (string, bool) {
-        (^Demo)(app).clicks += 1
-        return "", true
-    }},
-    {"typed", proc(app: ^ui.App, arguments, feed: string) -> (string, bool) {
-        demo := (^Demo)(app)
-        return string(demo.typed[:demo.typed_length]), true
-    }},
-    {"copy", proc(app: ^ui.App, arguments, feed: string) -> (string, bool) {
-        demo := (^Demo)(app)
-        ui.clipboard_set(app, string(demo.typed[:demo.typed_length]))
-        return "", true
-    }},
 }
 
 frame :: proc(app: ^ui.App) {
@@ -79,8 +55,6 @@ frame :: proc(app: ^ui.App) {
     mu.slider(ctx, &demo.level, 0, 100)
     mu.label(ctx, "Type")
     mu.textbox(ctx, demo.typed[:], &demo.typed_length)
-    mu.label(ctx, ":")
-    ui.command_line(app, &demo.command)
     if .ACTIVE in mu.treenode(ctx, "Wide and styled text") {
         mu.layout_row(ctx, {-1})
         mu.label(ctx, "日本語のテキスト: wide cells")

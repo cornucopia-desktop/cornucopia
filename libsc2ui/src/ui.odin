@@ -14,9 +14,8 @@ App :: struct {
     config_path: string,        // the config it reads, under the config home: "figbar/figbar.conf", "fig/global.conf"
     config:   proc(app: ^App, file: ^forms.File),  // that file, at each load; nil to read only the look
     config_built_in: string,                      // that file as shipped, written to the config home when it is missing
-    commands: []Command,        // what its `:` line and plumer's :send can run
     font:     string,           // the font file glyph images use; empty for sc2's default
-    uses_fields: bool,          // opens the fields memfd and takes inbox lines
+    uses_fields: bool,          // opens the fields memfd
     ctx:      ^mu.Context,
     screen:   ^sc2.Screen,
     fields:   ^fields.Fields,   // nil when unused or the memfd could not be made
@@ -91,7 +90,6 @@ run :: proc(app: ^App) -> int {
         text_put(screen.font_path[:], state.theme.font)
         text_put(screen.scheme_path[:], state.theme.scheme)
         images_begin(&state.images, app)
-        inbox_take(app)
         colors_from_palette(ctx, palette(app))
         mu.begin(ctx)
         window := mu.Rect{0, 0, i32(screen.columns), i32(screen.rows)}

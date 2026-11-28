@@ -1,6 +1,7 @@
 // pearuser: files, text and images in tabs, one sc2 program. ws.md has the plan.
 package pearuser
 
+import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:time"
@@ -115,8 +116,13 @@ frame :: proc(app: ^ui.App) {
     band(pearuser, strip, 2)
     sidebar_draw(pearuser, {0, 0, left, rows - 1})
     path_bar_draw(pearuser, path)
-    button_row(pearuser, buttons)
-    tab_row_draw(pearuser, tabs)
+    if hovered, is_hovered := button_row(pearuser, buttons).?; is_hovered {
+        description := fmt.tprintf("%s  %s", hovered.name, hovered.description)
+        mu.draw_text(ctx, nil, ui.label_cut(description, int(tabs.w) - 1), {tabs.x + 1, tabs.y}, ctx.style.colors[.TEXT])
+    } else {
+        tab_row_draw(pearuser, tabs)
+    }
+    ui.rule(pearuser, {area.x, area.y, area.w, 1}, ui.palette(pearuser)[3])
     column_begin(ctx, area)
     area_draw(pearuser)
     mu.layout_end_column(ctx)
@@ -163,8 +169,9 @@ status_clear :: proc(pearuser: ^Pearuser) {
     strings.builder_reset(&pearuser.status)
 }
 
-// The shown view's actions and separators, in config order. A click runs the action's line.
-button_row :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
+// The shown view's actions and separators, in config order. A click runs the action's line. The
+// action under the mouse is given back.
+button_row :: proc(pearuser: ^Pearuser, rect: mu.Rect) -> (hovered: Maybe(Action)) {
     ctx := pearuser.ctx
     view, has_view := shown_view(pearuser)
     if !has_view {
@@ -178,7 +185,11 @@ button_row :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
                 continue
             }
             glyph, _ := utf8.decode_rune_in_string(entry.glyph)
-            mu.layout_set_next(ctx, {left, rect.y, 2, 1}, false)
+            button := mu.Rect{left, rect.y, 2, 1}
+            if mu.mouse_over(ctx, button) {
+                hovered = entry
+            }
+            mu.layout_set_next(ctx, button, false)
             mu.push_id(ctx, uintptr(index))
             if .SUBMIT in ui.glyph_button(pearuser, glyph) {
                 line_parse_run(pearuser, entry.line)
@@ -193,4 +204,5 @@ button_row :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
             left += 2
         }
     }
+    return
 }

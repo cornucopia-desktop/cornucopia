@@ -29,7 +29,7 @@ Image_Key :: struct {
     kind:          Image_Kind,
     box:           Box,
     glyph:         rune,  // 0 for none; its ink as large as fits inside the border
-    ink:           u32,   // the glyph's RGBA
+    ink:           u32,   // the glyph's or the rule's RGBA
     width, height: int,
     line:          int,   // border width in pixels
 }
@@ -38,6 +38,7 @@ Image_Kind :: enum u8 {
     Box,
     Shadow_Below,  // under a panel: dark over its top half
     Shadow_Above,  // over a panel: dark over its bottom half
+    Rule_Top,      // a line along its top
 }
 
 Image :: struct {
@@ -77,40 +78,60 @@ images_begin :: proc(images: ^Images, app: ^App) {
 
 // Draws box over rect's cells this frame, with glyph on it in ink.
 box :: proc(state: ^State, rect: mu.Rect, look: Box, glyph: rune = 0, ink: u32 = 0) {
-    screen, images := state.app.screen, &state.images
-    if screen.cell_width == 0 || rect.w <= 0 || rect.h <= 0 {
-        return
-    }
+    screen := state.app.screen
     key := Image_Key {
         box = look, glyph = glyph, ink = ink,
         width = int(rect.w) * int(screen.cell_width),
         height = int(rect.h) * int(screen.cell_height),
         line = int(shapes.line(i32(screen.cell_height))),
     }
-    image, known := images.stored[key]
-    if !known {
-        pixels: []u32
-        stored: bool
-        if image, pixels, stored = image_store(images, screen, key.width, key.height); !stored {
-            return
-        }
+    image_draw(state, rect, key, proc(pixels: []u32, key: Image_Key, font: string) {
         box_paint(pixels, key)
-        if glyph != 0 {
-            glyph_paint(pixels, key, images.font)
+        if key.glyph != 0 {
+            glyph_paint(pixels, key, font)
         }
-        images.stored[key] = image
-    }
-    append(&images.drawn, image)
-    mu.draw_image(&state.ctx, rect, u32(len(images.drawn) - 1))
+    })
 }
 
 // A shadow over rect's cells this frame, cast by a panel beside them.
 shadow :: proc(state: ^State, rect: mu.Rect, kind: Image_Kind) {
+    screen := state.app.screen
+    key := Image_Key{kind = kind, width = int(rect.w) * int(screen.cell_width), height = int(rect.h) * int(screen.cell_height)}
+    image_draw(state, rect, key, proc(pixels: []u32, key: Image_Key, _: string) {
+        width, height := i32(key.width), i32(key.height)
+        for row in 0 ..< height {
+            color: u32
+            shown := shapes.shadow_pixel(height, row, key.kind == .Shadow_Below, &color)
+            for column in 0 ..< width {
+                pixels[row * width + column] = shown ? pixel(color) : 0
+            }
+        }
+    })
+}
+
+// A line a border wide along the top of rect's cells this frame, in ink; under it, what is there.
+rule :: proc(app: ^App, rect: mu.Rect, ink: u32) {
+    screen := app.screen
+    key := Image_Key {
+        kind = .Rule_Top, ink = ink,
+        width = int(rect.w) * int(screen.cell_width),
+        height = int(rect.h) * int(screen.cell_height),
+        line = int(shapes.line(i32(screen.cell_height))),
+    }
+    image_draw(container_of(app.ctx, State, "ctx"), rect, key, proc(pixels: []u32, key: Image_Key, _: string) {
+        for &target, index in pixels {
+            target = index < key.width * key.line ? pixel(key.ink) : 0
+        }
+    })
+}
+
+// key's image over rect's cells this frame; paint fills its pixels the first time.
+@(private = "file")
+image_draw :: proc(state: ^State, rect: mu.Rect, key: Image_Key, paint: proc(pixels: []u32, key: Image_Key, font: string)) {
     screen, images := state.app.screen, &state.images
     if screen.cell_width == 0 || rect.w <= 0 || rect.h <= 0 {
         return
     }
-    key := Image_Key{kind = kind, width = int(rect.w) * int(screen.cell_width), height = int(rect.h) * int(screen.cell_height)}
     image, known := images.stored[key]
     if !known {
         pixels: []u32
@@ -118,14 +139,7 @@ shadow :: proc(state: ^State, rect: mu.Rect, kind: Image_Kind) {
         if image, pixels, stored = image_store(images, screen, key.width, key.height); !stored {
             return
         }
-        width, height := i32(key.width), i32(key.height)
-        for row in 0 ..< height {
-            color: u32
-            shown := shapes.shadow_pixel(height, row, kind == .Shadow_Below, &color)
-            for column in 0 ..< width {
-                pixels[row * width + column] = shown ? pixel(color) : 0
-            }
-        }
+        paint(pixels, key, images.font)
         images.stored[key] = image
     }
     append(&images.drawn, image)
@@ -218,15 +232,17 @@ glyph_button :: proc(app: ^App, glyph: rune, lit := false, selected := false) ->
     return
 }
 
-// A button as wide as its layout gives it, its text in cells over the box from the left.
-text_button :: proc(app: ^App, text: string, lit := false, selected := false) -> (result: mu.Result_Set) {
+// A button as wide as its layout gives it, its text in cells over the box from the left, or in
+// its middle when centered.
+text_button :: proc(app: ^App, text: string, lit := false, selected := false, centered := false) -> (result: mu.Result_Set) {
     id := mu.get_id(app.ctx, text)
     rect: mu.Rect
     look: Box
     ink: mu.Color
     result, rect, look, ink = button_control(app.ctx, id, lit, selected)
     box(container_of(app.ctx, State, "ctx"), rect, look)
-    mu.draw_text(app.ctx, nil, text, {rect.x + 1, rect.y}, ink)
+    left := centered ? rect.x + (rect.w - text_width(nil, text)) / 2 : rect.x + 1
+    mu.draw_text(app.ctx, nil, text, {left, rect.y}, ink)
     return
 }
 

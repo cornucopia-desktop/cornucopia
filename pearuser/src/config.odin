@@ -15,10 +15,11 @@ View_Rule :: struct {
     extensions: []string,
 }
 
-// A named line. It is a button in its view's row; a bind calls it by name.
+// A named line. It is a button in its view's row; a bind calls it by name. The tab row shows its
+// name and description while the mouse is over it.
 Action :: struct {
-    view:              View_Kind,
-    name, glyph, line: string,
+    view:                           View_Kind,
+    name, glyph, line, description: string,
 }
 
 // A | between a view's buttons.
@@ -125,7 +126,7 @@ row_read :: proc(source: ^forms.File) -> []Row_Entry {
         text :: proc(source: ^forms.File, form: ^forms.Value, key: cstring) -> string {
             return strings.clone(string(forms.field_text(source, form, key)))
         }
-        append(&row, Action{view, text(source, &form, "name"), text(source, &form, "glyph"), text(source, &form, "line")})
+        append(&row, Action{view, text(source, &form, "name"), text(source, &form, "glyph"), text(source, &form, "line"), text(source, &form, "description")})
     }
     return row[:]
 }

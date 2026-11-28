@@ -46,8 +46,10 @@ listings_refresh :: proc(pearuser: ^Pearuser) {
     listing.refresh(&pearuser.workspace_listing)
 }
 
-// Back, forward and the title beside the path bar; the switch between its two tabs beside the
-// button row; the shown one's body down the rest. A rule at its right edge.
+// Back, forward, home and the title beside the path bar; the switch between its two tabs beside
+// the button row, half the width each; the shown one's body down the rest. A rule at its right
+// edge.
+// (hole pearuser-version :tags pearuser :sev polish) no vX.Y.Z by the title: the --version of ../build.sh --public does not reach the binary.
 sidebar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     ctx := pearuser.ctx
     band(pearuser, rect, 1)
@@ -60,13 +62,21 @@ sidebar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     if .SUBMIT in ui.glyph_button(pearuser, '\U000f0054') {
         history_step(pearuser, listing.forward)
     }
-    mu.draw_text(ctx, nil, "pearuser", {rect.x + 7, rect.y}, ctx.style.colors[.TEXT])
-    mu.layout_set_next(ctx, {rect.x, rect.y + 1, 8, 1}, false)
-    if .SUBMIT in ui.text_button(pearuser, "places", lit = pearuser.sidebar == .Places) {
+    mu.layout_set_next(ctx, {rect.x + 6, rect.y, 2, 1}, false)
+    if .SUBMIT in ui.glyph_button(pearuser, '\U000f02dc') {
+        folder_open(pearuser, os.get_env("HOME", context.temp_allocator))
+    }
+    title_left := rect.x + 9
+    title_room := rect.x + rect.w - 1 - title_left
+    title := "pearuser"
+    mu.draw_text(ctx, nil, title, {title_left + (title_room - ui.text_width(nil, title)) / 2, rect.y}, ctx.style.colors[.TEXT])
+    half := (rect.w - 1) / 2
+    mu.layout_set_next(ctx, {rect.x, rect.y + 1, half, 1}, false)
+    if .SUBMIT in ui.text_button(pearuser, "places", lit = pearuser.sidebar == .Places, centered = true) {
         pearuser.sidebar = .Places
     }
-    mu.layout_set_next(ctx, {rect.x + 9, rect.y + 1, 11, 1}, false)
-    if .SUBMIT in ui.text_button(pearuser, "workspace", lit = pearuser.sidebar == .Workspace) {
+    mu.layout_set_next(ctx, {rect.x + rect.w - 1 - half, rect.y + 1, half, 1}, false)
+    if .SUBMIT in ui.text_button(pearuser, "workspace", lit = pearuser.sidebar == .Workspace, centered = true) {
         pearuser.sidebar = .Workspace
     }
     rule := ui.color(ui.palette(pearuser)[3])

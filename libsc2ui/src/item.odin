@@ -67,6 +67,49 @@ label_cut :: proc(text: string, columns: int) -> string {
     return columns > 0 ? strings.concatenate({"…", rest}, context.temp_allocator) : ""
 }
 
+// text cut to fit columns with the bytes from start to end kept near the middle, and … for what
+// is cut on either side. Temp-allocated.
+label_around :: proc(text: string, start, end, columns: int) -> string {
+    width := int(text_width(nil, text))
+    if width <= columns {
+        return text
+    }
+    if columns <= 0 {
+        return ""
+    }
+    middle := (int(text_width(nil, text[:start])) + int(text_width(nil, text[:end]))) / 2
+    left := clamp(middle - columns / 2, 0, width - columns)
+    from, to := left, left + columns
+    head, tail := "", ""
+    if from > 0 {
+        from, head = from + 1, "…"
+    }
+    if to < width {
+        to, tail = to - 1, "…"
+    }
+    return strings.concatenate({head, cells_slice(text, from, to), tail}, context.temp_allocator)
+}
+
+// The characters of text wholly inside cells from to to.
+@(private = "file")
+cells_slice :: proc(text: string, from, to: int) -> string {
+    first, last := len(text), len(text)
+    started := false
+    cell := 0
+    for character, offset in text {
+        if cell >= from && !started {
+            first, started = offset, true
+        }
+        width := max(uni.rune_width(character), 0)
+        if cell + width > to {
+            last = offset
+            break
+        }
+        cell += width
+    }
+    return text[min(first, last):last]
+}
+
 // One icon in rect, ICON_COLUMNS wide, over background (RGBA; 0 for none).
 icon :: proc(app: ^App, shown: Icon, rect: mu.Rect, background: u32) {
     icon_draw(container_of(app.ctx, State, "ctx"), shown, rect, background)

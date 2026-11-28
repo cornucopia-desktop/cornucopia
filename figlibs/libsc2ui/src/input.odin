@@ -1,5 +1,6 @@
 package ui
 
+import "core:slice"
 import "core:time"
 import "core:unicode/utf8"
 import mu "../../../vendor/microui"
@@ -58,6 +59,7 @@ HELD_TICK_RATE :: 120  // ticks a second while a key repeats, since an idle prog
 
 DIGIT_SCANCODE :: 2  // evdev's 1; 2 to 9 follow it
 CTRL_SCANCODES :: [2]int{29, 97}
+MODIFIER_SCANCODES :: [8]int{42, 54, 29, 97, 56, 100, 125, 126}  // shift, ctrl, alt, super; both sides
 
 // Evdev scancodes; either side of a modifier counts. Backspace, return and delete come through
 // text instead, since only text repeats while a key is held.
@@ -204,6 +206,17 @@ key_went_down :: proc(app: ^App, scancode: int) -> bool {
 non_ctrl_key_pressed :: proc(app: ^App) -> bool {
     for went_down, scancode in container_of(app.ctx, State, "ctx").input.went_down {
         if went_down && scancode != CTRL_SCANCODES[0] && scancode != CTRL_SCANCODES[1] {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a key other than shift, ctrl, alt or super went down this tick.
+non_modifier_key_pressed :: proc(app: ^App) -> bool {
+    modifiers := MODIFIER_SCANCODES
+    for went_down, scancode in container_of(app.ctx, State, "ctx").input.went_down {
+        if went_down && !slice.contains(modifiers[:], scancode) {
             return true
         }
     }

@@ -50,6 +50,26 @@ foreign library {
     // arguments; its first resume fails with the problem when the line does not run. It ends
     // with the last step's output, when that step ran and gave one.
     start :: proc(state: ^lua.State, text: cstring) -> ^lua.State ---
+    // Pushes the table of shorthands: each %name's function, by name.
+    shorthands_push :: proc(state: ^lua.State) ---
+    // The host's shipped Lua and the user's one file, by unit: a function assigned to
+    // pearline.NAME, with the -- lines right above it. The shipped Lua is never changed.
+    // Runs the shipped Lua, text, named name in its problems. False with the problem pushed.
+    ship :: proc(state: ^lua.State, text, name: cstring) -> bool ---
+    // Loads the user's file at path over the shipped Lua, again each time it is called. A
+    // user's function with a --IGNORE line right after it is skipped. Pushes a list of what to
+    // tell the user: problems, and the shipped names the file replaces.
+    user_load :: proc(state: ^lua.State, path: cstring) ---
+    // Pushes the shipped Lua with each of the user's units in place of the shipped one of its
+    // name, then the user's own. False with the problem pushed.
+    overlay_push :: proc(state: ^lua.State) -> bool ---
+    // Writes text, an edited overlay, into the user's file: a unit that differs from the
+    // shipped one goes there; one of the user's that text has no more is taken out. False with
+    // the problem pushed.
+    overlay_save :: proc(state: ^lua.State, text: cstring) -> bool ---
+    // The unit at line of text, an unedited overlay, goes between the user's and the shipped
+    // one. False with the problem pushed.
+    overlay_toggle :: proc(state: ^lua.State, text: cstring, line: i32) -> bool ---
 }
 
 steps :: proc(line: ^Line) -> []Step {

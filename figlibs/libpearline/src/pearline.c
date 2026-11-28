@@ -11,9 +11,14 @@ enum { PROBLEM_CAPACITY = 256 };
 
 static const char SHORTHANDS[] = "pearline.shorthands";  // the registry's table of %name functions
 static const char STARTER[] = "pearline.starter";        // the registry's function that makes a line's function
+static const char OVERLAY[] = "pearline.overlay";        // the registry's table of overlay.lua's functions
 
 static const char RUNNER[] = {
 #embed "runner.lua"
+};
+
+static const char OVERLAY_CHUNK[] = {
+#embed "overlay.lua"
 };
 
 static const char *const SPELLINGS[] = {
@@ -362,6 +367,10 @@ void pearline_open(lua_State *state, const pearline_host *host) {
     lua_pushcfunction(state, host->say);
     lua_call(state, 5, 1);
     lua_setfield(state, LUA_REGISTRYINDEX, STARTER);
+    luaL_loadbufferx(state, OVERLAY_CHUNK, sizeof OVERLAY_CHUNK, "=pearline overlay", "t");
+    luaL_getsubtable(state, LUA_REGISTRYINDEX, SHORTHANDS);
+    lua_call(state, 1, 1);
+    lua_setfield(state, LUA_REGISTRYINDEX, OVERLAY);
 }
 
 lua_State *pearline_start(lua_State *state, const char *text) {
@@ -371,4 +380,48 @@ lua_State *pearline_start(lua_State *state, const char *text) {
     lua_call(state, 1, 1);
     lua_xmove(state, line, 1);
     return line;
+}
+
+void pearline_shorthands_push(lua_State *state) {
+    luaL_getsubtable(state, LUA_REGISTRYINDEX, SHORTHANDS);
+}
+
+// Calls overlay.lua's function name with the arguments on top of the stack. False with the problem
+// pushed.
+static bool overlay_call(lua_State *state, const char *name, int arguments, int results) {
+    lua_getfield(state, LUA_REGISTRYINDEX, OVERLAY);
+    lua_getfield(state, -1, name);
+    lua_remove(state, -2);
+    lua_rotate(state, -arguments - 1, 1);
+    return lua_pcall(state, arguments, results, 0) == LUA_OK;
+}
+
+bool pearline_ship(lua_State *state, const char *text, const char *name) {
+    lua_pushstring(state, text);
+    lua_pushstring(state, name);
+    return overlay_call(state, "ship", 2, 0);
+}
+
+void pearline_user_load(lua_State *state, const char *path) {
+    lua_pushstring(state, path);
+    if (!overlay_call(state, "user_load", 1, 1)) {
+        lua_createtable(state, 1, 0);
+        lua_rotate(state, -2, 1);
+        lua_rawseti(state, -2, 1);
+    }
+}
+
+bool pearline_overlay_push(lua_State *state) {
+    return overlay_call(state, "overlay", 0, 1);
+}
+
+bool pearline_overlay_save(lua_State *state, const char *text) {
+    lua_pushstring(state, text);
+    return overlay_call(state, "save", 1, 0);
+}
+
+bool pearline_overlay_toggle(lua_State *state, const char *text, int32_t line) {
+    lua_pushstring(state, text);
+    lua_pushinteger(state, line);
+    return overlay_call(state, "toggle", 2, 0);
 }

@@ -171,14 +171,26 @@ included. So a picker always gives a value.
 - **While running:** a Lua error fails its step, and the host says it. `||` can handle it, as
   in bash.
 
-## 9. Loading and replacing
+## 9. Loading, replacing and the overlay
 
-The host's shipped Lua is built into the binary, runs first, and is never written out. Then
-the user's files run, in name order, from a folder the host names. A function or shorthand
-the user's files define again replaces the shipped one, and the host says which, once, at
-start.
+The host's shipped Lua is built into the binary, runs first, and is never written out or
+changed. Then the user's one file runs, from a path the host names (user, 2026-11-28). A
+function or shorthand the file defines again replaces the shipped one, and the host says which.
 
-The host can show the merged view: each shipped function, with the user's in its place.
+- **A `--IGNORE` line right after a function** in the user's file skips it: the shipped one
+  stays. The user's text is kept, to use again.
+- **The overlay** is the shipped Lua with each of the user's functions in place of the shipped
+  one of its name, then the user's own. A unit is a function assigned to `pearline.NAME`, with
+  the `--` lines right above it. Lua's own parser finds them (`debug.getinfo`); no grammar is
+  needed.
+- **Saving an edited overlay writes only the user's file.** A unit that differs from the
+  shipped one of its name goes there, so an edited shipped op becomes the user's. One of the
+  user's that the overlay has no more is taken out, and the shipped one is back. A shipped
+  unit taken out of the overlay stays shipped.
+- **Toggling** a unit writes or takes out its `--IGNORE` line, between the user's and the
+  shipped one.
+- The overlay runs its text to find the units, with its own globals; a shipped op meant to be
+  copied reaches what it shares through globals, not the shipped file's locals.
 
 ## 10. Completion
 
@@ -194,7 +206,7 @@ The host can show the merged view: each shipped function, with the user's in its
 - A status line for problems and replacements.
 - The coroutine scheduler: start a line, and resume it when the work it waits on ends.
 - The time limit per resume.
-- Where the user's Lua files are.
+- Where the user's Lua file is.
 
 The library itself provides the splitter, the step runner, `defshorthand`, `line_input` and
 `line_piped`.
@@ -202,6 +214,3 @@ The library itself provides the splitter, the step runner, `defshorthand`, `line
 ## Open
 
 - **Where a line's last output goes:** the status line, a terminal, or nowhere.
-- **The splitter and step runner** are libpearline's own. oket's `src/cl` (`split.odin`,
-  `chain.odin`) is the model: it splits and chains steps, but with a `:` prefix for builtins
-  and no split at `;`.

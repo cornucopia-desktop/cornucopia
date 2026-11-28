@@ -217,6 +217,25 @@ tab_folder :: proc(tab: ^Tab) -> (folder: string, ok: bool) {
     return filepath.dir(path), true
 }
 
+// A text tab writes its file, the user's Lua loaded again when it is that; the overlay saves
+// through libpearline. What to say, or the problem.
+tab_save :: proc(pearuser: ^Pearuser, index: Tab_Index) -> (said: string, ok: bool) {
+    #partial switch &body in pearuser.tabs[index].body {
+    case text.Text:
+        said = text.save(&body) or_return
+        if body.path != user_lua_path() {
+            return said, true
+        }
+        told := make([dynamic]string, context.temp_allocator)
+        append(&told, said)
+        append(&told, ..user_lua_load(pearuser))
+        return strings.join(told[:], "; ", context.temp_allocator), true
+    case Lua_Overlay:
+        return lua_overlay_save(pearuser, &body)
+    }
+    return fmt.tprintf("tab %d has nothing to save", int(index) + 1), false
+}
+
 tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
     switch &body in pearuser.tabs[index].body {
     case listing.Listing:
@@ -224,20 +243,9 @@ tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
             listing_file_open(pearuser, index, &body, file)
         }
     case text.Text:
-        if text.draw(pearuser, &body) {
-            said, saved := text.save(&body)
-            if saved && body.path == user_lua_path() {
-                told := make([dynamic]string, context.temp_allocator)
-                append(&told, said)
-                append(&told, ..user_lua_load(pearuser))
-                said = strings.join(told[:], "; ", context.temp_allocator)
-            }
-            say(pearuser, said)
-        }
+        text.draw(pearuser, &body)
     case Lua_Overlay:
-        if text.draw(pearuser, &body.text) {
-            lua_overlay_save(pearuser, &body)
-        }
+        text.draw(pearuser, &body.text)
     case conf.Conf:
         conf.draw(pearuser, &body)
     case image.Image:

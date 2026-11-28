@@ -96,21 +96,22 @@ lua_overlay_open :: proc(pearuser: ^Pearuser) -> (problem: string, ok: bool) {
     return "", true
 }
 
-// Writes the user's file, loads it again and shows the overlay as it is now.
-lua_overlay_save :: proc(pearuser: ^Pearuser, overlay: ^Lua_Overlay) {
+// Writes the user's file, loads it again and shows the overlay as it is now. What to say, or the
+// problem.
+lua_overlay_save :: proc(pearuser: ^Pearuser, overlay: ^Lua_Overlay) -> (said: string, ok: bool) {
     state := pearuser.lua
     edited := text.document_string(&overlay.text.document, context.temp_allocator)
     if !pearline.overlay_save(state, strings.clone_to_cstring(edited, context.temp_allocator)) {
-        say(pearuser, fmt.tprintf("not saved: %s", lua_string(state, -1)))
+        problem := fmt.tprintf("not saved: %s", lua_string(state, -1))
         lua.pop(state, 1)
-        return
+        return problem, false
     }
     told := user_lua_load(pearuser)
     overlay_show(pearuser, overlay)
-    said := make([dynamic]string, context.temp_allocator)
-    append(&said, fmt.tprintf("saved %s", user_lua_path()))
-    append(&said, ..told)
-    say(pearuser, strings.join(said[:], "; ", context.temp_allocator))
+    lines := make([dynamic]string, context.temp_allocator)
+    append(&lines, fmt.tprintf("saved %s", user_lua_path()))
+    append(&lines, ..told)
+    return strings.join(lines[:], "; ", context.temp_allocator), true
 }
 
 // The function at the caret goes between the user's and the shipped one.

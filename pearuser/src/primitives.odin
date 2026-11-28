@@ -38,6 +38,7 @@ PRIMITIVES := [?]Primitive {
     {"tabs", "make_terminal", tabs_make_terminal},
     {"tabs", "make_listing", tabs_make_listing},
     {"tabs", "grammars", tabs_grammars},
+    {"tabs", "save", tabs_save},
     {"listing", "go", listing_go},
     {"listing", "cursor", listing_cursor},
     {"listing", "selection", listing_selection},
@@ -741,6 +742,18 @@ overlay_open :: proc "c" (state: ^lua.State) -> c.int {
         return fail(state, problem)
     }
     return 0
+}
+
+// (tab): what saving it says.
+@(private = "file")
+tabs_save :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    said, saved := tab_save(pearuser, own_tab_argument(state, pearuser, 1))
+    if !saved {
+        return fail(state, said)
+    }
+    return give(state, said)
 }
 
 // (tab): the function at its caret goes between the user's and the shipped one.

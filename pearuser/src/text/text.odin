@@ -106,8 +106,8 @@ selection_replace :: proc(text: ^Text, value: string) {
 }
 
 // It takes the keys while it has focus or nothing has, except with alt held: those are
-// pearuser's. ctrl+s asks for a save, which the caller makes.
-draw :: proc(app: ^ui.App, text: ^Text) -> (save_asked: bool) {
+// pearuser's.
+draw :: proc(app: ^ui.App, text: ^Text) {
     ctx := app.ctx
     document := &text.document
     mu.layout_row(ctx, {-1}, -1)
@@ -118,7 +118,7 @@ draw :: proc(app: ^ui.App, text: ^Text) -> (save_asked: bool) {
     body := mu.Rect{area.x + gutter, area.y, max(area.w - gutter, 1), area.h}
     moved := false
     if (ctx.focus_id == id || ctx.focus_id == 0) && .ALT not_in ctx.key_down_bits {
-        moved, save_asked = keys_take(app, text, int(body.h))
+        moved = keys_take(app, text, int(body.h))
     }
     moved = mouse_take(app, text, body) || moved
     if moved {
@@ -126,12 +126,11 @@ draw :: proc(app: ^ui.App, text: ^Text) -> (save_asked: bool) {
     }
     changes_take(text)
     lines_draw(app, text, area, body, gutter)
-    return
 }
 
 // Whether the cursors moved or the text changed. Each key acts, whatever came before it.
 @(private = "file")
-keys_take :: proc(app: ^ui.App, text: ^Text, rows: int) -> (moved, save_asked: bool) {
+keys_take :: proc(app: ^ui.App, text: ^Text, rows: int) -> (moved: bool) {
     ctx := app.ctx
     document := &text.document
     control := .CTRL in ctx.key_down_bits
@@ -149,9 +148,7 @@ keys_take :: proc(app: ^ui.App, text: ^Text, rows: int) -> (moved, save_asked: b
         line := document_line(document, document.cursors[document.primary].head.line)
         moved = document_insert(document, strings.concatenate({"\n", string(line[:line_indent_columns(line)])}, context.temp_allocator)) || moved
     }
-    controlled: bool
-    controlled, save_asked = controls_take(app, text)
-    moved = controlled || moved
+    moved = controls_take(app, text) || moved
     if typed := strings.to_string(ctx.text_input); typed != "" && !control {
         moved = document_insert(document, typed) || moved
     }
@@ -185,9 +182,9 @@ motions_take :: proc(app: ^ui.App, document: ^Document, rows: int) -> (moved: bo
     return
 }
 
-// Tab and the ctrl codes typed: select all, copy, cut, paste, undo, redo, save.
+// Tab and the ctrl codes typed: select all, copy, cut, paste, undo, redo.
 @(private = "file")
-controls_take :: proc(app: ^ui.App, text: ^Text) -> (moved, save_asked: bool) {
+controls_take :: proc(app: ^ui.App, text: ^Text) -> (moved: bool) {
     document := &text.document
     for codepoint in ui.text_typed(app) {
         switch codepoint {
@@ -207,8 +204,6 @@ controls_take :: proc(app: ^ui.App, text: ^Text) -> (moved, save_asked: bool) {
             moved = (.SHIFT in app.ctx.key_down_bits ? document_redo(document) : document_undo(document)) || moved
         case 0x19:
             moved = document_redo(document) || moved
-        case 0x13:
-            save_asked = true
         }
     }
     return

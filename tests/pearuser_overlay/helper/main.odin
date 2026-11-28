@@ -2,7 +2,7 @@
 // The first line is the status line after edit_lua, then "plain text" and nothing more when the
 // user's file opened as plain text. Each step prints one line: the status line after it.
 // Usage: helper <workspace> <step>...
-//   edit <find> <replace>   the overlay's text with find replaced, saved as ctrl+s saves it
+//   edit <find> <replace>   the overlay's text with find replaced, then the save line ctrl+s runs
 //   toggle <find>           toggle_op with the caret on the first line holding find
 //   line <text>             runs a line
 package main
@@ -32,7 +32,7 @@ main :: proc() {
             contents := text.document_string(&overlay.text.document, context.temp_allocator)
             edited, _ := strings.replace(contents, os.args[index + 1], os.args[index + 2], 1, context.temp_allocator)
             text.contents_replace(&overlay.text, edited)
-            pearuser.lua_overlay_save(&host, overlay)
+            pearuser.line_start(&host, "save")
             index += 3
         case "toggle":
             contents := text.document_string(&overlay.text.document, context.temp_allocator)

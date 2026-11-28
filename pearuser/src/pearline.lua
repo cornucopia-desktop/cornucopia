@@ -229,6 +229,11 @@ function pearline.bookmark(folder)
     pearuser.bookmarks.add(folder and pearuser.paths.resolve(folder) or pearuser.tabs.folder(pearuser.tabs.shown()))
 end
 
+-- Save the shown tab.
+function pearline.save()
+    pearuser.say(pearuser.tabs.save(pearuser.tabs.shown()))
+end
+
 -- Take FOLDER's bookmark, or the shown tab's folder's, out of places.
 function pearline.unbookmark(folder)
     pearuser.bookmarks.remove(folder and pearuser.paths.resolve(folder) or pearuser.tabs.folder(pearuser.tabs.shown()))

@@ -3,6 +3,7 @@
 #define ICONS_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -27,6 +28,7 @@ bool icons_by_file_name(const char *name, int32_t size, icons_image *image);
 bool icons_by_name_in(const char *folder, const char *name, int32_t size, icons_image *image);
 // The image file at its own size: any image stb_image reads, no svg.
 bool icons_by_file(const char *path, icons_image *image);
+bool icons_by_memory(const unsigned char *bytes, size_t length, icons_image *image);  // an image file's bytes
 void icons_free(icons_image *image);
 
 #ifdef __cplusplus

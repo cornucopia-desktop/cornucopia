@@ -17,5 +17,6 @@ foreign library {
     by_file_name :: proc(name: cstring, size: i32, image: ^Image) -> bool ---
     by_name_in :: proc(folder, name: cstring, size: i32, image: ^Image) -> bool ---
     by_file :: proc(path: cstring, image: ^Image) -> bool ---
+    by_memory :: proc(bytes: [^]u8, length: uint, image: ^Image) -> bool ---
     free :: proc(image: ^Image) ---
 }

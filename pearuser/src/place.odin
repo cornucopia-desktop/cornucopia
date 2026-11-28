@@ -157,9 +157,9 @@ terminal_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, 
     if !is_tab {
         return "t0 is a terminal already", false
     }
-    folder := path_read(value)
-    if !os.is_dir(folder) {
-        return fmt.tprintf("not a folder: %s", folder), false
+    folder, folder_problem, is_folder := folder_value_read(value)
+    if !is_folder {
+        return folder_problem, false
     }
     tab_terminal(&pearuser.tabs[index], folder)
     return "", true
@@ -175,9 +175,9 @@ files_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok:
     if shell, is_terminal := &pearuser.tabs[index].body.(terminal.Terminal); is_terminal && terminal.busy(shell) {
         return terminal.REFUSAL_TEXTS[.Busy], false
     }
-    folder := path_read(value)
-    if !os.is_dir(folder) {
-        return fmt.tprintf("not a folder: %s", folder), false
+    folder, folder_problem, is_folder := folder_value_read(value)
+    if !is_folder {
+        return folder_problem, false
     }
     tab_listing(&pearuser.tabs[index], folder)
     return "", true
@@ -188,9 +188,9 @@ files_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok:
 bookmarks_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
     forms_text := strings.builder_make(context.temp_allocator)
     for line in strings.split_lines(strings.trim_space(value), context.temp_allocator) {
-        folder := path_read(line)
-        if !os.is_dir(folder) {
-            return fmt.tprintf("not a folder: %s", folder), false
+        folder, folder_problem, is_folder := folder_value_read(line)
+        if !is_folder {
+            return folder_problem, false
         }
         quoted, _ := strings.replace_all(home_shorten(folder), "\\", "\\\\", context.temp_allocator)
         quoted, _ = strings.replace_all(quoted, "\"", "\\\"", context.temp_allocator)
@@ -279,14 +279,11 @@ lock_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: 
     if !found {
         return problem_found, false
     }
-    switch strings.trim_space(value) {
-    case "true":
-        tab.locked = true
-    case "false":
-        tab.locked = false
-    case:
-        return fmt.tprintf("lock takes true or false, not %q", value), false
+    locked, truth_problem, is_truth := truth_read("lock", value)
+    if !is_truth {
+        return truth_problem, false
     }
+    tab.locked = locked
     return "", true
 }
 
@@ -298,15 +295,14 @@ sidebar_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) 
 
 @(private = "file")
 sidebar_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
-    switch strings.trim_space(value) {
-    case "true":
-        pearuser.pane = .Sidebar
-    case "false":
-        pearuser.pane = .Area
-        mu.set_focus(pearuser.ctx, 0)
-    case:
-        return fmt.tprintf("sidebar takes true or false, not %q", value), false
+    sidebar, truth_problem, is_truth := truth_read("sidebar", value)
+    if !is_truth {
+        return truth_problem, false
     }
+    if !sidebar {
+        mu.set_focus(pearuser.ctx, 0)
+    }
+    pearuser.pane = sidebar ? .Sidebar : .Area
     return "", true
 }
 
@@ -318,9 +314,9 @@ workspace_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool
 // A folder written is cd'd to in t0, which makes it the workspace.
 @(private = "file")
 workspace_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
-    folder := path_read(value)
-    if !os.is_dir(folder) {
-        return fmt.tprintf("not a folder: %s", folder), false
+    folder, folder_problem, is_folder := folder_value_read(value)
+    if !is_folder {
+        return folder_problem, false
     }
     if refusal, refused := terminal.go(&pearuser.t0, folder).?; refused {
         return fmt.tprintf("t0 cannot cd: %s", terminal.REFUSAL_TEXTS[refusal]), false
@@ -347,9 +343,9 @@ folder_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok
     if !is_listing {
         return listing_problem, false
     }
-    folder := path_read(value)
-    if !os.is_dir(folder) {
-        return fmt.tprintf("not a folder: %s", folder), false
+    folder, folder_problem, is_folder := folder_value_read(value)
+    if !is_folder {
+        return folder_problem, false
     }
     listing.go(shown, folder)
     return "", true
@@ -444,3 +440,24 @@ number_read :: proc(place, value: string) -> (number: int, problem: string, ok: 
     return number, "", true
 }
 
+
+@(private = "file")
+truth_read :: proc(place, value: string) -> (truth: bool, problem: string, ok: bool) {
+    switch strings.trim_space(value) {
+    case "true":
+        return true, "", true
+    case "false":
+        return false, "", true
+    }
+    return false, fmt.tprintf("%s takes true or false, not %q", place, value), false
+}
+
+// A folder written to a sink. Temp-allocated.
+@(private = "file")
+folder_value_read :: proc(value: string) -> (folder, problem: string, ok: bool) {
+    folder = path_read(value)
+    if !os.is_dir(folder) {
+        return "", fmt.tprintf("not a folder: %s", folder), false
+    }
+    return folder, "", true
+}

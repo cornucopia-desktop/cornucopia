@@ -244,7 +244,7 @@ listing_file_open :: proc(pearuser: ^Pearuser, index: Tab_Index, shown: ^listing
     }
 }
 
-// The grammar tab has none; a terminal's is its cwd, which workspace-follow reads.
+// A terminal and the grammar tab have none; tab_folder gives a terminal's cwd.
 tab_path :: proc(tab: ^Tab) -> (path: string, ok: bool) {
     switch body in tab.body {
     case listing.Listing:

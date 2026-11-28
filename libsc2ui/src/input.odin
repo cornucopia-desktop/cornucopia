@@ -210,9 +210,14 @@ non_ctrl_key_pressed :: proc(app: ^App) -> bool {
     return false
 }
 
-// Takes this tick's presses of key, so no widget after sees them.
+// Takes this tick's presses of key, so no widget after sees them, a textbox included.
 navigation_take :: proc(app: ^App, key: Navigation) {
     container_of(app.ctx, State, "ctx").input.presses[key] = 0
+    for entry in TEXTBOX_REPEATS {
+        if entry.navigation == key {
+            app.ctx.key_pressed_bits -= {entry.key}
+        }
+    }
 }
 
 navigation_feed :: proc(input: ^Input, screen: ^sc2.Screen) {

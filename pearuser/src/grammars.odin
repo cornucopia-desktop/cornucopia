@@ -33,7 +33,7 @@ highlight_start :: proc(pearuser: ^Pearuser, shown: ^text.Text) {
     }
 }
 
-// A grammar built is loaded once, to prove it loads.
+// A grammar built is loaded once, to prove it loads, then colors the open texts of its language.
 grammar_builds_take :: proc(pearuser: ^Pearuser) {
     #reverse for build, index in pearuser.grammar_builds {
         if !grammar.build_done(build) {
@@ -51,16 +51,39 @@ grammar_builds_take :: proc(pearuser: ^Pearuser) {
             say(pearuser, fmt.tprintf("cannot build %s: %s", name, build.problem))
             continue
         }
+        // dlopen gives back a library still open, not the one just built
+        texts := texts_of_language(pearuser, name)
+        for shown in texts {
+            text.highlight_stop(shown)
+        }
         loaded, problem, ok := grammar.load(name)
         if !ok {
             say(pearuser, fmt.tprintf("built %s, but it does not load: %s", name, problem))
             continue
         }
-        defer grammar.unload(&loaded)
-        if _, has := loaded.highlights.?; !has {
+        _, has_highlights := loaded.highlights.?
+        grammar.unload(&loaded)
+        if !has_highlights {
             say(pearuser, fmt.tprintf("built %s; its repository has no highlights.scm, so it gives no colors", name))
             continue
         }
         say(pearuser, fmt.tprintf("built %s", name))
+        for shown in texts {
+            highlight_start(pearuser, shown)
+        }
     }
+}
+
+// Temp-allocated.
+@(private = "file")
+texts_of_language :: proc(pearuser: ^Pearuser, name: string) -> []^text.Text {
+    texts := make([dynamic]^text.Text, context.temp_allocator)
+    for &tab in pearuser.tabs {
+        if shown, is_text := &tab.body.(text.Text); is_text {
+            if language, known := grammar.language_for_path(shown.path); known && language == name {
+                append(&texts, shown)
+            }
+        }
+    }
+    return texts[:]
 }

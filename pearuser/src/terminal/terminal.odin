@@ -59,6 +59,18 @@ run :: proc(terminal: ^Terminal, command: string) -> Maybe(Refusal) {
     return nil
 }
 
+// text on the screen in place of the prompt's line, and the prompt drawn again below.
+print :: proc(terminal: ^Terminal, text: string) -> Maybe(Refusal) {
+    if terminal.shell.handle == nil {
+        return .Not_Started
+    }
+    if libterminal.busy(terminal.shell.handle) {
+        return .Busy
+    }
+    libterminal.print(&terminal.shell, text)
+    return nil
+}
+
 // exit, or a hangup from outside.
 ended :: proc(terminal: ^Terminal) -> bool {
     return terminal.shell.handle != nil && libterminal.ended(terminal.shell.handle)

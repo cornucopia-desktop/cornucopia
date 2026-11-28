@@ -19,8 +19,8 @@ local function quoted(value)
     return "'" .. value:gsub("'", [['\'']]) .. "'"
 end
 
-local function shorthand_words(name)
-    local value = shorthands[name]()
+-- A string or a list of strings, as a list; what gave it is named in the error for anything else.
+local function strings_of(value, giver)
     if type(value) == "string" then
         return { value }
     end
@@ -29,9 +29,13 @@ local function shorthand_words(name)
         listed = listed and type(value[index]) == "string"
     end
     if not listed then
-        error("%" .. name .. " gave a " .. type(value) .. ", not a string or a list of strings", 0)
+        error(giver .. " gave a " .. type(value) .. ", not a string or a list of strings", 0)
     end
     return value
+end
+
+local function shorthand_words(name)
+    return strings_of(shorthands[name](), "%" .. name)
 end
 
 local function quoted_text(words)
@@ -78,10 +82,10 @@ local function op_run(step, input)
     local words = op_words(step.parts)
     inputs[coroutine.running()] = input
     local output = pearline[name](table.unpack(words))
-    if output ~= nil and type(output) ~= "string" then
-        error(name .. " gave a " .. type(output) .. ", not a string", 0)
+    if output == nil then
+        return nil
     end
-    return output
+    return table.concat(strings_of(output, name), "\n")
 end
 
 -- Whether the step succeeded, and its output.

@@ -1,6 +1,6 @@
 // Runs lines in pearuser's Lua host, as a bind or the command line does, with no window: each
 // runs until it ends, its runs off the frame taken as the frame takes them. Prints the status
-// line after start, then after each line.
+// line after start, then after each line its status line, a tab, and the output waiting for t0.
 // Usage: helper <workspace> <line>...
 package main
 
@@ -13,15 +13,17 @@ import pearuser "../../../pearuser/src"
 main :: proc() {
     host: pearuser.Pearuser
     host.workspace = os.args[1]
+    host.config_path = "pearuser/pearuser.conf"
     pearuser.lua_start(&host)
     fmt.println(strings.to_string(host.status))
     for line in os.args[2:] {
         pearuser.status_clear(&host)
+        strings.builder_reset(&host.t0_output)
         pearuser.line_start(&host, line)
         for len(host.waiting) > 0 {
             time.sleep(5 * time.Millisecond)
             pearuser.waiting_take(&host)
         }
-        fmt.println(strings.to_string(host.status))
+        fmt.printf("%s\t%s\n", strings.to_string(host.status), strings.trim_right(strings.to_string(host.t0_output), "\n"))
     }
 }

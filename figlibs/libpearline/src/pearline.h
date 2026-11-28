@@ -72,6 +72,10 @@ bool pearline_ship(lua_State *state, const char *text, const char *name);
 // list of what to tell the user: problems, and the shipped names the file replaces.
 void pearline_user_load(lua_State *state, const char *path);
 
+// True with the problem pushed when the user's file cannot be cut into units, so no overlay
+// shows: it cannot be read, does not parse, or fails when run.
+bool pearline_user_broken_push(lua_State *state);
+
 // Pushes the overlay: the shipped Lua with each of the user's units in place of the shipped one of
 // its name, then the user's own. False with the problem pushed.
 bool pearline_overlay_push(lua_State *state);

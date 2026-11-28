@@ -10,6 +10,7 @@ import "core:os"
 import "core:strings"
 import "core:time"
 import pearline "figlibs:libpearline/src"
+import "terminal"
 import lua "vendor:lua/5.4"
 
 LINES :: "pearuser.lines"  // the registry's table of running lines, which keeps them from the collector
@@ -95,7 +96,7 @@ wait_resumed :: proc "c" (state: ^lua.State, status: c.int, ctx: lua.KContext) -
     return lua.gettop(state)
 }
 
-// The line's last output goes to the status line.
+// The line's last output goes to t0; a problem goes to the status line.
 @(private = "file")
 line_resume :: proc(pearuser: ^Pearuser, line: ^lua.State, arguments: i32) {
     deadline = time.tick_add(time.tick_now(), LUA_TIME_LIMIT)
@@ -106,12 +107,20 @@ line_resume :: proc(pearuser: ^Pearuser, line: ^lua.State, arguments: i32) {
         return
     case .OK:
         if results > 0 && lua.type(line, -1) == .STRING {
-            say(pearuser, strings.trim_space(lua_string(line, -1)))
+            strings.write_string(&pearuser.t0_output, strings.trim_right_space(lua_string(line, -1)))
+            strings.write_byte(&pearuser.t0_output, '\n')
         }
     case .ERRRUN, .ERRSYNTAX, .ERRMEM, .ERRERR, .ERRFILE:
         say(pearuser, lua_string(line, -1))
     }
     line_drop(pearuser, line)
+}
+
+// Once t0 has started and is at its prompt, lines' output shows there.
+t0_output_take :: proc(pearuser: ^Pearuser) {
+    if strings.builder_len(pearuser.t0_output) > 0 && terminal.print(&pearuser.t0, strings.to_string(pearuser.t0_output)) == nil {
+        strings.builder_reset(&pearuser.t0_output)
+    }
 }
 
 // Starts work; the line waits until it ends.

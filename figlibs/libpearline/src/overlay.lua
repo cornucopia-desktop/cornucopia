@@ -124,6 +124,16 @@ local function user_load(path)
     return told
 end
 
+-- Why the user's file cannot be cut into units; nil when it can.
+local function user_broken()
+    local read, text = pcall(user_read)
+    if not read then return text end
+    local chunk, problem = load(text, "@" .. user_path, "t")
+    if chunk == nil then return "syntax error, please fix: " .. problem end
+    local cut, cut_problem = pcall(units_of, text)
+    if not cut then return "error when run, please fix: " .. tostring(cut_problem) end
+end
+
 -- The shipped Lua with each of the user's units in place of the shipped one of its name, then
 -- the user's own.
 local function overlay()
@@ -197,4 +207,4 @@ local function toggle(text, line)
     user_write(lines)
 end
 
-return { ship = ship, user_load = user_load, overlay = overlay, save = save, toggle = toggle }
+return { ship = ship, user_load = user_load, user_broken = user_broken, overlay = overlay, save = save, toggle = toggle }

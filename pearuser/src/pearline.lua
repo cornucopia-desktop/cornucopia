@@ -45,7 +45,7 @@ function helpers.paths_and_folder(name, ...)
 end
 
 -- A text tab's selected text; a listing's selected paths, or the cursor's entry when none are.
-function helpers.selection()
+function pearline.selection()
     local shown = pearuser.tabs.shown()
     if pearuser.tabs.view(shown) == "text" then return pearuser.text.selection(shown) end
     local paths = pearuser.listing.selection(shown)
@@ -58,7 +58,7 @@ function pearline.workspace()
     return pearuser.workspace.folder()
 end
 
-defshorthand("s", helpers.selection)
+defshorthand("s", pearline.selection)
 defshorthand("w", pearline.workspace)
 
 -- Show tab NUMBER; 0 is t0.
@@ -188,31 +188,31 @@ end
 -- Copy PATHS into FOLDER, the last word; nothing is overwritten. Paths inside an archive are
 -- extracted first. Gives where they are now.
 function pearline.copy(...)
-    return table.concat(pearuser.files.copy(helpers.paths_and_folder("copy", ...)), "\n")
+    return pearuser.files.copy(helpers.paths_and_folder("copy", ...))
 end
 
 -- Move PATHS into FOLDER, the last word; nothing is overwritten. Gives where they are now.
 function pearline.move(...)
-    return table.concat(pearuser.files.move(helpers.paths_and_folder("move", ...)), "\n")
+    return pearuser.files.move(helpers.paths_and_folder("move", ...))
 end
 
 -- Extract archives, and paths inside them, into FOLDER, the last word, made when it is not
 -- there. Gives where they are now.
 function pearline.extract(...)
-    return table.concat(pearuser.files.extract(helpers.paths_and_folder("extract", ...)), "\n")
+    return pearuser.files.extract(helpers.paths_and_folder("extract", ...))
 end
 
 -- Move each PATH, or each line of the input, to the trash. Gives where they are now.
 function pearline.trash(...)
     local paths = helpers.given(...)
     for index, path in ipairs(paths) do paths[index] = pearuser.paths.resolve(path) end
-    return table.concat(pearuser.files.trash(paths), "\n")
+    return pearuser.files.trash(paths)
 end
 
 -- Stage extract for the selection, each into a folder named as the archive without its suffix.
 function pearline.stage_extract()
     local staged = {}
-    for _, path in ipairs(helpers.selection()) do
+    for _, path in ipairs(pearline.selection()) do
         local folder = path:gsub("/+$", ""):gsub("%.[^./]+$", ""):gsub("%.tar$", "")
         staged[#staged + 1] = "extract " .. helpers.quoted(path) .. " " .. helpers.quoted(folder .. "/")
     end

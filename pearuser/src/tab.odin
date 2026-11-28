@@ -225,7 +225,13 @@ tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
         }
     case text.Text:
         if text.draw(pearuser, &body) {
-            said, _ := text.save(&body)
+            said, saved := text.save(&body)
+            if saved && body.path == user_lua_path() {
+                told := make([dynamic]string, context.temp_allocator)
+                append(&told, said)
+                append(&told, ..user_lua_load(pearuser))
+                said = strings.join(told[:], "; ", context.temp_allocator)
+            }
             say(pearuser, said)
         }
     case Lua_Overlay:

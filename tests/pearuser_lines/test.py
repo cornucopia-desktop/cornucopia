@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """pearuser's lines, as figlibs/libpearline/README.md says: bash with ops run in pearuser, pipes
-between them, %shorthands, waits that resume the line, the user's Lua replacing shipped ops unless
+between them, the last output for t0, %shorthands, waits that resume the line, the user's Lua replacing shipped ops unless
 --IGNORE follows, and the time limit. Usage: test.py. Needs odin, cargo, and ../build.sh run once for the libs."""
 import os, shutil, subprocess, sys, tempfile
 
@@ -32,13 +32,14 @@ function pearline.spin() while true do end end
 
 
 def run(*lines):
-    """The status line after start, then after each line."""
+    """The status line after start, then the status line and t0's output after each line."""
     environment = dict(os.environ, XDG_CONFIG_HOME=config)
     done = subprocess.run([helper, workspace, *lines], capture_output=True, text=True, env=environment, timeout=60)
-    return done.stdout.split("\n")[:len(lines) + 1]
+    rows = done.stdout.split("\n")
+    return rows[0], [row.split("\t") for row in rows[1:len(lines) + 1]]
 
 
-status = run("echo hi | tr a-z A-Z",
+start, ran = run("echo hi | tr a-z A-Z",
              "echo hi | shout",
              "printf '[%s]' %w",
              "say $((1 + 2)) ~",
@@ -46,17 +47,33 @@ status = run("echo hi | tr a-z A-Z",
              "echo %nope",
              "copy a.txt into/",
              "spin")
+status = [start] + [row[0] for row in ran]
+output = [None] + [row[1] for row in ran]
 check(status[0] == "your Lua replaces pearline's stage", "a user's op that has a shipped op's name is said at start")
 check(status[5] == "fell back", "a user's op with --IGNORE after it leaves the shipped one in use")
-check(status[1] == "HI", "a piece runs in bash and its last output goes to the status line")
-check(status[2] == "HI", "a user's op reads what a piece pipes into it")
-check(status[3] == f"[{workspace}]", "a shorthand is one word however many spaces it has; a quoted %s is not one")
+check(output[1] == "HI" and status[1] == "", "a piece runs in bash and its last output goes to t0")
+check(output[2] == "HI", "a user's op reads what a piece pipes into it")
+check(output[3] == f"[{workspace}]", "a shorthand is one word however many spaces it has; a quoted %s is not one")
 check(status[4] == "3 " + os.environ["HOME"], "an op step's words are expanded by bash while the line waits")
 check(status[5] == "fell back", "|| runs after a step that failed")
 check(status[6] == "%nope is no shorthand", "an unknown shorthand stops the line before anything runs")
-check(status[7] == workspace + "/into/a.txt" and os.path.exists(workspace + "/into/a.txt"),
+check(output[7] == workspace + "/into/a.txt" and os.path.exists(workspace + "/into/a.txt"),
       "a file operation waits off the frame and gives where the file is now")
 check(status[8] == "a line ran past its 1 second limit", "a line past its time is stopped")
+
+with open(config + "/pearuser/pearuser.conf", "w") as file:
+    file.write(f"""(bookmark :path "{workspace}/a")   ; mine
+(bookmark
+    :path "~/x/")
+(bookmark :path "{workspace}/kept")
+""")
+start, ran = run(f"unbookmark '{workspace}/a'", "unbookmark ~/x", f"unbookmark '{workspace}/gone'")
+with open(config + "/pearuser/pearuser.conf") as file:
+    left = file.read()
+check(left == f'(bookmark :path "{workspace}/kept")\n' and ran[0][0] == "" and ran[1][0] == "",
+      "unbookmark finds a bookmark however it is written: a comment after it, over lines, with ~")
+check(ran[2][0] == f"no bookmark of {workspace}/gone in {config}/pearuser/pearuser.conf",
+      "unbookmark of a folder with no bookmark says so")
 
 shutil.rmtree(scratch)
 sys.exit(1 if headless.failures else 0)

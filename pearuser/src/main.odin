@@ -35,6 +35,7 @@ Pearuser :: struct {
     command_line_completion: Completion,
     lua:               ^lua.State,  // where lines run
     waiting:           [dynamic]^Waiting,  // lines waiting on a run off the frame
+    t0_output:         strings.Builder,  // lines' last output, until t0 is at its prompt
     bash_check:        Maybe(time.Tick),  // when to see if bash from the command line still runs
     drives:            Drives,  // in places
     archive_reads:     [dynamic]Archive_Read,
@@ -92,6 +93,7 @@ frame :: proc(app: ^ui.App) {
         status_clear(pearuser)  // a message stays until the next input
     }
     waiting_take(pearuser)
+    t0_output_take(pearuser)
     bash_check_take(pearuser)
     drives_take(pearuser)
     archive_reads_take(pearuser)

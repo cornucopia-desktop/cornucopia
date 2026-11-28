@@ -95,8 +95,9 @@ ended, with all of its output.
 
 - **An op succeeds** when it returns without a Lua error, and **fails** on a Lua error.
 - **A piece succeeds or fails** by bash's exit status.
-- **An op's output** is the string it returns. An op may return nothing; piping an op that
-  returned nothing into the next step is an error.
+- **An op's output** is the string it returns, or the list of strings it returns, one a line.
+  So one function can be an op and a shorthand's: `selection | trash` and `cp %s ~/x/`. An op
+  may return nothing; piping an op that returned nothing into the next step is an error.
 - **An op reads its input** with `line_input()`, which gives the piped text. It is an error
   when nothing was piped in. `line_piped()` says whether something was. An op that never
   reads its input ignores it, as a program does.
@@ -189,6 +190,8 @@ function or shorthand the file defines again replaces the shipped one, and the h
   unit taken out of the overlay stays shipped.
 - **Toggling** a unit writes or takes out its `--IGNORE` line, between the user's and the
   shipped one.
+- **A user's file that cannot be cut into units** (unreadable, a syntax error, or an error when
+  run) has no overlay; the library says why, and the host opens the file as plain text.
 - The overlay runs its text to find the units, with its own globals; a shipped op meant to be
   copied reaches what it shares through globals, not the shipped file's locals.
 
@@ -210,7 +213,3 @@ function or shorthand the file defines again replaces the shipped one, and the h
 
 The library itself provides the splitter, the step runner, `defshorthand`, `line_input` and
 `line_piped`.
-
-## Open
-
-- **Where a line's last output goes:** the status line, a terminal, or nowhere.

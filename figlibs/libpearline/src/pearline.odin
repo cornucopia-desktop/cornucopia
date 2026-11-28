@@ -60,6 +60,9 @@ foreign library {
     // user's function with a --IGNORE line right after it is skipped. Pushes a list of what to
     // tell the user: problems, and the shipped names the file replaces.
     user_load :: proc(state: ^lua.State, path: cstring) ---
+    // True with the problem pushed when the user's file cannot be cut into units: it cannot be
+    // read, does not parse, or fails when run.
+    user_broken_push :: proc(state: ^lua.State) -> bool ---
     // Pushes the shipped Lua with each of the user's units in place of the shipped one of its
     // name, then the user's own. False with the problem pushed.
     overlay_push :: proc(state: ^lua.State) -> bool ---

@@ -411,6 +411,13 @@ void pearline_user_load(lua_State *state, const char *path) {
     }
 }
 
+bool pearline_user_broken_push(lua_State *state) {
+    if (!overlay_call(state, "user_broken", 0, 1) || !lua_isnil(state, -1))
+        return true;
+    lua_pop(state, 1);
+    return false;
+}
+
 bool pearline_overlay_push(lua_State *state) {
     return overlay_call(state, "overlay", 0, 1);
 }

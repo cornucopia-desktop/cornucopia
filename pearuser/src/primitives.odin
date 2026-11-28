@@ -6,11 +6,14 @@ package pearuser
 import "core:c"
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:strings"
+import forms "figlibs:libforms/src"
 import ui "figlibs:libsc2ui/src"
 import mu "../../vendor/microui"
 import lua "vendor:lua/5.4"
 import "archive"
+import "conf"
 import "listing"
 import "terminal"
 import "text"
@@ -623,30 +626,55 @@ bookmarks_add :: proc "c" (state: ^lua.State) -> c.int {
     return 0
 }
 
-// (folder): its form's line, as bookmarks.add writes it, is taken out of the config.
+// (folder): each (bookmark ...) form of it is taken out of the config, with the rest of its line.
 @(private = "file")
 bookmarks_remove :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     pearuser := pearuser_of(state)
-    form := bookmark_form(home_expand(text_argument(state, 1)))
+    folder, _ := filepath.clean(home_expand(text_argument(state, 1)), context.temp_allocator)
     config := config_file(pearuser)
     read, read_problem := os.read_entire_file(config, context.temp_allocator)
     if read_problem != nil {
         return fail(state, fmt.tprintf("cannot read %s: %s", config, os.error_string(read_problem)))
     }
-    kept := make([dynamic]string, context.temp_allocator)
-    for line in strings.split_lines(string(read), context.temp_allocator) {
-        if strings.trim_space(line) != form {
-            append(&kept, line)
+    kept := strings.builder_make(context.temp_allocator)
+    removed, line_end_dropped := false, true
+    for piece in conf.cut(config, string(read), context.temp_allocator) {
+        bytes := piece.bytes
+        if _, is_filler := piece.kind.(conf.Filler); is_filler && !line_end_dropped {
+            newline := strings.index_byte(bytes, '\n')
+            bytes = bytes[newline + 1:] if newline >= 0 else ""
         }
+        line_end_dropped = true
+        if is_bookmark_of(config, piece, folder) {
+            removed, line_end_dropped = true, false
+            continue
+        }
+        strings.write_string(&kept, bytes)
     }
-    if len(kept) == len(strings.split_lines(string(read), context.temp_allocator)) {
-        return fail(state, fmt.tprintf("no line %s in %s", form, config))
+    if !removed {
+        return fail(state, fmt.tprintf("no bookmark of %s in %s", folder, config))
     }
-    if write_problem := os.write_entire_file(config, transmute([]u8)strings.join(kept[:], "\n", context.temp_allocator)); write_problem != nil {
+    if write_problem := os.write_entire_file(config, transmute([]u8)strings.to_string(kept)); write_problem != nil {
         return fail(state, fmt.tprintf("cannot write %s: %s", config, os.error_string(write_problem)))
     }
     return 0
+}
+
+@(private = "file")
+is_bookmark_of :: proc(config: string, piece: conf.Piece, folder: string) -> bool {
+    if _, is_form := piece.kind.(conf.Form); !is_form {
+        return false
+    }
+    file := forms.read_text_at(strings.clone_to_cstring(config, context.temp_allocator), strings.clone_to_cstring(piece.bytes, context.temp_allocator), i32(piece.line))
+    defer forms.close(file)
+    for &form in forms.items(forms.all(file)) {
+        path, _ := filepath.clean(home_expand(string(forms.field_text(file, &form, "path"))), context.temp_allocator)
+        if forms.kind(&form) == "bookmark" && path == folder {
+            return true
+        }
+    }
+    return false
 }
 
 // Temp-allocated.

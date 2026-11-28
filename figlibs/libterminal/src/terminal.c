@@ -158,6 +158,20 @@ void terminal_send(terminal *terminal, const char *bytes, size_t length) {
     }
 }
 
+void terminal_print(terminal *terminal, const char *bytes, size_t length) {
+    pthread_mutex_lock(&terminal->lock);
+    ghostty_terminal_vt_write(terminal->vt, (const uint8_t *)"\r\x1b[K", 4);
+    while (length > 0) {
+        const char *newline = memchr(bytes, '\n', length);
+        size_t      line = newline ? (size_t)(newline - bytes) : length;
+        ghostty_terminal_vt_write(terminal->vt, (const uint8_t *)bytes, line);
+        ghostty_terminal_vt_write(terminal->vt, (const uint8_t *)"\r\n", 2);
+        bytes += line + (newline != nullptr), length -= line + (newline != nullptr);
+    }
+    pthread_mutex_unlock(&terminal->lock);
+    kill(terminal->shell, SIGWINCH);
+}
+
 void terminal_folder(terminal *terminal, char *path, size_t size) {
     pthread_mutex_lock(&terminal->lock);
     snprintf(path, size, "%s", terminal->folder);

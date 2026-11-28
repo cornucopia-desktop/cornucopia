@@ -45,6 +45,8 @@ foreign terminal_library {
     wait :: proc(handle: ^Handle) -> bool ---
     @(link_name = "terminal_send")
     send_bytes :: proc(handle: ^Handle, bytes: [^]u8, length: uint) ---
+    @(link_name = "terminal_print")
+    print_bytes :: proc(handle: ^Handle, bytes: [^]u8, length: uint) ---
     resize :: proc(handle: ^Handle, columns, rows: u16) ---
     @(link_name = "terminal_folder")
     folder_read :: proc(handle: ^Handle, path: [^]u8, size: uint) ---
@@ -148,6 +150,11 @@ send :: proc(terminal: ^Terminal, bytes: string) {
     if len(bytes) > 0 {
         send_bytes(terminal.handle, raw_data(bytes), uint(len(bytes)))
     }
+}
+
+// bytes on the screen in place of the prompt's line, and the prompt drawn again below.
+print :: proc(terminal: ^Terminal, bytes: string) {
+    print_bytes(terminal.handle, raw_data(bytes), uint(len(bytes)))
 }
 
 // The screen as it stands, from area's top left.

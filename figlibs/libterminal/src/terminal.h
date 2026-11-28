@@ -39,6 +39,9 @@ bool      terminal_wait(terminal *terminal);
 // Hangs up the shell. The caller lets go of terminal; it is freed once its thread is done too.
 void      terminal_close(terminal *terminal);
 void      terminal_send(terminal *terminal, const char *bytes, size_t length);
+// bytes on the screen as if the shell wrote them, in place of the prompt's line; the shell is then
+// asked, as on a resize, to draw its prompt again below. For a shell at its prompt, not a job.
+void      terminal_print(terminal *terminal, const char *bytes, size_t length);
 void      terminal_resize(terminal *terminal, uint16_t columns, uint16_t rows);
 // The shell's working folder as last seen when it wrote, so still there once it has ended.
 void      terminal_folder(terminal *terminal, char *path, size_t size);

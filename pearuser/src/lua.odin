@@ -76,8 +76,15 @@ Lua_Overlay :: struct {
     text: text.Text,
 }
 
-// Opens it in a new tab.
+// Opens it in a new tab; a user's file that cannot be cut opens as plain text instead.
 lua_overlay_open :: proc(pearuser: ^Pearuser) -> (problem: string, ok: bool) {
+    if pearline.user_broken_push(pearuser.lua) {
+        broken := lua_string(pearuser.lua, -1)
+        lua.pop(pearuser.lua, 1)
+        tab_open(pearuser, user_lua_path())
+        say(pearuser, broken)
+        return "", true
+    }
     contents, read_problem, read := overlay_read(pearuser)
     if !read {
         return read_problem, false

@@ -1,7 +1,7 @@
 // Candidates for a field as it is typed, in a grid: a dropdown below it or a dropup above it, the
 // best match nearest the field. The arrows move from the typed text into the grid and back, as
 // ui.Grid says; the candidate under the cursor is put in the field, and the candidates stay until
-// something else is typed. Enter submits the field.
+// something else is typed. Tab puts the candidate in to type on from. Enter submits the field.
 package pearuser
 
 import "core:os"
@@ -136,6 +136,11 @@ completion_draw :: proc(pearuser: ^Pearuser, completion: ^Completion, field: ^Fi
     if count == 0 {
         return
     }
+    if ui.navigation_presses(pearuser)[.TAB] > 0 {
+        ui.navigation_take(pearuser, .TAB)
+        completion_accept(pearuser, completion, field)
+        return
+    }
     column_width := min(completion.column_width, int(rect.w))
     columns := ui.grid_columns(int(rect.w), column_width)
     rows := min((count + columns - 1) / columns, COMPLETION_ROWS)
@@ -204,6 +209,18 @@ completion_match :: proc(pearuser: ^Pearuser, completion: ^Completion, kept, que
         completion.column_width = max(completion.column_width, width + 1)
     }
     completion.grid = {}
+}
+
+// The candidate under the cursor, else the best, put in the field to type on from. The next tick
+// matches again, so a folder's own entries come next.
+@(private = "file")
+completion_accept :: proc(pearuser: ^Pearuser, completion: ^Completion, field: ^Field) {
+    matched := completion.matched.?
+    cursor := completion.grid.cursor.? or_else 0
+    candidate := completion.candidates[completion.shown[cursor]]
+    field_set(pearuser, field, strings.concatenate({matched.kept, completion_text(candidate)}, context.temp_allocator))
+    completion_forget_match(completion)
+    ui.wake()
 }
 
 @(private = "file")

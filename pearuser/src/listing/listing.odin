@@ -203,6 +203,7 @@ select_paths :: proc(listing: ^Listing, paths: string) -> (missing: string, ok: 
         }
         append(&indexes, index)
     }
+    resize(&listing.list.selected, len(listing.entries))  // ui.list sizes it only when drawn
     slice.fill(listing.list.selected[:], false)
     for index in indexes {
         listing.list.selected[index] = true

@@ -41,8 +41,9 @@ whose socket buffer fills is dropped. `wm-oranger.lua` is a kippsrv source file,
 
 ## Credits
 
-`src/assets/orange-slices-by-anastasiya-trefelova.png`, the default wallpaper, is a [photo] by
-Anastasiya Trefelova on Pexels, turned 90° clockwise. Used under the [Pexels license].
+`assets/orange-slices-by-anastasiya-trefelova.png`, the default wallpaper, is a [photo] by
+Anastasiya Trefelova on Pexels, turned 90° clockwise, mean shift filtered and cut to 16 colours.
+Used under the [Pexels license].
 
 [dwl]: https://codeberg.org/dwl/dwl
 [photo]: https://www.pexels.com/photo/11065671/

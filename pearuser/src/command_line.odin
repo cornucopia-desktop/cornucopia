@@ -4,7 +4,7 @@ import "core:fmt"
 import "core:strings"
 import "core:thread"
 import "core:time"
-import ui "../../libsc2ui/src"
+import ui "figlibs:libsc2ui/src"
 import mu "../../vendor/microui"
 import "terminal"
 

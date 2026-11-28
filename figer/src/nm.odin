@@ -8,8 +8,8 @@ import "core:fmt"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
-import terminal "../../libterminal/src"
-import ui "../../libsc2ui/src"
+import terminal "figlibs:libterminal/src"
+import ui "figlibs:libsc2ui/src"
 
 NM_WIFI :: "802-11-wireless"
 

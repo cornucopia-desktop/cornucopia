@@ -2,7 +2,7 @@
 package figer
 
 import "core:strings"
-import terminal "../../libterminal/src"
+import terminal "figlibs:libterminal/src"
 import mu "../../vendor/microui"
 
 // Opened on the first swap or run, and kept while figer runs.

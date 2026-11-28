@@ -1,6 +1,6 @@
 package ui
 
-import mu "../../vendor/microui"
+import mu "../../../vendor/microui"
 
 // Items in rows read left to right, beside a field: the first row next to it, on side. The field's own text comes before the first item: the cursor starts there, and
 // there the arrows are the field's. The arrow away from the field moves onto the first item; then

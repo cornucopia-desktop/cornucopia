@@ -2,8 +2,8 @@
 package terminal
 
 import "core:strings"
-import libterminal "../../../libterminal/src"
-import ui "../../../libsc2ui/src"
+import libterminal "figlibs:libterminal/src"
+import ui "figlibs:libsc2ui/src"
 import mu "../../../vendor/microui"
 
 Terminal :: struct {

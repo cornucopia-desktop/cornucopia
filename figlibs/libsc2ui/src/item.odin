@@ -4,10 +4,10 @@ import "core:fmt"
 import "core:hash"
 import "core:strings"
 import "core:unicode/utf8"
-import icons "../../libicons/src"
-import shapes "../../libshapes/src"
-import mu "../../vendor/microui"
-import uni "../../vendor/uni"
+import icons "figlibs:libicons/src"
+import shapes "figlibs:libshapes/src"
+import mu "../../../vendor/microui"
+import uni "../../../vendor/uni"
 
 // An icon from libicons (decision 13); nil for none.
 Icon :: union {

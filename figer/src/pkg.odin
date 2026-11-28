@@ -11,8 +11,8 @@ import "core:fmt"
 import "core:mem/virtual"
 import "core:slice"
 import "core:strings"
-import terminal "../../libterminal/src"
-import ui "../../libsc2ui/src"
+import terminal "figlibs:libterminal/src"
+import ui "figlibs:libsc2ui/src"
 
 PKG_SEARCH_LENGTH :: 3  // a shorter query finds installed packages only
 PKG_DATABASE :: "/var/db/xbps"

@@ -5,7 +5,7 @@ package grammar
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import ui "../../../libsc2ui/src"
+import ui "figlibs:libsc2ui/src"
 import mu "../../../vendor/microui"
 
 NAME_COLUMNS :: 16

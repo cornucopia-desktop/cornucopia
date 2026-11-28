@@ -1,7 +1,7 @@
 package ui
 
 import "core:strings"
-import mu "../../vendor/microui"
+import mu "../../../vendor/microui"
 
 // A key and the modifiers held with it, as a bind names it: alt+shift+Return.
 Chord :: struct {

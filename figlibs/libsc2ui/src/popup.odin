@@ -3,8 +3,8 @@
 package ui
 
 import "core:mem"
-import shapes "../../libshapes/src"
-import mu "../../vendor/microui"
+import shapes "figlibs:libshapes/src"
+import mu "../../../vendor/microui"
 
 // A password as it is typed. secret_forget zeroes it.
 Secret :: struct {

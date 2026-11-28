@@ -10,7 +10,7 @@ from headless import check
 repository = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 scratch = tempfile.mkdtemp()
 helper = scratch + "/helper"
-subprocess.run(["odin", "build", f"{repository}/tests/pearuser_operations/helper", "-out:" + helper], check=True)
+subprocess.run(["odin", "build", f"{repository}/tests/pearuser_operations/helper", f"-collection:figlibs={repository}/figlibs", "-out:" + helper], check=True)
 data = scratch + "/data"
 environment = dict(os.environ, XDG_DATA_HOME=data)
 

@@ -40,14 +40,14 @@ kippsrv and kippbus are static builds and need nothing.
 | `session/` | `fig-session`, the session root, and the services it runs |
 | `figbar/` | the status bar |
 | `figer/` | launcher and configurer |
-| `libsc2ui/` | UI library on sc2, and the theme reader |
-| `libsc2fields/` | the fields memfd, both sides |
-| `libkipp/` | kipp client |
-| `libforms/` | `.conf` forms reader |
 | `formjecter/` | puts global.conf's values into other programs' config lines |
-| `libbase16/` | base16 scheme reader |
-| `libshapes/` | the box shape and looks sc2 apps and oranger share |
-| `libicons/` | freedesktop icons and thumbnails as RGBA |
+| `figlibs/libsc2ui/` | UI library on sc2, and the theme reader |
+| `figlibs/libsc2fields/` | the fields memfd, both sides |
+| `figlibs/libkipp/` | kipp client |
+| `figlibs/libforms/` | `.conf` forms reader |
+| `figlibs/libbase16/` | base16 scheme reader |
+| `figlibs/libshapes/` | the box shape and looks sc2 apps and oranger share |
+| `figlibs/libicons/` | freedesktop icons and thumbnails as RGBA |
 | `tests/` | tests across pieces |
 | `iso/` | fig system's live ISO and a QEMU runner |
 | `docker/` | the Void build container; its glibc is fig's floor |

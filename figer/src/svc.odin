@@ -9,7 +9,7 @@ import "base:runtime"
 import "core:os"
 import "core:slice"
 import "core:strings"
-import terminal "../../libterminal/src"
+import terminal "figlibs:libterminal/src"
 
 // dinit's own defaults; /lib/dinit.d is /usr/lib/dinit.d on a merged /usr.
 SVC_FOLDERS :: [?]string{"/etc/dinit.d", "/run/dinit.d", "/usr/local/lib/dinit.d", "/lib/dinit.d"}

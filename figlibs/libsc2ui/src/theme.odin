@@ -5,15 +5,15 @@ import "core:os"
 import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
-import base16 "../../libbase16/src"
-import forms "../../libforms/src"
-import icons "../../libicons/src"
-import shapes "../../libshapes/src"
-import mu "../../vendor/microui"
+import base16 "figlibs:libbase16/src"
+import forms "figlibs:libforms/src"
+import icons "figlibs:libicons/src"
+import shapes "figlibs:libshapes/src"
+import mu "../../../vendor/microui"
 
 // fig's global.conf: the look when the app's config gives none, as when the user has no
 // ~/.config/fig/global.conf for its from to read.
-LOOK_BUILT_IN :: #load("../../global.conf", cstring)
+LOOK_BUILT_IN :: #load("../../../global.conf", cstring)
 
 // The app's config, at its config_path. Each value is taken from the first form that has its key:
 //     :theme "/usr/share/fig/base16/nord.yaml"  a base16 scheme

@@ -8,9 +8,9 @@ import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:thread"
-import libdrives "../../libdrives/src"
-import libterminal "../../libterminal/src"
-import ui "../../libsc2ui/src"
+import libdrives "figlibs:libdrives/src"
+import libterminal "figlibs:libterminal/src"
+import ui "figlibs:libsc2ui/src"
 import "terminal"
 
 Drives :: struct {

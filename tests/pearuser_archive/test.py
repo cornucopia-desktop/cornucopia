@@ -15,7 +15,7 @@ repository = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__f
 scratch = tempfile.mkdtemp()
 helper = scratch + "/helper"
 subprocess.run(["cargo", "build", "-q", "--release", "--manifest-path", f"{repository}/pearuser/rust-util-deps/Cargo.toml"], check=True)
-subprocess.run(["odin", "build", f"{repository}/tests/pearuser_archive/helper", "-out:" + helper], check=True)
+subprocess.run(["odin", "build", f"{repository}/tests/pearuser_archive/helper", f"-collection:figlibs={repository}/figlibs", "-out:" + helper], check=True)
 
 
 def locked_zip(path, name, data, password):

@@ -5,7 +5,7 @@ import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:thread"
-import ui "../../../libsc2ui/src"
+import ui "figlibs:libsc2ui/src"
 
 // A grammar fetched and built on a thread of its own, as slopd's grammar_install does it. Until
 // done is set, only its thread touches problem and ok.

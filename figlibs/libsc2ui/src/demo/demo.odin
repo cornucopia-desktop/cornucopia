@@ -1,12 +1,12 @@
-// Every widget the lib draws, to look at under sc2host: sc2host libsc2ui/build/demo.
+// Every widget the lib draws, to look at under sc2host: sc2host figlibs/libsc2ui/build/demo.
 package demo
 
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import fields "../../../libsc2fields/src"
+import fields "figlibs:libsc2fields/src"
 import ui ".."
-import mu "../../../vendor/microui"
+import mu "../../../../vendor/microui"
 
 Demo :: struct {
     using app: ui.App,

@@ -4,8 +4,8 @@ import "core:fmt"
 import "core:mem/virtual"
 import "core:strconv"
 import "core:strings"
-import forms "../../libforms/src"
-import ui "../../libsc2ui/src"
+import forms "figlibs:libforms/src"
+import ui "figlibs:libsc2ui/src"
 
 BUILT_IN :: #load("pearuser.conf", string)
 

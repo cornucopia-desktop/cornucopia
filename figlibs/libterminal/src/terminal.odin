@@ -4,8 +4,8 @@ package libterminal
 
 import "core:strings"
 import "core:unicode/utf8"
-import ui "../../libsc2ui/src"
-import mu "../../vendor/microui"
+import ui "figlibs:libsc2ui/src"
+import mu "../../../vendor/microui"
 
 foreign import terminal_library {"../build/libterminal.a", "../vendor/ghostty/zig-out/lib/libghostty-vt.a"}
 

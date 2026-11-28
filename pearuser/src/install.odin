@@ -5,7 +5,7 @@ package pearuser
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import ui "../../libsc2ui/src"
+import ui "figlibs:libsc2ui/src"
 
 // A config already there is the user's and stays.
 install :: proc(pearuser: ^Pearuser) -> int {

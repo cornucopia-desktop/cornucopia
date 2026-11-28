@@ -11,7 +11,7 @@ from headless import check
 repository = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 scratch = os.path.realpath(tempfile.mkdtemp())
 helper = scratch + "/helper"
-subprocess.run(["odin", "build", f"{repository}/tests/libterminal_shell_end/helper", "-out:" + helper], check=True)
+subprocess.run(["odin", "build", f"{repository}/tests/libterminal_shell_end/helper", f"-collection:figlibs={repository}/figlibs", "-out:" + helper], check=True)
 
 folder = scratch + "/last folder"
 os.makedirs(folder)

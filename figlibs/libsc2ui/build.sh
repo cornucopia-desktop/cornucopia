@@ -3,7 +3,7 @@
 # so FreeType is built once. Run vendor/sc2/build.sh first.
 set -eu
 cd "$(dirname "$0")"
-sc2=../vendor/sc2
+sc2=../../vendor/sc2
 mkdir -p build
 ${CC:-clang} -std=c23 -O2 -Wall -Wextra -I "$sc2/vendor/freetype/include" -c src/glyph.c -o build/glyph.o
 freetype=""

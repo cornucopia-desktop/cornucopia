@@ -11,7 +11,7 @@ from headless import check
 repository = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 scratch = tempfile.mkdtemp()
 helper = scratch + "/helper"
-subprocess.run(["odin", "build", f"{repository}/tests/pearuser_conf/helper", "-out:" + helper], check=True)
+subprocess.run(["odin", "build", f"{repository}/tests/pearuser_conf/helper", f"-collection:figlibs={repository}/figlibs", "-out:" + helper], check=True)
 
 
 def cut(text):

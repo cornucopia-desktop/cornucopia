@@ -3,8 +3,8 @@ package figbar
 import "core:strings"
 import "core:sync"
 import "core:time"
-import kipp "../../libkipp/src"
-import ui "../../libsc2ui/src"
+import kipp "figlibs:libkipp/src"
+import ui "figlibs:libsc2ui/src"
 
 // kippsrv's facts, kept by topic: read on a reader thread, applied at the tick. The tick sends
 // requests on the same client, so the socket changes only under lock.

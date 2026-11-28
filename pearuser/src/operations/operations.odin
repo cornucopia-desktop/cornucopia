@@ -8,7 +8,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
-import ui "../../../libsc2ui/src"
+import ui "figlibs:libsc2ui/src"
 
 // Each path into folder under its own name. A name already there stops it before anything is
 // done. The new paths, one a line.

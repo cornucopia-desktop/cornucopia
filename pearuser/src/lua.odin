@@ -8,7 +8,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:time"
-import ui "../../libsc2ui/src"
+import ui "figlibs:libsc2ui/src"
 import lua "vendor:lua/5.4"
 
 PEARLINE :: #load("pearline.lua", string)

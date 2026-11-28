@@ -1,6 +1,6 @@
 package pearuser
 
-import ui "../../libsc2ui/src"
+import ui "figlibs:libsc2ui/src"
 import "grammar"
 
 // The first bind whose chord went down this tick, where it counts, runs its line; its keys go no

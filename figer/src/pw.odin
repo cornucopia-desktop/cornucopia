@@ -7,7 +7,7 @@ import "core:fmt"
 import "core:mem/virtual"
 import "core:strconv"
 import "core:strings"
-import ui "../../libsc2ui/src"
+import ui "figlibs:libsc2ui/src"
 
 Pw :: struct {
     output:        Cycle,

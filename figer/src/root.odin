@@ -5,7 +5,7 @@
 package figer
 
 import "core:mem"
-import ui "../../libsc2ui/src"
+import ui "figlibs:libsc2ui/src"
 import mu "../../vendor/microui"
 
 Root_Stage :: enum {

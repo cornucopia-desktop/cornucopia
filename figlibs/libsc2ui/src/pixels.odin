@@ -3,8 +3,8 @@ package ui
 import "core:math/bits"
 import "core:slice"
 import "core:strings"
-import shapes "../../libshapes/src"
-import mu "../../vendor/microui"
+import shapes "figlibs:libshapes/src"
+import mu "../../../vendor/microui"
 import "sc2"
 
 // Images drawn by the lib at one image pixel per screen pixel, using sc2's cell_width and

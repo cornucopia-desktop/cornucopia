@@ -7,7 +7,7 @@ import "core:fmt"
 import "core:mem/virtual"
 import "core:os"
 import "core:strings"
-import ui "../../libsc2ui/src"
+import ui "figlibs:libsc2ui/src"
 
 POWER_DISPLAY_DEVICE :: "/org/freedesktop/UPower/devices/DisplayDevice"
 

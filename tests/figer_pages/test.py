@@ -11,7 +11,7 @@ from headless import check
 root = os.path.abspath(os.path.join(here, "..", ".."))
 scratch = tempfile.mkdtemp()
 for name in os.listdir(root):
-    if name.startswith("lib") or name == "vendor":
+    if name in ("figlibs", "vendor"):
         os.symlink(os.path.join(root, name), os.path.join(scratch, name))
 figer = os.path.join(scratch, "figer")
 shutil.copytree(os.path.join(root, "figer"), figer, ignore=shutil.ignore_patterns("build", "vendor", "pages.odin"))

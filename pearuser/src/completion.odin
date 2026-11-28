@@ -7,7 +7,7 @@ package pearuser
 import "core:os"
 import "core:slice"
 import "core:strings"
-import ui "../../libsc2ui/src"
+import ui "figlibs:libsc2ui/src"
 import mu "../../vendor/microui"
 import "fff"
 

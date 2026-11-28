@@ -18,7 +18,7 @@ with open(scratch + "/config/kippsrv/sources.d/probe.lua", "w") as file:
     file.write('source { name = "probe", retains = {"status/probe", "probe/*"} }\n')
 
 helper = scratch + "/helper"
-subprocess.run(["odin", "build", f"{repository}/tests/libkipp/helper", "-out:" + helper], check=True)
+subprocess.run(["odin", "build", f"{repository}/tests/libkipp/helper", f"-collection:figlibs={repository}/figlibs", "-out:" + helper], check=True)
 
 environment = dict(os.environ, HOME=scratch, XDG_RUNTIME_DIR=runtime, XDG_CONFIG_HOME=scratch + "/config",
                    XDG_DATA_HOME=scratch + "/data", XDG_DATA_DIRS=scratch + "/none")

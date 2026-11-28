@@ -16,8 +16,8 @@ with open(scratch + "/data/mime/globs2", "w") as file:
     file.write("50:image/png:*.png\n")
 
 helper = scratch + "/helper"
-subprocess.run([f"{repository}/libicons/build.sh"], check=True)
-subprocess.run(["odin", "build", f"{repository}/tests/libicons/helper", "-out:" + helper], check=True)
+subprocess.run([f"{repository}/figlibs/libicons/build.sh"], check=True)
+subprocess.run(["odin", "build", f"{repository}/tests/libicons/helper", f"-collection:figlibs={repository}/figlibs", "-out:" + helper], check=True)
 environment = dict(os.environ, HOME=scratch, XDG_CACHE_HOME=cache, XDG_DATA_HOME=scratch + "/data",
                    XDG_DATA_DIRS=scratch + "/none")
 

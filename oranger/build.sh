@@ -5,6 +5,7 @@
 set -eu
 cd "$(dirname "$0")"
 sc2=../vendor/sc2
+libs=../figlibs
 # The static wlroots, by its uninstalled pkg-config file: a distro's own changes ABI each minor version.
 export PKG_CONFIG_PATH="../vendor/wlroots/build/meson-uninstalled${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 packages="wlroots-0.20 wayland-server xkbcommon libinput xcb xcb-icccm"
@@ -28,7 +29,7 @@ flags="-g $size -Wpedantic -Wall -Wextra -Wdeclaration-after-statement -Wno-unus
 	-Wunused-macros -Werror=strict-prototypes -Werror=implicit -Werror=return-type
 	-Werror=incompatible-pointer-types -Wfloat-conversion
 	-DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L -DVERSION=\"$version\" -DXWAYLAND
-	-Isrc -Ibuild/wayland-gen -I../vendor/kipp -I../libforms/src -I../libbase16/src -I../libshapes/src -I../libicons/src
+	-Isrc -Ibuild/wayland-gen -I../vendor/kipp -I$libs/libforms/src -I$libs/libbase16/src -I$libs/libshapes/src -I$libs/libicons/src
 	-I$sc2/host -I$sc2/vendor/freetype/include $(pkg-config --cflags $packages)"
 
 objects="build/kipp.o"
@@ -44,10 +45,10 @@ for compile in $compiles; do
 	wait "$compile"
 done
 
-# FreeType's modules in sc2's host/freetype_modules.h, as libsc2ui/build.sh takes them.
+# FreeType's modules in sc2's host/freetype_modules.h, as figlibs/libsc2ui/build.sh takes them.
 for name in font ftsystem ftinit ftdebug ftbase ftbitmap ftsynth ftmm ftgzip sfnt truetype cff psaux psnames \
 	pshinter autofit smooth; do
 	objects="$objects $sc2/build/objects/$name.o"
 done
-${CC:-cc} $objects ../libforms/build/libforms.a ../libbase16/build/libbase16.a ../libshapes/build/libshapes.a \
-	../libicons/build/libicons.a -Wl,--gc-sections $(pkg-config --libs $packages) -lm -pthread -o build/oranger
+${CC:-cc} $objects $libs/libforms/build/libforms.a $libs/libbase16/build/libbase16.a $libs/libshapes/build/libshapes.a \
+	$libs/libicons/build/libicons.a -Wl,--gc-sections $(pkg-config --libs $packages) -lm -pthread -o build/oranger

@@ -12,7 +12,7 @@ repository = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__f
 scratch = os.path.realpath(tempfile.mkdtemp())
 helper = scratch + "/helper"
 subprocess.run(["cargo", "build", "-q", "--release", "--manifest-path", f"{repository}/pearuser/rust-util-deps/Cargo.toml"], check=True)
-subprocess.run(["odin", "build", f"{repository}/tests/pearuser_listing/helper", "-out:" + helper], check=True)
+subprocess.run(["odin", "build", f"{repository}/tests/pearuser_listing/helper", f"-collection:figlibs={repository}/figlibs", "-out:" + helper], check=True)
 
 folder = scratch + "/folder"
 os.makedirs(folder)

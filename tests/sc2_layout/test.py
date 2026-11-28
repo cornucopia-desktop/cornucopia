@@ -11,11 +11,11 @@ from headless import check
 
 # header -> the Odin package that binds it, and the prefix its names drop
 BINDINGS = {
-    "vendor/sc2/include/sc2.h": ("sc2", "fig:libsc2ui/src/sc2", "sc2_"),
-    "libsc2fields/src/sc2_fields.h": ("sc2_fields", "fig:libsc2fields/src", "sc2_"),
-    "libforms/src/forms.h": ("forms", "fig:libforms/src", "forms_"),
-    "libicons/src/icons.h": ("icons", "fig:libicons/src", "icons_"),
-    "libshapes/src/shapes.h": ("shapes", "fig:libshapes/src", "shapes_"),
+    "vendor/sc2/include/sc2.h": ("sc2", "figlibs:libsc2ui/src/sc2", "sc2_"),
+    "figlibs/libsc2fields/src/sc2_fields.h": ("sc2_fields", "figlibs:libsc2fields/src", "sc2_"),
+    "figlibs/libforms/src/forms.h": ("forms", "figlibs:libforms/src", "forms_"),
+    "figlibs/libicons/src/icons.h": ("icons", "figlibs:libicons/src", "icons_"),
+    "figlibs/libshapes/src/shapes.h": ("shapes", "figlibs:libshapes/src", "shapes_"),
 }
 OPAQUE = {"sc2_fields"}  # kept opaque in Odin, so only its constants are mirrored
 
@@ -69,7 +69,7 @@ with open(os.path.join(odin_directory, "layout.odin"), "w") as file:
     file.write("\nmain :: proc() {\n" + "\n".join(odin_lines) + "\n}\n")
 
 subprocess.run(["cc", "-std=c99", c_source, "-o", os.path.join(build, "c_layout")], check=True)
-odin = subprocess.run(["odin", "build", odin_directory, "-collection:fig=" + ROOT,
+odin = subprocess.run(["odin", "build", odin_directory, "-collection:figlibs=" + os.path.join(ROOT, "figlibs"),
                        "-out:" + os.path.join(build, "odin_layout")], capture_output=True, text=True)
 check(odin.returncode == 0, "the bindings name every constant, struct and field the headers have")
 if odin.returncode:

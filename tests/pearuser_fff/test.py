@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """pearuser's fff index, through rust-util-deps: a file and a folder are found by a fuzzy query,
-git status comes with a file, the index moves to another folder, and the memory weights were
-measured at fff's pinned commit. Usage: test.py. Needs odin, cargo and git."""
+git status comes with a file, the index moves to another folder, any list of texts is matched
+best first, and the memory weights were measured at fff's pinned commit. Usage: test.py. Needs odin, cargo and git."""
 import os, re, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -43,6 +43,10 @@ check(found[:1] == ["src/picker.odin modified"], "a file is found by a fuzzy que
 check(run("files", project, frecency, "archives")[:1] == ["src/archives.odin clean"], "a file git holds unchanged is clean")
 check(run("folders", project, frecency, "docs")[:1] == ["docs/"], "a folder is found by a fuzzy query")
 check([line.split()[0] for line in run("moved", project, other, frecency, "elsewhere")][:1] == ["notes/elsewhere.txt"], "the index moves to another folder, as the workspace does")
+
+check(run("fuzzy", "pckr", "archives.odin", "picker.odin", "pack.txt") == ["picker.odin"],
+      "a list of texts is matched by fff's matcher, only what matches")
+check(run("fuzzy", "read", "src/readme.txt", "readme.txt")[0] == "readme.txt", "the best match comes first")
 
 pin = re.search(r'fetch fff "[^"]*" \\\n\s*"([0-9a-f]+)"', open(f"{repository}/pearuser/download-deps.sh").read()).group(1)
 measured = re.search(r'FINDER_FFF_COMMIT :: "([0-9a-f]+)"', open(f"{repository}/pearuser/src/finder.odin").read()).group(1)

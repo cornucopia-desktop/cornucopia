@@ -1237,6 +1237,7 @@ dependencies = [
  "fff-search",
  "hatchzip-core",
  "ignore",
+ "neo_frizbee",
 ]
 
 [[package]]

@@ -62,6 +62,7 @@ foreign rust_util_deps {
     fff_file_item_get_git_status :: proc(item: rawptr) -> cstring ---
     fff_free_dir_search_result :: proc(found: ^C_Folders) ---
     finder_count :: proc(folder: cstring, weights: ^Weights, limit: f64, out: ^Count) -> bool ---
+    fuzzy_match :: proc(query: cstring, haystacks: [^]cstring, count: uint, out: [^]u32, capacity: uint) -> uint ---
 }
 
 // What a walk of a folder by fff's rules counts.
@@ -120,6 +121,22 @@ count :: proc(folder: string, weights: Weights, limit: f64) -> (counted: Count, 
     weights := weights
     within = finder_count(strings.clone_to_cstring(folder, context.temp_allocator), &weights, limit, &counted)
     return
+}
+
+// The indices of haystacks that match query by fff's matcher, best first, at most count of them.
+// Temp-allocated.
+fuzzy :: proc(query: string, haystacks: []string, count: int) -> []int {
+    texts := make([]cstring, len(haystacks), context.temp_allocator)
+    for haystack, index in haystacks {
+        texts[index] = strings.clone_to_cstring(haystack, context.temp_allocator)
+    }
+    found := make([]u32, count, context.temp_allocator)
+    written := fuzzy_match(strings.clone_to_cstring(query, context.temp_allocator), raw_data(texts), len(texts), raw_data(found), uint(count))
+    indices := make([]int, written, context.temp_allocator)
+    for &index, position in indices {
+        index = int(found[position])
+    }
+    return indices
 }
 
 // While true, a search sees only part of the folder.

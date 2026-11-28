@@ -14,6 +14,7 @@ hatchzip-core = { path = "../vendor/hatchzip/crates/core" }
 fff-c = { path = "../vendor/fff/crates/fff-c" } # rlib by patches/fff/rlib.patch
 fff = { package = "fff-search", path = "../vendor/fff/crates/fff-core", default-features = false, features = ["ripgrep"] } # ignore rules public by patches/fff/ignore-pub.patch
 ignore = "0.4"
+neo_frizbee = "0.13"
 anyhow = "1"
 
 [profile.release]

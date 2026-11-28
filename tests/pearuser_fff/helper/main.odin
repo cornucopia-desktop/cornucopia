@@ -3,6 +3,7 @@
 // Usage: helper files <folder> <frecency folder> <query>
 //        helper folders <folder> <frecency folder> <query>
 //        helper moved <folder> <then folder> <frecency folder> <query>   files, after the index moves
+//        helper fuzzy <query> <text>...   the texts that match, best first
 package main
 
 import "core:fmt"
@@ -11,6 +12,12 @@ import "core:time"
 import "../../../pearuser/src/fff"
 
 main :: proc() {
+    if os.args[1] == "fuzzy" {
+        for index in fff.fuzzy(os.args[2], os.args[3:], 10) {
+            fmt.println(os.args[3 + index])
+        }
+        return
+    }
     moved := os.args[1] == "moved"
     frecency, query := os.args[len(os.args) - 2], os.args[len(os.args) - 1]
     finder, problem, ok := fff.open(os.args[2], frecency)

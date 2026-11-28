@@ -38,7 +38,7 @@ archive_reads_take :: proc(pearuser: ^Pearuser) {
             delete(pending.from)
         }
         problem := pending.read.problem
-        if password_wanted(problem) && pearuser.question == nil {
+        if password_wanted(problem) && !popup_up(pearuser) {
             password_ask(pearuser, pending.read.path, problem, Read_Retry{pending.tab, strings.clone(pending.from)})
             continue
         }
@@ -61,8 +61,7 @@ extraction_ask :: proc(pearuser: ^Pearuser, contents: listing.Archive_Contents, 
     inner := archive.inner_path(contents.file, path)
     for item in contents.items {
         if item.path == inner && item.size > EXTRACTION_WARNING {
-            if pearuser.question != nil {
-                say(pearuser, "answer the popup first")
+            if popup_refused(pearuser) {
                 return
             }
             pearuser.question = Size_Question{strings.clone(contents.file), strings.clone(path), item.size}
@@ -91,7 +90,7 @@ extractions_take :: proc(pearuser: ^Pearuser) {
         }
         ordered_remove(&pearuser.extractions, index)
         defer archive.extraction_free(extraction)
-        if password_wanted(extraction.problem) && pearuser.question == nil {
+        if password_wanted(extraction.problem) && !popup_up(pearuser) {
             path := filepath.join({extraction.archive, extraction.inner}) or_else ""
             password_ask(pearuser, extraction.archive, extraction.problem, Extraction_Retry{path})
             continue

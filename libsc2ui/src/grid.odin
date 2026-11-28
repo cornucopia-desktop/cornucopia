@@ -2,15 +2,14 @@ package ui
 
 import mu "../../vendor/microui"
 
-// Items in rows read left to right, beside a field: the first row next to it, below it, or above
-// it when upward. The field's own text comes before the first item: the cursor starts there, and
+// Items in rows read left to right, beside a field: the first row next to it, on side. The field's own text comes before the first item: the cursor starts there, and
 // there the arrows are the field's. The arrow away from the field moves onto the first item; then
 // the arrows move between items, and the arrow back from the first row returns to the field. A
 // click puts the cursor on an item and is taken, so nothing under or after the grid sees it.
 Grid :: struct {
     cursor: Maybe(int),  // nil on the field
     scroll: int,  // rows
-    upward: bool,
+    side:   Side,
 }
 
 // How many columns of column_width fit in width; at least one.
@@ -28,13 +27,13 @@ grid :: proc(app: ^App, grid: ^Grid, count, column_width: int, data: $T, item: p
     before := grid.cursor
     grid_keys(app, grid, count, columns)
     if mu.mouse_over(ctx, rect) {
-        grid.scroll += int(ctx.scroll_delta.y) / 8 * (grid.upward ? -1 : 1)
+        grid.scroll += int(ctx.scroll_delta.y) / 8 * (grid.side == .Above ? -1 : 1)
         ctx.scroll_delta.y = 0
     }
     if .LEFT in ctx.mouse_pressed_bits && mu.mouse_over(ctx, rect) {
         ctx.mouse_pressed_bits = {}
         offset := int(ctx.mouse_pos.y - rect.y)
-        if grid.upward {
+        if grid.side == .Above {
             offset = rows - 1 - offset
         }
         across := int(ctx.mouse_pos.x - rect.x)
@@ -55,7 +54,7 @@ grid :: proc(app: ^App, grid: ^Grid, count, column_width: int, data: $T, item: p
     colors := ctx.style.colors
     mu.push_clip_rect(ctx, rect)
     for offset in 0 ..< rows {
-        y := grid.upward ? rect.y + rect.h - 1 - i32(offset) : rect.y + i32(offset)
+        y := grid.side == .Above ? rect.y + rect.h - 1 - i32(offset) : rect.y + i32(offset)
         for column in 0 ..< columns {
             index := (grid.scroll + offset) * columns + column
             if index >= count {
@@ -78,7 +77,7 @@ grid :: proc(app: ^App, grid: ^Grid, count, column_width: int, data: $T, item: p
 grid_keys :: proc(app: ^App, grid: ^Grid, count, columns: int) {
     presses := navigation_presses(app)
     away, back := Navigation.DOWN, Navigation.UP
-    if grid.upward {
+    if grid.side == .Above {
         away, back = .UP, .DOWN
     }
     cursor, placed := grid.cursor.?

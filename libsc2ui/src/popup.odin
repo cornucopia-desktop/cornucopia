@@ -12,16 +12,16 @@ Secret :: struct {
     length: int,
 }
 
-// Which side of a panel its shadow falls on: half a cell, dark, so its edge shows. A cell's
-// column of it falls on the right too.
-Shadow_Side :: enum {
+// Which side of what it hangs from a box lies on; its shadow falls on that side too: half a
+// cell, dark, so its edge shows. A cell's column of it falls on the right too.
+Side :: enum {
     Below,
     Above,
 }
 
 // A panel at rect, its widgets laid out over all of it, its shadow on the row past side and the
 // column past its right. They go between this and overlay_end; called each frame it shows.
-overlay_begin :: proc(app: ^App, name: string, rect: mu.Rect, side: Shadow_Side) {
+overlay_begin :: proc(app: ^App, name: string, rect: mu.Rect, side: Side) {
     ctx := app.ctx
     state := container_of(ctx, State, "ctx")
     shade := mu.Rect{rect.x, rect.y + rect.h, rect.w + 1, 1}

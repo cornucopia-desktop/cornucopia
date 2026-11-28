@@ -48,6 +48,20 @@ Index_Question :: struct {
 
 QUESTION_COLUMNS :: 40
 
+// A question or the picker; one at a time.
+popup_up :: proc(pearuser: ^Pearuser) -> bool {
+    return pearuser.question != nil || pearuser.picker != nil
+}
+
+// popup_up, and the status says so.
+popup_refused :: proc(pearuser: ^Pearuser) -> bool {
+    if popup_up(pearuser) {
+        say(pearuser, "answer the popup first")
+        return true
+    }
+    return false
+}
+
 // The popup, while a question is up; nothing under it gets this frame's keys.
 question_draw :: proc(pearuser: ^Pearuser) {
     switch &question in pearuser.question {

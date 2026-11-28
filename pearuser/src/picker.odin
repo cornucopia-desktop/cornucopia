@@ -44,8 +44,7 @@ Picker :: struct {
     query:       [256]u8,
     length:      int,
     searched:    Maybe(string),  // the query found holds matches for
-    scanning:    bool,  // found came while fff still scanned
-    grep_next:   Maybe(int),  // the file grep goes on from, while it has files left
+    left:        Search_Left,
     found:       [dynamic]Picker_Row,  // their text in found_arena
     found_arena: virtual.Arena,
     list:        ui.List,
@@ -53,6 +52,17 @@ Picker :: struct {
     line:        Line,
     next:        int,
 }
+
+// What the last search left for the next frame, the query unchanged.
+Search_Left :: union #no_nil {
+    Search_Done,
+    Search_Again,  // fff was still scanning: search from the start
+    Grep_From,  // the file grep goes on from
+}
+
+Search_Done :: struct {}
+Search_Again :: struct {}
+Grep_From :: distinct int
 
 // value is as its source gave it: a path under the indexed folder, with grep's :line after it,
 // or a given line.
@@ -84,7 +94,7 @@ pick_kind_find :: proc(name: string) -> (kind: Pick_Kind, found: bool) {
 
 // line waits at step next for the pick. fff's index moves to the folder picked from first.
 picker_open :: proc(pearuser: ^Pearuser, pick: Pick, line: Line, next: int) {
-    if picker_refused(pearuser) {
+    if popup_refused(pearuser) {
         return
     }
     folder := pearuser.workspace
@@ -107,7 +117,7 @@ picker_open :: proc(pearuser: ^Pearuser, pick: Pick, line: Line, next: int) {
 
 // A |pick| block: picks one of value's lines, and line goes on from step next with it.
 picker_open_lines :: proc(pearuser: ^Pearuser, value: string, line: Line, next: int) {
-    if picker_refused(pearuser) {
+    if popup_refused(pearuser) {
         return
     }
     picker := picker_new(line, next)
@@ -119,15 +129,6 @@ picker_open_lines :: proc(pearuser: ^Pearuser, value: string, line: Line, next: 
     }
     picker.source = Given_Lines(given[:])
     pearuser.picker = picker
-}
-
-@(private = "file")
-picker_refused :: proc(pearuser: ^Pearuser) -> bool {
-    if pearuser.picker != nil || pearuser.question != nil {
-        say(pearuser, "answer the popup first")
-        return true
-    }
-    return false
 }
 
 @(private = "file")
@@ -155,7 +156,8 @@ picker_draw :: proc(pearuser: ^Pearuser) {
     }
     ctx := pearuser.ctx
     query := string(picker.query[:picker.length])
-    if searched, done := picker.searched.?; !done || searched != query || picker.scanning || picker.grep_next != nil {
+    _, settled := picker.left.(Search_Done)
+    if searched, done := picker.searched.?; !done || searched != query || !settled {
         picker_search(pearuser, picker, query)
     }
     presses := ui.navigation_presses(pearuser)
@@ -207,17 +209,18 @@ picker_close :: proc(pearuser: ^Pearuser) {
 picker_search :: proc(pearuser: ^Pearuser, picker: ^Picker, query: string) {
     searched, done := picker.searched.?
     fresh := !done || searched != query
-    restart := fresh || picker.scanning
-    offset := restart ? 0 : picker.grep_next.? or_else 0
-    if restart {
+    offset := 0
+    if from, grepping := picker.left.(Grep_From); grepping && !fresh {
+        offset = int(from)
+    } else {
         clear(&picker.found)
         virtual.arena_free_all(&picker.found_arena)
     }
-    picker.scanning, picker.grep_next = false, nil
+    picker.left = Search_Done{}
     switch source in picker.source {
     case Pick_Kind:
         finder := pearuser.finder.?.index
-        picker.scanning = fff.scanning(finder)
+        scanning := fff.scanning(finder)
         switch source {
         case .File:
             for each in fff.files_search(finder, query, PICKER_FOUND) {
@@ -245,8 +248,11 @@ picker_search :: proc(pearuser: ^Pearuser, picker: ^Picker, query: string) {
                 picker_row_add(picker, fmt.tprintf("%s:%d", each.path, each.number), shown)
             }
             if !finished && len(picker.found) < PICKER_FOUND {
-                picker.grep_next = next
+                picker.left = Grep_From(next)
             }
+        }
+        if scanning {
+            picker.left = Search_Again{}
         }
     case Given_Lines:
         if query == "" {
@@ -267,7 +273,7 @@ picker_search :: proc(pearuser: ^Pearuser, picker: ^Picker, query: string) {
     }
     picker.searched = strings.clone(query)
     picker.list.cursor = min(picker.list.cursor, max(len(picker.found) - 1, 0))
-    if picker.scanning || picker.grep_next != nil {
+    if _, settled := picker.left.(Search_Done); !settled {
         ui.wake()
     }
 }

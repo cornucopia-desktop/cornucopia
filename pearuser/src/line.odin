@@ -38,6 +38,7 @@ Pick_Root :: enum {
 }
 
 PICK_SINK :: "tabs"  // where a pick line with no sink writes
+PICK_BLOCK :: "pick"  // |pick|: one of the value's lines, picked in the picker
 
 Line :: struct {
     source: Line_Source,
@@ -195,6 +196,10 @@ line_continue :: proc(pearuser: ^Pearuser, line: Line, first: int, value: string
     for index in first ..< len(line.steps) {
         switch step in line.steps[index] {
         case Block:
+            if string(step) == PICK_BLOCK {
+                picker_open_lines(pearuser, value, line, index + 1)
+                return
+            }
             if work, off_frame := step_work(pearuser, string(step)); off_frame {
                 line_wait(pearuser, line, index, value, string(step), work)
                 return
@@ -263,7 +268,6 @@ line_clone :: proc(line: Line, allocator: runtime.Allocator) -> Line {
 
 // What runs off the frame: after a number block and pearline's functions, pearuser's file
 // operations, else sh -c. Its text is the caller's to own.
-// (hole pick-block :tags pearuser :sev gap) |pick| runs as sh -c pick; neo_frizbee is not exported.
 @(private = "file")
 step_work :: proc(pearuser: ^Pearuser, step: string) -> (work: Work, off_frame: bool) {
     if _, is_number := number_block_read(step); is_number {

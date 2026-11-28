@@ -1,6 +1,6 @@
 // One picker for every fuzzy pick: a popup with a query field over the best matches from fff's
-// index of the folder it picks from (decision 37). Enter picks the row under the cursor, and the
-// line that asked goes on with its path.
+// index of the folder it picks from (decision 37), or from the lines a |pick| block was given.
+// Enter picks the row under the cursor, and the line that asked goes on with it.
 package pearuser
 
 import "core:fmt"
@@ -25,9 +25,17 @@ PICK_SOURCES := [Pick_Kind]string {
 PICKER_COLUMNS :: 80
 PICKER_ROWS :: 16
 
-// Its arena holds the line, which goes on from step next.
+// What a picker picks from: fff's index, its files or its folders, or given lines.
+Picker_Source :: union #no_nil {
+    Pick_Kind,
+    Given_Lines,
+}
+
+Given_Lines :: distinct []string
+
+// Its arena holds the line, which goes on from step next, and the given lines.
 Picker :: struct {
-    kind:     Pick_Kind,
+    source:   Picker_Source,
     query:    [256]u8,
     length:   int,
     searched: Maybe(string),  // the query found holds matches for
@@ -50,8 +58,7 @@ pick_kind_find :: proc(name: string) -> (kind: Pick_Kind, found: bool) {
 
 // line waits at step next for the pick. fff's index moves to the folder picked from first.
 picker_open :: proc(pearuser: ^Pearuser, pick: Pick, line: Line, next: int) {
-    if pearuser.picker != nil || pearuser.question != nil {
-        say(pearuser, "answer the popup first")
+    if picker_refused(pearuser) {
         return
     }
     folder := pearuser.workspace
@@ -63,14 +70,46 @@ picker_open :: proc(pearuser: ^Pearuser, pick: Pick, line: Line, next: int) {
         }
         folder = shown_folder
     }
-    picker := new(Picker)
-    picker.kind, picker.next = pick.kind, next
-    picker.line = line_clone(line, virtual.arena_allocator(&picker.arena))
+    picker := picker_new(line, next)
+    picker.source = pick.kind
     if !finder_within_warning(pearuser, folder) {
         pearuser.question = Index_Question{strings.clone(folder), picker}
         return
     }
     picker_show(pearuser, picker, folder)
+}
+
+// A |pick| block: picks one of value's lines, and line goes on from step next with it.
+picker_open_lines :: proc(pearuser: ^Pearuser, value: string, line: Line, next: int) {
+    if picker_refused(pearuser) {
+        return
+    }
+    picker := picker_new(line, next)
+    given := make([dynamic]string, virtual.arena_allocator(&picker.arena))
+    for each in strings.split_lines(value, context.temp_allocator) {
+        if each != "" {
+            append(&given, strings.clone(each, virtual.arena_allocator(&picker.arena)))
+        }
+    }
+    picker.source = Given_Lines(given[:])
+    pearuser.picker = picker
+}
+
+@(private = "file")
+picker_refused :: proc(pearuser: ^Pearuser) -> bool {
+    if pearuser.picker != nil || pearuser.question != nil {
+        say(pearuser, "answer the popup first")
+        return true
+    }
+    return false
+}
+
+@(private = "file")
+picker_new :: proc(line: Line, next: int) -> ^Picker {
+    picker := new(Picker)
+    picker.next = next
+    picker.line = line_clone(line, virtual.arena_allocator(&picker.arena))
+    return picker
 }
 
 // Once folder is indexed; else the pick is dropped.
@@ -108,12 +147,14 @@ picker_draw :: proc(pearuser: ^Pearuser) {
     switch {
     case (entered || chosen) && len(picker.found) > 0:
         picked := picker.found[picker.list.cursor].path
-        finder := pearuser.finder.?
-        fff.pick_record(finder.index, query, picked)
-        path := filepath.join({finder.folder, strings.trim_suffix(picked, "/")}, context.temp_allocator) or_else ""
+        if _, indexed := picker.source.(Pick_Kind); indexed {
+            finder := pearuser.finder.?
+            fff.pick_record(finder.index, query, picked)
+            picked = filepath.join({finder.folder, strings.trim_suffix(picked, "/")}, context.temp_allocator) or_else ""
+        }
         line, next := picker.line, picker.next
         pearuser.picker = nil
-        line_continue(pearuser, line, next, path)
+        line_continue(pearuser, line, next, picked)
         picker_free(picker)
     case presses[.ESCAPE] > 0:
         picker_close(pearuser)
@@ -128,17 +169,30 @@ picker_close :: proc(pearuser: ^Pearuser) {
     }
 }
 
-// While fff scans, the search runs again each frame, and wakes the next.
+// While fff scans, the search runs again each frame, and wakes the next. Given lines keep their
+// order for an empty query.
 @(private = "file")
 picker_search :: proc(pearuser: ^Pearuser, picker: ^Picker, query: string) {
-    finder := pearuser.finder.?.index
-    scanning := fff.scanning(finder)
+    scanning: bool
     found: []fff.Found
-    switch picker.kind {
-    case .File:
-        found = fff.files_search(finder, query, PICKER_ROWS * 4)
-    case .Folder:
-        found = fff.folders_search(finder, query, PICKER_ROWS * 4)
+    switch source in picker.source {
+    case Pick_Kind:
+        finder := pearuser.finder.?.index
+        scanning = fff.scanning(finder)
+        found = source == .File ? fff.files_search(finder, query, PICKER_ROWS * 4) : fff.folders_search(finder, query, PICKER_ROWS * 4)
+    case Given_Lines:
+        found = make([]fff.Found, min(len(source), PICKER_ROWS * 4), context.temp_allocator)
+        if query != "" {
+            matches := fff.fuzzy(query, ([]string)(source), PICKER_ROWS * 4)
+            found = found[:len(matches)]
+            for index, rank in matches {
+                found[rank].path = source[index]
+            }
+        } else {
+            for &each, index in found {
+                each.path = source[index]
+            }
+        }
     }
     picker_found_clear(picker)
     for each in found {
@@ -158,11 +212,15 @@ picker_search :: proc(pearuser: ^Pearuser, picker: ^Picker, query: string) {
     }
 }
 
-// Its path, and its git status unless clean.
+// Its path, and its git status unless clean; a given line as it is.
 @(private = "file")
 picker_row :: proc(app: ^ui.App, picker: ^Picker, index: int) -> ui.Item {
     found := picker.found[index]
-    icon: ui.Icon = picker.kind == .Folder ? ui.Icon_Name("folder") : ui.Icon_File_Name(filepath.base(found.path))
+    kind, indexed := picker.source.(Pick_Kind)
+    if !indexed {
+        return {nil, found.path}
+    }
+    icon: ui.Icon = kind == .Folder ? ui.Icon_Name("folder") : ui.Icon_File_Name(filepath.base(found.path))
     if found.git_status == "clean" || found.git_status == "" {
         return {icon, found.path}
     }

@@ -15,5 +15,7 @@ foreign library {
     lit :: proc(color, text: u32) -> Box ---
     colored :: proc(color: u32) -> Box ---
     field :: proc(color, text, window: u32) -> Box ---
+    panel :: proc(color, text: u32) -> Box ---
     box_pixel :: proc(box: Box, width, height, line, column, row: i32, color: ^u32) -> bool ---
+    shadow_pixel :: proc(height, row: i32, near_top: bool, color: ^u32) -> bool ---
 }

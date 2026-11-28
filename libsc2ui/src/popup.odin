@@ -1,8 +1,9 @@
-// A box over the middle of the window, above everything else, and the masked field a secret is
-// typed in.
+// Boxes above everything else: one at a place, as a dropdown is, and one over the middle of the
+// window. And the masked field a secret is typed in.
 package ui
 
 import "core:mem"
+import shapes "../../libshapes/src"
 import mu "../../vendor/microui"
 
 // A password as it is typed. secret_forget zeroes it.
@@ -11,24 +12,51 @@ Secret :: struct {
     length: int,
 }
 
-// A box for columns by rows cells of widgets, with a cell of margin around them. Its widgets go
-// between this and popup_end; called each frame it shows.
-popup_begin :: proc(app: ^App, name: string, columns, rows: i32) {
+// Which side of a panel its shadow falls on: half a cell, dark, so its edge shows.
+Shadow_Side :: enum {
+    Below,
+    Above,
+}
+
+// A panel at rect, its widgets laid out over all of it, its shadow on the row past side. They go
+// between this and overlay_end; called each frame it shows.
+overlay_begin :: proc(app: ^App, name: string, rect: mu.Rect, side: Shadow_Side) {
     ctx := app.ctx
+    state := container_of(ctx, State, "ctx")
+    shade := mu.Rect{rect.x, rect.y + rect.h, rect.w, 1}
+    whole := mu.Rect{rect.x, rect.y, rect.w, rect.h + 1}
+    if side == .Above {
+        shade.y, whole.y = rect.y - 1, rect.y - 1
+    }
+    container := mu.get_container(ctx, name)
+    container.rect, container.open = whole, true
+    mu.bring_to_front(ctx, container)
+    mu.begin_window(ctx, name, whole, {.NO_TITLE, .NO_RESIZE, .NO_CLOSE, .NO_SCROLL, .NO_FRAME})
+    colors := ctx.style.colors
+    box(state, rect, shapes.panel(color_word(colors[.TITLE_BG]), color_word(colors[.TEXT])))
+    shadow(state, shade, side == .Below ? .Shadow_Below : .Shadow_Above)
+    mu.layout_set_next(ctx, rect, false)
+    mu.layout_begin_column(ctx)
+}
+
+overlay_end :: proc(app: ^App) {
+    mu.layout_end_column(app.ctx)
+    mu.end_window(app.ctx)
+}
+
+// A box over the middle of the window for columns by rows cells of widgets, with a cell of
+// margin around them. Its widgets go between this and popup_end; called each frame it shows.
+popup_begin :: proc(app: ^App, name: string, columns, rows: i32) {
     width, height := columns + 2, rows + 2
     rect := mu.Rect{(i32(app.screen.columns) - width) / 2, (i32(app.screen.rows) - height) / 2, width, height}
-    container := mu.get_container(ctx, name)
-    container.rect, container.open = rect, true
-    mu.bring_to_front(ctx, container)
-    mu.begin_window(ctx, name, rect, {.NO_TITLE, .NO_RESIZE, .NO_CLOSE, .NO_SCROLL})
-    mu.draw_rect(ctx, rect, ctx.style.colors[.TITLE_BG])
-    mu.layout_set_next(ctx, {rect.x + 1, rect.y + 1, columns, rows}, false)
-    mu.layout_begin_column(ctx)
+    overlay_begin(app, name, rect, .Below)
+    mu.layout_set_next(app.ctx, {rect.x + 1, rect.y + 1, columns, rows}, false)
+    mu.layout_begin_column(app.ctx)
 }
 
 popup_end :: proc(app: ^App) {
     mu.layout_end_column(app.ctx)
-    mu.end_window(app.ctx)
+    overlay_end(app)
 }
 
 // The masked field, focused while it shows. True when enter is pressed in it, which it takes.

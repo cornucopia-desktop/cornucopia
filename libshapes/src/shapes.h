@@ -29,9 +29,14 @@ shapes_box shapes_lit(uint32_t color, uint32_t text);
 shapes_box shapes_colored(uint32_t color);
 // An input on a window: its top leans toward the window color, so it looks sunken.
 shapes_box shapes_field(uint32_t color, uint32_t text, uint32_t window);
+// A panel over other things, as a popup is: color all the way down, its border toward the text.
+shapes_box shapes_panel(uint32_t color, uint32_t text);
 // The pixel at column, row of a box width by height: true with its color, false at a cut corner.
 bool       shapes_box_pixel(shapes_box box, int32_t width, int32_t height, int32_t line, int32_t column, int32_t row,
                             uint32_t *color);
+// The pixel at row of a shadow height pixels tall, cast on the cells beside a panel: true and dark
+// over the half nearest it, false beyond. near_top: the panel is above the shadow.
+bool       shapes_shadow_pixel(int32_t height, int32_t row, bool near_top, uint32_t *color);
 
 #ifdef __cplusplus
 }

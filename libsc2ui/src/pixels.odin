@@ -26,11 +26,18 @@ Box :: shapes.Box
 
 // What an image shows, at its size in pixels; equal keys share one image.
 Image_Key :: struct {
+    kind:          Image_Kind,
     box:           Box,
     glyph:         rune,  // 0 for none; its ink as large as fits inside the border
     ink:           u32,   // the glyph's RGBA
     width, height: int,
     line:          int,   // border width in pixels
+}
+
+Image_Kind :: enum u8 {
+    Box,
+    Shadow_Below,  // under a panel: dark over its top half
+    Shadow_Above,  // over a panel: dark over its bottom half
 }
 
 Image :: struct {
@@ -90,6 +97,34 @@ box :: proc(state: ^State, rect: mu.Rect, look: Box, glyph: rune = 0, ink: u32 =
         box_paint(pixels, key)
         if glyph != 0 {
             glyph_paint(pixels, key, images.font)
+        }
+        images.stored[key] = image
+    }
+    append(&images.drawn, image)
+    mu.draw_image(&state.ctx, rect, u32(len(images.drawn) - 1))
+}
+
+// A shadow over rect's cells this frame, cast by a panel beside them.
+shadow :: proc(state: ^State, rect: mu.Rect, kind: Image_Kind) {
+    screen, images := state.app.screen, &state.images
+    if screen.cell_width == 0 || rect.w <= 0 || rect.h <= 0 {
+        return
+    }
+    key := Image_Key{kind = kind, width = int(rect.w) * int(screen.cell_width), height = int(rect.h) * int(screen.cell_height)}
+    image, known := images.stored[key]
+    if !known {
+        pixels: []u32
+        stored: bool
+        if image, pixels, stored = image_store(images, screen, key.width, key.height); !stored {
+            return
+        }
+        width, height := i32(key.width), i32(key.height)
+        for row in 0 ..< height {
+            color: u32
+            shown := shapes.shadow_pixel(height, row, kind == .Shadow_Below, &color)
+            for column in 0 ..< width {
+                pixels[row * width + column] = shown ? pixel(color) : 0
+            }
         }
         images.stored[key] = image
     }

@@ -57,13 +57,11 @@ command_line_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     if pearuser.configuration.language == .Pearline {
         text := string(field.text[:field.length])
         word_start := strings.last_index_byte(text, ' ') + 1
-        if command_line_completion_fill(pearuser, text, word_start) {
+        completion := &pearuser.command_line_completion
+        if completion_stepping(completion, text) || command_line_completion_fill(pearuser, text, word_start) {
             word := text[word_start:]
             last := word[strings.last_index_byte(word, '/') + 1:]
-            if accepted, chosen := completion_draw(pearuser, &pearuser.command_line_completion, rect, .Above, last); chosen {
-                kept := text[:len(text) - len(last)]
-                field_set(pearuser, field, strings.concatenate({kept, completion_text(accepted)}, context.temp_allocator))
-            }
+            completion_draw(pearuser, completion, field, rect, .Above, text[:len(text) - len(last)], last)
         }
     }
     typed, entered := field_draw(pearuser, field, rect)

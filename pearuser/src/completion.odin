@@ -1,6 +1,7 @@
-// Candidates for a field as it is typed: a dropdown below it or a dropup above it, the best match
-// nearest the field. Up and down move; tab puts the one under the cursor in, and so does enter
-// once up or down moved it, which then submits the field. Left and right are the field's.
+// Candidates for a field as it is typed, in a grid: a dropdown below it or a dropup above it, the
+// best match nearest the field. The arrows move from the typed text into the grid and back, as
+// ui.Grid says; the candidate under the cursor is put in the field, and the candidates stay until
+// something else is typed. Enter submits the field.
 package pearuser
 
 import "core:os"
@@ -40,19 +41,24 @@ Completed_Names :: enum {
     Places,
 }
 
+// The field's text as shown was matched: kept + query.
+Matched :: struct {
+    kept, query: string,
+}
+
 Completion_Side :: enum {
     Below,
     Above,
 }
 
 Completion :: struct {
-    candidates: [dynamic]Candidate,
-    shown:      [dynamic]int,  // into candidates, best first
-    query:      Maybe(string),  // what shown matches
-    source:     Completion_Source,
-    side:       Completion_Side,
-    moved:      bool,  // up or down moved the cursor since the last match
-    list:       ui.List,
+    candidates:   [dynamic]Candidate,
+    shown:        [dynamic]int,  // into candidates, best first
+    matched:      Maybe(Matched),  // what shown matches
+    inserted:     Maybe(string),  // the field's text as the grid's cursor last wrote it
+    source:       Completion_Source,
+    column_width: int,  // the widest shown candidate, and a column of space
+    grid:         ui.Grid,
 }
 
 // The entries of folder, read again only when it or hidden changes; hidden ones only if hidden.
@@ -105,54 +111,65 @@ completion_clear :: proc(completion: ^Completion) {
     }
     clear(&completion.candidates)
     clear(&completion.shown)
-    if query, matched := completion.query.?; matched {
-        delete(query)
-    }
-    completion.query = nil
+    completion_forget_match(completion)
     if held, filled := completion.source.(Completed_Folder); filled {
         delete(held.folder)
     }
     completion.source = nil
 }
 
-// The list beside field while any candidate matches query. accepted is the one tab or right put in.
-completion_draw :: proc(pearuser: ^Pearuser, completion: ^Completion, field: mu.Rect, side: Completion_Side, query: string) -> (accepted: Candidate, chosen: bool) {
-    completion.side = side
-    if matched, done := completion.query.?; !done || matched != query {
-        completion_match(pearuser, completion, query)
+// Whether the field still holds what the grid's cursor wrote: then the candidates stay as they were.
+completion_stepping :: proc(completion: ^Completion, text: string) -> bool {
+    inserted, held := completion.inserted.?
+    return held && inserted == text
+}
+
+// The grid beside field while any candidate matches query; text is the field's, kept + query.
+completion_draw :: proc(pearuser: ^Pearuser, completion: ^Completion, field: ^Field, rect: mu.Rect, side: Completion_Side, kept, query: string) {
+    if !completion_stepping(completion, string(field.text[:field.length])) {
+        matched, done := completion.matched.?
+        if !done || matched != {kept, query} || completion.inserted != nil {
+            completion_match(pearuser, completion, kept, query)
+        }
     }
     count := len(completion.shown)
     if count == 0 {
         return
     }
-    rows := i32(min(count, COMPLETION_ROWS))
-    rect := mu.Rect{field.x, field.y + 1, field.w, rows}
+    column_width := min(completion.column_width, int(rect.w))
+    columns := ui.grid_columns(int(rect.w), column_width)
+    rows := min((count + columns - 1) / columns, COMPLETION_ROWS)
+    box := mu.Rect{rect.x, rect.y + 1, rect.w, i32(rows)}
     if side == .Above {
-        rect.y = field.y - rows
+        box.y = rect.y - i32(rows)
     }
-    presses := ui.navigation_presses(pearuser)
-    step := presses[.DOWN] - presses[.UP]
-    ui.navigation_take(pearuser, .DOWN)
-    ui.navigation_take(pearuser, .UP)
-    completion.list.cursor = clamp(completion.list.cursor + step, 0, count - 1)
-    completion.moved ||= step != 0
-    ui.list_follow(&completion.list, int(rows))
-    ui.overlay_begin(pearuser, "completion", rect, side == .Above ? .Above : .Below)
-    mu.layout_row(pearuser.ctx, {-1}, rows)
-    clicked := .SUBMIT in ui.list(pearuser, &completion.list, count, completion, completion_row)
+    completion.grid.upward = side == .Above
+    ui.overlay_begin(pearuser, "completion", box, side == .Above ? .Above : .Below)
+    mu.layout_row(pearuser.ctx, {-1}, i32(rows))
+    moved := .CHANGE in ui.grid(pearuser, &completion.grid, count, column_width, completion, completion_item)
     ui.overlay_end(pearuser)
-    entered := completion.moved && presses[.ENTER] > 0
-    if !clicked && !entered && presses[.TAB] == 0 {
+    if !moved {
         return
     }
-    ui.navigation_take(pearuser, .TAB)  // enter stays, for the field to submit
-    return completion.candidates[completion_shown_at(completion, completion.list.cursor)], true
+    matched := completion.matched.?
+    if inserted, held := completion.inserted.?; held {
+        delete(inserted)
+    }
+    completion.inserted = nil
+    cursor, placed := completion.grid.cursor.?
+    if !placed {
+        field_set(pearuser, field, strings.concatenate({matched.kept, matched.query}, context.temp_allocator))
+        return
+    }
+    text := strings.concatenate({matched.kept, completion_text(completion.candidates[completion.shown[cursor]])}, context.temp_allocator)
+    field_set(pearuser, field, text)
+    completion.inserted = strings.clone(text)
 }
 
 // Best first by fff's matcher, then folders first if (complete :folders-first), unless the query
 // has a period (.): that names a file. An empty query keeps the candidates' own order.
 @(private = "file")
-completion_match :: proc(pearuser: ^Pearuser, completion: ^Completion, query: string) {
+completion_match :: proc(pearuser: ^Pearuser, completion: ^Completion, kept, query: string) {
     clear(&completion.shown)
     if query == "" {
         for index in 0 ..< len(completion.candidates) {
@@ -175,27 +192,35 @@ completion_match :: proc(pearuser: ^Pearuser, completion: ^Completion, query: st
         append(&completion.shown, ..folders[:])
         append(&completion.shown, ..files[:])
     }
-    if query_before, done := completion.query.?; done {
-        delete(query_before)
+    completion_forget_match(completion)
+    completion.matched = Matched{strings.clone(kept), strings.clone(query)}
+    completion.column_width = 0
+    for index in completion.shown {
+        candidate := completion.candidates[index]
+        width := int(ui.text_width(nil, candidate.text))
+        if candidate.kind != .Name {
+            width += ui.ICON_COLUMNS + 1
+        }
+        completion.column_width = max(completion.column_width, width + 1)
     }
-    completion.query = strings.clone(query)
-    completion.moved = false
-    completion.list.cursor = completion.side == .Above ? max(len(completion.shown) - 1, 0) : 0
-    completion.list.scroll = completion.side == .Above ? max(len(completion.shown) - COMPLETION_ROWS, 0) * 8 : 0
-}
-
-// A row of the list: the best is row 0 below a field, and the bottom row above one.
-@(private = "file")
-completion_shown_at :: proc(completion: ^Completion, row: int) -> int {
-    if completion.side == .Above {
-        return completion.shown[len(completion.shown) - 1 - row]
-    }
-    return completion.shown[row]
+    completion.grid = {}
 }
 
 @(private = "file")
-completion_row :: proc(app: ^ui.App, completion: ^Completion, row: int) -> ui.Item {
-    candidate := completion.candidates[completion_shown_at(completion, row)]
+completion_forget_match :: proc(completion: ^Completion) {
+    if matched, done := completion.matched.?; done {
+        delete(matched.kept)
+        delete(matched.query)
+    }
+    if inserted, held := completion.inserted.?; held {
+        delete(inserted)
+    }
+    completion.matched, completion.inserted = nil, nil
+}
+
+@(private = "file")
+completion_item :: proc(app: ^ui.App, completion: ^Completion, index: int) -> ui.Item {
+    candidate := completion.candidates[completion.shown[index]]
     switch candidate.kind {
     case .Folder:
         return {ui.Icon_Name("folder"), candidate.text}

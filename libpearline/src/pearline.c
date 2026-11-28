@@ -10,19 +10,33 @@
 enum { PROBLEM_CAPACITY = 256 };
 
 static const char SHORTHANDS[] = "pearline.shorthands";  // the registry's table of %name functions
+static const char STARTER[] = "pearline.starter";        // the registry's function that makes a line's function
+
+static const char RUNNER[] = {
+#embed "runner.lua"
+};
 
 static const char *const SPELLINGS[] = {
     [PEARLINE_AND] = "&&", [PEARLINE_OR] = "||", [PEARLINE_ALWAYS] = ";", [PEARLINE_PIPE] = "|"};
 
-// The line, then its steps, spans, plain bytes and text, in one allocation.
+// The runner's names for kinds and operators.
+static const char *const KIND_NAMES[] = {[PEARLINE_OP_STEP] = "op", [PEARLINE_PIECE] = "piece"};
+static const char *const OPENER_NAMES[] = {
+    [PEARLINE_START] = "start", [PEARLINE_AND] = "and", [PEARLINE_OR] = "or", [PEARLINE_ALWAYS] = "always",
+    [PEARLINE_PIPE] = "pipe"};
+
+// The line, then its steps, spans, shorthands, plain bytes and text, in one allocation.
 typedef struct {
-    pearline_line line;
-    char          problem[PROBLEM_CAPACITY];
+    pearline_line  line;
+    char           problem[PROBLEM_CAPACITY];
+    pearline_word *shorthands;  // the line's, in order; a step's are a run of them
+    uint32_t       shorthand_count;
 } Held;
 
 typedef struct {
-    size_t  start, end;
-    int32_t kind, opener;
+    size_t   start, end;
+    int32_t  kind, opener;
+    uint32_t first_shorthand, shorthand_count;
 } Span;
 
 static bool problem_set(Held *held, const char *format, ...) {
@@ -168,12 +182,13 @@ static bool op_step_check(Held *held, const char *text, const bool *plain, Span 
     return true;
 }
 
-static bool shorthands_check(lua_State *state, Held *held, const char *text, const bool *plain, Span span) {
-    for (size_t start = span.start; start < span.end; start++) {
-        if (word_end(text, plain, start) || (start > span.start && !word_end(text, plain, start - 1)))
+static bool shorthands_check(lua_State *state, Held *held, const char *text, const bool *plain, Span *span) {
+    span->first_shorthand = held->shorthand_count;
+    for (size_t start = span->start; start < span->end; start++) {
+        if (word_end(text, plain, start) || (start > span->start && !word_end(text, plain, start - 1)))
             continue;
         size_t end = start;
-        while (end < span.end && !word_end(text, plain, end))
+        while (end < span->end && !word_end(text, plain, end))
             end++;
         bool shorthand = text[start] == '%' && end - start > 1 && all_plain(plain, start, end);
         for (size_t at = start + 1; shorthand && at < end; at++)
@@ -183,7 +198,9 @@ static bool shorthands_check(lua_State *state, Held *held, const char *text, con
         luaL_getsubtable(state, LUA_REGISTRYINDEX, SHORTHANDS);
         if (!function_at(state, text + start + 1, end - start - 1))
             return problem_set(held, "%.*s is no shorthand", (int)(end - start), text + start);
+        held->shorthands[held->shorthand_count++] = (pearline_word){(uint32_t)start, (uint32_t)(end - start)};
     }
+    span->shorthand_count = held->shorthand_count - span->first_shorthand;
     return true;
 }
 
@@ -192,7 +209,7 @@ static bool span_read(lua_State *state, Held *held, const char *text, const bool
     span->kind = op_named(state, text, plain, *span, &name_end) ? PEARLINE_OP_STEP : PEARLINE_PIECE;
     if (span->kind == PEARLINE_OP_STEP && !op_step_check(held, text, plain, *span, name_end))
         return false;
-    return shorthands_check(state, held, text, plain, *span);
+    return shorthands_check(state, held, text, plain, span);
 }
 
 // Splits at operators, then joins shell steps next to each other into pieces.
@@ -206,7 +223,7 @@ static void steps_read(lua_State *state, Held *held, char *text, size_t length, 
             at++;
             continue;
         }
-        Span span = {start, at, PEARLINE_PIECE, opener};
+        Span span = {.start = start, .end = at, .opener = opener};
         while (span.start < span.end && blank(text[span.start]))
             span.start++;
         while (span.end > span.start && blank(text[span.end - 1]))
@@ -222,33 +239,42 @@ static void steps_read(lua_State *state, Held *held, char *text, size_t length, 
         if (span.start < span.end) {
             if (!span_read(state, held, text, plain, &span))
                 return;
-            bool joins = count && span.kind == PEARLINE_PIECE && spans[count - 1].kind == PEARLINE_PIECE;
-            if (joins)
-                spans[count - 1].end = span.end;
-            else
+            Span *before = count ? &spans[count - 1] : nullptr;
+            if (before && span.kind == PEARLINE_PIECE && before->kind == PEARLINE_PIECE) {
+                before->end = span.end;
+                before->shorthand_count += span.shorthand_count;
+            } else {
                 spans[count++] = span;
+            }
         }
         start = at += size;
         opener = next_opener;
     }
     for (size_t index = 0; index < count; index++) {
-        text[spans[index].end] = 0;
-        held->line.steps[index] = (pearline_step){spans[index].kind, spans[index].opener, text + spans[index].start};
+        Span           span = spans[index];
+        pearline_word *shorthands = held->shorthands + span.first_shorthand;
+        for (uint32_t shorthand = 0; shorthand < span.shorthand_count; shorthand++)
+            shorthands[shorthand].start -= (uint32_t)span.start;
+        text[span.end] = 0;
+        held->line.steps[index] =
+            (pearline_step){span.kind, span.opener, text + span.start, span.shorthand_count, shorthands};
     }
-    held->line.length = (uint32_t)count;
+    held->line.step_count = (uint32_t)count;
 }
 
 pearline_line *pearline_read(lua_State *state, const char *text) {
     size_t length = strlen(text);
-    Held  *held = malloc(sizeof(Held) + (length + 1) * (sizeof(pearline_step) + sizeof(Span) + 2));
+    Held  *held =
+        malloc(sizeof(Held) + (length + 1) * (sizeof(pearline_step) + sizeof(Span) + sizeof(pearline_word) + 2));
     if (!held)
         return nullptr;
     pearline_step *steps = (pearline_step *)(held + 1);
     Span          *spans = (Span *)(steps + length + 1);
-    bool          *plain = (bool *)(spans + length + 1);
+    pearline_word *shorthands = (pearline_word *)(spans + length + 1);
+    bool          *plain = (bool *)(shorthands + length + 1);
     char          *copy = (char *)(plain + length + 1);
     memcpy(copy, text, length + 1);
-    *held = (Held){.line = {.runs = true, .steps = steps}};
+    *held = (Held){.line = {.runs = true, .steps = steps}, .shorthands = shorthands};
     if (plain_fill(held, copy, &length, plain))
         steps_read(state, held, copy, length, plain, spans);
     return &held->line;
@@ -275,9 +301,74 @@ static int shorthand_define(lua_State *state) {
     return 0;
 }
 
-// (hole pearline-runner :tags lines :sev gap) no step runner: a read line never runs, and there is no line_input or line_piped.
-void pearline_open(lua_State *state) {
+// A step's text as the runner's parts: text, and {shorthand = name} for each %name.
+static void parts_push(lua_State *state, const pearline_step *step) {
+    lua_createtable(state, (int)step->shorthand_count * 2 + 1, 0);
+    int      count = 0;
+    uint32_t at = 0;
+    for (uint32_t index = 0; index < step->shorthand_count; index++) {
+        pearline_word shorthand = step->shorthands[index];
+        if (shorthand.start > at) {
+            lua_pushlstring(state, step->text + at, shorthand.start - at);
+            lua_rawseti(state, -2, ++count);
+        }
+        lua_createtable(state, 0, 1);
+        lua_pushlstring(state, step->text + shorthand.start + 1, shorthand.length - 1);
+        lua_setfield(state, -2, "shorthand");
+        lua_rawseti(state, -2, ++count);
+        at = shorthand.start + shorthand.length;
+    }
+    if (step->text[at]) {
+        lua_pushstring(state, step->text + at);
+        lua_rawseti(state, -2, ++count);
+    }
+}
+
+// read(text): the line's steps as {kind, opener, parts}; a problem is an error.
+static int line_read(lua_State *state) {
+    pearline_line *line = pearline_read(state, luaL_checkstring(state, 1));
+    if (!line)
+        return luaL_error(state, "no memory to read the line");
+    if (!line->runs) {
+        lua_pushstring(state, line->problem);
+        pearline_close(line);
+        return lua_error(state);
+    }
+    lua_createtable(state, (int)line->step_count, 0);
+    for (uint32_t index = 0; index < line->step_count; index++) {
+        const pearline_step *step = &line->steps[index];
+        lua_createtable(state, 0, 3);
+        lua_pushstring(state, KIND_NAMES[step->kind]);
+        lua_setfield(state, -2, "kind");
+        lua_pushstring(state, OPENER_NAMES[step->opener]);
+        lua_setfield(state, -2, "opener");
+        parts_push(state, step);
+        lua_setfield(state, -2, "parts");
+        lua_rawseti(state, -2, (int)index + 1);
+    }
+    pearline_close(line);
+    return 1;
+}
+
+void pearline_open(lua_State *state, const pearline_host *host) {
     lua_newtable(state);
     lua_setglobal(state, "pearline");
     lua_register(state, "defshorthand", shorthand_define);
+    luaL_loadbufferx(state, RUNNER, sizeof RUNNER, "=pearline runner", "t");
+    lua_pushcfunction(state, line_read);
+    luaL_getsubtable(state, LUA_REGISTRYINDEX, SHORTHANDS);
+    lua_pushcfunction(state, host->piece_run);
+    lua_pushcfunction(state, host->words_expand);
+    lua_pushcfunction(state, host->say);
+    lua_call(state, 5, 1);
+    lua_setfield(state, LUA_REGISTRYINDEX, STARTER);
+}
+
+lua_State *pearline_start(lua_State *state, const char *text) {
+    lua_State *line = lua_newthread(state);
+    lua_getfield(state, LUA_REGISTRYINDEX, STARTER);
+    lua_pushstring(state, text);
+    lua_call(state, 1, 1);
+    lua_xmove(state, line, 1);
+    return line;
 }

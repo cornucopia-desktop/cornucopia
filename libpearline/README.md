@@ -76,6 +76,9 @@ Shell steps next to each other, with the operators between them as written, are 
 A piece runs as one `bash -c`. bash does all the shell work inside it: variables, globs,
 `$(...)`, loops, redirections, `|&` and `&`.
 
+A piece runs in its own bash, not in a terminal, and its output is captured, so it can be piped
+(user, 2026-11-28). A host may show the output as well.
+
 ## 4. Operators, input and output
 
 The steps run in order, one at a time.
@@ -186,7 +189,8 @@ The host can show the merged view: each shipped function, with the user's in its
 ## 11. What a host provides
 
 - A Lua 5.4 state, and the name of its host table.
-- How a piece runs and where a line's last output goes.
+- How a piece runs, how an op step's words are expanded (both in bash), and where a line's last
+  output goes.
 - A status line for problems and replacements.
 - The coroutine scheduler: start a line, and resume it when the work it waits on ends.
 - The time limit per resume.
@@ -197,9 +201,6 @@ The library itself provides the splitter, the step runner, `defshorthand`, `line
 
 ## Open
 
-- **Where a piece runs.** It could run in the host's terminal, where a person can see it and
-  answer it, or captured, so its output can be piped into an op. pearuser's t0 may be busy
-  with a job.
 - **Where a line's last output goes:** the status line, a terminal, or nowhere.
 - **The splitter and step runner** are libpearline's own. oket's `src/cl` (`split.odin`,
   `chain.odin`) is the model: it splits and chains steps, but with a `:` prefix for builtins

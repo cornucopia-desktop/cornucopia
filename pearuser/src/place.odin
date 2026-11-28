@@ -241,7 +241,10 @@ tab_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: b
 // path with the caret on that line, counted from 1.
 @(private = "file")
 tabs_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
-    path := path_resolve(strings.trim_space(value), pearuser.workspace)
+    path, path_problem, resolved := line_path_resolve(pearuser, strings.trim_space(value))
+    if !resolved {
+        return path_problem, false
+    }
     if os.exists(path) {
         tab_open(pearuser, path)
         return "", true

@@ -74,7 +74,7 @@ command_line_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
 }
 
 // What the last word, from word_start, can be: the first word a source; a word with a slash (/) or
-// starting with a tilde (~) a path, under the workspace when relative; any other word a place.
+// starting with a tilde (~) a path, resolved as line_path_resolve does; any other word a place.
 // Nothing inside an open |step| or ?gate?.
 @(private = "file")
 command_line_completion_fill :: proc(pearuser: ^Pearuser, text: string, word_start: int) -> bool {
@@ -89,7 +89,11 @@ command_line_completion_fill :: proc(pearuser: ^Pearuser, text: string, word_sta
     case strings.contains(word, "/") || strings.has_prefix(word, "~"):
         folder_part := word[:strings.last_index_byte(word, '/') + 1]
         last := word[len(folder_part):]
-        completion_fill_folder(completion, path_resolve(folder_part, pearuser.workspace), strings.has_prefix(last, "."))
+        folder, _, resolved := line_path_resolve(pearuser, folder_part)
+        if !resolved {
+            return false
+        }
+        completion_fill_folder(completion, folder, strings.has_prefix(last, "."))
     case:
         completion_fill_names(completion, .Places)
     }

@@ -70,6 +70,12 @@ KEY_SCANCODES := [?]struct {
     {30, .A}, {45, .X}, {46, .C}, {47, .V},
 }
 
+// Navigation keys a textbox moves its cursor by, which repeat while held as navigation does.
+TEXTBOX_REPEATS := [?]struct {
+    navigation: Navigation,
+    key:        mu.Key,
+}{{.LEFT, .LEFT}, {.RIGHT, .RIGHT}}
+
 TEXT_KEYS := [?]struct {
     codepoint: rune,
     key:       mu.Key,
@@ -128,6 +134,11 @@ input_feed :: proc(input: ^Input, ctx: ^mu.Context, screen: ^sc2.Screen, picture
     }
     mu.input_scroll(ctx, 0, screen.wheel_total - input.wheel_total)  // eighths, microui's scroll steps
     navigation_feed(input, screen)
+    for entry in TEXTBOX_REPEATS {
+        if input.presses[entry.navigation] > 0 {
+            mu.input_key_down(ctx, entry.key)
+        }
+    }
     input.wheel_total = screen.wheel_total
     clear(&input.typed)
     for ; input.text_read_index != screen.text_write_index; input.text_read_index += 1 {

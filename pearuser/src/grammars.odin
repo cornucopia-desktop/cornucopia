@@ -1,7 +1,10 @@
 package pearuser
 
 import "core:fmt"
+import "core:os"
+import "core:path/filepath"
 import "grammar"
+import "text"
 
 // One build of a language at a time.
 grammar_build :: proc(pearuser: ^Pearuser, language: grammar.Language) {
@@ -13,6 +16,21 @@ grammar_build :: proc(pearuser: ^Pearuser, language: grammar.Language) {
     }
     append(&pearuser.grammar_builds, grammar.build_start(language))
     say(pearuser, fmt.tprintf("building %s…", language.name))
+}
+
+// A text of a language whose grammar is built is colored by it.
+highlight_start :: proc(pearuser: ^Pearuser, shown: ^text.Text) {
+    name, known := grammar.language_for_path(shown.path)
+    if !known {
+        return
+    }
+    if !os.exists(grammar.library_path(name)) {
+        say(pearuser, fmt.tprintf("build %s in the grammar tab to color %s", name, filepath.base(shown.path)))
+        return
+    }
+    if problem, colored := text.highlight(shown, name); !colored {
+        say(pearuser, problem)
+    }
 }
 
 // A grammar built is loaded once, to prove it loads.

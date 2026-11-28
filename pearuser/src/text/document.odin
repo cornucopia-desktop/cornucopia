@@ -15,6 +15,7 @@ Document :: struct {
     cursors: [dynamic]Cursor,
     primary: int,
     undo:    Undo,
+    version: int,  // one more at each change
 }
 
 Position :: struct {
@@ -67,6 +68,7 @@ document_set_text :: proc(document: ^Document, text: string) {
     undo_destroy(document)
     table_load(&document.table, normalize(text))
     document_reset_cursor(document, {})
+    document.version += 1
 }
 
 // With the trailing newline the load dropped.
@@ -447,6 +449,9 @@ apply :: proc(document: ^Document, edits_given: []Edit) -> (changed: bool, batch
     }
     document.primary = 0
     cursors_merge(document)
+    if changed {
+        document.version += 1
+    }
     return
 }
 

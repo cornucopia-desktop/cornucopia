@@ -3,20 +3,24 @@ package text
 
 import "core:fmt"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:time"
 import ui "../../../libsc2ui/src"
 import mu "../../../vendor/microui"
 import "../conf"
+import "../grammar"
 
 Text :: struct {
-    path:      string,
-    document:  Document,
-    top_line:  int,  // the first line shown
-    left_cell: int,  // the first cell shown
-    clicked:   time.Tick,
-    dragging:  bool,
-    fig_forms: bool,  // judged fig forms when it opened: it cannot be saved while a piece is broken
+    path:        string,
+    document:    Document,
+    top_line:    int,  // the first line shown
+    left_cell:   int,  // the first cell shown
+    clicked:     time.Tick,
+    dragging:    bool,
+    fig_forms:   bool,  // judged fig forms when it opened: it cannot be saved while a piece is broken
+    highlighter: Maybe(grammar.Highlighter),
+    highlighted: int,  // the document version its tree is of
 }
 
 open :: proc(text: ^Text, path: string) -> os.Error {
@@ -29,8 +33,21 @@ open :: proc(text: ^Text, path: string) -> os.Error {
 }
 
 close :: proc(text: ^Text) {
+    if highlighter, has := &text.highlighter.?; has {
+        grammar.highlighter_close(highlighter)
+    }
     document_destroy(&text.document)
     delete(text.path)
+}
+
+// Colored by the grammar from now on.
+highlight :: proc(text: ^Text, name: string) -> (problem: string, ok: bool) {
+    highlighter, open_problem, opened := grammar.highlighter_open(name, document_string(&text.document, context.temp_allocator))
+    if !opened {
+        return open_problem, false
+    }
+    text.highlighter, text.highlighted = highlighter, text.document.version
+    return "", true
 }
 
 // What it says goes to the status line.
@@ -82,6 +99,10 @@ draw :: proc(app: ^ui.App, text: ^Text) -> (said: Maybe(string)) {
     moved = mouse_take(app, text, body) || moved
     if moved {
         follow(text, int(body.h), int(body.w))
+    }
+    if highlighter, has := &text.highlighter.?; has && text.highlighted != document.version {
+        grammar.parse(highlighter, document_string(document, context.temp_allocator))
+        text.highlighted = document.version
     }
     lines_draw(app, text, area, body, gutter)
     return
@@ -225,14 +246,18 @@ follow :: proc(text: ^Text, rows, columns: int) {
     text.left_cell = clamp(text.left_cell, cell - columns + 1, cell)
 }
 
-// Line numbers in the gutter, then each shown line with its selections and carets.
+// Line numbers in the gutter, then each shown line, colored by its grammar, with its selections and
+// carets.
 @(private = "file")
-// (hole text-highlight :tags pearuser :sev gap) one color for all text; a built grammar is loaded only to check the build.
 lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) {
     ctx := app.ctx
     document := &text.document
     colors := ctx.style.colors
     dim := ui.color(ui.palette(app)[3])
+    spans: []grammar.Span
+    if highlighter, has := &text.highlighter.?; has {
+        spans = grammar.spans(highlighter, text.top_line, text.top_line + int(body.h))
+    }
     mu.push_clip_rect(ctx, area)
     defer mu.pop_clip_rect(ctx)
     for row in 0 ..< int(body.h) {
@@ -255,11 +280,19 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
                 mu.draw_rect(ctx, {body.x + i32(shown_first), y, i32(shown_last - shown_first), 1}, colors[.SELECTION_BG])
             }
         }
-        shown := strings.builder_make(context.temp_allocator)
-        for character in cells.runes[min(text.left_cell, len(cells.runes)):] {
-            strings.write_rune(&shown, character < ' ' ? ' ' : character)
+        cell_colors := line_colors(app, cells, line, spans)
+        for start := min(text.left_cell, len(cells.runes)); start < len(cells.runes); {
+            end := start + 1
+            for end < len(cells.runes) && cell_colors[end] == cell_colors[start] {
+                end += 1
+            }
+            run := strings.builder_make(context.temp_allocator)
+            for character in cells.runes[start:end] {
+                strings.write_rune(&run, character < ' ' ? ' ' : character)
+            }
+            mu.draw_text(ctx, nil, strings.to_string(run), {body.x + i32(start - text.left_cell), y}, cell_colors[start])
+            start = end
         }
-        mu.draw_text(ctx, nil, strings.to_string(shown), {body.x, y}, colors[.TEXT])
         for cursor in document.cursors {
             if cursor.head.line != line {
                 continue
@@ -275,4 +308,21 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
             }
         }
     }
+}
+
+// Each cell's color: text, unless a span paints it. Temp-allocated.
+@(private = "file")
+line_colors :: proc(app: ^ui.App, cells: Cells, line: int, spans: []grammar.Span) -> []mu.Color {
+    cell_colors := make([]mu.Color, len(cells.runes), context.temp_allocator)
+    slice.fill(cell_colors, app.ctx.style.colors[.TEXT])
+    palette := ui.palette(app)
+    for span in spans {
+        if line < span.start_line || line > span.end_line {
+            continue
+        }
+        first := line == span.start_line ? cells_column(cells, span.start_column) : 0
+        last := line == span.end_line ? cells_column(cells, span.end_column) : len(cells.runes)
+        slice.fill(cell_colors[first:last], ui.color(palette[span.slot]))
+    }
+    return cell_colors
 }

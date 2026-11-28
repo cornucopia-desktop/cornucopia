@@ -1,5 +1,6 @@
 package grammar
 
+import "core:path/filepath"
 import "core:strings"
 
 // One of the registry's, which tools/gen-languages.py writes from helix. Its strings are the
@@ -47,6 +48,22 @@ language_matches :: proc(language: Language, filter: string) -> bool {
         }
     }
     return false
+}
+
+// The first whose extensions name the file's extension, or its whole name, as helix's file-types
+// do: Makefile.
+language_for_path :: proc(path: string) -> (name: string, ok: bool) {
+    base := filepath.base(path)
+    extension := strings.trim_prefix(filepath.ext(base), ".")
+    for language in languages_read(context.temp_allocator) {
+        rest := language.extensions
+        for each in strings.split_iterator(&rest, ",") {
+            if each == base || (extension != "" && each == extension) {
+                return language.name, true
+            }
+        }
+    }
+    return
 }
 
 @(private = "file")

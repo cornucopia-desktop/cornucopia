@@ -3,6 +3,8 @@
 // Usage: helper files <folder> <frecency folder> <query>
 //        helper folders <folder> <frecency folder> <query>
 //        helper moved <folder> <then folder> <frecency folder> <query>   files, after the index moves
+//        helper grep <folder> <frecency folder> <query>   `path:line: text [matched]` for each line
+//                                                         found, page after page until fff finishes
 //        helper fuzzy <query> <text>...   the texts that match, best first
 package main
 
@@ -32,6 +34,11 @@ main :: proc() {
             return
         }
     }
+    if os.args[1] == "grep" {
+        grep_all(finder, query)
+        fff.close(finder)
+        return
+    }
     // The scan runs on fff's own threads.
     found: []fff.Found
     for _ in 0 ..< 50 {
@@ -49,4 +56,24 @@ main :: proc() {
         }
     }
     fff.close(finder)
+}
+
+grep_all :: proc(finder: fff.Finder, query: string) {
+    for _ in 0 ..< 50 {
+        if !fff.scanning(finder) {
+            break
+        }
+        time.sleep(100 * time.Millisecond)
+    }
+    offset := 0
+    for {
+        found, next, finished := fff.grep(finder, query, offset, 20)
+        for each in found {
+            fmt.printf("%s:%d: %s [%s]\n", each.path, each.number, each.text, each.text[each.match_start:each.match_end])
+        }
+        if finished {
+            return
+        }
+        offset = next
+    }
 }

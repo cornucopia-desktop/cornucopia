@@ -208,6 +208,14 @@ position_under :: proc(text: ^Text, body: mu.Rect, mouse: mu.Vec2) -> Position {
     return document_clamp(document, {line, document_byte_column(document, line, cell)})
 }
 
+LINES_ABOVE :: 3  // shown above a line gone to
+
+// One caret at the start of line, counted from 0, with a few lines shown above it.
+go_to_line :: proc(text: ^Text, line: int) {
+    document_reset_cursor(&text.document, {line, 0})
+    text.top_line = max(text.document.cursors[0].head.line - LINES_ABOVE, 0)
+}
+
 // Scrolls just far enough that the primary caret shows.
 @(private = "file")
 follow :: proc(text: ^Text, rows, columns: int) {

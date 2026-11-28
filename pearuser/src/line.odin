@@ -26,7 +26,7 @@ Line_Source :: union #no_nil {
     Pick,
 }
 
-// pick or pick-folder, and where from: the workspace, or the shown tab's folder when `.` follows.
+// pick, pick-folder or grep, and where from: the workspace, or the shown tab's folder when `.` follows.
 Pick :: struct {
     kind: Pick_Kind,
     root: Pick_Root,

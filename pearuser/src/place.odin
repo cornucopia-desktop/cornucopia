@@ -21,8 +21,7 @@ Sink :: struct {
     write: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool),
 }
 
-// pick and pick-folder are the picker's: Pick sources, which line_run opens.
-// (hole grep-source :tags pearuser :sev gap) no grep source: fff's live grep is not bound.
+// pick, pick-folder and grep are the picker's: Pick sources, which line_run opens.
 SOURCES := [?]Source {
     {">", own_read},
     {"tab", tab_read},
@@ -238,14 +237,27 @@ tab_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: b
     return "", true
 }
 
-// A path written opens a tab.
+// A path written opens a tab, relative ones under the workspace. path:LINE, as grep gives, opens
+// path with the caret on that line, counted from 1.
 @(private = "file")
 tabs_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool) {
-    path := path_read(value)
-    if !os.exists(path) {
+    path := path_resolve(strings.trim_space(value), pearuser.workspace)
+    if os.exists(path) {
+        tab_open(pearuser, path)
+        return "", true
+    }
+    colon := strings.last_index_byte(path, ':')
+    number, is_number := strconv.parse_int(path[colon + 1:], 10)
+    if colon < 0 || !is_number || number < 1 || !os.exists(path[:colon]) {
         return fmt.tprintf("no such file %s", path), false
     }
-    tab_open(pearuser, path)
+    count := len(pearuser.tabs)
+    tab_open(pearuser, path[:colon])
+    if len(pearuser.tabs) > count {
+        if shown, is_text := &pearuser.tabs[count].body.(text.Text); is_text {
+            text.go_to_line(shown, number - 1)
+        }
+    }
     return "", true
 }
 

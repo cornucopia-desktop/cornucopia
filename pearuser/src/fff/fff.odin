@@ -8,6 +8,15 @@ foreign import rust_util_deps {"../../rust-util-deps/target/release/libpearuser_
 
 Finder :: distinct rawptr
 
+// A line grep found: its file's path under the indexed folder, its number from 1, its text, and
+// the bytes of text the query matched.
+Grep_Match :: struct {
+    path:                   string,
+    number:                 int,
+    text:                   string,
+    match_start, match_end: int,
+}
+
 // A file or folder found, its path under the indexed folder.
 Found :: struct {
     path:       string,
@@ -61,6 +70,16 @@ foreign rust_util_deps {
     fff_file_item_get_relative_path :: proc(item: rawptr) -> cstring ---
     fff_file_item_get_git_status :: proc(item: rawptr) -> cstring ---
     fff_free_dir_search_result :: proc(found: ^C_Folders) ---
+    fff_live_grep_ex :: proc(finder: Finder, query: cstring, mode: u8, max_file_size: u64, max_matches_per_file: u32, smart_case: bool, file_offset, page_limit: u32, time_budget_ms: u64, enforce_time_budget: bool, before_context, after_context: u32, classify_definitions: bool) -> ^C_Result ---
+    fff_free_grep_result :: proc(found: rawptr) ---
+    fff_grep_result_get_count :: proc(found: rawptr) -> u32 ---
+    fff_grep_result_get_next_file_offset :: proc(found: rawptr) -> u32 ---
+    fff_grep_result_get_match :: proc(found: rawptr, index: u32) -> rawptr ---
+    fff_grep_match_get_relative_path :: proc(match: rawptr) -> cstring ---
+    fff_grep_match_get_line_number :: proc(match: rawptr) -> u64 ---
+    fff_grep_match_get_line_content :: proc(match: rawptr) -> cstring ---
+    fff_grep_match_get_match_ranges_count :: proc(match: rawptr) -> u32 ---
+    fff_grep_match_get_match_range :: proc(match: rawptr, index: u32) -> ^C_Range ---
     finder_count :: proc(folder: cstring, weights: ^Weights, limit: f64, out: ^Count) -> bool ---
     fuzzy_match :: proc(query: cstring, haystacks: [^]cstring, count: uint, out: [^]u32, capacity: uint) -> uint ---
 }
@@ -73,6 +92,11 @@ Count :: struct {
 // bytes = base + per_file * files + per_folder * folders + per_path_byte * path_bytes
 Weights :: struct {
     base, per_file, per_folder, per_path_byte: f64,
+}
+
+@(private)
+C_Range :: struct {
+    start, end: u32,
 }
 
 // The head of FffDirSearchResult; fff has no getter for its count.
@@ -175,6 +199,32 @@ folders_search :: proc(finder: Finder, query: string, count: int) -> []Found {
         folder.path = strings.clone_from_cstring(folders.items[index].relative_path, context.temp_allocator)
     }
     return found
+}
+
+// Lines holding query as plain text, case-blind while it is all lowercase, from the file at
+// offset on, for about budget_milliseconds. next is the offset the following call goes on from,
+// while finished is false. Temp-allocated.
+grep :: proc(finder: Finder, query: string, offset, budget_milliseconds: int) -> (found: []Grep_Match, next: int, finished: bool) {
+    handle, _, ok := result_take(fff_live_grep_ex(finder, strings.clone_to_cstring(query, context.temp_allocator), 0, 0, 0, true, u32(offset), 0, u64(budget_milliseconds), true, 0, 0, false))
+    if !ok {
+        return nil, 0, true
+    }
+    defer fff_free_grep_result(handle)
+    found = make([]Grep_Match, fff_grep_result_get_count(handle), context.temp_allocator)
+    for &line, index in found {
+        match := fff_grep_result_get_match(handle, u32(index))
+        line = {
+            path   = strings.clone_from_cstring(fff_grep_match_get_relative_path(match), context.temp_allocator),
+            number = int(fff_grep_match_get_line_number(match)),
+            text   = strings.clone_from_cstring(fff_grep_match_get_line_content(match), context.temp_allocator),
+        }
+        if fff_grep_match_get_match_ranges_count(match) > 0 {
+            matched := fff_grep_match_get_match_range(match, 0)
+            line.match_start, line.match_end = int(matched.start), int(matched.end)
+        }
+    }
+    next = int(fff_grep_result_get_next_file_offset(handle))
+    return found, next, next == 0  // fff gives 0 once every file was searched
 }
 
 // query led to path, so path ranks higher for it next time.

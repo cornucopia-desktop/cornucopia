@@ -27,6 +27,15 @@ path_read :: proc(value: string) -> string {
     return home_expand(strings.trim_space(value))
 }
 
+// path relative to folder when it is inside it, else path as it is. Temp-allocated.
+path_within :: proc(path, folder: string) -> string {
+    relative, problem := filepath.rel(folder, path, context.temp_allocator)
+    if problem != .None || relative == ".." || strings.has_prefix(relative, "../") {
+        return path
+    }
+    return relative
+}
+
 // ~ is home; a relative path is under folder. Temp-allocated.
 path_resolve :: proc(path, folder: string) -> string {
     expanded := home_expand(path)

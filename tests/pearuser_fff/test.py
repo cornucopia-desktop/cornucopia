@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """pearuser's fff index, through rust-util-deps: a file and a folder are found by a fuzzy query,
-git status comes with a file, the index moves to another folder, any list of texts is matched
-best first, and the memory weights were measured at fff's pinned commit. Usage: test.py. Needs odin, cargo and git."""
+git status comes with a file, the index moves to another folder, grep finds a line by its text
+with its number from 1, any list of texts is matched best first, and the memory weights were measured at fff's pinned commit. Usage: test.py. Needs odin, cargo and git."""
 import os, re, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -30,6 +30,8 @@ def files(folder, names):
 project, other = scratch + "/project", scratch + "/other"
 files(project, ["src/archives.odin", "src/picker.odin", "docs/readme.txt"])
 files(other, ["notes/elsewhere.txt"])
+with open(project + "/docs/lines.txt", "w") as file:
+    file.write("first\nsecond Needle here\nthird\n")
 git = ["git", "-C", project, "-c", "user.name=t", "-c", "user.email=t@t"]
 subprocess.run([*git, "init", "-q"], check=True)
 subprocess.run([*git, "add", "."], check=True)
@@ -43,6 +45,11 @@ check(found[:1] == ["src/picker.odin modified"], "a file is found by a fuzzy que
 check(run("files", project, frecency, "archives")[:1] == ["src/archives.odin clean"], "a file git holds unchanged is clean")
 check(run("folders", project, frecency, "docs")[:1] == ["docs/"], "a folder is found by a fuzzy query")
 check([line.split()[0] for line in run("moved", project, other, frecency, "elsewhere")][:1] == ["notes/elsewhere.txt"], "the index moves to another folder, as the workspace does")
+
+grepped = run("grep", project, frecency, "needle")
+check(grepped == ["docs/lines.txt:2: second Needle here [Needle]"],
+      "grep finds a line by its text, case-blind for a lowercase query, its number from 1, the bytes it matched, every page searched")
+check(run("grep", project, frecency, "NEEDLE") == [], "a query with capitals matches its case")
 
 check(run("fuzzy", "pckr", "archives.odin", "picker.odin", "pack.txt") == ["picker.odin"],
       "a list of texts is matched by fff's matcher, only what matches")

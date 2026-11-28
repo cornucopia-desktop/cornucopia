@@ -76,6 +76,7 @@ command_line_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
 // What the last word, from word_start, can be: the first word a source; a word with a slash (/) or
 // starting with a tilde (~) a path, resolved as line_path_resolve does; any other word a place.
 // Nothing inside an open |step| or ?gate?.
+// (hole op-completion :tags lines :needs (pearline shipped-ops) :sev gap) the first word completes sources and places, not op names; a %word completes nothing; no description shows.
 @(private = "file")
 command_line_completion_fill :: proc(pearuser: ^Pearuser, text: string, word_start: int) -> bool {
     completion := &pearuser.command_line_completion

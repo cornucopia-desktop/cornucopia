@@ -112,6 +112,7 @@ source_read :: proc(text: string) -> (source: Line_Source, end: int, problem: st
     return Pick{kind, .Workspace}, end, "", true
 }
 
+// (hole line-coroutine :tags lines :sev gap) a waiting line is a step index into a parsed line, not a Lua coroutine Odin resumes.
 // A line stopped at a shell step until its child ends. Its arena holds the line and the value.
 Waiting :: struct {
     arena: virtual.Arena,
@@ -147,6 +148,7 @@ line_run :: proc(pearuser: ^Pearuser, line: Line) {
     }
 }
 
+// (hole pearline :tags lines :needs line-coroutine :sev gap) a line is a source, steps and a sink, not bash with ops and shorthands as ../../libpearline/README.md says.
 line_parse_run :: proc(pearuser: ^Pearuser, typed: string) {
     line, problem, ok := line_parse(typed)
     if !ok {

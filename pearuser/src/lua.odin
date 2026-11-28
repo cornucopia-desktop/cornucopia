@@ -13,6 +13,7 @@ import lua "vendor:lua/5.4"
 
 PEARLINE :: #load("pearline.lua", string)
 
+// (hole lua-overlay-view :tags lines :needs shipped-ops :sev gap) no tab shows the shipped ops with the user's in their place, and there is no edit_op; replaced names go to the status line only.
 // Names pearline.lua had whose function the user's files replaced, space-separated.
 REPLACED_FIND :: `
 local replaced = {}
@@ -26,6 +27,7 @@ return table.concat(replaced, " ")`
 lua_start :: proc(pearuser: ^Pearuser) -> ^lua.State {
     state := lua.L_newstate()
     lua.L_openlibs(state)
+    // (hole lua-api :tags lines :sev gap) Lua gets no pearuser table: ops cannot read or change tabs, listings, the workspace, drives or bookmarks.
     lua.newtable(state)
     lua.setglobal(state, "pearline")
     if problem, ok := chunk_run(state, PEARLINE, "pearline.lua", 0); !ok {

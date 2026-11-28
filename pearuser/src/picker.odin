@@ -93,6 +93,7 @@ pick_kind_find :: proc(name: string) -> (kind: Pick_Kind, found: bool) {
 }
 
 // line waits at step next for the pick. fff's index moves to the folder picked from first.
+// (hole lua-api-waiting :tags lines :needs (lua-api line-coroutine) :sev gap) pick, the file operations and programs go on with a line's next step, not by resuming a yielded coroutine.
 picker_open :: proc(pearuser: ^Pearuser, pick: Pick, line: Line, next: int) {
     if popup_refused(pearuser) {
         return

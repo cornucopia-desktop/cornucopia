@@ -22,6 +22,7 @@ Sink :: struct {
     write: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: bool),
 }
 
+// (hole place-removal :tags lines :needs (conf-lines op-completion) :sev polish) the places, line.odin's parser and Waiting stay until lines are pearline over bash.
 // pick, pick-folder and grep are the picker's: Pick sources, which line_run opens.
 SOURCES := [?]Source {
     {">", own_read},

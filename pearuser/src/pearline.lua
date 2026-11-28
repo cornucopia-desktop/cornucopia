@@ -1,3 +1,4 @@
+-- (hole shipped-ops :tags lines :needs (lua-api lua-api-waiting) :sev gap) these are blocks on a value, not ops on pearuser's state.
 -- pearline's shipped functions. A block is called with the value and then the step's other
 -- words, and gives back a string; a gate gives back a boolean. Yours, in
 -- ~/.config/pearuser/lua/, replace these by name:

@@ -109,6 +109,7 @@ readtask(void *data)
 	Task *task = data;
 	icons_image image;
 
+	/* (hole wallpaper-recolour :tags (oranger post-release-feature) :sev gap) an image of 16 colours or fewer is drawn as read; its colours should become the theme's base16 ones */
 	if ((task->read = icons_by_file(task->path, &image))) {
 		compose(task->buffer, &image, task->fit);
 		icons_free(&image);

@@ -7,6 +7,7 @@ import "core:strconv"
 import "core:strings"
 import ui "../../libsc2ui/src"
 import mu "../../vendor/microui"
+import "archive"
 import "listing"
 import "terminal"
 import "text"
@@ -55,12 +56,19 @@ SINKS := [?]Sink {
 }
 
 place_read :: proc(pearuser: ^Pearuser, name: string) -> (value, problem: string, ok: bool) {
-    for source in SOURCES {
-        if source.name == name {
-            return source.read(pearuser)
-        }
+    if source, found := source_find(name); found {
+        return source.read(pearuser)
     }
     return "", fmt.tprintf("no source %s", name), false
+}
+
+source_find :: proc(name: string) -> (source: Source, found: bool) {
+    for each in SOURCES {
+        if each.name == name {
+            return each, true
+        }
+    }
+    return
 }
 
 place_write :: proc(pearuser: ^Pearuser, name, value: string) -> (problem: string, ok: bool) {
@@ -72,7 +80,8 @@ place_write :: proc(pearuser: ^Pearuser, name, value: string) -> (problem: strin
     return fmt.tprintf("no sink %s", name), false
 }
 
-// The shown tab's own value: a text tab's selection, a listing's selected paths, one a line.
+// The shown tab's own value: a text tab's selection, a listing's selected paths, one a line, or
+// the cursor's entry when none is selected.
 @(private = "file")
 own_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
     index, is_tab := pearuser.shown.(Tab_Index)
@@ -87,6 +96,9 @@ own_read :: proc(pearuser: ^Pearuser) -> (value, problem: string, ok: bool) {
     case listing.Listing:
         if selected := listing.selected_paths(&body); selected != "" {
             return selected, "", true
+        }
+        if path, on_entry := listing.cursor_path(&body); on_entry {
+            return path, "", true
         }
     case:
         return "", "this view has no value", false
@@ -245,6 +257,9 @@ tabs_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok: 
     if !resolved {
         return path_problem, false
     }
+    if file, _, inside := archive.path_split(path); inside {
+        return archive_path_open(pearuser, file, path)
+    }
     if os.exists(path) {
         tab_open(pearuser, path)
         return "", true
@@ -342,6 +357,9 @@ folder_write :: proc(pearuser: ^Pearuser, value: string) -> (problem: string, ok
     shown, listing_problem, is_listing := shown_listing(pearuser)
     if !is_listing {
         return listing_problem, false
+    }
+    if file, _, inside := archive.path_split(path_read(value)); inside {
+        return archive_folder_go(pearuser, shown, file, path_read(value))
     }
     folder, folder_problem, is_folder := folder_value_read(value)
     if !is_folder {

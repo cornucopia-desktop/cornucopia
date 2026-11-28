@@ -23,6 +23,7 @@ Password_Question :: struct {
 Retry :: union #no_nil {
     Read_Retry,
     Extraction_Retry,
+    Step_Retry,
 }
 
 Read_Retry :: struct {
@@ -32,6 +33,11 @@ Read_Retry :: struct {
 
 Extraction_Retry :: struct {
     path: string,
+}
+
+// A line stopped at a copy out of the archive; the step runs again.
+Step_Retry :: struct {
+    waiting: ^Waiting,
 }
 
 // A file past EXTRACTION_WARNING bytes; yes extracts it.
@@ -94,6 +100,8 @@ password_question_draw :: proc(pearuser: ^Pearuser, question: ^Password_Question
             archive_open(pearuser, retry.tab, retry.from, question.archive)
         case Extraction_Retry:
             extraction_start(pearuser, question.archive, retry.path)
+        case Step_Retry:
+            line_continue(pearuser, retry.waiting.line, retry.waiting.step, retry.waiting.value)
         }
         question_end(pearuser)
     } else if ui.navigation_presses(pearuser)[.ESCAPE] > 0 {
@@ -167,6 +175,8 @@ question_end :: proc(pearuser: ^Pearuser) {
             delete(retry.from)
         case Extraction_Retry:
             delete(retry.path)
+        case Step_Retry:
+            waiting_free(retry.waiting)
         }
     case Size_Question:
         delete(question.archive)

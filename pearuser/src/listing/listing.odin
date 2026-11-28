@@ -46,16 +46,35 @@ open_at :: proc(listing: ^Listing, directory, name: string) {
     }
 }
 
-// Goes into the archive file as into a folder. Takes items.
-archive_enter :: proc(listing: ^Listing, file: string, items: []hz.Item) {
+// Goes into the archive file as into a folder, to directory inside it: file itself for its root.
+// Takes items.
+archive_enter :: proc(listing: ^Listing, file: string, items: []hz.Item, directory: string) {
     contents := Archive_Contents{strings.clone(file), items}  // file may be the held archive's own
+    kept := strings.clone(directory, context.temp_allocator)  // and directory the listing's own
     archive_drop(listing)
     listing.archive = contents
-    go(listing, file)
+    go(listing, kept)
+}
+
+// Whether path, under the archive's own, is in it, and a folder: stored as one, or holding a
+// deeper item. The archive's own path is its root.
+archive_find :: proc(contents: Archive_Contents, path: string) -> (is_directory, found: bool) {
+    inner := strings.trim_prefix(strings.trim_prefix(path, contents.file), "/")
+    if inner == "" {
+        return true, true
+    }
+    for item in contents.items {
+        if item.path == inner {
+            return item.is_directory, true
+        }
+        if strings.has_prefix(item.path, inner) && strings.has_prefix(item.path[len(inner):], "/") {
+            return true, true
+        }
+    }
+    return false, false
 }
 
 // The held archive, while the listing shows a folder inside it.
-// (hole archive-copy-out :tags pearuser :sev gap) a path inside an archive is not on disk, so |copy|, > and folder places refuse it; nothing extracts it first.
 in_archive :: proc(listing: ^Listing) -> (contents: Archive_Contents, inside: bool) {
     return archive_holding(listing, listing.directory)
 }

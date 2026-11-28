@@ -7,6 +7,7 @@ import "core:strings"
 import "core:time"
 import "core:unicode/utf8"
 import ui "../../libsc2ui/src"
+import shapes "../../libshapes/src"
 import mu "../../vendor/microui"
 import lua "vendor:lua/5.4"
 import "archive"
@@ -158,8 +159,26 @@ bottom_strip_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
         command_line_draw(pearuser, rect)
         return
     }
+    if percent, extracting := extraction_percent_shown(pearuser); extracting {
+        progress_draw(pearuser, rect, percent)
+    }
     status := strings.to_string(pearuser.status)
     mu.draw_text(pearuser.ctx, nil, ui.label_cut(status, int(rect.w)), {rect.x, rect.y}, pearuser.ctx.style.colors[.TEXT])
+}
+
+PROGRESS_EIGHTHS := [7]string{"▏", "▎", "▍", "▌", "▋", "▊", "▉"}
+
+// A bar under rect's text, percent of the way across, to an eighth of a cell.
+@(private = "file")
+progress_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect, percent: u8) {
+    palette := ui.palette(pearuser)
+    bar := ui.color(shapes.mix(palette[2], palette[0xD], 1, 2))
+    eighths := int(rect.w) * 8 * int(percent) / 100
+    cells := i32(eighths / 8)
+    mu.draw_rect(pearuser.ctx, {rect.x, rect.y, cells, 1}, bar)
+    if part := eighths % 8; part > 0 {
+        mu.draw_text(pearuser.ctx, nil, PROGRESS_EIGHTHS[part - 1], {rect.x + cells, rect.y}, bar)
+    }
 }
 
 // Puts message in the status line.

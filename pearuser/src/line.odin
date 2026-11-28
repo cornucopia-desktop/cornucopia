@@ -117,9 +117,19 @@ Waiting :: struct {
     arena: virtual.Arena,
     line:  Line,
     step:  int,  // the shell step's
+    after: After,
     value: string,  // what went into it
     shell: ^Step_Run,
 }
+
+// Where a line goes on once its step's work ends.
+After :: union #no_nil {
+    Steps_From,
+    Line_End,
+}
+
+Steps_From :: distinct int  // the first step to run, then the sink
+Line_End :: struct {}  // a copy or move into the line's sink
 
 // Runs it until it ends or reaches a shell step. A problem stops it and goes to the status line.
 line_run :: proc(pearuser: ^Pearuser, line: Line) {
@@ -164,12 +174,14 @@ waiting_take :: proc(pearuser: ^Pearuser) {
 @(private = "file")
 waiting_finish :: proc(pearuser: ^Pearuser, waiting: ^Waiting) {
     run := waiting.shell
-    defer {
-        step_run_free(run)
-        virtual.arena_destroy(&waiting.arena)
-        free(waiting)
-    }
+    defer step_run_free(run)
     listings_refresh(pearuser)
+    if lock, locked := run.archive_locked.?; locked && !popup_up(pearuser) {
+        waiting.shell = nil
+        password_ask(pearuser, lock.archive, lock.problem, Step_Retry{waiting})
+        return
+    }
+    defer waiting_free(waiting)
     if run.problem != nil {
         say(pearuser, fmt.tprintf("sh does not start: %s", os.error_string(run.problem)))
         return
@@ -186,7 +198,14 @@ waiting_finish :: proc(pearuser: ^Pearuser, waiting: ^Waiting) {
     case !is_gate:
         value = strings.clone(string(run.output), context.temp_allocator)
     }
-    line_continue(pearuser, waiting.line, waiting.step + 1, value)
+    if from, goes_on := waiting.after.(Steps_From); goes_on {
+        line_continue(pearuser, waiting.line, int(from), value)
+    }
+}
+
+waiting_free :: proc(waiting: ^Waiting) {
+    virtual.arena_destroy(&waiting.arena)
+    free(waiting)
 }
 
 line_continue :: proc(pearuser: ^Pearuser, line: Line, first: int, value: string) {
@@ -200,14 +219,18 @@ line_continue :: proc(pearuser: ^Pearuser, line: Line, first: int, value: string
                 picker_open_lines(pearuser, value, line, index + 1)
                 return
             }
+            if operation, is_operation := file_operation_find(pearuser, string(step)); is_operation {
+                file_operation_start(pearuser, line, index, value, string(step), operation)
+                return
+            }
             if work, off_frame := step_work(pearuser, string(step)); off_frame {
-                line_wait(pearuser, line, index, value, string(step), work)
+                line_wait(pearuser, line, index, Steps_From(index + 1), value, string(step), work)
                 return
             }
             value, problem, ok = block_run(pearuser, value, string(step))
         case Gate:
             if work, off_frame := step_work(pearuser, string(step)); off_frame {
-                line_wait(pearuser, line, index, value, string(step), work)
+                line_wait(pearuser, line, index, Steps_From(index + 1), value, string(step), work)
                 return
             }
             passed: bool
@@ -228,13 +251,80 @@ line_continue :: proc(pearuser: ^Pearuser, line: Line, first: int, value: string
     }
 }
 
+// trash takes the value's paths; copy, move and extract send them into the folder the name after
+// them names, and that name is not written.
+@(private = "file")
+file_operation_start :: proc(pearuser: ^Pearuser, line: Line, index: int, value, step: string, operation: File_Operation) {
+    name := FILE_OPERATION_NAMES[operation]
+    if operation == .Trash {
+        if len(words_split(step)) > 1 {
+            say(pearuser, "trash takes no words")
+            return
+        }
+        line_wait(pearuser, line, index, Steps_From(index + 1), value, step, Trash_Work{})
+        return
+    }
+    if len(words_split(step)) > 1 {
+        say(pearuser, fmt.tprintf("%s takes no words; its folder is the name after it", name))
+        return
+    }
+    folder_name, after, named := name_after(line, index)
+    if !named {
+        say(pearuser, fmt.tprintf("%s needs a folder named after it", name))
+        return
+    }
+    folder, problem, ok := named_folder_read(pearuser, folder_name)
+    if !ok {
+        say(pearuser, problem)
+        return
+    }
+    if operation != .Extract && !os.is_dir(folder) {
+        say(pearuser, fmt.tprintf("not a folder: %s", folder))
+        return
+    }
+    work: Work
+    #partial switch operation {
+    case .Copy:
+        work = Copy_Work{strings.clone(folder), passwords_clone(pearuser)}
+    case .Move:
+        work = Move_Work{strings.clone(folder)}
+    case .Extract:
+        work = Extract_Work{strings.clone(folder), passwords_clone(pearuser)}
+    }
+    line_wait(pearuser, line, index, after, value, step, work)
+}
+
+// The name after the step at index: a name between steps, or the sink after the last step.
+@(private = "file")
+name_after :: proc(line: Line, index: int) -> (name: string, after: After, found: bool) {
+    if index == len(line.steps) - 1 {
+        return string(line.sink), Line_End{}, true
+    }
+    if next, is_name := line.steps[index + 1].(Place_Name); is_name {
+        return string(next), Steps_From(index + 2), true
+    }
+    return
+}
+
+// A place's value when name is a place, else name as a line's path. Temp-allocated.
+@(private = "file")
+named_folder_read :: proc(pearuser: ^Pearuser, name: string) -> (folder, problem: string, ok: bool) {
+    if source, is_place := source_find(name); is_place {
+        value: string
+        value, problem, ok = source.read(pearuser)
+        return path_read(value), problem, ok
+    }
+    return line_path_resolve(pearuser, name)
+}
+
 // Starts the step's work; the line goes on once it ends.
 @(private = "file")
-line_wait :: proc(pearuser: ^Pearuser, line: Line, step: int, value, text: string, work: Work) {
+line_wait :: proc(pearuser: ^Pearuser, line: Line, step: int, after: After, value, text: string, work: Work) {
     waiting := new(Waiting)
     allocator := virtual.arena_allocator(&waiting.arena)
     waiting.line = line_clone(line, allocator)
     waiting.step = step
+    waiting.after = after
     waiting.value = strings.clone(value, allocator)
     waiting.shell = new_clone(Step_Run{work = work, text = strings.clone(text), input = strings.clone(value), folder = strings.clone(pearuser.workspace)})
     step_run_start(waiting.shell)
@@ -266,8 +356,23 @@ line_clone :: proc(line: Line, allocator: runtime.Allocator) -> Line {
     return cloned
 }
 
-// What runs off the frame: after a number block and pearline's functions, pearuser's file
-// operations, else sh -c. Its text is the caller's to own.
+// The file operation a block names, unless a pearline function has the name.
+@(private = "file")
+file_operation_find :: proc(pearuser: ^Pearuser, step: string) -> (operation: File_Operation, found: bool) {
+    words := words_split(step)
+    if len(words) == 0 || lua_function_find(pearuser.lua, words[0]) {
+        return
+    }
+    for name, each in FILE_OPERATION_NAMES {
+        if name == words[0] {
+            return each, true
+        }
+    }
+    return
+}
+
+// What runs off the frame: sh -c, unless a number block or a pearline function. Its text is the
+// caller's to own.
 @(private = "file")
 step_work :: proc(pearuser: ^Pearuser, step: string) -> (work: Work, off_frame: bool) {
     if _, is_number := number_block_read(step); is_number {
@@ -276,15 +381,6 @@ step_work :: proc(pearuser: ^Pearuser, step: string) -> (work: Work, off_frame: 
     words := words_split(step)
     if len(words) == 0 || lua_function_find(pearuser.lua, words[0]) {
         return
-    }
-    for name, operation in FILE_OPERATION_NAMES {
-        if name == words[0] {
-            arguments := make([]string, len(words) - 1)
-            for word, index in words[1:] {
-                arguments[index] = strings.clone(word)
-            }
-            return File_Work{operation, arguments}, true
-        }
     }
     return Shell_Work(strings.clone(step)), true
 }

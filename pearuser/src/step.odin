@@ -4,10 +4,14 @@ package pearuser
 
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
+import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:thread"
 import ui "../../libsc2ui/src"
+import "archive"
+import "hz"
 import "operations"
 
 Shell_Work :: distinct string  // sh -c this, the value on stdin
@@ -15,24 +19,47 @@ Shell_Work :: distinct string  // sh -c this, the value on stdin
 File_Operation :: enum {
     Copy,
     Move,
+    Extract,
     Trash,
 }
 
 FILE_OPERATION_NAMES := [File_Operation]string {
-    .Copy  = "copy",
-    .Move  = "move",
-    .Trash = "trash",
+    .Copy    = "copy",
+    .Move    = "move",
+    .Extract = "extract",
+    .Trash   = "trash",
 }
 
-// The value's paths, one a line. copy and move take one folder; trash takes none.
-File_Work :: struct {
-    operation: File_Operation,
-    arguments: []string,
+// Each takes the value's paths, one a line.
+Copy_Work :: struct {
+    folder:    string,
+    passwords: map[string]string,  // the held ones, by archive
+}
+
+Move_Work :: struct {
+    folder: string,
+}
+
+// Archives whole, and paths inside them, into folder, made if it is not there.
+Extract_Work :: struct {
+    folder:    string,
+    passwords: map[string]string,  // the held ones, by archive
+}
+
+Trash_Work :: struct {}
+
+// An archive a copy needs a password for.
+Archive_Lock :: struct {
+    archive: string,
+    problem: hz.Error,
 }
 
 Work :: union #no_nil {
     Shell_Work,
-    File_Work,
+    Copy_Work,
+    Move_Work,
+    Extract_Work,
+    Trash_Work,
 }
 
 // Until done is set, only its thread touches what is past folder.
@@ -43,6 +70,7 @@ Step_Run :: struct {
     output, errors: []u8,
     exit_code:      int,
     problem:        os.Error,  // from starting it
+    archive_locked: Maybe(Archive_Lock),
     done:           bool,
 }
 
@@ -56,7 +84,7 @@ step_run_start :: proc(run: ^Step_Run) {
         switch work in run.work {
         case Shell_Work:
             shell_run(run, string(work))
-        case File_Work:
+        case Copy_Work, Move_Work, Extract_Work, Trash_Work:
             file_run(run, work)
         }
     }, self_cleanup = true)
@@ -70,11 +98,18 @@ step_run_free :: proc(run: ^Step_Run) {
     switch work in run.work {
     case Shell_Work:
         delete(string(work))
-    case File_Work:
-        for argument in work.arguments {
-            delete(argument)
-        }
-        delete(work.arguments)
+    case Copy_Work:
+        delete(work.folder)
+        passwords_delete(work.passwords)
+    case Move_Work:
+        delete(work.folder)
+    case Extract_Work:
+        delete(work.folder)
+        passwords_delete(work.passwords)
+    case Trash_Work:
+    }
+    if lock, locked := run.archive_locked.?; locked {
+        delete(lock.archive)
     }
     delete(run.text)
     delete(run.input)
@@ -118,31 +153,74 @@ shell_run :: proc(run: ^Step_Run, command: string) {
 
 // Its new paths are the output; a problem is the errors, and exit 1.
 @(private = "file")
-file_run :: proc(run: ^Step_Run, work: File_Work) {
-    paths := strings.split_lines(strings.trim_space(run.input), context.temp_allocator)
-    placed, problem: string
-    ok: bool
-    switch {
-    case strings.trim_space(run.input) == "":
-        problem = fmt.tprintf("%s takes paths, one a line", FILE_OPERATION_NAMES[work.operation])
-    case work.operation == .Trash && len(work.arguments) == 0:
-        placed, problem, ok = operations.trash(paths)
-    case work.operation != .Trash && len(work.arguments) == 1:
-        folder := path_resolve(work.arguments[0], run.folder)
-        if !os.is_dir(folder) {
-            problem = fmt.tprintf("not a folder: %s", folder)
-        } else if work.operation == .Copy {
-            placed, problem, ok = operations.copy(paths, folder)
-        } else {
-            placed, problem, ok = operations.move(paths, folder)
-        }
-    case work.operation == .Trash:
-        problem = "trash takes no words"
-    case:
-        problem = fmt.tprintf("%s takes one folder", FILE_OPERATION_NAMES[work.operation])
-    }
+file_run :: proc(run: ^Step_Run, work: Work) {
+    placed, problem, ok := file_work_run(run, work)
     run.output = transmute([]u8)strings.clone(placed)
     run.errors = transmute([]u8)strings.clone(problem)
     run.exit_code = ok ? 0 : 1
+}
+
+@(private = "file")
+file_work_run :: proc(run: ^Step_Run, work: Work) -> (placed, problem: string, ok: bool) {
+    if strings.trim_space(run.input) == "" {
+        return "", fmt.tprintf("%s takes paths, one a line", run.text), false
+    }
+    paths := strings.split_lines(strings.trim_space(run.input), context.temp_allocator)
+    _, is_copy := work.(Copy_Work)
+    _, is_extract := work.(Extract_Work)
+    if !is_copy && !is_extract && slice.any_of_proc(paths, archive.path_inside) {
+        return "", fmt.tprintf("%s takes no path inside an archive; copy it out", run.text), false
+    }
+    #partial switch work in work {
+    case Copy_Work:
+        return copy_run(run, paths, work.folder, work.passwords)
+    case Extract_Work:
+        extracted, failure, extracted_ok := archive.extract_into(paths, work.folder, work.passwords)
+        if !extracted_ok {
+            return "", extract_failure_read(run, failure), false
+        }
+        return strings.join(extracted, "\n", context.temp_allocator), "", true
+    case Move_Work:
+        return operations.move(paths, work.folder)
+    case Trash_Work:
+        return operations.trash(paths)
+    }
+    return
+}
+
+// Paths inside an archive are extracted to a temp folder first, removed once they are copied.
+@(private = "file")
+copy_run :: proc(run: ^Step_Run, paths: []string, folder: string, passwords: map[string]string) -> (placed, problem: string, ok: bool) {
+    if !slice.any_of_proc(paths, archive.path_inside) {
+        return operations.copy(paths, folder)
+    }
+    temp, made := os.make_directory_temp("", "pearuser-copy-*", context.temp_allocator)
+    if made != nil {
+        return "", fmt.tprintf("cannot make a folder to extract into: %s", os.error_string(made)), false
+    }
+    defer os.remove_all(temp)
+    extracted, failure, extracted_ok := archive.paths_extract(paths, temp, passwords)
+    if !extracted_ok {
+        return "", extract_failure_read(run, failure), false
+    }
+    return operations.copy(extracted, folder)
+}
+
+// The problem's text; an archive that wants a password is kept, for the popup to ask.
+@(private = "file")
+extract_failure_read :: proc(run: ^Step_Run, failure: archive.Extract_Failure) -> string {
+    if password_wanted(failure.problem) {
+        run.archive_locked = Archive_Lock{strings.clone(failure.archive), failure.problem}
+    }
+    return fmt.tprintf("cannot extract from %s: %s", filepath.base(failure.archive), failure.message)
+}
+
+@(private = "file")
+passwords_delete :: proc(passwords: map[string]string) {
+    for archive_path, password in passwords {
+        delete(archive_path)
+        delete(password)
+    }
+    delete(passwords)
 }
 

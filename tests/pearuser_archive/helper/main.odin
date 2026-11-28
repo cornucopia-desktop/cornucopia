@@ -4,11 +4,14 @@
 //        helper back-forward <archive>          its root, back out of it, forward into it again
 //        helper sizes <archive>                 `<bytes> <path>` for each item
 //        helper extract <archive> <path in it> <folder> [<password>]
+//        helper extract-paths <folder> <path>...  each path's copy on disk, a line each
+//        helper extract-into <folder> <path>...   where each is now, a line each
 package main
 
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
+import "../../../pearuser/src/archive"
 import "../../../pearuser/src/hz"
 import "../../../pearuser/src/listing"
 
@@ -23,7 +26,7 @@ main :: proc() {
         fmt.println("ok")
         shown: listing.Listing
         listing.open(&shown, filepath.dir(os.args[2]))
-        listing.archive_enter(&shown, os.args[2], items)
+        listing.archive_enter(&shown, os.args[2], items, os.args[2])
         if len(os.args) == 4 {
             listing.go(&shown, fmt.tprintf("%s/%s", os.args[2], os.args[3]))
         }
@@ -48,6 +51,26 @@ main :: proc() {
             problem, _ = hz.extract(os.args[2], {os.args[3]}, os.args[4], report, nil)
         }
         fmt.println(problem == .None ? "ok" : fmt.tprint("problem", problem))
+    case "extract-paths":
+        extracted, failure, ok := archive.paths_extract(os.args[3:], os.args[2], {})
+        if !ok {
+            fmt.println("problem", failure.problem)
+            return
+        }
+        fmt.println("ok")
+        for path in extracted {
+            fmt.println(path)
+        }
+    case "extract-into":
+        placed, failure, ok := archive.extract_into(os.args[3:], os.args[2], {})
+        if !ok {
+            fmt.println("problem", failure.problem, failure.message)
+            return
+        }
+        fmt.println("ok")
+        for path in placed {
+            fmt.println(path)
+        }
     }
 }
 

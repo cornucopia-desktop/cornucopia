@@ -151,7 +151,6 @@ tab_body_close :: proc(body: ^Tab_Body) {
     }
 }
 
-@(private = "file")
 tab_add :: proc(pearuser: ^Pearuser, body: Tab_Body) {
     append(&pearuser.tabs, Tab{locked = pearuser.configuration.locked, body = body})
     pearuser.shown = Tab_Index(len(pearuser.tabs) - 1)
@@ -239,7 +238,6 @@ tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
 }
 
 // In an archive, a file is extracted first. An archive is gone into, as a folder is.
-// (hole archive-folder-extract :tags pearuser :sev gap) a folder or a selection in an archive cannot be extracted whole.
 @(private = "file")
 listing_file_open :: proc(pearuser: ^Pearuser, index: Tab_Index, shown: ^listing.Listing, file: string) {
     if contents, inside := listing.in_archive(shown); inside {

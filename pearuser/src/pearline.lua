@@ -21,6 +21,17 @@ function pearline.printf(value, format, ...)
     return string.format(format, ...)
 end
 
+-- value put in place of the %s in text: cursor |format 'at %s'| status
+function pearline.format(value, text)
+    return (text:gsub("%%s", function() return value end))
+end
+
+-- A path without its archive suffix, a.tar.gz's too: the folder it would extract to.
+function pearline.unpacked(value)
+    local path = value:gsub("/+$", ""):gsub("%.[^./]+$", "")
+    return (path:gsub("%.tar$", ""))
+end
+
 -- The folder a path sits in.
 function pearline.parent(value)
     local parent = value:gsub("/+$", ""):match("^(.*)/[^/]*$")

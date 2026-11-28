@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """pearuser's listing in an archive, through hatchzip: a zip and a tar.gz list as folders, folders
 the archive only implies are listed, back and forward cross its edge, a file comes out whole, each
-item's size comes through for the size warning, and a locked zip asks for its password. Usage:
+item's size comes through for the size warning, a folder and a selection across archives come out
+whole for a copy, an archive extracts whole into a folder made for it without overwriting, and a
+locked zip asks for its password. Usage:
 test.py. Needs odin, cargo, and ../build.sh run once for the libs."""
-import io, os, struct, subprocess, sys, tarfile, tempfile, zipfile, zlib
+import io, os, shutil, struct, subprocess, sys, tarfile, tempfile, zipfile, zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import headless
@@ -84,6 +86,24 @@ for name in ("a.zip", "a.tar.gz"):
     check(run("extract", path, "docs/readme.txt", folder) == ["ok"] and open(folder + "/readme.txt", "rb").read() == b"read me",
           f"{name}: a file comes out whole, under its own name")
 
+os.makedirs(scratch + "/temp")
+lines = run("extract-paths", scratch + "/temp", scratch + "/a.zip/docs", scratch + "/plain-first.txt", scratch + "/a.tar.gz/top.txt")
+docs, top = lines[1], lines[3]
+check(lines[0] == "ok" and lines[2] == scratch + "/plain-first.txt", "a path on disk is kept as it is")
+check(open(docs + "/readme.txt", "rb").read() == b"read me" and open(docs + "/deep/x.txt", "rb").read() == b"x",
+      "a folder inside an archive comes out with its whole tree")
+check(open(top, "rb").read() == b"top" and os.path.dirname(top) != os.path.dirname(docs),
+      "each archive's picks come out into a folder of their own")
+
+into = scratch + "/unpacked/a"
+check(run("extract-into", into, scratch + "/a.tar.gz") == ["ok", into + "/top.txt", into + "/docs"]
+      and open(into + "/docs/deep/x.txt", "rb").read() == b"x", "an archive extracts whole into a folder made for it")
+shutil.rmtree(into + "/docs")
+check(run("extract-into", into, scratch + "/a.zip")[0].startswith("problem Failed") and not os.path.exists(into + "/docs"),
+      "a name already there stops an extract before anything is written")
+check(run("extract-into", scratch + "/unpacked/b", scratch + "/a.zip/docs/deep") == ["ok", scratch + "/unpacked/b/deep"],
+      "a folder inside an archive extracts into the folder")
+
 check(sorted(run("sizes", scratch + "/a.zip")) == ["1 docs/deep/x.txt", "3 top.txt", "7 docs/readme.txt"],
       "each item's size comes through")
 
@@ -95,6 +115,8 @@ os.makedirs(scratch + "/out-locked")
 check(run("extract", locked, "secret.txt", scratch + "/out-locked") == ["problem Password"], "a locked file asks for a password")
 check(run("extract", locked, "secret.txt", scratch + "/out-locked", "wrong") == ["problem Wrong_Password"],
       "a wrong password is told apart")
+check(run("extract-paths", scratch + "/out-locked", locked + "/secret.txt") == ["problem Password"],
+      "a copy out of a locked archive with no password held asks for one")
 check(run("extract", locked, "secret.txt", scratch + "/out-locked", "right") == ["ok"]
       and open(scratch + "/out-locked/secret.txt", "rb").read() == b"hidden", "the right password opens it")
 

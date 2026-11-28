@@ -50,6 +50,7 @@ foreign rust_util_deps {
 }
 
 // Every item of the archive at path, paths as stored. Read-only.
+// (hole archive-codecs :tags pearuser :sev gap) hatchzip-core reads zip, 7z, tar and tar.gz only; the config's xz, txz, bz2 and zst open as "not an archive".
 list :: proc(path: string, allocator := context.allocator) -> (items: []Item, problem: Error) {
     return list_c(path, nil, allocator)
 }

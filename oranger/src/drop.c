@@ -14,9 +14,13 @@
  * app, takes the item out; a path item an app took leaves with its file, as an app may take a
  * move and leave the file where it is. */
 
+#define URISLIMIT (1 << 20)
+#define IMAGELIMIT (64 << 20)
+
 typedef struct {
 	char *bytes; /* ends in a '\0' past length */
-	size_t length;
+	size_t length, capacity;
+	int failed; /* past its limit, or out of memory: none of it is taken */
 } Received;
 
 static struct {
@@ -78,19 +82,27 @@ isremote(const char *line)
 static char *
 saveimage(void)
 {
-	static unsigned int count;
+	static unsigned int saved;
 	char path[PATH_MAX];
 	int descriptor;
-	ssize_t written = -1;
+	size_t written = 0;
+	ssize_t count;
 
+	/* main refuses to start without XDG_RUNTIME_DIR */
 	snprintf(path, sizeof(path), "%s/oranger/drops/drop-%lld-%u.png", getenv("XDG_RUNTIME_DIR"),
-			(long long)time(NULL), count++);
+			(long long)time(NULL), saved++);
 	makeparents(path);
 	if ((descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644)) >= 0) {
-		written = write(descriptor, drop.image.bytes, drop.image.length);
+		while (written < drop.image.length) {
+			count = write(descriptor, drop.image.bytes + written, drop.image.length - written);
+			if (count > 0)
+				written += (size_t)count;
+			else if (count == 0 || errno != EINTR)
+				break;
+		}
 		close(descriptor);
 	}
-	if (written == (ssize_t)drop.image.length)
+	if (written == drop.image.length)
 		return fileuri(path);
 	fprintf(stderr, "oranger: cannot write a dropped image to %s, so it is taken as a link\n", path);
 	if (descriptor >= 0)
@@ -130,6 +142,33 @@ wantsimage(void)
 
 static int readdrop(int descriptor, uint32_t mask, void *data);
 
+/* the chunk after what was received; returns 0, failed set, past limit or out of memory */
+static int
+keep(Received *received, const char *chunk, size_t count, size_t limit)
+{
+	size_t capacity = received->capacity ? received->capacity : 4096;
+	char *grown;
+
+	if (count > limit - received->length) {
+		received->failed = 1;
+		return 0;
+	}
+	while (capacity < received->length + count + 1)
+		capacity *= 2;
+	if (capacity != received->capacity) {
+		if (!(grown = realloc(received->bytes, capacity))) {
+			received->failed = 1;
+			return 0;
+		}
+		received->bytes = grown;
+		received->capacity = capacity;
+	}
+	memcpy(received->bytes + received->length, chunk, count);
+	received->length += count;
+	received->bytes[received->length] = '\0';
+	return 1;
+}
+
 /* the source writes that type into a pipe, read by readdrop; returns whether it began */
 static int
 receive(const char *type)
@@ -149,19 +188,23 @@ static int
 readdrop(int descriptor, uint32_t mask, void *data)
 {
 	Received *received = drop.state == ReadingURIs ? &drop.uris : &drop.image;
+	size_t limit = drop.state == ReadingURIs ? URISLIMIT : IMAGELIMIT;
 	char chunk[4096];
 	ssize_t count;
 
-	while ((count = read(descriptor, chunk, sizeof(chunk))) > 0) {
-		received->bytes = erealloc(received->bytes, received->length + (size_t)count + 1);
-		memcpy(received->bytes + received->length, chunk, (size_t)count);
-		received->length += (size_t)count;
-		received->bytes[received->length] = '\0';
+	while ((count = read(descriptor, chunk, sizeof(chunk))) > 0 || (count < 0 && errno == EINTR)) {
+		if (count > 0 && !keep(received, chunk, (size_t)count, limit))
+			break;
 	}
 	if (count < 0 && errno == EAGAIN)
 		return 0;
 	wl_event_source_remove(drop.reading);
 	close(descriptor);
+	if (received->failed) {
+		fprintf(stderr, "oranger: a drop past %zu bytes, or out of memory: it is not taken\n", limit);
+		free(received->bytes);
+		*received = (Received){0};
+	}
 
 	if (drop.state == ReadingURIs && wantsimage()) {
 		drop.state = ReadingImage;
@@ -215,11 +258,72 @@ droponto(Monitor *monitor, int side, double x, double y)
 	return 1;
 }
 
+/* a URI written to an app's pipe as it takes it */
+typedef struct {
+	int descriptor;
+	char *text;
+	size_t length, written;
+	struct wl_event_source *writable;
+} Handout;
+
+static void
+handoutend(Handout *handout)
+{
+	if (handout->writable)
+		wl_event_source_remove(handout->writable);
+	close(handout->descriptor);
+	free(handout->text);
+	free(handout);
+}
+
+/* returns whether some is left to write once the pipe takes more */
+static int
+handoutwrite(Handout *handout)
+{
+	ssize_t count;
+
+	while (handout->written < handout->length) {
+		count = write(handout->descriptor, handout->text + handout->written, handout->length - handout->written);
+		if (count > 0)
+			handout->written += (size_t)count;
+		else if (count < 0 && errno == EAGAIN)
+			return 1;
+		else if (count == 0 || errno != EINTR)
+			return 0;
+	}
+	return 0;
+}
+
+static int
+handoutwritable(int descriptor, uint32_t mask, void *data)
+{
+	Handout *handout = data;
+
+	if ((mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) || !handoutwrite(handout))
+		handoutend(handout);
+	return 0;
+}
+
 static void
 sendout(struct wlr_data_source *source, const char *type, int32_t descriptor)
 {
-	dprintf(descriptor, "%s\r\n", dragout.uri);
-	close(descriptor);
+	Handout *handout = calloc(1, sizeof(*handout));
+
+	if (!handout) {
+		close(descriptor);
+		return;
+	}
+	handout->descriptor = descriptor;
+	handout->length = strlen(dragout.uri) + 2;
+	if (!(handout->text = malloc(handout->length + 1))) {
+		handoutend(handout);
+		return;
+	}
+	snprintf(handout->text, handout->length + 1, "%s\r\n", dragout.uri);
+	fcntl(descriptor, F_SETFL, O_NONBLOCK);
+	if (!handoutwrite(handout) || !(handout->writable = wl_event_loop_add_fd(event_loop, descriptor,
+			WL_EVENT_WRITABLE, handoutwritable, handout)))
+		handoutend(handout);
 }
 
 static void

@@ -334,7 +334,7 @@ pub unsafe extern "C" fn helix_document_insert(document: *mut HelixDocument, tex
 /// Each range's text goes; a caret's, the text between it and where motion takes it. false when
 /// nothing went.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn helix_document_delete(document: *mut HelixDocument, motion: HelixMotion) -> bool {
+pub unsafe extern "C" fn helix_document_delete(document: *mut HelixDocument, motion: HelixMotion, count: usize) -> bool {
     let document = unsafe { self::document(document) };
     let mut reaches: Vec<(usize, usize)> = document
         .selection
@@ -342,7 +342,7 @@ pub unsafe extern "C" fn helix_document_delete(document: *mut HelixDocument, mot
         .iter()
         .map(|range| match range.is_empty() {
             true => {
-                let reached = document.reached(*range, motion, 1).head;
+                let reached = document.reached(*range, motion, count).head;
                 (range.head.min(reached), range.head.max(reached))
             }
             false => (range.from(), range.to()),

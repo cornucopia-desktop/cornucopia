@@ -84,13 +84,13 @@ fn line_end_stops_before_the_line_ending() {
 fn delete_takes_the_selection_else_up_to_the_motion() {
     let document = Document::open("foo bar");
     document.caret(3);
-    assert!(unsafe { helix_document_delete(document.0, HelixMotion::CharacterLeft) });
+    assert!(unsafe { helix_document_delete(document.0, HelixMotion::CharacterLeft, 1) });
     assert_eq!((document.text().as_str(), document.range()), ("fo bar", (2, 2)));
     unsafe { helix_document_select(document.0, 3, 6) };
-    assert!(unsafe { helix_document_delete(document.0, HelixMotion::CharacterLeft) });
+    assert!(unsafe { helix_document_delete(document.0, HelixMotion::CharacterLeft, 1) });
     assert_eq!((document.text().as_str(), document.range()), ("fo ", (3, 3)));
     document.caret(0);
-    assert!(!unsafe { helix_document_delete(document.0, HelixMotion::CharacterLeft) });
+    assert!(!unsafe { helix_document_delete(document.0, HelixMotion::CharacterLeft, 1) });
 }
 
 #[test]

@@ -71,7 +71,7 @@ foreign rust_util_deps {
     helix_document_move :: proc(document: ^Document, motion: Motion, count: uint) ---
     helix_document_extend :: proc(document: ^Document, motion: Motion, count: uint) ---
     helix_document_insert :: proc(document: ^Document, text: [^]u8, length: uint) ---
-    helix_document_delete :: proc(document: ^Document, motion: Motion) -> bool ---
+    helix_document_delete :: proc(document: ^Document, motion: Motion, count: uint) -> bool ---
     helix_document_commit :: proc(document: ^Document) -> bool ---
     helix_document_undo :: proc(document: ^Document) -> bool ---
     helix_document_redo :: proc(document: ^Document) -> bool ---
@@ -177,8 +177,8 @@ insert :: proc(document: ^Document, text: string) {
 
 // Each range's text goes; a caret's, the text up to where motion takes it. false when nothing
 // went.
-delete :: proc(document: ^Document, motion: Motion) -> bool {
-    return helix_document_delete(document, motion)
+delete :: proc(document: ^Document, motion: Motion, count := 1) -> bool {
+    return helix_document_delete(document, motion, uint(count))
 }
 
 // The edits since the last commit become one undo step. false when there were none.

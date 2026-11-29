@@ -75,7 +75,7 @@ tab_open :: proc(pearuser: ^Pearuser, path: string) {
             return
         }
         // the .conf view is to come (decision 28): the text view, judged once (decision 16)
-        shown.fig_forms = view_for_path(&pearuser.configuration, path) == .Conf && conf.is_forms(conf.cut(path, text.document_string(&shown.document, context.temp_allocator), context.temp_allocator)[:])
+        shown.fig_forms = view_for_path(&pearuser.configuration, path) == .Conf && conf.is_forms(conf.cut(path, text.contents(&shown, context.temp_allocator), context.temp_allocator)[:])
         highlight_start(pearuser, &shown)
         tab_add(pearuser, shown)
     case .Image:

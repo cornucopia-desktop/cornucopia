@@ -9,7 +9,7 @@ import "core:text/regex"
 import ts "../../vendor/odin-tree-sitter"
 
 // slopd's highlighter, without its parse thread: the whole text is parsed again when it changes.
-// (hole syntax-on-helix :tags editor :needs (text-on-helix grammars-on-helix) :sev gap) coloring is pearuser's own highlighter on odin-tree-sitter, not helix's Syntax with its queries (injections too).
+// (hole syntax-on-helix :tags editor :needs (grammars-on-helix) :sev gap) coloring is pearuser's own highlighter on odin-tree-sitter, not helix's Syntax with its queries (injections too).
 Highlighter :: struct {
     name:       string,  // the language's, in arena
     loaded:     Loaded,
@@ -20,13 +20,6 @@ Highlighter :: struct {
     cursor:     ts.Query_Cursor,
     tree:       ts.Tree,
     source:     string,  // what tree is of
-}
-
-// One change to the text: [start, old_end) became [start, new_end). Points are a line and a byte
-// column.
-Splice :: struct {
-    start, old_end, new_end:                   int,
-    start_point, old_end_point, new_end_point: [2]int,
 }
 
 // Cells to color: lines, byte columns, and a base16 slot.
@@ -90,19 +83,10 @@ highlighter_close :: proc(highlighter: ^Highlighter) {
     unload(&highlighter.loaded)
 }
 
-// The new source, after its splices in the order they were made: the tree they leave alone is kept.
-reparse :: proc(highlighter: ^Highlighter, source: string, splices: []Splice) {
-    for splice in splices {
-        input_edit := ts.Input_Edit{
-            start_byte = u32(splice.start),
-            old_end_byte = u32(splice.old_end),
-            new_end_byte = u32(splice.new_end),
-            start_point = point(splice.start_point),
-            old_end_point = point(splice.old_end_point),
-            new_end_point = point(splice.new_end_point),
-        }
-        ts.tree_edit(highlighter.tree, &input_edit)
-    }
+// The new source, parsed whole.
+reparse :: proc(highlighter: ^Highlighter, source: string) {
+    ts.tree_delete(highlighter.tree)
+    highlighter.tree = nil
     parse(highlighter, source)
 }
 
@@ -115,11 +99,6 @@ parse :: proc(highlighter: ^Highlighter, source: string) {
     if old != nil {
         ts.tree_delete(old)
     }
-}
-
-@(private = "file")
-point :: proc(line_and_column: [2]int) -> ts.Point {
-    return {u32(line_and_column[0]), u32(line_and_column[1])}
 }
 
 // The captures over lines [first, last) with a slot, in painting order: largest first, so a

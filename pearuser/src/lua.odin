@@ -100,7 +100,7 @@ lua_overlay_open :: proc(pearuser: ^Pearuser) -> (problem: string, ok: bool) {
 // problem.
 lua_overlay_save :: proc(pearuser: ^Pearuser, overlay: ^Lua_Overlay) -> (said: string, ok: bool) {
     state := pearuser.lua
-    edited := text.document_string(&overlay.text.document, context.temp_allocator)
+    edited := text.contents(&overlay.text, context.temp_allocator)
     if !pearline.overlay_save(state, strings.clone_to_cstring(edited, context.temp_allocator)) {
         problem := fmt.tprintf("not saved: %s", lua_string(state, -1))
         lua.pop(state, 1)
@@ -117,7 +117,7 @@ lua_overlay_save :: proc(pearuser: ^Pearuser, overlay: ^Lua_Overlay) -> (said: s
 // The function at the caret goes between the user's and the shipped one.
 lua_overlay_toggle :: proc(pearuser: ^Pearuser, overlay: ^Lua_Overlay) -> (problem: string, ok: bool) {
     state := pearuser.lua
-    shown := text.document_string(&overlay.text.document, context.temp_allocator)
+    shown := text.contents(&overlay.text, context.temp_allocator)
     if !pearline.overlay_toggle(state, strings.clone_to_cstring(shown, context.temp_allocator), i32(text.caret_line(&overlay.text) + 1)) {
         problem = lua_string(state, -1)
         lua.pop(state, 1)

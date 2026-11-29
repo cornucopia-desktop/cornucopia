@@ -68,6 +68,7 @@ tab_open :: proc(pearuser: ^Pearuser, path: string) {
         index := Tab_Index(len(pearuser.tabs) - 1)
         archive_open(pearuser, index, pearuser.tabs[index].body.(listing.Listing).directory, path)
     case .Text, .Conf:
+        // (hole terminal-editor :tags editor :sev gap) no config opens a text file in a terminal running an editor (hx PATH) in place of the text view.
         shown: text.Text
         if problem := text.open(&shown, path); problem != nil {
             say(pearuser, fmt.tprintf("cannot open %s: %s", path, os.error_string(problem)))

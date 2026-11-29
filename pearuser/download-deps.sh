@@ -30,6 +30,7 @@ fetch() {
     done
 }
 
+# (hole syntax-on-helix) the tree-sitter runtime and odin-tree-sitter are fetched for pearuser's own highlighter; tree-house builds its own.
 echo "==> tree-sitter (the runtime, linked in; v0.27.2)"
 fetch tree-sitter "https://github.com/tree-sitter/tree-sitter.git" \
     "3fb7be49145acfb07e33b61ed5689e2b6771b2e9"
@@ -52,3 +53,7 @@ fetch hatchzip "https://github.com/xevrion/hatchzip.git" \
 echo "==> fff (fuzzy find and grep, crates/fff-c; v0.11.0)"
 fetch fff "https://github.com/dmtrKovalenko/fff.nvim.git" \
     "95fd777c2529fc7b4d7572dabff64cc07268f2c5"
+
+echo "==> helix (the text core: helix-core and helix-loader; 2026-11-20)"
+fetch helix "https://github.com/helix-editor/helix.git" \
+    "1a3fdfda6dfdda4567af6093a6249bb2bb422fc6"

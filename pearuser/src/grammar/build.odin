@@ -9,6 +9,7 @@ import ui "figlibs:libsc2ui/src"
 
 // A grammar fetched and built on a thread of its own, as slopd's grammar_install does it. Until
 // done is set, only its thread touches problem and ok.
+// (hole grammars-on-helix :tags editor :sev gap) grammars are fetched and built by slopd's code from slopd's registry, not by helix-loader from its languages.toml.
 Build :: struct {
     language: Language,
     problem:  string,

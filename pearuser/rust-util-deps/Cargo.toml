@@ -16,6 +16,8 @@ fff = { package = "fff-search", path = "../vendor/fff/crates/fff-core", default-
 ignore = "0.4"
 neo_frizbee = "0.13"
 anyhow = "1"
+helix-core = { path = "../vendor/helix/helix-core" }
+helix-loader = { path = "../vendor/helix/helix-loader" }
 
 [profile.release]
 lto = "thin"

@@ -36,6 +36,7 @@ install :: proc(pearuser: ^Pearuser) -> int {
 }
 
 // Every file pearuser owns: the binary, its config folder, its data folder with the grammars.
+// (hole grammars-on-helix) grammars are pearuser's own, removed without a question; in helix's shared runtime, uninstall asks first.
 uninstall :: proc() -> int {
     paths := []string{
         fmt.tprintf("%s/pearuser", user_binaries()),

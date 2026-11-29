@@ -1,5 +1,6 @@
 /* See LICENSE file for copyright and license details. */
 #define _XOPEN_SOURCE 700 /* realpath */
+#include <float.h>
 #include <fnmatch.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -257,21 +258,43 @@ choose(const char *kind, const char *key, const Choice *choices)
 	return findchoice(choices, field(defaults, kind, key)->text)->value;
 }
 
+/* forms_integer, as an int */
+static int
+readinteger(const forms_value *value, int low, int high, int *number)
+{
+	int64_t whole;
+	if (!forms_integer(value, low, high, &whole))
+		return 0;
+	*number = (int)whole;
+	return 1;
+}
+
 /* the user's value when it is a number, else the built-in one */
 static double
 number(const char *kind, const char *key)
 {
 	const forms_value *value = field(userconfig, kind, key);
-	char *end;
-	double result;
-	if (value && value->type != FORMS_LIST) {
-		result = strtod(value->text, &end);
-		if (*value->text && !*end)
-			return result;
-	}
+	double result = 0;
+	if (forms_decimal(value, &result))
+		return result;
 	if (value)
 		problem(NULL, "(%s :%s ...) is not a number", kind, key);
-	return strtod(builtin(kind, key)->text, NULL);
+	forms_decimal(builtin(kind, key), &result);
+	return result;
+}
+
+/* the user's value moved into low to high when it is a whole number, else the built-in one */
+static int
+integer(const char *kind, const char *key, int low, int high)
+{
+	const forms_value *value = field(userconfig, kind, key);
+	int64_t result = low;
+	if (forms_integer_clamped(value, low, high, &result))
+		return (int)result;
+	if (value)
+		problem(NULL, "(%s :%s ...) is not a whole number", kind, key);
+	forms_integer_clamped(builtin(kind, key), low, high, &result);
+	return (int)result;
 }
 
 /* (tray :left W): the user's when a fraction above 0 and below 0.5, else the built-in one */
@@ -282,7 +305,8 @@ traywidth(const char *key)
 	if (width > 0 && width < 0.5)
 		return width;
 	problem(NULL, "(tray :%s ...) needs a fraction above 0 and below 0.5", key);
-	return strtod(field(defaults, "tray", key)->text, NULL);
+	forms_decimal(field(defaults, "tray", key), &width);
+	return width;
 }
 
 /* the user's text, else the built-in one; NULL when neither has the key */
@@ -421,53 +445,44 @@ readnamedaction(const forms_value *form, const forms_value *list, Arg *argument)
 static int
 readword(const forms_value *form, const forms_value *list, const Action *action, void (**function)(const Arg *), Arg *argument)
 {
-	const forms_value *items = list->items;
+	const forms_value *word = &list->items[1];
 	const Choice *choice;
-	const char *word;
-	char *end;
-	long value;
+	int number, limit;
 
-	if (list->length != 2 || items[1].type == FORMS_LIST) {
-		problem(form, "%s takes one argument", items[0].text);
+	if (list->length != 2 || word->type == FORMS_LIST) {
+		problem(form, "%s takes one argument", list->items[0].text);
 		return 0;
 	}
-	word = items[1].text;
-	value = strtol(word, &end, 10);
 	switch (action->argument) {
 	case ArgumentTag:
-		if (*end || value < 1 || value > TAGCOUNT)
+		if (!readinteger(word, 1, TAGCOUNT, &number))
 			break;
-		argument->unsignedinteger = 1u << (value - 1);
+		argument->unsignedinteger = 1u << (number - 1);
 		return 1;
 	case ArgumentConsole:
-		if (*end || value < 1 || value > 12)
+		if (!readinteger(word, 1, 12, &number))
 			break;
-		argument->unsignedinteger = (uint32_t)value;
+		argument->unsignedinteger = (uint32_t)number;
 		return 1;
 	case ArgumentPlace:
-		if (*end || value == 0)
-			break;
-		if (word[0] == '+' || word[0] == '-')
-			*function = action->stepfunction;
-		argument->integer = (int)value;
-		return 1;
 	case ArgumentPercent:
-		if (*end || value == 0 || value < -100 || value > 100)
+		limit = action->argument == ArgumentPercent ? 100 : INT_MAX;
+		if (!readinteger(word, -limit, limit, &number) || !number)
 			break;
-		if (word[0] == '+' || word[0] == '-')
+		if (word->text[0] == '+' || word->text[0] == '-')
 			*function = action->stepfunction;
-		argument->integer = (int)value;
+		argument->integer = number;
 		return 1;
 	case ArgumentSide:
 	case ArgumentTray:
 	case ArgumentNightlight:
 	case ArgumentDrag:
-		if (!(choice = findchoice(argumentchoices[action->argument], word)))
+		if (!(choice = findchoice(argumentchoices[action->argument], word->text)))
 			break;
 		argument->unsignedinteger = (uint32_t)choice->value;
 		return 1;
 	}
-	problem(form, "%s cannot take %s", items[0].text, word);
+	problem(form, "%s cannot take %s", list->items[0].text, word->text);
 	return 0;
 }
 
@@ -572,13 +587,11 @@ readassign(const forms_value *form)
 {
 	const char *app = forms_field_text(userconfig, form, "app");
 	const char *title = forms_field_text(userconfig, form, "title");
-	const char *tagtext = forms_field_text(userconfig, form, "tag");
-	char *end;
-	long tagnumber = strtol(tagtext, &end, 10);
+	int tagnumber;
 
 	if (!*app && !*title) {
 		problem(form, "needs :app or :title");
-	} else if (!*tagtext || *end || tagnumber < 1 || tagnumber > TAGCOUNT) {
+	} else if (!readinteger(forms_field(userconfig, form, "tag"), 1, TAGCOUNT, &tagnumber)) {
 		problem(form, ":tag needs a number from 1 to %d", TAGCOUNT);
 	} else {
 		rules = erealloc(rules, (rulecount + 1) * sizeof(*rules));
@@ -590,14 +603,11 @@ readassign(const forms_value *form)
 static void
 readopacity(const forms_value *form)
 {
-	const forms_value *value = forms_field(userconfig, form, "value"), *apps = forms_field(userconfig, form, "apps");
-	float opacity = 0;
-	char *end = "";
+	const forms_value *apps = forms_field(userconfig, form, "apps");
+	double opacity;
 	uint32_t index;
 
-	if (value && value->type != FORMS_LIST)
-		opacity = strtof(value->text, &end);
-	if (!value || value->type == FORMS_LIST || !*value->text || *end || opacity < 0 || opacity > 1) {
+	if (!forms_decimal(forms_field(userconfig, form, "value"), &opacity) || opacity < 0 || opacity > 1) {
 		problem(form, ":value needs a number from 0 to 1");
 		return;
 	}
@@ -611,7 +621,7 @@ readopacity(const forms_value *form)
 			continue;
 		}
 		opacities = erealloc(opacities, (opacitycount + 1) * sizeof(*opacities));
-		opacities[opacitycount++] = (AppOpacity){ apps->items[index].text, opacity };
+		opacities[opacitycount++] = (AppOpacity){ apps->items[index].text, (float)opacity };
 	}
 }
 
@@ -646,7 +656,6 @@ readwallpaper(const forms_value *form)
 	const char *name = forms_field_text(userconfig, form, "name");
 	const forms_value *value, *delay = forms_field(userconfig, form, "sec-delay");
 	int source, sources = 0;
-	char *end = "";
 
 	if (!*name || strlen(name) >= sizeof(wallpaper.name)) {
 		problem(form, "needs a :name, shorter than %zu characters", sizeof(wallpaper.name));
@@ -672,11 +681,9 @@ readwallpaper(const forms_value *form)
 		problem(form, ":%s needs a full path, or one starting with ~/", sourcekeys[wallpaper.source]);
 		return;
 	}
-	if (delay && delay->type != FORMS_LIST)
-		wallpaper.seconds = (int)strtol(delay->text, &end, 10);
 	if (!slideshow(&wallpaper) && delay) {
 		problem(form, ":%s takes no :sec-delay", sourcekeys[wallpaper.source]);
-	} else if (slideshow(&wallpaper) && (!delay || *end || wallpaper.seconds < 1)) {
+	} else if (slideshow(&wallpaper) && !readinteger(delay, 1, INT_MAX, &wallpaper.seconds)) {
 		problem(form, ":%s needs :sec-delay, in whole seconds above 0", sourcekeys[wallpaper.source]);
 		return;
 	}
@@ -713,30 +720,25 @@ readmonitor(const forms_value *form)
 	const forms_value *transform = forms_field(userconfig, form, "transform"), *tags = forms_field(userconfig, form, "tags");
 	const forms_value *mm = forms_field(userconfig, form, "mm"), *wallpaper = forms_field(userconfig, form, "wallpaper");
 	const Choice *choice;
-	double refresh;
+	double refresh, decimal;
 	char *end;
-	long number;
+	int number, consumed = 0;
 	uint32_t index;
-	int consumed = 0;
 
 	if (!*monitor.match) {
 		problem(form, "needs :match");
 		return;
 	}
 	monitor.haswildcard = strpbrk(monitor.match, "*?[") != NULL;
-	if (!x != !y || (x && (x->type == FORMS_LIST || y->type == FORMS_LIST))) {
-		problem(form, ":x and :y go together, as numbers");
-	} else if (x) {
-		monitor.x = (int)strtol(x->text, &end, 10);
-		monitor.hasposition = !*end;
-		monitor.y = (int)strtol(y->text, &end, 10);
-		monitor.hasposition &= !*end;
+	if (x || y) {
+		monitor.hasposition = readinteger(x, INT_MIN, INT_MAX, &monitor.x) && readinteger(y, INT_MIN, INT_MAX, &monitor.y);
 		if (!monitor.hasposition)
 			problem(form, ":x and :y go together, as numbers");
 	}
 	if (scale) {
-		monitor.scale = scale->type == FORMS_LIST ? 0 : strtof(scale->text, &end);
-		if (!(monitor.hasscale = scale->type != FORMS_LIST && !*end && monitor.scale > 0))
+		if ((monitor.hasscale = forms_decimal(scale, &decimal) && decimal > 0 && decimal <= FLT_MAX))
+			monitor.scale = (float)decimal;
+		else
 			problem(form, ":scale needs a number above 0");
 	}
 	if (mode) {
@@ -745,9 +747,9 @@ readmonitor(const forms_value *form)
 				&& monitor.width > 0 && monitor.height > 0;
 		if (monitor.hasmode && mode->text[consumed] == '@') {
 			refresh = strtod(mode->text + consumed + 1, &end);
-			monitor.hasrefresh = !*end && refresh > 0;
-			monitor.hasmode = monitor.hasrefresh;
-			monitor.refresh = (int)(refresh * 1000);
+			monitor.hasrefresh = !*end && refresh > 0 && refresh <= INT_MAX / 1000;
+			if ((monitor.hasmode = monitor.hasrefresh))
+				monitor.refresh = (int)(refresh * 1000);
 		} else if (monitor.hasmode && mode->text[consumed]) {
 			monitor.hasmode = 0;
 		}
@@ -765,8 +767,7 @@ readmonitor(const forms_value *form)
 	if (tags) {
 		monitor.hastags = tags->type == FORMS_LIST;
 		for (index = 0; monitor.hastags && index < tags->length; index++) {
-			number = tags->items[index].type == FORMS_LIST ? 0 : strtol(tags->items[index].text, &end, 10);
-			if ((monitor.hastags = number >= 1 && number <= TAGCOUNT && !*end))
+			if ((monitor.hastags = readinteger(&tags->items[index], 1, TAGCOUNT, &number)))
 				monitor.tags |= 1u << (number - 1);
 		}
 		if (!monitor.hastags) {
@@ -775,8 +776,7 @@ readmonitor(const forms_value *form)
 		}
 	}
 	if (mm) {
-		monitor.mm = mm->type == FORMS_LIST ? 0 : (int)strtol(mm->text, &end, 10);
-		if (!(monitor.hasmm = mm->type != FORMS_LIST && !*end && monitor.mm > 0))
+		if (!(monitor.hasmm = readinteger(mm, 1, INT_MAX, &monitor.mm)))
 			problem(form, ":mm needs the panel's width in millimetres, above 0");
 	}
 	if (wallpaper) {
@@ -1051,9 +1051,9 @@ takeconfig(void)
 	setcolor(bordercolor, scheme[0x3]);
 	setcolor(urgentcolor, scheme[0x8]);
 	setcolor(focuscolor, scheme[0xD]);
-	borderpixels = (unsigned int)MAX(0, (int)number("look", "border"));
+	borderpixels = (unsigned int)integer("look", "border", 0, INT_MAX);
 	fontpath = text("look", "font");
-	cellheight = (uint32_t)MIN(200, MAX(6, (int)number("look", "cells")));
+	cellheight = (uint32_t)integer("look", "cells", 6, 200);
 	icons_theme(text("look", "icons"));
 
 	traywidths[TrayLeft] = traywidth("left");
@@ -1062,7 +1062,7 @@ takeconfig(void)
 	trayfriction = MIN(1, MAX(0, number("tray", "friction")));
 	trayclick = choose("tray", "click", trayclicks);
 	trayopacity = (float)MIN(1, MAX(0, number("tray", "opacity")));
-	nightlighttemperature = (int)MIN(6600, MAX(1000, number("nightlight", "temperature")));
+	nightlighttemperature = integer("nightlight", "temperature", 1000, 6600);
 
 	followsmouse = choose("focus", "follows-mouse", yesno);
 	idlewhenhidden = choose("focus", "idle-when-hidden", yesno);
@@ -1074,8 +1074,8 @@ takeconfig(void)
 		.variant = text("keyboard", "variant"),
 		.options = text("keyboard", "options"),
 	};
-	repeat_rate = (int)number("keyboard", "repeat-rate");
-	repeat_delay = (int)number("keyboard", "repeat-delay");
+	repeat_rate = integer("keyboard", "repeat-rate", 0, INT_MAX);
+	repeat_delay = integer("keyboard", "repeat-delay", 0, INT_MAX);
 
 	tap_to_click = choose("pointer", "tap-to-click", yesno);
 	button_map = choose("pointer", "tap-map", tapmaps);

@@ -119,4 +119,18 @@ try:
 finally:
     oranger.stop()
 
+# a number that is empty, too big for its key or not finite is refused and said, never cut down or read as 0
+oranger = headless.Oranger(sys.argv[1], outputs=1, config='(bind :keys "mod+t" (:tab 4294967297))\n'
+                                                         '(monitor :match "HEADLESS-1" :x "" :y "")\n'
+                                                         '(monitor :match "HEADLESS-1" :mm 99999999999)\n'
+                                                         '(opacity :value nan :apps ("foot"))\n')
+try:
+    oranger.read(1)
+    said = open(oranger.log).read()
+    for problem in ("(bind ...): :tab cannot take 4294967297", "(monitor ...): :x and :y go together",
+                    "(monitor ...): :mm needs", "(opacity ...): :value needs"):
+        check(problem in said, "a bad number is said: " + problem)
+finally:
+    oranger.stop()
+
 sys.exit(1 if headless.failures else 0)

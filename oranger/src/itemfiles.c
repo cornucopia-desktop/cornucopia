@@ -33,11 +33,9 @@ static struct {
 static size_t movefromnext; /* the slot the next first half takes: the oldest */
 
 static int
-fraction(const char *text, double *value)
+fraction(const forms_value *value, double *number)
 {
-	char *end;
-	*value = strtod(text, &end);
-	return *text && !*end && *value >= 0 && *value <= 1;
+	return forms_decimal(value, number) && *number >= 0 && *number <= 1;
 }
 
 /* An item without a place starts at the top middle and is pushed from there. */
@@ -68,7 +66,7 @@ readitems(int side)
 		form = &all->items[index];
 		if (strcmp(forms_kind(form), "item") || !*(uri = forms_field_text(file, form, "uri")))
 			continue;
-		if (!fraction(forms_field_text(file, form, "x"), &x) || !fraction(forms_field_text(file, form, "y"), &y)) {
+		if (!fraction(forms_field(file, form, "x"), &x) || !fraction(forms_field(file, form, "y"), &y)) {
 			x = 0.5;
 			y = 0;
 		}

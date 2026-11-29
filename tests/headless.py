@@ -47,6 +47,7 @@ class Oranger:
                                 XDG_STATE_HOME=self.scratch + "/state",
                                 WLR_BACKENDS="headless", WLR_RENDERER=renderer, WLR_HEADLESS_OUTPUTS=str(outputs))
         self.config = self.scratch + "/config/oranger/oranger.conf"
+        self.log = self.scratch + "/stderr"  # what oranger and the clients it starts say
         self.outputs = outputs
         if config is not None:
             self.write_config(config)
@@ -79,9 +80,10 @@ class Oranger:
         subprocess.run([helper, str(1920 * self.outputs), "1080", *map(str, arguments)], env=self.environment)
 
     def start(self, command):
-        self.processes.append(subprocess.Popen(command, env=self.environment, stdin=subprocess.DEVNULL,
-                                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                               start_new_session=True))
+        with open(self.log, "a") as log:
+            self.processes.append(subprocess.Popen(command, env=self.environment, stdin=subprocess.DEVNULL,
+                                                   stdout=subprocess.DEVNULL, stderr=log,
+                                                   start_new_session=True))
 
     def read(self, seconds):
         """Applies every retain and delete that arrives within seconds; keeps each publish in events."""

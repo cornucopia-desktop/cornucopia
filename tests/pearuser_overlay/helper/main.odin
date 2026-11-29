@@ -19,23 +19,23 @@ main :: proc() {
     host.workspace = os.args[1]
     pearuser.lua_start(&host)
     pearuser.line_start(&host, "edit_lua")
-    fmt.println(strings.to_string(host.status))
+    fmt.println(host.message.? or_else "")
     overlay, is_overlay := &host.tabs[0].body.(pearuser.Lua_Overlay)
     if !is_overlay {
         fmt.println("plain text")
         return
     }
     for index := 2; index < len(os.args); {
-        pearuser.status_clear(&host)
+        pearuser.message_clear(&host)
         switch os.args[index] {
         case "edit":
-            contents := text.document_string(&overlay.text.document, context.temp_allocator)
+            contents := text.contents(&overlay.text, context.temp_allocator)
             edited, _ := strings.replace(contents, os.args[index + 1], os.args[index + 2], 1, context.temp_allocator)
             text.contents_replace(&overlay.text, edited)
             pearuser.line_start(&host, "save")
             index += 3
         case "toggle":
-            contents := text.document_string(&overlay.text.document, context.temp_allocator)
+            contents := text.contents(&overlay.text, context.temp_allocator)
             line := strings.count(contents[:strings.index(contents, os.args[index + 1])], "\n")
             text.contents_replace(&overlay.text, contents)
             text.go_to_line(&overlay.text, line)
@@ -49,6 +49,6 @@ main :: proc() {
             }
             index += 2
         }
-        fmt.println(strings.to_string(host.status))
+        fmt.println(host.message.? or_else "")
     }
 }

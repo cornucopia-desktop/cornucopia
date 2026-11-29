@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use ignore::{WalkBuilder, WalkState};
 
+use crate::ffi::require;
+
 #[repr(C)]
 pub struct FinderCount {
     pub files: u64,
@@ -28,6 +30,7 @@ pub struct FinderWeights {
 /// `out` then holding what was counted so far.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn finder_count(folder: *const c_char, weights: *const FinderWeights, limit: f64, out: *mut FinderCount) -> bool {
+    require(!folder.is_null() && !weights.is_null() && !out.is_null(), "a null folder, weights or out");
     let folder = Path::new(OsStr::from_bytes(unsafe { CStr::from_ptr(folder) }.to_bytes()));
     let weights = unsafe { &*weights };
     let (files, folders, path_bytes) = (AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0));

@@ -3,6 +3,7 @@
 //! motions assume its block cursor, so each runs on the point at the head and only the new head
 //! is kept.
 
+use crate::ffi::require;
 use helix_core::{
     ChangeSet, Range, Rope, Selection, Tendril, Transaction,
     chars::char_is_whitespace,
@@ -134,11 +135,13 @@ impl HelixDocument {
 }
 
 unsafe fn document<'a>(document: *mut HelixDocument) -> &'a mut HelixDocument {
+    require(!document.is_null(), "a null document");
     unsafe { &mut *document }
 }
 
+/// Bytes that are no UTF-8, or none at all, are no text.
 unsafe fn text<'a>(pointer: *const u8, length: usize) -> &'a str {
-    if length == 0 {
+    if length == 0 || pointer.is_null() {
         return "";
     }
     std::str::from_utf8(unsafe { std::slice::from_raw_parts(pointer, length) }).unwrap_or_default()
@@ -158,6 +161,7 @@ pub unsafe extern "C" fn helix_document_open(text: *const u8, length: usize) -> 
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_document_close(document: *mut HelixDocument) {
+    require(!document.is_null(), "a null document");
     drop(unsafe { Box::from_raw(document) });
 }
 
@@ -191,6 +195,7 @@ pub unsafe extern "C" fn helix_document_line_count(document: *mut HelixDocument)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_document_line(document: *mut HelixDocument, line: usize) -> HelixText {
     let document = unsafe { self::document(document) };
+    require(line < document.text.len_lines(), "a line past the last");
     let slice = document.text.slice(..);
     let text = slice.slice(slice.line_to_char(line)..line_end_char_index(&slice, line)).to_string();
     document.hand_out(text)
@@ -199,7 +204,9 @@ pub unsafe extern "C" fn helix_document_line(document: *mut HelixDocument, line:
 /// The char a line starts at.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_document_line_start(document: *mut HelixDocument, line: usize) -> usize {
-    unsafe { self::document(document) }.text.line_to_char(line)
+    let text = &unsafe { self::document(document) }.text;
+    require(line < text.len_lines(), "a line past the last");
+    text.line_to_char(line)
 }
 
 /// The line a char is on; the last line past the end.
@@ -217,7 +224,9 @@ pub unsafe extern "C" fn helix_document_range_count(document: *mut HelixDocument
 /// Ranges are sorted and apart.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_document_range(document: *mut HelixDocument, index: usize) -> HelixRange {
-    let range = unsafe { self::document(document) }.selection.ranges()[index];
+    let ranges = unsafe { self::document(document) }.selection.ranges();
+    require(index < ranges.len(), "a range past the last");
+    let range = ranges[index];
     HelixRange { anchor: range.anchor, head: range.head }
 }
 

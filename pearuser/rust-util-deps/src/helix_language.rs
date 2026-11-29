@@ -12,6 +12,7 @@ use helix_core::syntax::{Loader, config::FileType};
 use helix_loader::grammar::{self, GrammarConfiguration, GrammarSource};
 use helix_loader::workspace_trust::WorkspaceTrust;
 
+use crate::ffi::require;
 use crate::helix_document::HelixText;
 
 struct Language {
@@ -59,6 +60,7 @@ unsafe fn path<'a>(path: *const c_char) -> &'a Path {
 }
 
 unsafe fn name<'a>(name: *const c_char) -> &'a str {
+    require(!name.is_null(), "a null grammar name");
     unsafe { CStr::from_ptr(name) }.to_str().unwrap_or_default()
 }
 
@@ -80,6 +82,7 @@ pub extern "C" fn helix_language_count() -> usize {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn helix_language(index: usize) -> HelixLanguage {
+    require(index < LANGUAGES.len(), "a language past the last");
     let language = &LANGUAGES[index];
     HelixLanguage { name: text(&language.name), grammar: text(&language.grammar), extensions: text(&language.extensions) }
 }
@@ -87,6 +90,7 @@ pub extern "C" fn helix_language(index: usize) -> HelixLanguage {
 /// The language of the file at path, by helix's file-types; false for none.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_language_for_path(path: *const c_char, index: *mut usize) -> bool {
+    require(!path.is_null() && !index.is_null(), "a null path or index");
     let Some(language) = LOADER.language_for_filename(unsafe { self::path(path) }) else {
         return false;
     };
@@ -105,6 +109,7 @@ pub unsafe extern "C" fn helix_grammar_library(grammar: *const c_char) -> *mut c
 /// does not name. helix_string_free frees it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_grammar_source(grammar: *const c_char, folder: *mut *mut c_char) -> bool {
+    require(!folder.is_null(), "a null folder");
     let Ok(configuration) = configuration(unsafe { name(grammar) }) else {
         return false;
     };
@@ -123,6 +128,7 @@ pub unsafe extern "C" fn helix_grammar_source(grammar: *const c_char, folder: *m
 /// false with what went wrong in problem, which helix_string_free frees.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_grammar_build(grammar: *const c_char, problem: *mut *mut c_char) -> bool {
+    require(!problem.is_null(), "a null problem");
     let grammar = unsafe { name(grammar) };
     let built = configuration(grammar)
         .and_then(grammar::fetch_grammar)
@@ -145,5 +151,6 @@ pub extern "C" fn helix_grammars_folder() -> *mut c_char {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_string_free(text: *mut c_char) {
+    require(!text.is_null(), "a null string to free");
     drop(unsafe { CString::from_raw(text) });
 }

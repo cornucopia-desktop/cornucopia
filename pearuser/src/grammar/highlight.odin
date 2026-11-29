@@ -235,7 +235,11 @@ predicate_read :: proc(query: ts.Query, steps: []ts.Query_Predicate_Step, alloca
         if len(texts) != 1 {
             return
         }
-        pattern, problem := regex.create(texts[0], {}, allocator)
+        expression := query_regex(texts[0], context.temp_allocator)
+        if name == "lua-match" {
+            expression = lua_pattern_regex(texts[0], context.temp_allocator) or_return
+        }
+        pattern, problem := regex.create(expression, {}, allocator)
         if problem != nil {
             return
         }

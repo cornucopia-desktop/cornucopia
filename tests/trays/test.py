@@ -309,6 +309,25 @@ try:
 finally:
     oranger.stop()
 
+# a URI's broken percent escape, at its end, stays as typed: the item still names its file
+oranger = headless.Oranger(sys.argv[1], outputs=1, config='(monitor :match "HEADLESS-1" :mode "1920x1080")\n')
+try:
+    oranger.read(1)
+    left = oranger.scratch + "/state/oranger/tray-left.conf"
+    for name in ("c%a", "d%"):
+        open(oranger.scratch + "/" + name, "w").close()
+    with open(left, "w") as file:
+        file.write(f'(item :uri "file://{oranger.scratch}/c%a" :x 0.5 :y 0.3)\n'
+                   f'(item :uri "file://{oranger.scratch}/d%" :x 0.5 :y 0.7)\n')
+    oranger.read(1)
+    os.rename(oranger.scratch + "/c%a", oranger.scratch + "/c renamed")
+    os.rename(oranger.scratch + "/d%", oranger.scratch + "/d renamed")
+    wanted = sorted(f"file://{oranger.scratch}/{name}%20renamed" for name in "cd")
+    check(sorted(uri for uri, _, _ in until(left, lambda now: sorted(uri for uri, _, _ in now) == wanted)) == wanted,
+          "an item whose URI ends in a broken percent escape follows its file, the escape taken as typed")
+finally:
+    oranger.stop()
+
 os.remove(opened)
 oranger = headless.Oranger(sys.argv[1], outputs=1,
                            config='(monitor :match "HEADLESS-1" :mode "1920x1080")\n(tray :click request)\n')

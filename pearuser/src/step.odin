@@ -228,7 +228,7 @@ extract_failure_read :: proc(run: ^Step_Run, failure: archive.Extract_Failure) -
 passwords_delete :: proc(passwords: map[string]string) {
     for archive_path, password in passwords {
         delete(archive_path)
-        delete(password)
+        ui.secret_copy_delete(password)
     }
     delete(passwords)
 }

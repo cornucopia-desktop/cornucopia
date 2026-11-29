@@ -322,6 +322,6 @@ password_clone :: proc(password: Maybe(string)) -> Maybe(string) {
 @(private = "file")
 password_delete :: proc(password: Maybe(string)) {
     if text, given := password.?; given {
-        delete(text)
+        ui.secret_copy_delete(text)
     }
 }

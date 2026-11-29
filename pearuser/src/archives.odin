@@ -7,6 +7,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import ui "figlibs:libsc2ui/src"
 import "archive"
 import "hz"
 import "listing"
@@ -190,7 +191,7 @@ password_keep :: proc(pearuser: ^Pearuser, archive_path, password: string) {
 password_forget :: proc(pearuser: ^Pearuser, archive_path: string) {
     key, password := delete_key(&pearuser.passwords, archive_path)
     delete(key)
-    delete(password)
+    ui.secret_copy_delete(password)
 }
 
 password_wanted :: proc(problem: hz.Error) -> bool {

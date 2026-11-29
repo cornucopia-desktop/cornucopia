@@ -2,6 +2,7 @@
 // from oter's.
 package hz
 
+import "core:mem"
 import "core:strings"
 
 foreign import rust_util_deps {"../../rust-util-deps/target/release/libpearuser_rust_util_deps.a", "system:z", "system:gcc_s", "system:util", "system:rt"}
@@ -56,7 +57,9 @@ list :: proc(path: string, allocator := context.allocator) -> (items: []Item, pr
 }
 
 list_with_password :: proc(path, password: string, allocator := context.allocator) -> (items: []Item, problem: Error) {
-    return list_c(path, strings.clone_to_cstring(password, context.temp_allocator), allocator)
+    password_c := strings.clone_to_cstring(password, context.temp_allocator)
+    defer mem.zero_explicit(rawptr(password_c), len(password))
+    return list_c(path, password_c, allocator)
 }
 
 // password is nil for none.
@@ -97,7 +100,9 @@ extract :: proc(archive: string, picks: []string, destination: string, report: R
 }
 
 extract_with_password :: proc(archive, password: string, picks: []string, destination: string, report: Report, data: rawptr) -> (problem: Error, message: string) {
-    return extract_c(archive, strings.clone_to_cstring(password, context.temp_allocator), picks, destination, report, data)
+    password_c := strings.clone_to_cstring(password, context.temp_allocator)
+    defer mem.zero_explicit(rawptr(password_c), len(password))
+    return extract_c(archive, password_c, picks, destination, report, data)
 }
 
 // password is nil for none.

@@ -80,3 +80,9 @@ secret_forget :: proc(secret: ^Secret) {
     mem.zero_explicit(&secret.buffer, len(secret.buffer))
     secret.length = 0
 }
+
+// Zeroes text, a copy of a secret's, then frees it.
+secret_copy_delete :: proc(text: string, allocator := context.allocator) {
+    mem.zero_explicit(raw_data(text), len(text))
+    delete(text, allocator)
+}

@@ -27,3 +27,8 @@ language_matches :: proc(language: Language, filter: string) -> bool {
 language_for_path :: proc(path: string) -> (language: Language, ok: bool) {
     return helix.language_for_path(path)
 }
+
+// Each grammar is read again; texts colored before are started again after.
+languages_reload :: proc() {
+    helix.languages_reload()
+}

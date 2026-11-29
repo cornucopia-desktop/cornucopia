@@ -1,9 +1,14 @@
-//! helix-core's rope, selection, motions, transactions and history behind a C ABI, for the text
-//! view. Positions are chars. The caret sits between characters, as helix's point range; helix's
+//! helix-core's rope, selection, motions, transactions, history and syntax behind a C ABI, for the
+//! text view. Positions are chars. The caret sits between characters, as helix's point range; helix's
 //! motions assume its block cursor, so each runs on the point at the head and only the new head
 //! is kept.
 
+use std::ffi::{CStr, c_char};
+
 use crate::ffi::require;
+use crate::helix_language::handed_out;
+use crate::helix_syntax::{self, HelixSpan};
+use helix_core::syntax::Syntax;
 use helix_core::{
     ChangeSet, Range, Rope, Selection, Tendril, Transaction,
     chars::char_is_whitespace,
@@ -20,7 +25,14 @@ pub struct HelixDocument {
     selection: Selection,
     history: History,
     pending: Option<Pending>,
+    syntax: Option<DocumentSyntax>,
     handed_out: String, // the last text handed out, valid until the next call that hands out text
+    handed_out_spans: Vec<HelixSpan>, // likewise for spans
+}
+
+struct DocumentSyntax {
+    syntax: Syntax,
+    language: String,
 }
 
 /// The changes since the last commit, and the state before them.
@@ -38,6 +50,12 @@ pub struct HelixRange {
 #[repr(C)]
 pub struct HelixText {
     pub pointer: *const u8,
+    pub length: usize,
+}
+
+#[repr(C)]
+pub struct HelixSpans {
+    pub pointer: *const HelixSpan,
     pub length: usize,
 }
 
@@ -113,10 +131,23 @@ impl HelixDocument {
         self.step(&transaction);
     }
 
-    /// Applies transaction outside the history.
+    /// Applies transaction outside the history. A syntax that cannot follow it is dropped, as
+    /// helix's own documents do.
     fn step(&mut self, transaction: &Transaction) {
+        let before = self.text.clone();
         transaction.apply(&mut self.text);
         self.selection = transaction.selection().cloned().unwrap_or_else(|| self.selection.clone().map(transaction.changes()));
+        if let Some(syntax) = &mut self.syntax {
+            if syntax.syntax.update(before.slice(..), self.text.slice(..), transaction.changes(), &crate::helix_language::loader()).is_err() {
+                self.syntax = None;
+            }
+        }
+    }
+
+    fn syntax_start(&mut self, language: &str) -> Result<(), String> {
+        let syntax = helix_syntax::start(self.text.slice(..), language)?;
+        self.syntax = Some(DocumentSyntax { syntax, language: language.to_string() });
+        Ok(())
     }
 
     fn commit(&mut self) -> bool {
@@ -155,7 +186,9 @@ pub unsafe extern "C" fn helix_document_open(text: *const u8, length: usize) -> 
         selection: Selection::point(0),
         history: History::default(),
         pending: None,
+        syntax: None,
         handed_out: String::new(),
+        handed_out_spans: Vec::new(),
     }))
 }
 
@@ -358,4 +391,59 @@ pub unsafe extern "C" fn helix_document_redo(document: *mut HelixDocument) -> bo
     };
     document.step(&transaction);
     true
+}
+
+/// The text becomes text (UTF-8), the caret at the start; undo starts over. A syntax starts again
+/// over it, and goes when it cannot.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_replace_whole(document: *mut HelixDocument, text: *const u8, length: usize) {
+    let document = unsafe { self::document(document) };
+    document.text = Rope::from_str(unsafe { self::text(text, length) });
+    document.selection = Selection::point(0);
+    document.history = History::default();
+    document.pending = None;
+    if let Some(language) = document.syntax.take().map(|syntax| syntax.language) {
+        document.syntax_start(&language).ok();
+    }
+}
+
+/// Parsed as the language helix's languages.toml names, in place of any syntax before. false with
+/// what went wrong in problem, which helix_string_free frees; the syntax before is gone.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_syntax_start(document: *mut HelixDocument, language: *const c_char, problem: *mut *mut c_char) -> bool {
+    require(!language.is_null() && !problem.is_null(), "a null language or problem");
+    let document = unsafe { self::document(document) };
+    document.syntax = None;
+    let language = unsafe { CStr::from_ptr(language) }.to_str().unwrap_or_default();
+    match document.syntax_start(language) {
+        Ok(()) => true,
+        Err(said) => {
+            unsafe { *problem = handed_out(said) };
+            false
+        }
+    }
+}
+
+/// The language its syntax is of; false with none, never started or dropped.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_syntax_language(document: *mut HelixDocument, language: *mut HelixText) -> bool {
+    require(!language.is_null(), "a null language");
+    let document = unsafe { self::document(document) };
+    let Some(name) = document.syntax.as_ref().map(|syntax| syntax.language.clone()) else {
+        return false;
+    };
+    unsafe { *language = document.hand_out(name) };
+    true
+}
+
+/// The colored spans over lines [first, last), in order and apart; none with no syntax. Valid
+/// until the next call that hands out spans.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_spans(document: *mut HelixDocument, first: usize, last: usize) -> HelixSpans {
+    let document = unsafe { self::document(document) };
+    document.handed_out_spans = match &document.syntax {
+        Some(syntax) => helix_syntax::spans(&syntax.syntax, document.text.slice(..), first, last),
+        None => Vec::new(),
+    };
+    HelixSpans { pointer: document.handed_out_spans.as_ptr(), length: document.handed_out_spans.len() }
 }

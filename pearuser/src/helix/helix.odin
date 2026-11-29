@@ -1,7 +1,8 @@
-// helix-core's rope, selection, motions, transactions and history, through rust-util-deps (built
-// by build.sh). Positions are chars; the caret sits between them.
+// helix-core's rope, selection, motions, transactions, history and syntax, through rust-util-deps
+// (built by build.sh). Positions are chars; the caret sits between them.
 package helix
 
+import "core:slice"
 import "core:strings"
 
 foreign import rust_util_deps {"../../rust-util-deps/target/release/libpearuser_rust_util_deps.a", "system:z", "system:gcc_s", "system:util", "system:rt"}
@@ -29,10 +30,23 @@ Motion :: enum i32 {
     Document_End,
 }
 
+// Chars [from, to) in a base16 slot.
+Span :: struct {
+    from, to: uint,
+    slot:     u8,
+}
+
 // Valid until the next call that hands out text.
 @(private)
 C_Text :: struct {
     pointer: [^]u8,
+    length:  uint,
+}
+
+// Valid until the next call that hands out spans.
+@(private)
+C_Spans :: struct {
+    pointer: [^]Span,
     length:  uint,
 }
 
@@ -61,6 +75,10 @@ foreign rust_util_deps {
     helix_document_commit :: proc(document: ^Document) -> bool ---
     helix_document_undo :: proc(document: ^Document) -> bool ---
     helix_document_redo :: proc(document: ^Document) -> bool ---
+    helix_document_replace_whole :: proc(document: ^Document, text: [^]u8, length: uint) ---
+    helix_document_syntax_start :: proc(document: ^Document, language: cstring, problem: ^cstring) -> bool ---
+    helix_document_syntax_language :: proc(document: ^Document, language: ^C_Text) -> bool ---
+    helix_document_spans :: proc(document: ^Document, first, last: uint) -> C_Spans ---
 }
 
 @(private)
@@ -176,4 +194,35 @@ undo :: proc(document: ^Document) -> bool {
 // Commits, then steps forward one. false at the newest.
 redo :: proc(document: ^Document) -> bool {
     return helix_document_redo(document)
+}
+
+// The text becomes text, the caret at the start; undo starts over. A syntax starts again over it,
+// and goes when it cannot.
+replace_whole :: proc(document: ^Document, text: string) {
+    helix_document_replace_whole(document, raw_data(text), uint(len(text)))
+}
+
+// Parsed as the language named, in place of any syntax before; that one is gone either way.
+// Temp-allocated.
+syntax_start :: proc(document: ^Document, language: string) -> (problem: string, ok: bool) {
+    said: cstring
+    if helix_document_syntax_start(document, strings.clone_to_cstring(language, context.temp_allocator), &said) {
+        return "", true
+    }
+    return string_taken(said), false
+}
+
+// The language its syntax is of; none when it has no syntax. Temp-allocated.
+syntax_language :: proc(document: ^Document) -> (language: string, ok: bool) {
+    name: C_Text
+    if !helix_document_syntax_language(document, &name) {
+        return
+    }
+    return taken(name, context.temp_allocator), true
+}
+
+// The colored spans over lines [first, last), in order and apart. Temp-allocated.
+spans :: proc(document: ^Document, first, last: int) -> []Span {
+    given := helix_document_spans(document, uint(first), uint(last))
+    return slice.clone(given.pointer[:given.length], context.temp_allocator)
 }

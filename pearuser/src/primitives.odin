@@ -46,7 +46,7 @@ PRIMITIVES := [?]Primitive {
     {"listing", "forward", listing_forward},
     {"text", "selection", text_selection},
     {"text", "replace_selection", text_replace_selection},
-    // (hole syntax-selection :tags editor :needs (syntax-on-helix text-ops) :sev gap) no selection by the syntax tree: expand, shrink, siblings, inside or around a pair or function (helix's textobject).
+    // (hole syntax-selection :tags editor :needs (text-ops) :sev gap) no selection by the syntax tree: expand, shrink, siblings, inside or around a pair or function (helix's textobject).
     {"workspace", "folder", workspace_folder},
     {"workspace", "go", workspace_go},
     {"files", "copy", files_copy},

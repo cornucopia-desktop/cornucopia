@@ -13,15 +13,13 @@ import "../grammar"
 import "../helix"
 
 Text :: struct {
-    path:        string,
-    document:    ^helix.Document,
-    changed:     bool,  // since the tree last took the text
-    top_line:    int,  // the first line shown
-    left_cell:   int,  // the first cell shown
-    clicked:     time.Tick,
-    dragging:    bool,
-    fig_forms:   bool,  // judged fig forms when it opened: it cannot be saved while a piece is broken
-    highlighter: Maybe(grammar.Highlighter),
+    path:      string,
+    document:  ^helix.Document,
+    top_line:  int,  // the first line shown
+    left_cell: int,  // the first cell shown
+    clicked:   time.Tick,
+    dragging:  bool,
+    fig_forms: bool,  // judged fig forms when it opened: it cannot be saved while a piece is broken
 }
 
 open :: proc(text: ^Text, path: string) -> os.Error {
@@ -40,10 +38,8 @@ open_contents :: proc(text: ^Text, path, contents: string) {
 // The text becomes contents, the caret on the line it was on; undo starts over.
 contents_replace :: proc(text: ^Text, contents: string) {
     line := caret_line(text)
-    helix.close(text.document)
-    text.document = helix.open(contents)
+    helix.replace_whole(text.document, contents)
     go_to_line(text, line)
-    text.changed = true
 }
 
 contents :: proc(text: ^Text, allocator := context.allocator) -> string {
@@ -54,8 +50,8 @@ contents :: proc(text: ^Text, allocator := context.allocator) -> string {
 status :: proc(text: ^Text) -> string {
     head := caret(text)
     place := fmt.tprintf("line %d of %d, column %d", head.line + 1, helix.line_count(text.document), head.column + 1)
-    if highlighter, has := text.highlighter.?; has {
-        return fmt.tprintf("%s  %s", place, highlighter.name)
+    if language, colored := helix.syntax_language(text.document); colored {
+        return fmt.tprintf("%s  %s", place, language)
     }
     return place
 }
@@ -76,27 +72,18 @@ primary_range :: proc(text: ^Text) -> helix.Range {
 }
 
 close :: proc(text: ^Text) {
-    highlight_stop(text)
     helix.close(text.document)
     delete(text.path)
 }
 
-// Colored by the grammar from now on.
+// Colored by helix's syntax of the language from now on, in place of any before. Temp-allocated.
 highlight :: proc(text: ^Text, language: grammar.Language) -> (problem: string, ok: bool) {
-    highlighter, open_problem, opened := grammar.highlighter_open(language, contents(text, context.temp_allocator))
-    if !opened {
-        return open_problem, false
-    }
-    text.highlighter = highlighter
-    text.changed = false
-    return "", true
+    return helix.syntax_start(text.document, language.name)
 }
 
-highlight_stop :: proc(text: ^Text) {
-    if highlighter, has := &text.highlighter.?; has {
-        grammar.highlighter_close(highlighter)
-    }
-    text.highlighter = nil
+colored :: proc(text: ^Text) -> bool {
+    _, has := helix.syntax_language(text.document)
+    return has
 }
 
 // What it says goes to the status line.
@@ -147,7 +134,6 @@ draw :: proc(app: ^ui.App, text: ^Text) {
     if moved {
         follow(text, int(body.h), int(body.w))
     }
-    changes_take(text)
     lines_draw(app, text, area, body, gutter)
 }
 
@@ -156,7 +142,6 @@ draw :: proc(app: ^ui.App, text: ^Text) {
 edit :: proc(text: ^Text, value: string) {
     helix.insert(text.document, value)
     helix.commit(text.document)
-    text.changed = true
 }
 
 // Each range's text, or a caret's up to where motion takes it, as one undo step.
@@ -164,7 +149,6 @@ edit :: proc(text: ^Text, value: string) {
 delete_to :: proc(text: ^Text, motion: helix.Motion) -> bool {
     deleted := helix.delete(text.document, motion)
     helix.commit(text.document)
-    text.changed ||= deleted
     return deleted
 }
 
@@ -197,7 +181,7 @@ keys_take :: proc(app: ^ui.App, text: ^Text, rows: int) -> (moved: bool) {
         if strings.index_any(typed, " \t\n") >= 0 {
             helix.commit(document)
         }
-        text.changed, moved = true, true
+        moved = true
     }
     return
 }
@@ -262,19 +246,12 @@ controls_take :: proc(app: ^ui.App, text: ^Text) -> (moved: bool) {
         case 0x16:
             ui.clipboard_request(app)  // its text comes in as typing
         case 0x1a:
-            moved = history_step(text, .SHIFT in app.ctx.key_down_bits ? helix.redo : helix.undo) || moved
+            moved = (.SHIFT in app.ctx.key_down_bits ? helix.redo : helix.undo)(document) || moved
         case 0x19:
-            moved = history_step(text, helix.redo) || moved
+            moved = helix.redo(document) || moved
         }
     }
     return
-}
-
-@(private = "file")
-history_step :: proc(text: ^Text, step: proc(document: ^helix.Document) -> bool) -> bool {
-    stepped := step(text.document)
-    text.changed ||= stepped
-    return stepped
 }
 
 // The selected text, or with none the caret's line and its line ending. Temp-allocated.
@@ -375,10 +352,7 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
     document := text.document
     colors := ctx.style.colors
     dim := ui.color(ui.palette(app)[3])
-    spans: []grammar.Span
-    if highlighter, has := &text.highlighter.?; has {
-        spans = grammar.spans(highlighter, text.top_line, text.top_line + int(body.h))
-    }
+    spans := helix.spans(document, text.top_line, text.top_line + int(body.h))
     ranges := shown_ranges(document)
     mu.push_clip_rect(ctx, area)
     defer mu.pop_clip_rect(ctx)
@@ -389,26 +363,26 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
         }
         y := body.y + i32(row)
         mu.draw_text(ctx, nil, fmt.tprintf("%*d", gutter - 1, line + 1), {area.x, y}, dim)
-        cells := line_cells(document, line)
+        runes := line_runes(document, line)
         for range in ranges {
             if range.start == range.end || line < range.start.line || line > range.end.line {
                 continue
             }
             first := line == range.start.line ? range.start.column : 0
-            last := line == range.end.line ? range.end.column : len(cells.runes) + 1  // the line ending shows as a cell
+            last := line == range.end.line ? range.end.column : len(runes) + 1  // the line ending shows as a cell
             shown_first := max(first - text.left_cell, 0)
             if shown_last := last - text.left_cell; shown_last > shown_first {
                 mu.draw_rect(ctx, {body.x + i32(shown_first), y, i32(shown_last - shown_first), 1}, colors[.SELECTION_BG])
             }
         }
-        cell_colors := line_colors(app, cells, line, spans)
-        for start := min(text.left_cell, len(cells.runes)); start < len(cells.runes); {
+        cell_colors := line_colors(app, len(runes), helix.line_start(document, line), spans)
+        for start := min(text.left_cell, len(runes)); start < len(runes); {
             end := start + 1
-            for end < len(cells.runes) && cell_colors[end] == cell_colors[start] {
+            for end < len(runes) && cell_colors[end] == cell_colors[start] {
                 end += 1
             }
             run := strings.builder_make(context.temp_allocator)
-            for character in cells.runes[start:end] {
+            for character in runes[start:end] {
                 strings.write_rune(&run, character < ' ' ? ' ' : character)
             }
             mu.draw_text(ctx, nil, strings.to_string(run), {body.x + i32(start - text.left_cell), y}, cell_colors[start])
@@ -421,37 +395,22 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
             }
             at := mu.Rect{body.x + i32(cell - text.left_cell), y, 1, 1}
             mu.draw_rect(ctx, at, colors[.TEXT])
-            if cell < len(cells.runes) && cells.runes[cell] >= ' ' {
-                mu.draw_text(ctx, nil, fmt.tprint(cells.runes[cell]), {at.x, y}, colors[.WINDOW_BG])
+            if cell < len(runes) && runes[cell] >= ' ' {
+                mu.draw_text(ctx, nil, fmt.tprint(runes[cell]), {at.x, y}, colors[.WINDOW_BG])
             }
         }
     }
 }
 
-// The changed text, into the tree. Taken with no tree too, so it does not stay set.
-// (hole syntax-on-helix) the tree is pearuser's, parsed whole again on each change, not helix's Syntax fed the transaction's change set.
+// Each cell of the line starting at char start: text, unless a span paints it. Temp-allocated.
 @(private = "file")
-changes_take :: proc(text: ^Text) {
-    defer text.changed = false
-    highlighter, has := &text.highlighter.?
-    if !has || !text.changed {
-        return
-    }
-    grammar.reparse(highlighter, contents(text, context.temp_allocator))
-}
-
-// Each cell's color: text, unless a span paints it. Temp-allocated.
-@(private = "file")
-line_colors :: proc(app: ^ui.App, cells: Cells, line: int, spans: []grammar.Span) -> []mu.Color {
-    cell_colors := make([]mu.Color, len(cells.runes), context.temp_allocator)
+line_colors :: proc(app: ^ui.App, cell_count, start: int, spans: []helix.Span) -> []mu.Color {
+    cell_colors := make([]mu.Color, cell_count, context.temp_allocator)
     slice.fill(cell_colors, app.ctx.style.colors[.TEXT])
     palette := ui.palette(app)
     for span in spans {
-        if line < span.start_line || line > span.end_line {
-            continue
-        }
-        first := line == span.start_line ? cells_column(cells, span.start_column) : 0
-        last := line == span.end_line ? cells_column(cells, span.end_column) : len(cells.runes)
+        first := clamp(int(span.from) - start, 0, cell_count)
+        last := clamp(int(span.to) - start, 0, cell_count)
         slice.fill(cell_colors[first:last], ui.color(palette[span.slot]))
     }
     return cell_colors

@@ -6,6 +6,12 @@ import "core:strings"
 
 foreign import rust_util_deps {"../../rust-util-deps/target/release/libpearuser_rust_util_deps.a", "system:z", "system:gcc_s", "system:util", "system:rt"}
 
+Grammar_Build :: enum i32 {
+    Failed,
+    Built,
+    Built_Old_Still_Loaded,  // a library once loaded is never unloaded: the new build loads at the next start
+}
+
 // Its strings live as long as pearuser.
 Language :: struct {
     name:       string,
@@ -24,8 +30,8 @@ foreign rust_util_deps {
     helix_language :: proc(index: uint) -> C_Language ---
     helix_language_for_path :: proc(path: cstring, index: ^uint) -> bool ---
     helix_grammar_library :: proc(grammar: cstring) -> cstring ---
-    helix_grammar_source :: proc(grammar: cstring, folder: ^cstring) -> bool ---
-    helix_grammar_build :: proc(grammar: cstring, problem: ^cstring) -> bool ---
+    helix_grammar_build :: proc(grammar: cstring, problem: ^cstring) -> Grammar_Build ---
+    helix_languages_reload :: proc() ---
     helix_grammars_folder :: proc() -> cstring ---
     helix_string_free :: proc(text: cstring) ---
 }
@@ -66,23 +72,21 @@ grammar_library :: proc(grammar: string) -> string {
     return string_taken(helix_grammar_library(strings.clone_to_cstring(grammar, context.temp_allocator)))
 }
 
-// The folder its src/ and queries/ are in once fetched; none for a grammar languages.toml does not
-// name. Temp-allocated.
-grammar_source :: proc(grammar: string) -> (folder: string, ok: bool) {
-    found: cstring
-    if !helix_grammar_source(strings.clone_to_cstring(grammar, context.temp_allocator), &found) {
-        return
+// Fetched at languages.toml's revision and built, each only when out of date. Blocks. The problem
+// only when it failed; temp-allocated.
+grammar_build :: proc(grammar: string) -> (built: Grammar_Build, problem: string) {
+    said: cstring
+    built = helix_grammar_build(strings.clone_to_cstring(grammar, context.temp_allocator), &said)
+    if built == .Failed {
+        problem = string_taken(said)
     }
-    return string_taken(found), true
+    return
 }
 
-// Fetched at languages.toml's revision and built, each only when out of date. Blocks. Temp-allocated.
-grammar_build :: proc(grammar: string) -> (problem: string, ok: bool) {
-    said: cstring
-    if helix_grammar_build(strings.clone_to_cstring(grammar, context.temp_allocator), &said) {
-        return "", true
-    }
-    return string_taken(said), false
+// Each grammar is read again: one built since now colors, injected ones too. Syntaxes started
+// before are started again after.
+languages_reload :: proc() {
+    helix_languages_reload()
 }
 
 // Where grammars are built into. Temp-allocated.

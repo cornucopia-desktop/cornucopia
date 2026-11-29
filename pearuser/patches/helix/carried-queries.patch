@@ -1,0 +1,33 @@
+diff --git a/helix-loader/src/grammar.rs b/helix-loader/src/grammar.rs
+index 5ad635a..daca36c 100644
+--- a/helix-loader/src/grammar.rs
++++ b/helix-loader/src/grammar.rs
+@@ -755,9 +755,28 @@ fn mtime(path: &Path) -> Result<SystemTime> {
+     Ok(fs::metadata(path)?.modified()?)
+ }
+ 
++/// A language's query files by name, carried by the program.
++pub type CarriedQueries = &'static [(&'static str, &'static [(&'static str, &'static str)])];
++
++static CARRIED_QUERIES: std::sync::OnceLock<CarriedQueries> = std::sync::OnceLock::new();
++
++/// Queries a program carries are read before any runtime directory; a language carried is
++/// never read from one.
++pub fn initialize_carried_queries(queries: CarriedQueries) {
++    CARRIED_QUERIES.set(queries).ok();
++}
++
+ /// Gives the contents of a file from a language's `runtime/queries/<lang>`
+ /// directory
+ pub fn load_runtime_file(language: &str, filename: &str) -> Result<String, std::io::Error> {
++    let carried = CARRIED_QUERIES.get().and_then(|queries| queries.iter().find(|(name, _)| *name == language));
++    if let Some((_, files)) = carried {
++        return files
++            .iter()
++            .find(|(name, _)| *name == filename)
++            .map(|(_, text)| text.to_string())
++            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, format!("{language} carries no {filename}")));
++    }
+     let path = crate::runtime_file(PathBuf::new().join("queries").join(language).join(filename));
+     std::fs::read_to_string(path)
+ }

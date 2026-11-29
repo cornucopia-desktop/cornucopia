@@ -33,7 +33,8 @@ highlight_start :: proc(pearuser: ^Pearuser, shown: ^text.Text) {
     }
 }
 
-// A grammar built is loaded once, to prove it loads, then colors the open texts of its language.
+// A grammar built: every grammar is read again and the texts colored before, or of its language, are
+// colored again, so a language it injects into colors too.
 grammar_builds_take :: proc(pearuser: ^Pearuser) {
     #reverse for build, index in pearuser.grammar_builds {
         if !grammar.build_done(build) {
@@ -47,50 +48,37 @@ grammar_builds_take :: proc(pearuser: ^Pearuser) {
             }
         }
         name := build.language.name
-        if !build.ok {
+        switch build.built {
+        case .Failed:
             say(pearuser, fmt.tprintf("cannot build %s: %s", name, build.problem))
             continue
-        }
-        // dlopen gives back a library still open, not the one just built
-        texts := texts_of_grammar(pearuser, build.language.grammar)
-        for shown in texts {
-            text.highlight_stop(shown)
-        }
-        loaded, problem, ok := grammar.load(build.language.grammar)
-        if !ok {
-            say(pearuser, fmt.tprintf("built %s, but it does not load: %s", name, problem))
+        case .Built_Old_Still_Loaded:
+            say(pearuser, fmt.tprintf("built %s; the build loaded before stays in use until pearuser starts again", name))
             continue
+        case .Built:
+            say(pearuser, fmt.tprintf("built %s", name))
         }
-        _, has_highlights := loaded.highlights.?
-        grammar.unload(&loaded)
-        if !has_highlights {
-            say(pearuser, fmt.tprintf("built %s; its repository has no highlights.scm, so it gives no colors", name))
-            continue
-        }
-        say(pearuser, fmt.tprintf("built %s", name))
-        for shown in texts {
-            highlight_start(pearuser, shown)
+        grammar.languages_reload()
+        for shown in texts(pearuser) {
+            language, known := grammar.language_for_path(shown.path)
+            if text.colored(shown) || known && language.grammar == build.language.grammar {
+                highlight_start(pearuser, shown)
+            }
         }
     }
 }
 
 // Temp-allocated.
 @(private = "file")
-texts_of_grammar :: proc(pearuser: ^Pearuser, name: string) -> []^text.Text {
-    texts := make([dynamic]^text.Text, context.temp_allocator)
+texts :: proc(pearuser: ^Pearuser) -> []^text.Text {
+    found := make([dynamic]^text.Text, context.temp_allocator)
     for &tab in pearuser.tabs {
-        shown: ^text.Text
         #partial switch &body in tab.body {
         case text.Text:
-            shown = &body
+            append(&found, &body)
         case Lua_Overlay:
-            shown = &body.text
-        case:
-            continue
-        }
-        if language, known := grammar.language_for_path(shown.path); known && language.grammar == name {
-            append(&texts, shown)
+            append(&found, &body.text)
         }
     }
-    return texts[:]
+    return found[:]
 }

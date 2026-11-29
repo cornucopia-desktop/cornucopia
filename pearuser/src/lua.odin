@@ -135,8 +135,6 @@ lua_overlay_toggle :: proc(pearuser: ^Pearuser, overlay: ^Lua_Overlay) -> (probl
 overlay_show :: proc(pearuser: ^Pearuser, overlay: ^Lua_Overlay) {
     if contents, problem, ok := overlay_read(pearuser); ok {
         text.contents_replace(&overlay.text, contents)
-        text.highlight_stop(&overlay.text)
-        highlight_start(pearuser, &overlay.text)
     } else {
         say(pearuser, problem)
     }

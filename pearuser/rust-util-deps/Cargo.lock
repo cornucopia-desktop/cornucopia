@@ -1462,12 +1462,15 @@ name = "pearuser-rust-util-deps"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arc-swap",
  "fff-c",
  "fff-search",
  "hatchzip-core",
  "helix-core",
  "helix-loader",
+ "helix-stdx",
  "ignore",
+ "libc",
  "neo_frizbee",
 ]
 

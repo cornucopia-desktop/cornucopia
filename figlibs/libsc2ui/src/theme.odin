@@ -74,7 +74,7 @@ config_write :: proc(app: ^App, path: string) {
         return
     }
     os.make_directory_all(filepath.dir(path))
-    if os.write_entire_file_from_string(path, app.config_built_in) != nil {
+    if file_replace_with_string(path, app.config_built_in) != nil {
         fmt.eprintfln("%s: cannot write the default config to %s", app.app_id, path)
     }
 }

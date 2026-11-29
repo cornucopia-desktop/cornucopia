@@ -659,7 +659,7 @@ bookmarks_remove :: proc "c" (state: ^lua.State) -> c.int {
     if !removed {
         return fail(state, fmt.tprintf("no bookmark of %s in %s", folder, config))
     }
-    if write_problem := os.write_entire_file(config, transmute([]u8)strings.to_string(kept)); write_problem != nil {
+    if write_problem := ui.file_replace_with_string(config, strings.to_string(kept)); write_problem != nil {
         return fail(state, fmt.tprintf("cannot write %s: %s", config, os.error_string(write_problem)))
     }
     return 0

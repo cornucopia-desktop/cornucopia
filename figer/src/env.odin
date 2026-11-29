@@ -8,6 +8,7 @@ import "core:mem/virtual"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import ui "figlibs:libsc2ui/src"
 
 Env :: struct {
     editor, browser: Cycle,
@@ -192,8 +193,7 @@ env_file_write :: proc(figer: ^Figer) {
     } else {
         os.make_directory_all(filepath.dir(path))
         text := strings.concatenate({"# Written whole by figer's :env.\n", strings.join(lines[:], "\n", context.temp_allocator), "\n"}, context.temp_allocator)
-        written := strings.concatenate({path, ".new"}, context.temp_allocator)
-        if os.write_entire_file_from_string(written, text) != nil || os.rename(written, path) != nil {
+        if ui.file_replace_with_string(path, text) != nil {
             say(figer, strings.concatenate({"cannot write ", path}, context.temp_allocator))
         }
     }

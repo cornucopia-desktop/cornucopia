@@ -109,7 +109,7 @@ save :: proc(text: ^Text) -> (said: string, ok: bool) {
             }
         }
     }
-    if problem := os.write_entire_file(text.path, transmute([]u8)bytes); problem != nil {
+    if problem := ui.file_replace_with_string(text.path, bytes); problem != nil {
         return fmt.tprintf("cannot save %s: %s", text.path, os.error_string(problem)), false
     }
     return fmt.tprintf("saved %s", text.path), true

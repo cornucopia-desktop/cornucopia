@@ -99,7 +99,7 @@ svc_act :: proc(figer: ^Figer, event: Event) {
         case "boot":
             if listed.boot == .System {
                 say(figer, "the system starts this at boot; dinitctl cannot turn it off")
-                svc_filter()
+                svc_rows[event.row].form.boot = true
                 return
             }
             read_change_start_as_root(&svc_read, "dinitctl", "--system", item.boot ? "enable" : "disable", listed.name)

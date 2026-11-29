@@ -133,9 +133,9 @@ pkg_act :: proc(figer: ^Figer, event: Event) {
                 read_change_start_as_root(&pkg_read, "xbps-remove", "-Ry", "--", chosen.name)
             }
         case "manual":
-            pkg_mark(figer, chosen, item.manual ? "manual" : "auto")
+            pkg_mark(figer, &pkg_rows[event.row], item.manual ? "manual" : "auto")
         case "held":
-            pkg_mark(figer, chosen, item.held ? "hold" : "unhold")
+            pkg_mark(figer, &pkg_rows[event.row], item.held ? "hold" : "unhold")
         }
     case Item_Press:
         chosen := pkg_rows[event.row].listed
@@ -148,13 +148,13 @@ pkg_act :: proc(figer: ^Figer, event: Event) {
 }
 
 // xbps-pkgdb's mark; only an installed package has one.
-pkg_mark :: proc(figer: ^Figer, chosen: Pkg_Package, mode: string) {
-    if !chosen.installed {
-        say(figer, strings.concatenate({chosen.name, " is not installed"}, context.temp_allocator))
-        pkg_filter()
+pkg_mark :: proc(figer: ^Figer, row: ^Pkg_Row, mode: string) {
+    if !row.listed.installed {
+        say(figer, strings.concatenate({row.listed.name, " is not installed"}, context.temp_allocator))
+        row.form.manual, row.form.held = row.listed.manual, row.listed.held
         return
     }
-    read_change_start_as_root(&pkg_read, "xbps-pkgdb", "-m", mode, "--", chosen.name)
+    read_change_start_as_root(&pkg_read, "xbps-pkgdb", "-m", mode, "--", row.listed.name)
 }
 
 // (hole pkg-pacman :tags (figer post-release-feature) :sev gap) pkg drives xbps only; on a system with pacman and no xbps every read fails.

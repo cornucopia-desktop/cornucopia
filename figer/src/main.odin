@@ -82,6 +82,7 @@ Figer :: struct {
 }
 
 main :: proc() {
+    root_shield()
     slice.sort_by(homes[:], proc(first, second: Home) -> bool { return first.name < second.name })
     surface := ui.Surface{kind = sc2.SURFACE_POPUP, position = sc2.POSITION_CENTER, columns = COLUMNS, rows = ROWS}
     figer := Figer{app = {app_id = "figer", config_path = "fig/global.conf", surface = surface, frame = frame}}
@@ -156,6 +157,7 @@ home_draw :: proc(figer: ^Figer) {
             homes_started[home.name] = true
             body.start(figer)
         }
+        // rows change only in fill, so an event's row indexes the rows act reads
         body.fill(figer, rest)
         for event in page_draw(figer, body.controls, body.record) {
             body.act(figer, event)

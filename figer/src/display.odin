@@ -142,7 +142,7 @@ display_act :: proc(figer: ^Figer, event: Event) {
         index, item := display_rows[event.row].head, display_rows[event.row].form
         if !item.enabled && display_enabled_count() == 1 && display_heads[index].enabled {
             say(figer, "this is the last monitor on")
-            display_list()
+            display_rows[event.row].form.enabled = true
             return
         }
         wanted := display_heads

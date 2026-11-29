@@ -122,16 +122,7 @@ page_draw :: proc(figer: ^Figer, controls: []Control, record: rawptr) -> []Event
     cursor := &figer.cursor
     events := make([dynamic]Event, context.temp_allocator)
     cursor_move(figer, controls, record)
-    label_columns, lists := i32(0), 0
-    for control in controls {
-        label_columns = max(label_columns, ctx.text_width(nil, control_label(control)))
-        if control_is_tall(control) {
-            lists += 1
-        }
-    }
-    list_rows := i32(max(area_rows(figer) - (len(controls) - lists), 1) / max(lists, 1))
-    labelled := label_columns > 0
-
+    sizes := row_sizes(figer, controls)
     pressed := .LEFT in ctx.mouse_pressed_bits
     typing := cursor.typing
     took_typing := false
@@ -144,28 +135,13 @@ page_draw :: proc(figer: ^Figer, controls: []Control, record: rawptr) -> []Event
             mu.set_focus(ctx, control_focus(ctx, control, record, typing))
         }
         presses := at_cursor && !typing ? ui.navigation_presses(figer) : {}
-        body := mu.get_current_container(ctx).body
-        row: mu.Rect
-        if bound, ok := control.(Bound); ok && bound.kind == .Outline {
-            row = outline_draw(figer, bound, (^Outline)(rawptr(uintptr(record) + bound.field)), list_rows, at_cursor, presses, &events)
-        } else {
-            height := control_is_tall(control) ? list_rows : 1
-            mu.layout_row(ctx, row_widths(labelled ? {label_columns} : {}, control), height)
-            if labelled {
-                label_draw(ctx, control_label(control), at_cursor)
-            }
-            if ok && (bound.kind == .Text || bound.kind == .Secret) {
-                switch text_field_draw(figer, bound, (^Text)(rawptr(uintptr(record) + bound.field)), at_cursor && typing, presses, &events) {
-                case .Kept:
-                case .Began:
-                    typing, took_typing = true, true
-                case .Ended:
-                    typing = false
-                }
-            } else {
-                control_body_draw(figer, control, record, at_cursor, presses, &events)
-            }
-            row = {body.x, ctx.last_rect.y, body.w, height}
+        row, change := row_draw(figer, control, record, sizes, at_cursor, at_cursor && typing, presses, &events)
+        switch change {
+        case .Kept:
+        case .Began:
+            typing, took_typing = true, true
+        case .Ended:
+            typing = false
         }
         if pressed && mu.mouse_over(ctx, row) && control_takes_cursor(control) {
             clicked = index
@@ -184,6 +160,51 @@ page_draw :: proc(figer: ^Figer, controls: []Control, record: rawptr) -> []Event
     }
     cursor.typing = typing
     return events[:]
+}
+
+@(private = "file")
+Row_Sizes :: struct {
+    label_columns: i32,  // the widest label; 0 when no control has one
+    list_rows:     i32,  // each tall control's share of the rows the rest leave
+}
+
+@(private = "file")
+row_sizes :: proc(figer: ^Figer, controls: []Control) -> Row_Sizes {
+    sizes: Row_Sizes
+    tall := 0
+    for control in controls {
+        sizes.label_columns = max(sizes.label_columns, figer.ctx.text_width(nil, control_label(control)))
+        if control_is_tall(control) {
+            tall += 1
+        }
+    }
+    sizes.list_rows = i32(max(area_rows(figer) - (len(controls) - tall), 1) / max(tall, 1))
+    return sizes
+}
+
+// One control's row: its label, then its value; an outline lays out its own rows. typing: the
+// row's text field has the typing.
+@(private = "file")
+row_draw :: proc(figer: ^Figer, control: Control, record: rawptr, sizes: Row_Sizes, at_cursor, typing: bool, presses: [ui.Navigation]int, events: ^[dynamic]Event) -> (mu.Rect, Typing_Change) {
+    ctx := figer.ctx
+    bound, is_bound := control.(Bound)
+    if is_bound && bound.kind == .Outline {
+        return outline_draw(figer, bound, (^Outline)(rawptr(uintptr(record) + bound.field)), sizes.list_rows, at_cursor, presses, events), .Kept
+    }
+    body := mu.get_current_container(ctx).body
+    height := control_is_tall(control) ? sizes.list_rows : 1
+    labelled := sizes.label_columns > 0
+    mu.layout_row(ctx, row_widths(labelled ? {sizes.label_columns} : {}, control), height)
+    if labelled {
+        label_draw(ctx, control_label(control), at_cursor)
+    }
+    change := Typing_Change.Kept
+    if is_bound && (bound.kind == .Text || bound.kind == .Secret) {
+        change = text_field_draw(figer, bound, (^Text)(rawptr(uintptr(record) + bound.field)), typing, presses, events)
+    } else {
+        control_body_draw(figer, control, record, at_cursor, presses, events)
+    }
+    return {body.x, ctx.last_rect.y, body.w, height}, change
 }
 
 // A jump onto a list's or an outline's offset row: as a click on it.

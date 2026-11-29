@@ -120,7 +120,10 @@ path_escape :: proc(path: string) -> string {
 // Its stderr when it fails. Temp-allocated.
 @(private = "file")
 program_run :: proc(command: []string) -> (errors: string, ok: bool) {
-    errors_read, errors_write := os.pipe() or_else panic("pearuser: no pipe")
+    errors_read, errors_write, pipe_problem := os.pipe()
+    if pipe_problem != nil {
+        return fmt.tprintf("%s does not start: %s", command[0], os.error_string(pipe_problem)), false
+    }
     defer os.close(errors_read)
     process, problem := os.process_start({command = command, stderr = errors_write})
     os.close(errors_write)

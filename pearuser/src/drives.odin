@@ -26,7 +26,10 @@ Drives :: struct {
 drives_start :: proc(pearuser: ^Pearuser) {
     pearuser.drives.changed = true
     thread.create_and_start_with_poly_data(&pearuser.drives, proc(drives: ^Drives) {
-        process_read, process_write := os.pipe() or_else panic("pearuser: no pipe")
+        process_read, process_write, pipe_problem := os.pipe()
+        if pipe_problem != nil {
+            return
+        }
         process, problem := os.process_start({command = {"udisksctl", "monitor"}, stdout = process_write})
         os.close(process_write)
         defer os.close(process_read)

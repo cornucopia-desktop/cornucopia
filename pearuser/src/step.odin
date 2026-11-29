@@ -130,9 +130,23 @@ step_run_free :: proc(run: ^Step_Run) {
 
 @(private = "file")
 program_run :: proc(run: ^Step_Run, command: []string) {
-    stdin_read, stdin_write := os.pipe() or_else panic("pearuser: no pipe")
-    stdout_read, stdout_write := os.pipe() or_else panic("pearuser: no pipe")
-    stderr_read, stderr_write := os.pipe() or_else panic("pearuser: no pipe")
+    Pipe :: struct {
+        read, write: ^os.File,
+    }
+    pipes: [3]Pipe  // stdin, stdout, stderr
+    for &pipe, index in pipes {
+        pipe.read, pipe.write, run.problem = os.pipe()
+        if run.problem != nil {
+            for opened in pipes[:index] {
+                os.close(opened.read)
+                os.close(opened.write)
+            }
+            return
+        }
+    }
+    stdin_read, stdin_write := pipes[0].read, pipes[0].write
+    stdout_read, stdout_write := pipes[1].read, pipes[1].write
+    stderr_read, stderr_write := pipes[2].read, pipes[2].write
     defer os.close(stdout_read)
     defer os.close(stderr_read)
     process: os.Process

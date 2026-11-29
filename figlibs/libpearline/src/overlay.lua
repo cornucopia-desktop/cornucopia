@@ -4,6 +4,7 @@
 local shorthands, file_replace = ...
 
 local IGNORE = "^%s*%-%-IGNORE%s*$"
+local DISABLED = "^%s*%-%-DISABLED%s*$"
 local YOURS = "-- ==== yours: the rest of your pearline.lua, as it is ===="  -- the overlay's line above the user's own
 
 local shipped_text, shipped_name, user_path
@@ -43,8 +44,9 @@ local function user_write(lines)
     assert(file_replace(user_path, table.concat(lines, "\n") .. "\n"))
 end
 
--- text's units by name, each { first, last, text, ignored }: first and last are its lines, the
--- comments included; ignored when a --IGNORE line follows it. text runs with its own globals, its
+-- text's units by name, each { first, last, text, ignored, disabled }: first and last are its
+-- lines, the comments included; ignored when a --IGNORE line follows it, disabled when a
+-- --DISABLED line does. text runs with its own globals, its
 -- pearline a plain table and defshorthand doing nothing.
 local function units_of(text)
     local recorded = {}
@@ -65,6 +67,7 @@ local function units_of(text)
                 last = info.lastlinedefined,
                 text = table.concat(lines, "\n", first, info.lastlinedefined),
                 ignored = (lines[info.lastlinedefined + 1] or ""):match(IGNORE) ~= nil,
+                disabled = (lines[info.lastlinedefined + 1] or ""):match(DISABLED) ~= nil,
             }
         end
     end
@@ -91,9 +94,13 @@ local function append(lines, text)
     for _, line in ipairs(lines_of(text)) do lines[#lines + 1] = line end
 end
 
+-- A shipped op with a --DISABLED line after it is left out until the user's file has its own.
 local function ship(text, name)
     shipped_text, shipped_name = text, name
     assert(load(text, name, "t"))()
+    for unit_name, unit in pairs(units_of(text)) do
+        if unit.disabled then pearline[unit_name] = nil end
+    end
     shipped_ops, shipped_shorthands = copy(pearline), copy(shorthands)
 end
 
@@ -236,6 +243,7 @@ local function toggle(text, line)
     end
     if name == nil then error("no op is at line " .. line, 0) end
     local unit = units_of(user_read())[name]
+    -- (hole disabled-op-toggle :tags lines :sev polish) toggling a --DISABLED shipped unit does not enable it: it says to edit it first.
     if unit == nil then error(name .. " is shipped only; edit it to make it yours", 0) end
     local lines = lines_of(user_read())
     if unit.ignored then

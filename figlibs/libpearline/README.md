@@ -180,6 +180,9 @@ function or shorthand the file defines again replaces the shipped one, and the h
 
 - **A `--IGNORE` line right after a function** in the user's file skips it: the shipped one
   stays. The user's text is kept, to use again.
+- **A `--DISABLED` line right after a shipped function** leaves it out: it does not run and is
+  not offered. The user's file enables it by having its own, as an edit in the overlay does; an
+  op kept out of the way of a shorter name to type goes so (user, 2026-11-29).
 - **The overlay** is the shipped Lua with each of the user's functions in place of the shipped
   one of its name, then the user's own. A unit is a function assigned to `pearline.NAME`, with
   the `--` lines right above it. Lua's own parser finds them (`debug.getinfo`); no grammar is

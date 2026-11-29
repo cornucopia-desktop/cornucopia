@@ -22,12 +22,15 @@ static int watchdescriptor = -1, statewatch;
 static FolderWatch *folderwatches;
 static size_t foldercount;
 static struct wl_event_source *watchsource;
+/* renames' first halves, waiting for their second: inotify need not give the two in a row */
+#define MOVEFROMLIMIT 16
 static struct {
-	enum { NoMoveFrom, MovedFrom } state; /* MovedFrom: a rename's first half, waiting for its second */
+	int waiting;
 	int watch;
 	uint32_t cookie;
 	char name[NAME_MAX + 1];
-} movefrom;
+} movefroms[MOVEFROMLIMIT];
+static size_t movefromnext; /* the slot the next first half takes: the oldest */
 
 static int
 fraction(const char *text, double *value)
@@ -134,7 +137,7 @@ watchfolders(void)
 	FolderWatch *former = folderwatches;
 	size_t formercount = foldercount, index;
 	int watch, side;
-	char folder[PATH_MAX];
+	char folder[PATH_MAX], *slash;
 	const Item *item;
 
 	if (watchdescriptor < 0)
@@ -146,7 +149,9 @@ watchfolders(void)
 			if (item->kind != ItemPath)
 				continue;
 			snprintf(folder, sizeof(folder), "%s", item->path);
-			strrchr(folder, '/')[1] = '\0';
+			if (!(slash = strrchr(folder, '/')))
+				continue;
+			slash[1] = '\0';
 			watch = inotify_add_watch(watchdescriptor, folder, FOLDEREVENTS);
 			if (watch < 0 || watch == statewatch || findwatch(folderwatches, foldercount, watch))
 				continue;
@@ -163,14 +168,14 @@ watchfolders(void)
 }
 
 static void
-followrename(const struct inotify_event *event)
+followrename(const struct inotify_event *event, const char *oldname)
 {
 	FolderWatch *folder = findwatch(folderwatches, foldercount, event->wd);
 	char oldpath[PATH_MAX], newpath[PATH_MAX];
 
 	if (!folder)
 		return;
-	snprintf(oldpath, sizeof(oldpath), "%s%s", folder->folder, movefrom.name);
+	snprintf(oldpath, sizeof(oldpath), "%s%s", folder->folder, oldname);
 	snprintf(newpath, sizeof(newpath), "%s%s", folder->folder, event->name);
 	renameitems(oldpath, newpath);
 }
@@ -196,15 +201,24 @@ removegone(void)
 static int
 folderevent(const struct inotify_event *event)
 {
+	size_t index;
+
 	if (event->mask & IN_MOVED_FROM) {
-		movefrom.state = MovedFrom;
-		movefrom.watch = event->wd;
-		movefrom.cookie = event->cookie;
-		snprintf(movefrom.name, sizeof(movefrom.name), "%s", event->name);
-	} else if (event->mask & IN_MOVED_TO && movefrom.state == MovedFrom
-			&& movefrom.cookie == event->cookie && movefrom.watch == event->wd) {
-		movefrom.state = NoMoveFrom;
-		followrename(event);
+		index = movefromnext;
+		movefromnext = (movefromnext + 1) % MOVEFROMLIMIT;
+		movefroms[index].waiting = 1;
+		movefroms[index].watch = event->wd;
+		movefroms[index].cookie = event->cookie;
+		snprintf(movefroms[index].name, sizeof(movefroms[index].name), "%s", event->name);
+	} else if (event->mask & IN_MOVED_TO) {
+		for (index = 0; index < MOVEFROMLIMIT; index++) {
+			if (movefroms[index].waiting && movefroms[index].cookie == event->cookie
+					&& movefroms[index].watch == event->wd) {
+				movefroms[index].waiting = 0;
+				followrename(event, movefroms[index].name);
+				break;
+			}
+		}
 	}
 	return !(event->mask & IN_IGNORED);
 }

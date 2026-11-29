@@ -36,6 +36,7 @@ const char *sc2_inbox_take(sc2_fields *fields, uint32_t *length);         // lin
 // plumer's side.
 sc2_fields *sc2_fields_attach(int32_t pid);                                // pid or a process under it; 0 when none
 const char *sc2_fields_get(sc2_fields *fields, const char *name);          // valid until the next get; 0 when missing
+// One writer at a time: two at once can both find the inbox empty and write over each other.
 int         sc2_inbox_put(sc2_fields *fields, const char *line, const char *feed, uint32_t feed_length);
 void        sc2_fields_detach(sc2_fields *fields);
 

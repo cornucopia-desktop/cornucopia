@@ -37,7 +37,7 @@ lua_start :: proc(pearuser: ^Pearuser) {
     lua.L_openlibs(state)
     lua.pushlightuserdata(state, pearuser)
     lua.setfield(state, lua.REGISTRYINDEX, HOST)
-    host := pearline.Host{piece_run, words_expand, line_say}
+    host := pearline.Host{piece_run, words_expand, line_say, line_file_replace}
     pearline.open(state, &host)
     primitives_open(state)
     if !pearline.ship(state, strings.clone_to_cstring(PEARLINE, context.temp_allocator), PEARLINE_CHUNK) {
@@ -265,6 +265,18 @@ line_say :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     say(pearuser_of(state), lua_string(state, 1))
     return 0
+}
+
+line_file_replace :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    path, text := lua_string(state, 1), lua_string(state, 2)
+    if problem := ui.file_replace_with_string(path, text); problem != nil {
+        lua.pushnil(state)
+        lua.pushstring(state, fmt.ctprintf("cannot write %s: %s", path, os.error_string(problem)))
+        return 2
+    }
+    lua.pushboolean(state, true)
+    return 1
 }
 
 // Temp-allocated.

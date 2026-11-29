@@ -1,7 +1,7 @@
 -- The host's shipped Lua and the user's one file, by unit: a function the text assigns to
 -- pearline.NAME, with the -- lines right above it. Lua's own parser finds them. Run once by
 -- pearline_open.
-local shorthands = ...
+local shorthands, file_replace = ...
 
 local IGNORE = "^%s*%-%-IGNORE%s*$"
 
@@ -39,9 +39,7 @@ local function user_read()
 end
 
 local function user_write(lines)
-    local file = assert(io.open(user_path, "w"))
-    file:write(table.concat(lines, "\n"), "\n")
-    file:close()
+    assert(file_replace(user_path, table.concat(lines, "\n") .. "\n"))
 end
 
 -- text's units by name, each { first, last, text, ignored }: first and last are its lines, the

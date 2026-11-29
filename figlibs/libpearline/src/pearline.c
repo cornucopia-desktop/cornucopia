@@ -369,7 +369,8 @@ void pearline_open(lua_State *state, const pearline_host *host) {
     lua_setfield(state, LUA_REGISTRYINDEX, STARTER);
     luaL_loadbufferx(state, OVERLAY_CHUNK, sizeof OVERLAY_CHUNK, "=pearline overlay", "t");
     luaL_getsubtable(state, LUA_REGISTRYINDEX, SHORTHANDS);
-    lua_call(state, 1, 1);
+    lua_pushcfunction(state, host->file_replace);
+    lua_call(state, 2, 1);
     lua_setfield(state, LUA_REGISTRYINDEX, OVERLAY);
 }
 

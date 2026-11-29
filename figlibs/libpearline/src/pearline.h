@@ -47,6 +47,7 @@ struct pearline_host {
     lua_CFunction piece_run;     // (text, input): runs text in its own bash, input on stdin; gives output, exit status
     lua_CFunction words_expand;  // (text): gives a list of the words bash makes of text
     lua_CFunction say;           // (text): a problem, for the host's status line
+    lua_CFunction file_replace;  // (path, text): text over the file whole; gives true, else nil and the problem
 };
 
 void           pearline_open(lua_State *state, const pearline_host *host);

@@ -39,6 +39,7 @@ Host :: struct {
     piece_run:    lua.CFunction,  // (text, input): runs text in its own bash, input on stdin; gives output, exit status
     words_expand: lua.CFunction,  // (text): gives a list of the words bash makes of text
     say:          lua.CFunction,  // (text): a problem, for the host's status line
+    file_replace: lua.CFunction,  // (path, text): text over the file whole; gives true, else nil and the problem
 }
 
 @(default_calling_convention = "c", link_prefix = "pearline_")

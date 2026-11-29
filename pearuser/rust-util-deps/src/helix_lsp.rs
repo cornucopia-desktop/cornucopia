@@ -2,7 +2,7 @@
 //! Registry; the frame sends it commands and takes its messages. A served document's changes are
 //! sent from the frame, in order, so the worker's copy of each text is the server's.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::ffi::c_char;
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use futures_util::future::join_all;
-use helix_core::{ChangeSet, Rope, Tendril, chars::char_is_word, diff::compare_ropes, indent::IndentStyle};
+use helix_core::{Assoc, ChangeSet, Rope, Tendril, chars::char_is_word, diff::compare_ropes, indent::IndentStyle};
 use helix_lsp::{
     Call, LanguageServerId, MethodCall, Notification, OffsetEncoding, Registry, jsonrpc, lsp,
     util::{generate_transaction_from_edits, lsp_pos_to_pos, lsp_range_to_range, pos_to_lsp_pos},
@@ -31,7 +31,7 @@ const SHUTDOWN_WAIT: Duration = Duration::from_secs(1); // for every server at q
 const COMPLETION_PAUSE: Duration = Duration::from_millis(250); // helix's completion-timeout
 const COMPLETION_WORD: usize = 2; // chars of a word before a pause in it asks: helix's completion-trigger-len
 const HOVER_PAUSE: Duration = Duration::from_millis(500); // the mouse resting on a char before it asks
-const PLACE_FILE_CAP: u64 = 16 << 20; // bytes of a file not open read to place a column in it
+const FILE_READ_CAP: u64 = 16 << 20; // bytes of a file not open read for its text
 const FORMATTER_WAIT: Duration = Duration::from_secs(20); // helix-lsp's own request timeout
 const FORMATTED_CAP: u64 = 64 << 20; // bytes a formatter may print, on stdout and on stderr
 
@@ -58,7 +58,12 @@ pub struct HelixLanguageServers {
     handed_out_hover: String, // valid until the next take
     formatting: Answer<Reply<Formatted>>,
     asked_format: Option<u64>,
-    handed_out_format_problem: String, // valid until the next take
+    handed_out_problem: String, // a take's, valid until the next take that hands one out
+    edit: Answer<Reply<Vec<FileEdited>>>,
+    asked_edit: Option<u64>,
+    handed_out_edit: Vec<FileEdited>, // valid until the next take
+    handed_out_edit_lines: Vec<Vec<HelixEditLine>>,
+    handed_out_edit_files: Vec<HelixEditFile>,
 }
 
 /// The answer to the request of its kind asked last, by that request's number.
@@ -94,12 +99,53 @@ struct Formatted {
     changes: ChangeSet,
 }
 
+/// What a take found: Said once applied or handed out.
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum HelixFormatting {
-    Formatted,
-    Unformatted, // nothing of the text formats it
+pub enum HelixReply {
+    Said,
+    Untaken,
     Failed,
+}
+
+/// A file an edit changes: its text as the edit was made against, the open text's else the
+/// file's, and after it, with the lines it changes.
+struct FileEdited {
+    path: String,
+    before: String,
+    after: String,
+    lines: Vec<LineEdited>,
+}
+
+/// A line an edit changes, as it reads after, counted from 0; start..end are the bytes of it changed.
+struct LineEdited {
+    line: usize,
+    text: String,
+    start: usize,
+    end: usize,
+}
+
+#[repr(C)]
+pub struct HelixEditLine {
+    pub line: usize,
+    pub text: HelixText,
+    pub start: usize,
+    pub end: usize,
+}
+
+#[repr(C)]
+pub struct HelixEditFile {
+    pub path: HelixText,
+    pub before: HelixText,
+    pub after: HelixText,
+    pub lines: *const HelixEditLine,
+    pub lines_length: usize,
+}
+
+#[repr(C)]
+pub struct HelixEdit {
+    pub files: *const HelixEditFile,
+    pub length: usize,
 }
 
 /// Where a definition or a reference is: its line and column in chars, counted from 0.
@@ -231,6 +277,9 @@ enum Command {
     Hover { identifier: u64, request: u64, at: usize },
     HoverCancel,
     Format { identifier: u64, request: u64, options: lsp::FormattingOptions },
+    Rename { identifier: u64, request: u64, caret: usize, name: String },
+    RenameAt { identifier: u64, request: u64, path: PathBuf, line: usize, column: usize, name: String },
+    Symbols { identifier: u64, request: u64, name: String },
     Workspace { folder: PathBuf },
     Quit,
 }
@@ -260,6 +309,8 @@ struct Worker {
     asking_hover: Option<AbortHandle>,
     formatting: Answer<Reply<Formatted>>,
     asking_format: Option<AbortHandle>,
+    edit: Answer<Reply<Vec<FileEdited>>>,
+    asking_edit: Option<AbortHandle>,
 }
 
 /// Why a completion is asked for.
@@ -328,7 +379,7 @@ impl Worker {
             Command::CompletionCancel { identifier } => self.completion_cancel(identifier),
             Command::Places { identifier, request, caret, placing } => {
                 abort(&mut self.asking_places);
-                let texts: HashMap<PathBuf, Rope> = self.documents.values().filter_map(|served| Some((served.uri.to_file_path().ok()?, served.text.clone()))).collect();
+                let texts = self.texts();
                 let placed = move |reply: Reply<Option<Vec<lsp::Location>>>, encoding| places_of(reply.said().flatten().unwrap_or_default(), encoding, texts);
                 self.asking_places = match placing {
                     Placing::Definition => self.answer_ask(identifier, request, caret, Duration::ZERO, self.places.clone(), placed, |client, document, position| {
@@ -345,6 +396,37 @@ impl Worker {
             }
             Command::HoverCancel => abort(&mut self.asking_hover),
             Command::Format { identifier, request, options } => self.format_ask(identifier, request, options),
+            Command::Rename { identifier, request, caret, name } => {
+                abort(&mut self.asking_edit);
+                let edited = edited(self.texts());
+                self.asking_edit = self.answer_ask(identifier, request, caret, Duration::ZERO, self.edit.clone(), edited, move |client, document, position| {
+                    client.rename_symbol(document, position, name.clone())
+                });
+            }
+            Command::RenameAt { identifier, request, path, line, column, name } => {
+                abort(&mut self.asking_edit);
+                let mut texts = self.texts();
+                let (Ok(uri), Some(text)) = (lsp::Url::from_file_path(&path), text_for(&mut texts, &path).cloned()) else {
+                    answered(&self.edit, request, Reply::Failed(format!("cannot read {}", path.display())), self.wake);
+                    return;
+                };
+                let at = (text.line_to_char(line.min(text.len_lines() - 1)) + column).min(text.len_chars());
+                let clients = self.clients(identifier);
+                let edited = edited(texts);
+                self.asking_edit = Some(self.answer_ask_of(clients, lsp::TextDocumentIdentifier { uri }, text, request, at, Duration::ZERO, self.edit.clone(), edited, move |client, document, position| {
+                    client.rename_symbol(document, position, name.clone())
+                }));
+            }
+            Command::Symbols { identifier, request, name } => {
+                abort(&mut self.asking_places);
+                let texts = self.texts();
+                let query = name.clone();
+                let placed = move |reply: Reply<Option<lsp::WorkspaceSymbolResponse>>, encoding| match reply.said().flatten() {
+                    Some(response) => symbols_placed(response, &name, encoding, texts),
+                    None => Vec::new(),
+                };
+                self.asking_places = self.answer_ask(identifier, request, 0, Duration::ZERO, self.places.clone(), placed, move |client, _, _| client.workspace_symbols(query.clone()));
+            }
             Command::Close { identifier } => {
                 self.completion_cancel(identifier);
                 let Some(served) = self.documents.remove(&identifier) else {
@@ -359,6 +441,11 @@ impl Worker {
             Command::Workspace { folder } => helix_stdx::env::set_working_directory_only(folder),
             Command::Quit => {}
         }
+    }
+
+    /// Every open document's text as its servers have it, by path.
+    fn texts(&self) -> HashMap<PathBuf, Rope> {
+        self.documents.values().filter_map(|served| Some((served.uri.to_file_path().ok()?, served.text.clone()))).collect()
     }
 
     /// Its language's servers, started when none runs for its root. One already initialized is
@@ -564,14 +651,41 @@ impl Worker {
         R: Send + 'static,
         T: Send + 'static,
     {
-        let wake = self.wake;
         let Some(served) = self.documents.get(&identifier) else {
-            answered(&slot, request, answer(Reply::Untaken, OffsetEncoding::default()), wake);
+            answered(&slot, request, answer(Reply::Untaken, OffsetEncoding::default()), self.wake);
             return None;
         };
-        let clients: Vec<_> = served.servers.iter().filter(|server| served.opened.contains(server)).filter_map(|server| self.registry.get_by_id(*server)).cloned().collect();
-        let text = served.text.clone();
         let document = lsp::TextDocumentIdentifier { uri: served.uri.clone() };
+        Some(self.answer_ask_of(self.clients(identifier), document, served.text.clone(), request, at, pause, slot, answer, ask))
+    }
+
+    /// The document's servers told of it, in order.
+    fn clients(&self, identifier: u64) -> Vec<Arc<helix_lsp::Client>> {
+        let Some(served) = self.documents.get(&identifier) else {
+            return Vec::new();
+        };
+        served.servers.iter().filter(|server| served.opened.contains(server)).filter_map(|server| self.registry.get_by_id(*server)).cloned().collect()
+    }
+
+    /// As answer_ask, of clients, at char at of document whose text is text.
+    fn answer_ask_of<R, T, F>(
+        &self,
+        clients: Vec<Arc<helix_lsp::Client>>,
+        document: lsp::TextDocumentIdentifier,
+        text: Rope,
+        request: u64,
+        at: usize,
+        pause: Duration,
+        slot: Answer<T>,
+        answer: impl FnOnce(Reply<R>, OffsetEncoding) -> T + Send + 'static,
+        ask: impl Fn(&helix_lsp::Client, lsp::TextDocumentIdentifier, lsp::Position) -> Option<F> + Send + 'static,
+    ) -> AbortHandle
+    where
+        F: Future<Output = helix_lsp::Result<R>> + Send + 'static,
+        R: Send + 'static,
+        T: Send + 'static,
+    {
+        let wake = self.wake;
         let task = tokio::spawn(async move {
             tokio::time::sleep(pause).await;
             let mut reply = Reply::Untaken;
@@ -589,7 +703,7 @@ impl Worker {
             }
             answered(&slot, request, answer(reply, encoding), wake);
         });
-        Some(task.abort_handle())
+        task.abort_handle()
     }
 
     /// By languages.toml's formatter when it gives one that is installed, else by the first of
@@ -711,18 +825,151 @@ fn places_of(found: Vec<lsp::Location>, encoding: OffsetEncoding, mut texts: Has
         .filter_map(|location| {
             let path = location.uri.to_file_path().ok()?;
             let line = location.range.start.line as usize;
-            if !texts.contains_key(&path) {
-                if let Some(read) = std::fs::metadata(&path).ok().filter(|metadata| metadata.len() <= PLACE_FILE_CAP).and_then(|_| std::fs::read_to_string(&path).ok()) {
-                    texts.insert(path.clone(), Rope::from(read));
-                }
-            }
-            let column = texts
-                .get(&path)
+            let column = text_for(&mut texts, &path)
                 .and_then(|text| Some(lsp_pos_to_pos(text, location.range.start, encoding)? - text.line_to_char(line.min(text.len_lines() - 1))))
                 .unwrap_or(location.range.start.character as usize);
             Some(Place { path: path.to_string_lossy().into_owned(), line, column })
         })
         .collect()
+}
+
+/// path's text from texts, read into it when it is not there.
+fn text_for<'a>(texts: &'a mut HashMap<PathBuf, Rope>, path: &Path) -> Option<&'a Rope> {
+    if !texts.contains_key(path) {
+        texts.insert(path.to_path_buf(), file_read(path)?);
+    }
+    texts.get(path)
+}
+
+/// What makes a rename's reply into its files edited, against texts.
+fn edited(texts: HashMap<PathBuf, Rope>) -> impl FnOnce(Reply<Option<lsp::WorkspaceEdit>>, OffsetEncoding) -> Reply<Vec<FileEdited>> + Send + 'static {
+    move |reply, encoding| match reply {
+        Reply::Untaken => Reply::Untaken,
+        Reply::Failed(problem) => Reply::Failed(problem),
+        Reply::Said(edit) => files_edited(edit.unwrap_or_default(), encoding, texts).map_or_else(Reply::Failed, Reply::Said),
+    }
+}
+
+/// Each symbol named exactly name, placed on its name: where name first stands as a word in its
+/// range, else the range's start. One whose file cannot be read is left out.
+fn symbols_placed(response: lsp::WorkspaceSymbolResponse, name: &str, encoding: OffsetEncoding, mut texts: HashMap<PathBuf, Rope>) -> Vec<Place> {
+    let locations: Vec<lsp::Location> = match response {
+        lsp::WorkspaceSymbolResponse::Flat(symbols) => symbols.into_iter().filter(|symbol| symbol.name == name).map(|symbol| symbol.location).collect(),
+        lsp::WorkspaceSymbolResponse::Nested(symbols) => symbols
+            .into_iter()
+            .filter(|symbol| symbol.name == name)
+            .filter_map(|symbol| match symbol.location {
+                lsp::OneOf::Left(location) => Some(location),
+                lsp::OneOf::Right(_) => None, // a file only, no place in it
+            })
+            .collect(),
+    };
+    locations
+        .into_iter()
+        .filter_map(|location| {
+            let path = location.uri.to_file_path().ok()?;
+            let text = text_for(&mut texts, &path)?;
+            let range = lsp_range_to_range(text, location.range, encoding)?;
+            let start = word_found(text, name, range.from(), range.to()).unwrap_or(range.from());
+            let line = text.char_to_line(start);
+            Some(Place { path: path.to_string_lossy().into_owned(), line, column: start - text.line_to_char(line) })
+        })
+        .collect()
+}
+
+/// The char where name first stands as a word in from..to.
+fn word_found(text: &Rope, name: &str, from: usize, to: usize) -> Option<usize> {
+    let span = text.slice(from..to).to_string();
+    span.match_indices(name).find_map(|(at, _)| {
+        let before = span[..at].chars().next_back();
+        let after = span[at + name.len()..].chars().next();
+        (!before.is_some_and(char_is_word) && !after.is_some_and(char_is_word)).then(|| from + span[..at].chars().count())
+    })
+}
+
+/// A file not open, as text; none past FILE_READ_CAP or not UTF-8.
+fn file_read(path: &Path) -> Option<Rope> {
+    std::fs::metadata(path).ok().filter(|metadata| metadata.len() <= FILE_READ_CAP)?;
+    std::fs::read_to_string(path).ok().map(Rope::from)
+}
+
+/// Each file the edit changes, by path, against the text as its servers have it when it is open,
+/// else its file; one it leaves as it was is left out. It fails for an edit that creates, renames
+/// or deletes a file, or one of a file that cannot be read.
+fn files_edited(edit: lsp::WorkspaceEdit, encoding: OffsetEncoding, texts: HashMap<PathBuf, Rope>) -> Result<Vec<FileEdited>, String> {
+    let mut by_file: BTreeMap<PathBuf, Vec<lsp::TextEdit>> = BTreeMap::new();
+    let mut add = |uri: lsp::Url, edits: Vec<lsp::TextEdit>| -> Result<(), String> {
+        let path = uri.to_file_path().map_err(|_| format!("not a file: {uri}"))?;
+        by_file.entry(path).or_default().extend(edits);
+        Ok(())
+    };
+    let annotated = |document: lsp::TextDocumentEdit| {
+        let edits = document.edits.into_iter().map(|each| match each {
+            lsp::OneOf::Left(edit) => edit,
+            lsp::OneOf::Right(annotated) => annotated.text_edit,
+        });
+        (document.text_document.uri, edits.collect())
+    };
+    match edit.document_changes {
+        Some(lsp::DocumentChanges::Edits(documents)) => {
+            for document in documents {
+                let (uri, edits) = annotated(document);
+                add(uri, edits)?;
+            }
+        }
+        Some(lsp::DocumentChanges::Operations(operations)) => {
+            for operation in operations {
+                match operation {
+                    lsp::DocumentChangeOperation::Edit(document) => {
+                        let (uri, edits) = annotated(document);
+                        add(uri, edits)?;
+                    }
+                    lsp::DocumentChangeOperation::Op(_) => return Err("pearuser does not take an edit that creates, renames or deletes a file".to_string()),
+                }
+            }
+        }
+        None => {
+            for (uri, edits) in edit.changes.unwrap_or_default() {
+                add(uri, edits)?;
+            }
+        }
+    }
+    let mut files = Vec::new();
+    for (path, edits) in by_file {
+        let before = texts.get(&path).cloned().or_else(|| file_read(&path)).ok_or_else(|| format!("cannot read {}", path.display()))?;
+        let transaction = generate_transaction_from_edits(&before, edits, encoding);
+        let mut after = before.clone();
+        transaction.apply(&mut after);
+        if after != before {
+            let lines = lines_edited(transaction.changes(), &after);
+            files.push(FileEdited { path: path.to_string_lossy().into_owned(), before: before.to_string(), after: after.to_string(), lines });
+        }
+    }
+    Ok(files)
+}
+
+/// The lines of after that changes reach, one each, by where each change lands; its span held to
+/// its first line.
+fn lines_edited(changes: &ChangeSet, after: &Rope) -> Vec<LineEdited> {
+    let mut lines: Vec<LineEdited> = Vec::new();
+    for (from, _, inserted) in changes.changes_iter() {
+        let start = changes.map_pos(from, Assoc::Before);
+        let end = start + inserted.as_ref().map_or(0, |text| text.chars().count());
+        let line = after.char_to_line(start);
+        let line_start = after.line_to_char(line);
+        let text = after.line(line).to_string();
+        let text = text.trim_end_matches(['\n', '\r']).to_string();
+        let byte_of = |at: usize| {
+            let column = at.saturating_sub(line_start);
+            text.char_indices().nth(column).map_or(text.len(), |(index, _)| index)
+        };
+        let (start, end) = (byte_of(start), byte_of(end));
+        match lines.last_mut() {
+            Some(last) if last.line == line => last.end = last.end.max(end),
+            _ => lines.push(LineEdited { line, text, start, end }),
+        }
+    }
+    lines
 }
 
 /// Its text, markdown's code fences left out.
@@ -793,6 +1040,20 @@ unsafe fn servers<'a>(servers: *mut HelixLanguageServers) -> &'a mut HelixLangua
 }
 
 impl HelixLanguageServers {
+    /// Its kind into reply, and a failure's problem into problem.
+    unsafe fn reply_hand_out(&mut self, taken: Reply<()>, reply: *mut HelixReply, problem: *mut HelixText) {
+        let kind = match taken {
+            Reply::Said(()) => HelixReply::Said,
+            Reply::Untaken => HelixReply::Untaken,
+            Reply::Failed(failure) => {
+                self.handed_out_problem = failure;
+                unsafe { *problem = text_of(&self.handed_out_problem) };
+                HelixReply::Failed
+            }
+        };
+        unsafe { *reply = kind };
+    }
+
     fn send(&self, command: Command) {
         self.commands.send(command).ok(); // a worker that never started drops it
     }
@@ -864,6 +1125,8 @@ pub extern "C" fn helix_language_servers_start(wake: Option<extern "C" fn()>) ->
     let worker_hover = hover.clone();
     let formatting: Answer<Reply<Formatted>> = Arc::new(Mutex::new(None));
     let worker_formatting = formatting.clone();
+    let edit: Answer<Reply<Vec<FileEdited>>> = Arc::new(Mutex::new(None));
+    let worker_edit = edit.clone();
     let worker = std::thread::Builder::new().name("language-servers".into()).spawn(move || {
         let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
             Ok(runtime) => runtime,
@@ -889,6 +1152,8 @@ pub extern "C" fn helix_language_servers_start(wake: Option<extern "C" fn()>) ->
                 asking_hover: None,
                 formatting: worker_formatting,
                 asking_format: None,
+                edit: worker_edit,
+                asking_edit: None,
             };
             worker.run(received).await;
         });
@@ -919,7 +1184,12 @@ pub extern "C" fn helix_language_servers_start(wake: Option<extern "C" fn()>) ->
         handed_out_hover: String::new(),
         formatting,
         asked_format: None,
-        handed_out_format_problem: String::new(),
+        handed_out_problem: String::new(),
+        edit,
+        asked_edit: None,
+        handed_out_edit: Vec::new(),
+        handed_out_edit_lines: Vec::new(),
+        handed_out_edit_files: Vec::new(),
     }))
 }
 
@@ -1253,37 +1523,27 @@ pub unsafe extern "C" fn helix_language_servers_format(servers: *mut HelixLangua
     true
 }
 
-/// The format asked for last, once it came, into formatting: Formatted once applied to the text as
-/// one undo step, the selection kept in place; Failed, with problem, when its formatter failed or
-/// the text changed since. problem is valid until the next take. false while it has not come.
+/// The format asked for last, once it came, into reply: Said once applied to the text as one undo
+/// step, the selection kept in place; Untaken when nothing formats it; Failed, with problem, when
+/// its formatter failed or the text changed since. false while it has not come.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn helix_language_servers_format_take(servers: *mut HelixLanguageServers, document: *mut HelixDocument, formatting: *mut HelixFormatting, problem: *mut HelixText) -> bool {
-    require(!formatting.is_null(), "a null formatting");
+pub unsafe extern "C" fn helix_language_servers_format_take(servers: *mut HelixLanguageServers, document: *mut HelixDocument, reply: *mut HelixReply, problem: *mut HelixText) -> bool {
+    require(!reply.is_null(), "a null reply");
     require(!problem.is_null(), "a null problem");
     let servers = unsafe { self::servers(servers) };
     let document = unsafe { helix_document::document(document) };
-    let Some(reply) = answer_take(&servers.formatting, &mut servers.asked_format) else {
+    let Some(taken) = answer_take(&servers.formatting, &mut servers.asked_format) else {
         return false;
     };
-    let taken = match reply {
-        Reply::Untaken => HelixFormatting::Unformatted,
+    let taken = match taken {
         Reply::Said(formatted) if formatted.before == document.rope() => {
             document.changes_apply(formatted.changes);
-            HelixFormatting::Formatted
+            Reply::Said(())
         }
-        Reply::Said(_) => {
-            servers.handed_out_format_problem = "not formatted: the text changed while it was formatted".to_string();
-            HelixFormatting::Failed
-        }
-        Reply::Failed(failure) => {
-            servers.handed_out_format_problem = failure;
-            HelixFormatting::Failed
-        }
+        Reply::Said(_) => Reply::Failed("not formatted: the text changed while it was formatted".to_string()),
+        other => other.map(|_| ()),
     };
-    unsafe { *formatting = taken };
-    if taken == HelixFormatting::Failed {
-        unsafe { *problem = text_of(&servers.handed_out_format_problem) };
-    }
+    unsafe { servers.reply_hand_out(taken, reply, problem) };
     true
 }
 
@@ -1297,4 +1557,93 @@ pub unsafe extern "C" fn helix_language_servers_formats_on_save(document: *mut H
     };
     let loader = loader();
     loader.language_for_filename(&served.path).is_some_and(|language| loader.language(language).config().auto_format)
+}
+
+/// The name at the caret becomes name wherever its servers find it, in place of any edit asked
+/// before; `helix_language_servers_edit_take` gives the edit. false for a document not followed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_rename(servers: *mut HelixLanguageServers, document: *mut HelixDocument, name: *const u8, length: usize) -> bool {
+    require(!name.is_null(), "a null name");
+    let servers = unsafe { self::servers(servers) };
+    let document = unsafe { helix_document::document(document) };
+    let Ok(name) = std::str::from_utf8(unsafe { std::slice::from_raw_parts(name, length) }) else {
+        return false;
+    };
+    let Some((identifier, request)) = servers.request_number(document) else {
+        return false;
+    };
+    servers.asked_edit = Some(request);
+    servers.send(Command::Rename { identifier, request, caret: document.caret(), name: name.to_string() });
+    true
+}
+
+/// The edit asked for last, once it came, into reply: Said with edit's files, by path, valid until
+/// the next take; Untaken when nothing takes the request; Failed, with problem, when its server
+/// failed, or the edit creates, renames or deletes a file or reaches one that cannot be read.
+/// Nothing is changed. false while it has not come.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_edit_take(servers: *mut HelixLanguageServers, reply: *mut HelixReply, edit: *mut HelixEdit, problem: *mut HelixText) -> bool {
+    require(!reply.is_null(), "a null reply");
+    require(!edit.is_null(), "a null edit");
+    require(!problem.is_null(), "a null problem");
+    let servers = unsafe { self::servers(servers) };
+    let Some(taken) = answer_take(&servers.edit, &mut servers.asked_edit) else {
+        return false;
+    };
+    servers.handed_out_edit.clear();
+    let taken = taken.map(|files| servers.handed_out_edit = files);
+    unsafe { servers.reply_hand_out(taken, reply, problem) };
+    servers.handed_out_edit_lines = servers
+        .handed_out_edit
+        .iter()
+        .map(|file| file.lines.iter().map(|each| HelixEditLine { line: each.line, text: text_of(&each.text), start: each.start, end: each.end }).collect())
+        .collect();
+    servers.handed_out_edit_files = servers
+        .handed_out_edit
+        .iter()
+        .zip(&servers.handed_out_edit_lines)
+        .map(|(file, lines)| HelixEditFile { path: text_of(&file.path), before: text_of(&file.before), after: text_of(&file.after), lines: lines.as_ptr(), lines_length: lines.len() })
+        .collect();
+    unsafe { *edit = HelixEdit { files: servers.handed_out_edit_files.as_ptr(), length: servers.handed_out_edit_files.len() } };
+    true
+}
+
+/// The symbol at line and column, in chars counted from 0, of path becomes name wherever the
+/// document's servers find it, in place of any edit asked before; `helix_language_servers_edit_take`
+/// gives the edit. false for a document not followed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_rename_at(servers: *mut HelixLanguageServers, document: *mut HelixDocument, path: *const c_char, line: usize, column: usize, name: *const u8, length: usize) -> bool {
+    require(!path.is_null(), "a null path");
+    require(!name.is_null(), "a null name");
+    let servers = unsafe { self::servers(servers) };
+    let document = unsafe { helix_document::document(document) };
+    let path = unsafe { self::path(path) }.to_path_buf();
+    let Ok(name) = std::str::from_utf8(unsafe { std::slice::from_raw_parts(name, length) }) else {
+        return false;
+    };
+    let Some((identifier, request)) = servers.request_number(document) else {
+        return false;
+    };
+    servers.asked_edit = Some(request);
+    servers.send(Command::RenameAt { identifier, request, path, line, column, name: name.to_string() });
+    true
+}
+
+/// The places of the symbols named exactly name, from the document's servers' workspace symbols,
+/// each on its name, in place of any places asked before; `helix_language_servers_places_take`
+/// gives them. false for a document not followed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_symbols(servers: *mut HelixLanguageServers, document: *mut HelixDocument, name: *const u8, length: usize) -> bool {
+    require(!name.is_null(), "a null name");
+    let servers = unsafe { self::servers(servers) };
+    let document = unsafe { helix_document::document(document) };
+    let Ok(name) = std::str::from_utf8(unsafe { std::slice::from_raw_parts(name, length) }) else {
+        return false;
+    };
+    let Some((identifier, request)) = servers.request_number(document) else {
+        return false;
+    };
+    servers.asked_places = Some(request);
+    servers.send(Command::Symbols { identifier, request, name: name.to_string() });
+    true
 }

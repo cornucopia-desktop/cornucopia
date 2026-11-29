@@ -57,21 +57,51 @@ Completion :: struct {
     offers: []Offer,
 }
 
-// What a format came to.
+// What a request came to.
+Reply :: union($Said: typeid) #no_nil {
+    Said,
+    Untaken,
+    Failed,
+}
+
+Untaken :: struct {}  // nothing of the document takes the request
+Failed :: distinct string
+
 Formatted :: struct {}  // applied as one undo step
-Unformatted :: struct {}  // nothing of the text formats it
-Format_Failed :: distinct string
-Formatting :: union #no_nil {
-    Formatted,
-    Unformatted,
-    Format_Failed,
+
+// An edit's files, by path: each one's text as the edit was made against, and after it.
+Edit :: distinct []Edit_File
+
+Edit_File :: struct {
+    path, before, after: string,
+    lines:               []Edit_Line,
+}
+
+// A line an edit changes, as it reads after, counted from 0; start..end are the bytes of it changed.
+Edit_Line :: struct {
+    number:     int,
+    text:       string,
+    start, end: int,
 }
 
 @(private)
-C_Formatting :: enum i32 {
-    Formatted,
-    Unformatted,
+C_Reply :: enum i32 {
+    Said,
+    Untaken,
     Failed,
+}
+
+@(private)
+C_Edit_Line :: struct {
+    line:       uint,
+    text:       C_Text,
+    start, end: uint,
+}
+
+@(private)
+C_Edit_File :: struct {
+    path, before, after: C_Text,
+    lines:               C_Slice(C_Edit_Line),
 }
 
 // Where a definition or a reference is: its line and column in chars, counted from 0.
@@ -128,7 +158,11 @@ foreign rust_util_deps {
     helix_language_servers_hover_take :: proc(servers: ^Language_Servers, text: ^C_Text) -> bool ---
     helix_language_servers_hover_close :: proc(servers: ^Language_Servers) ---
     helix_language_servers_format :: proc(servers: ^Language_Servers, document: ^Document, indent: Indent) -> bool ---
-    helix_language_servers_format_take :: proc(servers: ^Language_Servers, document: ^Document, formatting: ^C_Formatting, problem: ^C_Text) -> bool ---
+    helix_language_servers_format_take :: proc(servers: ^Language_Servers, document: ^Document, reply: ^C_Reply, problem: ^C_Text) -> bool ---
+    helix_language_servers_rename :: proc(servers: ^Language_Servers, document: ^Document, name: [^]u8, length: uint) -> bool ---
+    helix_language_servers_rename_at :: proc(servers: ^Language_Servers, document: ^Document, path: cstring, line, column: uint, name: [^]u8, length: uint) -> bool ---
+    helix_language_servers_symbols :: proc(servers: ^Language_Servers, document: ^Document, name: [^]u8, length: uint) -> bool ---
+    helix_language_servers_edit_take :: proc(servers: ^Language_Servers, reply: ^C_Reply, edit: ^C_Slice(C_Edit_File), problem: ^C_Text) -> bool ---
     helix_language_servers_formats_on_save :: proc(document: ^Document) -> bool ---
 }
 
@@ -276,19 +310,64 @@ language_servers_format :: proc(servers: ^Language_Servers, document: ^Document,
     return helix_language_servers_format(servers, document, indent)
 }
 
-// The format asked for last, once it came; a Format_Failed is allocated with allocator.
-language_servers_format_take :: proc(servers: ^Language_Servers, document: ^Document, allocator := context.allocator) -> (formatting: Formatting, ok: bool) {
-    kind: C_Formatting
+// The format asked for last, once it came; a Failed is allocated with allocator.
+language_servers_format_take :: proc(servers: ^Language_Servers, document: ^Document, allocator := context.allocator) -> (reply: Reply(Formatted), ok: bool) {
+    kind: C_Reply
     problem: C_Text
     helix_language_servers_format_take(servers, document, &kind, &problem) or_return
+    return reply_of(kind, Formatted{}, problem, allocator), true
+}
+
+// The name at document's caret becomes name wherever its servers find it, in place of any edit
+// asked before; language_servers_edit_take gives the edit. false for a document no server follows.
+language_servers_rename :: proc(servers: ^Language_Servers, document: ^Document, name: string) -> bool {
+    return helix_language_servers_rename(servers, document, raw_data(name), uint(len(name)))
+}
+
+// The symbol at place of path, in chars counted from 0, becomes name wherever document's servers
+// find it, in place of any edit asked before; language_servers_edit_take gives the edit. false for
+// a document no server follows.
+language_servers_rename_at :: proc(servers: ^Language_Servers, document: ^Document, path: string, line, column: int, name: string) -> bool {
+    return helix_language_servers_rename_at(servers, document, strings.clone_to_cstring(path, context.temp_allocator), uint(line), uint(column), raw_data(name), uint(len(name)))
+}
+
+// The places of the symbols named exactly name in document's servers' workspace, each on its name,
+// in place of any places asked before; language_servers_places_take gives them. false for a
+// document no server follows.
+language_servers_symbols :: proc(servers: ^Language_Servers, document: ^Document, name: string) -> bool {
+    return helix_language_servers_symbols(servers, document, raw_data(name), uint(len(name)))
+}
+
+// The edit asked for last, once it came; nothing is changed yet. Allocated with allocator.
+language_servers_edit_take :: proc(servers: ^Language_Servers, allocator := context.allocator) -> (reply: Reply(Edit), ok: bool) {
+    kind: C_Reply
+    given: C_Slice(C_Edit_File)
+    problem: C_Text
+    helix_language_servers_edit_take(servers, &kind, &given, &problem) or_return
+    if kind != .Said {
+        return reply_of(kind, Edit{}, problem, allocator), true
+    }
+    files := make([]Edit_File, given.length, allocator)
+    for each, index in given.pointer[:given.length] {
+        lines := make([]Edit_Line, each.lines.length, allocator)
+        for line, line_index in each.lines.pointer[:each.lines.length] {
+            lines[line_index] = {int(line.line), taken(line.text, allocator), int(line.start), int(line.end)}
+        }
+        files[index] = {taken(each.path, allocator), taken(each.before, allocator), taken(each.after, allocator), lines}
+    }
+    return Edit(files), true
+}
+
+@(private = "file")
+reply_of :: proc(kind: C_Reply, said: $Said, problem: C_Text, allocator := context.allocator) -> Reply(Said) {
     switch kind {
-    case .Formatted:
-        return Formatted{}, true
-    case .Unformatted:
-        return Unformatted{}, true
+    case .Said:
+        return said
+    case .Untaken:
+        return Untaken{}
     case .Failed:
     }
-    return Format_Failed(taken(problem, allocator)), true
+    return Failed(taken(problem, allocator))
 }
 
 // Whether languages.toml's auto-format asks for document to be formatted as it is saved.

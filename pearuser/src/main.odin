@@ -53,6 +53,7 @@ Pearuser :: struct {
     language_servers:  ^helix.Language_Servers,
     places_asked:      Maybe(Places_Asked),
     formatting_asked:  Maybe(Formatting_Asked),
+    edit_asked:        Maybe(Edit_Asked),
 }
 
 Pane :: enum {

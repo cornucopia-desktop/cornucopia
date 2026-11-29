@@ -124,6 +124,7 @@ foreign rust_util_deps {
     helix_document_delete :: proc(document: ^Document, motion: Motion, count: uint) -> bool ---
     helix_document_comment_toggle :: proc(document: ^Document) ---
     helix_document_insert_indent :: proc(document: ^Document, indent: Indent) ---
+    helix_document_replace_diffed :: proc(document: ^Document, text: [^]u8, length: uint) ---
     helix_document_indent :: proc(document: ^Document, indent: Indent) ---
     helix_document_dedent :: proc(document: ^Document, indent: Indent) ---
     helix_document_lines_move :: proc(document: ^Document, direction: Line_Direction) -> bool ---
@@ -301,6 +302,12 @@ redo :: proc(document: ^Document) -> bool {
 // and goes when it cannot.
 replace_whole :: proc(document: ^Document, text: string) {
     helix_document_replace_whole(document, raw_data(text), uint(len(text)))
+}
+
+// The text becomes text as one undo step, changed only where a diff finds it differs, so the
+// selection keeps its place.
+replace_diffed :: proc(document: ^Document, text: string) {
+    helix_document_replace_diffed(document, raw_data(text), uint(len(text)))
 }
 
 // Parsed as the language named, in place of any syntax before; that one is gone either way.

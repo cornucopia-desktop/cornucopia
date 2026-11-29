@@ -257,7 +257,7 @@ end
 
 -- The definition of the name at the caret, from the shown text's language servers, as
 -- PATH:LINE:COLUMN; of more than one, the one picked.
-function pearline.definition()
+function pearline.caret_word_definition()
     local places = pearuser.language_servers.definition(pearuser.tabs.shown())
     if #places == 0 then error("no definition found", 0) end
     if #places == 1 then return places[1] end
@@ -271,8 +271,31 @@ function pearline.format()
     end
 end
 
+-- Rename the word at the shown text's caret to NEW wherever its language servers find it. The
+-- lines it changes are listed first; ctrl+enter applies them, escape changes nothing.
+function pearline.rename_caret_word(new)
+    pearuser.say(pearuser.language_servers.rename(pearuser.tabs.shown(), new))
+end
+
+-- Rename OLD to NEW wherever the shown text's language servers find it, the caret left alone:
+-- OLD is found by its exact name among their workspace symbols, picked when there are several.
+function pearline.rename_symbol(old, new)
+    local tab = pearuser.tabs.shown()
+    local places = pearuser.language_servers.symbols(tab, old)
+    if #places == 0 then error("no symbol named " .. old, 0) end
+    local place = #places == 1 and places[1] or helpers.place_pick(places)
+    local path, line, column = place:match("^(.*):(%d+):(%d+)$")
+    pearuser.say(pearuser.language_servers.rename_at(tab, path, helpers.number(line), helpers.number(column), new))
+end
+--DISABLED
+
+-- Stage rename_caret_word, for the new name to follow.
+function pearline.stage_rename()
+    pearuser.command_line.stage("rename_caret_word")
+end
+
 -- A reference to the name at the caret, picked, as PATH:LINE:COLUMN; its declaration is one.
-function pearline.references()
+function pearline.caret_word_references()
     local places = pearuser.language_servers.references(pearuser.tabs.shown())
     if #places == 0 then error("no references found", 0) end
     return helpers.place_pick(places)

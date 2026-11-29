@@ -2,6 +2,8 @@ package pearuser
 
 import "base:runtime"
 import "core:fmt"
+import "core:os"
+import "core:path/filepath"
 import lua "vendor:lua/5.4"
 import ui "figlibs:libsc2ui/src"
 import "helix"
@@ -9,6 +11,11 @@ import "text"
 
 // A line waits for the definitions or references it asked for.
 Places_Asked :: struct {
+    line: ^lua.State,
+}
+
+// A line waits for an edit, then for it to be accepted.
+Edit_Asked :: struct {
     line: ^lua.State,
 }
 
@@ -50,6 +57,7 @@ language_servers_take :: proc(pearuser: ^Pearuser) {
     }
     places_give(pearuser)
     formatting_give(pearuser)
+    edit_give(pearuser)
     for message in helix.language_servers_message_take(pearuser.language_servers, context.temp_allocator) {
         say(pearuser, message)
     }
@@ -93,17 +101,100 @@ formatting_give :: proc(pearuser: ^Pearuser) {
         line_fail(pearuser, asked.line, "not formatted: its tab closed")
         return
     }
-    formatting, came := text.format_take(formatted_text)
+    reply, came := text.format_take(formatted_text)
     if !came {
         return
     }
     pearuser.formatting_asked = nil
-    switch answer in formatting {
+    switch answer in reply {
     case helix.Formatted:
         line_give(pearuser, asked.line, true)
-    case helix.Unformatted:
+    case helix.Untaken:
         line_give(pearuser, asked.line, false)
-    case helix.Format_Failed:
+    case helix.Failed:
         line_fail(pearuser, asked.line, string(answer))
     }
+}
+
+// Once the edit asked for came, the picker lists its lines to accept, while no popup is up; the
+// line fails when nothing takes the request, or nothing would change.
+@(private = "file")
+edit_give :: proc(pearuser: ^Pearuser) {
+    asked, waiting := pearuser.edit_asked.?
+    if !waiting || popup_up(pearuser) {
+        return
+    }
+    reply, came := helix.language_servers_edit_take(pearuser.language_servers, context.temp_allocator)
+    if !came {
+        return
+    }
+    pearuser.edit_asked = nil
+    switch answer in reply {
+    case helix.Edit:
+        if len(answer) == 0 {
+            line_fail(pearuser, asked.line, "nothing to change")
+            return
+        }
+        picker_open_edit(pearuser, answer, asked.line)
+    case helix.Untaken:
+        line_fail(pearuser, asked.line, "no language server takes this here")
+    case helix.Failed:
+        line_fail(pearuser, asked.line, string(answer))
+    }
+}
+
+// Every file must be as the edit was made against, else nothing changes; then each open text
+// takes its edit as one undo step, and every other file is written. Temp-allocated.
+edit_accept :: proc(pearuser: ^Pearuser, edit: helix.Edit) -> (said: string, ok: bool) {
+    open := make([]Maybe(^text.Text), len(edit), context.temp_allocator)
+    for file, index in edit {
+        if shown, is_open := text_of_path(pearuser, file.path); is_open {
+            open[index] = shown
+            if helix.text(shown.document, context.temp_allocator) != file.before {
+                return fmt.tprintf("nothing changed: %s changed since", file.path), false
+            }
+        } else if !file_unchanged(file.path, file.before) {
+            return fmt.tprintf("nothing changed: %s changed since", file.path), false
+        }
+    }
+    for file, index in edit {
+        if shown, is_open := open[index].?; is_open {
+            text.replace_diffed(shown, file.after)
+        } else if problem := ui.file_replace_with_string(file.path, file.after); problem != nil {
+            return fmt.tprintf("cannot write %s: %s; the files before it are changed", file.path, os.error_string(problem)), false
+        }
+    }
+    return fmt.tprintf("changed %s", edit_count(edit)), true
+}
+
+// How many lines in how many files edit changes, as "7 lines in 3 files". Temp-allocated.
+edit_count :: proc(edit: helix.Edit) -> string {
+    lines := 0
+    for file in edit {
+        lines += len(file.lines)
+    }
+    return fmt.tprintf("%d %s in %d %s", lines, lines == 1 ? "line" : "lines", len(edit), len(edit) == 1 ? "file" : "files")
+}
+
+// The text tab of path, when one is open.
+@(private = "file")
+text_of_path :: proc(pearuser: ^Pearuser, path: string) -> (shown: ^text.Text, ok: bool) {
+    wanted := filepath.clean(path, context.temp_allocator) or_else path
+    for &tab in pearuser.tabs {
+        if each, is_text := &tab.body.(text.Text); is_text && (filepath.clean(each.path, context.temp_allocator) or_else each.path) == wanted {
+            return each, true
+        }
+    }
+    return nil, false
+}
+
+// Whether the file still holds before; its size is checked first, so a file grown since is never read.
+@(private = "file")
+file_unchanged :: proc(path, before: string) -> bool {
+    info, stat_problem := os.stat(path, context.temp_allocator)
+    if stat_problem != nil || info.size != i64(len(before)) {
+        return false
+    }
+    current, read_problem := os.read_entire_file(path, context.temp_allocator)
+    return read_problem == nil && string(current) == before
 }

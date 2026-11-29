@@ -748,6 +748,16 @@ pub unsafe extern "C" fn helix_document_redo(document: *mut HelixDocument) -> bo
     true
 }
 
+/// The text becomes text (UTF-8) as one undo step, changed only where a diff finds it differs, so
+/// the selection keeps its place.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_replace_diffed(document: *mut HelixDocument, text: *const u8, length: usize) {
+    let document = unsafe { self::document(document) };
+    let after = Rope::from_str(unsafe { self::text(text, length) });
+    let changes = helix_core::diff::compare_ropes(&document.text, &after).changes().clone();
+    document.changes_apply(changes);
+}
+
 /// The text becomes text (UTF-8), the caret at the start; undo starts over. A syntax starts again
 /// over it, and goes when it cannot.
 #[unsafe(no_mangle)]

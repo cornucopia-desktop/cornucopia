@@ -74,12 +74,15 @@ PRIMITIVES := [?]Primitive {
     {"text", "diagnostic_previous", text_diagnostic_previous},
     {"text", "complete", text_complete},
     {"language_servers", "diagnostics", language_servers_diagnostics},
-    // (hole definition-same-tab :tags editor :sev gap) (text :definition same-tab) is not read: definition | open_tab always opens a new tab.
+    // (hole definition-same-tab :tags editor :sev gap) (text :definition same-tab) is not read: caret_word_definition | open_tab always opens a new tab.
     {"language_servers", "definition", language_servers_definition},
     {"language_servers", "references", language_servers_references},
     {"language_servers", "format", language_servers_format},
     {"language_servers", "formats_on_save", language_servers_formats_on_save},
-    // (hole lsp-rename :tags editor :sev gap :needs (lsp-files-changed)) no op renames a name or runs a code action.
+    {"language_servers", "rename", language_servers_rename},
+    {"language_servers", "rename_at", language_servers_rename_at},
+    {"language_servers", "symbols", language_servers_symbols},
+    // (hole lsp-code-actions :tags editor :sev gap) no op lists a server's code actions to run one through the edit picker.
     {"workspace", "folder", workspace_folder},
     {"workspace", "go", workspace_go},
     {"files", "copy", files_copy},
@@ -726,22 +729,35 @@ text_diagnostic_previous :: proc "c" (state: ^lua.State) -> c.int {
 @(private = "file")
 language_servers_definition :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    return places_wait(state, "language_servers.definition", helix.language_servers_definition)
+    pearuser := pearuser_of(state)
+    waits_check(state, pearuser, "language_servers.definition", false)
+    return places_wait(state, pearuser, helix.language_servers_definition(pearuser.language_servers, text_tab_argument(state, pearuser, 1).document))
 }
 
 // (tab): its references, its declaration with them, as language_servers.definition.
 @(private = "file")
 language_servers_references :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    return places_wait(state, "language_servers.references", helix.language_servers_references)
+    pearuser := pearuser_of(state)
+    waits_check(state, pearuser, "language_servers.references", false)
+    return places_wait(state, pearuser, helix.language_servers_references(pearuser.language_servers, text_tab_argument(state, pearuser, 1).document))
 }
 
-// A line already waiting for places ends; this one waits in its place.
+// (tab, name): the places of the symbols named exactly name in its servers' workspace, each on
+// its name, as language_servers.definition.
 @(private = "file")
-places_wait :: proc(state: ^lua.State, name: string, ask: proc(servers: ^helix.Language_Servers, document: ^helix.Document) -> bool) -> c.int {
+language_servers_symbols :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
     pearuser := pearuser_of(state)
-    waits_check(state, pearuser, name, false)
-    if !ask(pearuser.language_servers, text_tab_argument(state, pearuser, 1).document) {
+    waits_check(state, pearuser, "language_servers.symbols", false)
+    name := text_argument(state, 2)
+    return places_wait(state, pearuser, helix.language_servers_symbols(pearuser.language_servers, text_tab_argument(state, pearuser, 1).document, name))
+}
+
+// Once asked, a line already waiting for places ends, and this one waits in its place.
+@(private = "file")
+places_wait :: proc(state: ^lua.State, pearuser: ^Pearuser, asked: bool) -> c.int {
+    if !asked {
         return fail(state, "no language server follows this tab")
     }
     if waiting, has := pearuser.places_asked.?; has {
@@ -766,6 +782,49 @@ language_servers_format :: proc "c" (state: ^lua.State) -> c.int {
         line_drop(pearuser, waiting.line)
     }
     pearuser.formatting_asked = Formatting_Asked{state, pearuser.tabs[index].number}
+    return line_wait(state)
+}
+
+// (tab, name): waits for its servers' edit that renames the name at its caret to name, then for
+// the picker that lists the lines it changes; gives what accepting it said. An edit already
+// waited for ends.
+@(private = "file")
+language_servers_rename :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    waits_check(state, pearuser, "language_servers.rename", true)
+    name := text_argument(state, 2)
+    return edit_wait(state, pearuser, helix.language_servers_rename(pearuser.language_servers, text_tab_argument(state, pearuser, 1).document, name))
+}
+
+// (tab, path, line, column, name): as language_servers.rename, of the symbol at line and column,
+// counted from 1, of path; tab's servers are asked.
+@(private = "file")
+language_servers_rename_at :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    waits_check(state, pearuser, "language_servers.rename_at", true)
+    path := text_argument(state, 2)
+    line := int(lua.L_checkinteger(state, 3)) - 1
+    column := int(lua.L_checkinteger(state, 4)) - 1
+    name := text_argument(state, 5)
+    if line < 0 || column < 0 {
+        return fail(state, "a line and column count from 1")
+    }
+    document := text_tab_argument(state, pearuser, 1).document
+    return edit_wait(state, pearuser, helix.language_servers_rename_at(pearuser.language_servers, document, path, line, column, name))
+}
+
+// Once asked, a line already waiting for an edit ends, and this one waits in its place.
+@(private = "file")
+edit_wait :: proc(state: ^lua.State, pearuser: ^Pearuser, asked: bool) -> c.int {
+    if !asked {
+        return fail(state, "no language server follows this tab")
+    }
+    if waiting, has := pearuser.edit_asked.?; has {
+        line_drop(pearuser, waiting.line)
+    }
+    pearuser.edit_asked = Edit_Asked{state}
     return line_wait(state)
 }
 
@@ -1152,11 +1211,12 @@ clipboard_paste :: proc "c" (state: ^lua.State) -> c.int {
     return 0
 }
 
+// (line): the command line opens holding line and a space, for what comes next.
 @(private = "file")
 command_line_stage :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     pearuser := pearuser_of(state)
-    field_open(pearuser, &pearuser.command_line, text_argument(state, 1))
+    field_open(pearuser, &pearuser.command_line, strings.concatenate({text_argument(state, 1), " "}, context.temp_allocator))
     return 0
 }
 

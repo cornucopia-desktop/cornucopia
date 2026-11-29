@@ -1,7 +1,7 @@
 // One picker for every fuzzy pick: a popup with a query field over the best matches from fff's
-// index of the folder it picks from (decision 37), its files' lines that grep finds, or given
-// rows. Enter picks the row under the cursor, and the line that asked goes on with it; escape
-// ends that line.
+// index of the folder it picks from (decision 37), its files' lines that grep finds, given rows,
+// or the lines an edit changes. Enter picks the row under the cursor, and the line that asked goes
+// on with it; ctrl+enter accepts the whole edit, which a footer says. Escape ends that line.
 package pearuser
 
 import "core:fmt"
@@ -12,9 +12,9 @@ import ui "figlibs:libsc2ui/src"
 import mu "../../vendor/microui"
 import lua "vendor:lua/5.4"
 import "fff"
+import "helix"
 
 // What fff's index is picked for.
-// (hole lsp-files-changed :tags editor :sev gap) no popup lists the files an edit changes, each with its diff, to accept.
 Pick_Kind :: enum {
     File,
     Folder,
@@ -26,11 +26,15 @@ PICKER_ROWS :: 16
 PICKER_FOUND :: PICKER_ROWS * 4  // at most
 GREP_BUDGET :: 20  // milliseconds of grep a frame
 
-// What a picker picks from: fff's index, its files or its folders, or given rows.
+// What a picker picks from: fff's index, its files or its folders, given rows, or an edit to
+// accept.
 Picker_Source :: union #no_nil {
     Pick_Kind,
     Given_Rows,
+    Edit_Review,
 }
+
+Edit_Review :: distinct helix.Edit
 
 Given_Rows :: distinct []Given_Row
 
@@ -39,7 +43,7 @@ Given_Row :: struct {
     label, value: string,
 }
 
-// Its arena holds the given rows.
+// Its arena holds the given rows, or the edit.
 Picker :: struct {
     source:      Picker_Source,
     query:       [256]u8,
@@ -64,20 +68,21 @@ Search_Done :: struct {}
 Search_Again :: struct {}
 Grep_From :: distinct int
 
-// value is as its source gave it: a path under the indexed folder, or a given row's.
+// value is as its source gave it: a path under the indexed folder, a given row's, or an edited
+// file's as shown.
 Picker_Row :: struct {
     value: string,
     shown: Picker_Shown,
 }
 
-// A grep row is laid out as it is drawn, to the popup's width.
+// A line row is laid out as it is drawn, to the popup's width.
 Picker_Shown :: union #no_nil {
     ui.Item,
-    Grep_Shown,
+    Line_Shown,
 }
 
-// The line's text, the bytes of it the query matched, and its number from 1.
-Grep_Shown :: struct {
+// A file's line, trimmed: its text, the bytes of it matched or changed, and its number from 1.
+Line_Shown :: struct {
     text:                   string,
     match_start, match_end: int,
     number:                 int,
@@ -110,6 +115,23 @@ picker_open_rows :: proc(pearuser: ^Pearuser, rows: []Given_Row, line: ^lua.Stat
     pearuser.picker = picker
 }
 
+// The lines edit changes, to accept; edit is copied. No popup is up.
+picker_open_edit :: proc(pearuser: ^Pearuser, edit: helix.Edit, line: ^lua.State) {
+    picker := new(Picker)
+    picker.line = line
+    allocator := virtual.arena_allocator(&picker.arena)
+    files := make([]helix.Edit_File, len(edit), allocator)
+    for file, index in edit {
+        lines := make([]helix.Edit_Line, len(file.lines), allocator)
+        for each, line_index in file.lines {
+            lines[line_index] = {each.number, strings.clone(each.text, allocator), each.start, each.end}
+        }
+        files[index] = {strings.clone(file.path, allocator), strings.clone(file.before, allocator), strings.clone(file.after, allocator), lines}
+    }
+    picker.source = Edit_Review(files)
+    pearuser.picker = picker
+}
+
 // Once folder is indexed; else the line ends.
 picker_show :: proc(pearuser: ^Pearuser, picker: ^Picker, folder: string) {
     if _, placed := finder_place(pearuser, folder); !placed {
@@ -133,47 +155,69 @@ picker_draw :: proc(pearuser: ^Pearuser) {
         picker_search(pearuser, picker, query)
     }
     presses := ui.navigation_presses(pearuser)
-    rows := clamp(i32(pearuser.screen.rows) - 6, 1, PICKER_ROWS)
+    edit, reviewing := picker.source.(Edit_Review)
+    footer: i32 = reviewing ? 2 : 0
+    rows := clamp(i32(pearuser.screen.rows) - 6 - footer, 1, PICKER_ROWS)
     picker.list.cursor = clamp(picker.list.cursor + presses[.DOWN] - presses[.UP], 0, max(len(picker.found) - 1, 0))
     ui.list_follow(&picker.list, int(rows))
-    ui.popup_begin(pearuser, "picker", picker_columns(pearuser), rows + 1)
+    ui.popup_begin(pearuser, "picker", picker_columns(pearuser), rows + 1 + footer)
     mu.layout_row(ctx, {-1}, 1)
     mu.set_focus(ctx, mu.get_id(ctx, uintptr(&picker.query[0])))
     entered := .SUBMIT in mu.textbox(ctx, picker.query[:], &picker.length)
     mu.layout_row(ctx, {-1}, rows)
     chosen := .SUBMIT in ui.list(pearuser, &picker.list, len(picker.found), picker, picker_row)
+    if reviewing {
+        mu.layout_row(ctx, {-1}, 1)
+        mu.label(ctx, edit_count(helix.Edit(edit)))
+        mu.label(ctx, "ctrl+enter applies · escape discards")
+    }
     ui.popup_end(pearuser)
     ui.input_take(pearuser)
     switch {
-    case (entered || chosen) && len(picker.found) > 0:
-        picker_pick(pearuser, picker, picker.found[picker.list.cursor], strings.clone(query, context.temp_allocator))
+    case reviewing && (entered || chosen) && .CTRL in ctx.key_down_bits:
+        picker_accept(pearuser, picker)
+    case !reviewing && (entered || chosen) && len(picker.found) > 0:
+        picker_pick(pearuser, picker, picker.found[picker.list.cursor], query)
     case presses[.ESCAPE] > 0:
         picker_close(pearuser)
     }
 }
 
 // The picker goes, then the line that asked goes on with row: an indexed path made whole, with its
-// line for grep, or a given row's value. query must outlive the picker.
+// line for grep, or a given row's value. An edit is never picked, only accepted. The picker is
+// freed once the line waits again, so row and query stay whole.
 @(private = "file")
 picker_pick :: proc(pearuser: ^Pearuser, picker: ^Picker, row: Picker_Row, query: string) {
     line := picker.line
-    value := strings.clone(row.value, context.temp_allocator)
-    source := picker.source
     pearuser.picker = nil
-    picker_free(picker)
-    switch kind in source {
+    defer picker_free(picker)
+    #partial switch source in picker.source {
     case Pick_Kind:
         finder := pearuser.finder.?
-        path := filepath.join({finder.folder, strings.trim_suffix(value, "/")}, context.temp_allocator) or_else ""
-        switch kind {
+        path := filepath.join({finder.folder, strings.trim_suffix(row.value, "/")}, context.temp_allocator) or_else ""
+        switch source {
         case .File, .Folder:
-            fff.pick_record(finder.index, query, value)
+            fff.pick_record(finder.index, query, row.value)
             line_give(pearuser, line, path)
         case .Grep:
-            line_give(pearuser, line, path, row.shown.(Grep_Shown).number)
+            line_give(pearuser, line, path, row.shown.(Line_Shown).number)
         }
     case Given_Rows:
-        line_give(pearuser, line, value)
+        line_give(pearuser, line, row.value)
+    }
+}
+
+// The picker goes, its edit is accepted, and the line that asked goes on with what that said, or
+// fails with it.
+@(private = "file")
+picker_accept :: proc(pearuser: ^Pearuser, picker: ^Picker) {
+    line := picker.line
+    pearuser.picker = nil
+    defer picker_free(picker)
+    if said, accepted := edit_accept(pearuser, helix.Edit(picker.source.(Edit_Review))); accepted {
+        line_give(pearuser, line, said)
+    } else {
+        line_fail(pearuser, line, said)
     }
 }
 
@@ -228,6 +272,8 @@ picker_search :: proc(pearuser: ^Pearuser, picker: ^Picker, query: string) {
         }
     case Given_Rows:
         picker_given(picker, source, query)
+    case Edit_Review:
+        picker_edit_lines(pearuser, picker, source, query)
     }
     if fresh {
         picker.list.cursor, picker.list.scroll = 0, 0
@@ -248,34 +294,74 @@ picker_search :: proc(pearuser: ^Pearuser, picker: ^Picker, query: string) {
 picker_grep :: proc(picker: ^Picker, finder: fff.Finder, query: string, offset: int) {
     found, next, finished := fff.grep(finder, query, offset, GREP_BUDGET)
     for each in found[:min(len(found), PICKER_FOUND - len(picker.found))] {
-        text := strings.trim_left_space(each.text)
-        cut := len(each.text) - len(text)
-        text = strings.trim_right_space(text)
-        start := clamp(each.match_start - cut, 0, len(text))
-        shown := Grep_Shown{text, start, clamp(each.match_end - cut, start, len(text)), each.number}
-        picker_row_add(picker, each.path, shown)
+        picker_row_add(picker, each.path, line_shown(each.text, each.match_start, each.match_end, each.number))
     }
     if !finished && len(picker.found) < PICKER_FOUND {
         picker.left = Grep_From(next)
     }
 }
 
+// text trimmed of its spaces, the span from..to kept on the same characters.
+@(private = "file")
+line_shown :: proc(text: string, from, to, number: int) -> Line_Shown {
+    trimmed := strings.trim_left_space(text)
+    cut := len(text) - len(trimmed)
+    trimmed = strings.trim_right_space(trimmed)
+    start := clamp(from - cut, 0, len(trimmed))
+    return {trimmed, start, clamp(to - cut, start, len(trimmed)), number}
+}
+
 // The first rows when the query is empty, else the best fuzzy matches of their labels.
 @(private = "file")
 picker_given :: proc(picker: ^Picker, rows: Given_Rows, query: string) {
-    if query == "" {
-        for each in rows[:min(len(rows), PICKER_FOUND)] {
-            picker_row_add(picker, each.value, ui.Item{nil, each.label})
-        }
-        return
-    }
     labels := make([]string, len(rows), context.temp_allocator)
     for each, index in rows {
         labels[index] = each.label
     }
-    for index in fff.fuzzy(query, labels, PICKER_FOUND) {
+    for index in matched(query, labels, PICKER_FOUND) {
         picker_row_add(picker, rows[index].value, ui.Item{nil, rows[index].label})
     }
+}
+
+// Every line the edit changes when the query is empty, else the best fuzzy matches of each as
+// path:LINE: text.
+@(private = "file")
+picker_edit_lines :: proc(pearuser: ^Pearuser, picker: ^Picker, edit: Edit_Review, query: string) {
+    rows := make([dynamic]Picker_Row, context.temp_allocator)
+    labels := make([dynamic]string, context.temp_allocator)
+    for file in edit {
+        shown := workspace_relative(pearuser, file.path)
+        for each in file.lines {
+            append(&rows, Picker_Row{shown, line_shown(each.text, each.start, each.end, each.number + 1)})
+            append(&labels, fmt.tprintf("%s:%d: %s", shown, each.number + 1, each.text))
+        }
+    }
+    for index in matched(query, labels[:], len(labels)) {
+        picker_row_add(picker, rows[index].value, rows[index].shown)
+    }
+}
+
+// The indexes of the first count labels when query is empty, else of the best count fuzzy matches.
+@(private = "file")
+matched :: proc(query: string, labels: []string, count: int) -> []int {
+    if query != "" {
+        return fff.fuzzy(query, labels, count)
+    }
+    first := make([]int, min(len(labels), count), context.temp_allocator)
+    for &each, index in first {
+        each = index
+    }
+    return first
+}
+
+// path relative to the workspace when inside it. Temp-allocated.
+@(private = "file")
+workspace_relative :: proc(pearuser: ^Pearuser, path: string) -> string {
+    relative, problem := filepath.rel(pearuser.workspace, path, context.temp_allocator)
+    if problem != nil || strings.has_prefix(relative, "..") {
+        return path
+    }
+    return relative
 }
 
 // value and shown's texts are copied into found_arena; an icon's name is a file's base name or a
@@ -290,7 +376,7 @@ picker_row_add :: proc(picker: ^Picker, value: string, shown: Picker_Shown) {
         if name, is_file := each.icon.(ui.Icon_File_Name); is_file {
             each.icon = ui.Icon_File_Name(strings.clone(string(name), allocator))
         }
-    case Grep_Shown:
+    case Line_Shown:
         each.text = strings.clone(each.text, allocator)
     }
     append(&picker.found, Picker_Row{strings.clone(value, allocator), shown})
@@ -302,14 +388,14 @@ picker_columns :: proc(app: ^ui.App) -> i32 {
     return clamp(i32(app.screen.columns) - 6, 1, PICKER_COLUMNS)
 }
 
-// A grep row keeps its path:line whole, then as much of the line as fits around the match.
+// A line row keeps its path:line whole, then as much of the line as fits around its span.
 @(private = "file")
 picker_row :: proc(app: ^ui.App, picker: ^Picker, index: int) -> ui.Item {
     row := picker.found[index]
     switch shown in row.shown {
     case ui.Item:
         return shown
-    case Grep_Shown:
+    case Line_Shown:
         prefix := fmt.tprintf("%s:%d: ", row.value, shown.number)
         room := int(picker_columns(app)) - 1 - ui.ICON_COLUMNS - 1 - int(ui.text_width(nil, prefix))  // the scrollbar, the icon and its space
         label := strings.concatenate({prefix, ui.label_around(shown.text, shown.match_start, shown.match_end, room)}, context.temp_allocator)

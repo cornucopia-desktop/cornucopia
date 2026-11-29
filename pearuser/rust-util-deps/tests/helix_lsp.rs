@@ -5,7 +5,10 @@
 //! lands where it was offered though typing went on, its import edit with it. A definition in a
 //! file not open is placed in chars; a hover's text comes without its code fences. A server that
 //! replaces the whole text to format it leaves the caret in place; a format that comes back after
-//! the text changed is not applied. languages.toml's formatter, when given, formats in the
+//! the text changed is not applied. A rename's edit gives each file's text before and after, the
+//! open text's as its server has it and a file not open as read, with each changed line's bytes;
+//! one that creates a file is refused. A workspace symbol of the exact name is placed on its name
+//! within its range, and a rename at a place of a file not open asks there, in UTF-16. languages.toml's formatter, when given, formats in the
 //! server's place, and one that fails says why and leaves the text. A server that is not
 //! installed says so, once. One test in its own binary: helix-loader reads the config folder once.
 
@@ -100,18 +103,51 @@ fn hover_arrives(servers: *mut HelixLanguageServers) -> String {
 }
 
 /// The format asked for last, once it comes: its kind, and its problem when it failed.
-fn format_arrives(servers: *mut HelixLanguageServers, document: *mut HelixDocument) -> (HelixFormatting, String) {
+fn format_arrives(servers: *mut HelixLanguageServers, document: *mut HelixDocument) -> (HelixReply, String) {
     let started = Instant::now();
     while started.elapsed() < SERVER_WAIT {
-        let mut formatting = HelixFormatting::Unformatted;
+        let mut formatting = HelixReply::Untaken;
         let mut problem = HelixText { pointer: std::ptr::null(), length: 0 };
         if unsafe { helix_language_servers_format_take(servers, document, &mut formatting, &mut problem) } {
-            let problem = if formatting == HelixFormatting::Failed { String::from_utf8(unsafe { std::slice::from_raw_parts(problem.pointer, problem.length) }.to_vec()).unwrap() } else { String::new() };
+            let problem = if formatting == HelixReply::Failed { String::from_utf8(unsafe { std::slice::from_raw_parts(problem.pointer, problem.length) }.to_vec()).unwrap() } else { String::new() };
             return (formatting, problem);
         }
         std::thread::sleep(Duration::from_millis(20));
     }
     panic!("no format came");
+}
+
+type Edited = Vec<(String, String, String, Vec<(usize, String, usize, usize)>)>;
+
+fn texted(text: &HelixText) -> String {
+    String::from_utf8(unsafe { std::slice::from_raw_parts(text.pointer, text.length) }.to_vec()).unwrap()
+}
+
+/// The edit asked for last, once it comes: its kind, its files as path, before, after and lines,
+/// and its problem when it failed.
+fn edit_arrives(servers: *mut HelixLanguageServers) -> (HelixReply, Edited, String) {
+    let started = Instant::now();
+    while started.elapsed() < SERVER_WAIT {
+        let mut reply = HelixReply::Untaken;
+        let mut edit = HelixEdit { files: std::ptr::null(), length: 0 };
+        let mut problem = HelixText { pointer: std::ptr::null(), length: 0 };
+        if unsafe { helix_language_servers_edit_take(servers, &mut reply, &mut edit, &mut problem) } {
+            if reply != HelixReply::Said {
+                return (reply, Vec::new(), if reply == HelixReply::Failed { texted(&problem) } else { String::new() });
+            }
+            let files = unsafe { std::slice::from_raw_parts(edit.files, edit.length) };
+            let edited = files
+                .iter()
+                .map(|file| {
+                    let lines = unsafe { std::slice::from_raw_parts(file.lines, file.lines_length) };
+                    (texted(&file.path), texted(&file.before), texted(&file.after), lines.iter().map(|each| (each.line, texted(&each.text), each.start, each.end)).collect())
+                })
+                .collect();
+            return (reply, edited, String::new());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("no edit came");
 }
 
 fn typed(servers: *mut HelixLanguageServers, document: *mut HelixDocument, typed: &str) {
@@ -234,12 +270,37 @@ fn the_server_has_the_document_text() {
     caret(document, 21);
     assert!(unsafe { helix_language_servers_format(servers, document, INDENT) });
     insert(document, "x");
-    assert_eq!(format_arrives(servers, document), (HelixFormatting::Failed, "not formatted: the text changed while it was formatted".to_string()));
+    assert_eq!(format_arrives(servers, document), (HelixReply::Failed, "not formatted: the text changed while it was formatted".to_string()));
     unsafe { helix_document_delete(document, HelixMotion::CharacterLeft, 1) };
     assert!(unsafe { helix_language_servers_format(servers, document, INDENT) });
-    assert_eq!(format_arrives(servers, document), (HelixFormatting::Formatted, String::new()));
+    assert_eq!(format_arrives(servers, document), (HelixReply::Said, String::new()));
     assert_eq!(text(document), "use fruit;\nall\n\tnew 😀.lemon ab\n");
     assert_eq!(unsafe { helix_document_range(document, 0) }.head, 22);
+
+    let lime = "lime";
+    assert!(unsafe { helix_language_servers_rename(servers, document, lime.as_ptr(), lime.len()) });
+    let this = folder.join("text.pearuser-fake").display().to_string();
+    assert_eq!(
+        edit_arrives(servers),
+        (
+            HelixReply::Said,
+            vec![
+                (other.display().to_string(), "x\n😀b target\n".to_string(), "x\n😀b lime\n".to_string(), vec![(1, "😀b lime".to_string(), 6, 10)]),
+                (this.clone(), text(document), "use fruit;\nall\n\tnew 😀.lime ab\n".to_string(), vec![(2, "\tnew 😀.lime ab".to_string(), 10, 14)]),
+            ],
+            String::new()
+        )
+    );
+    assert_eq!(text(document), "use fruit;\nall\n\tnew 😀.lemon ab\n", "taking an edit changes nothing");
+    let lemon = "lemon";
+    assert!(unsafe { helix_language_servers_symbols(servers, document, lemon.as_ptr(), lemon.len()) });
+    assert_eq!(places_arrive(servers), vec![(this.clone(), 2, 7)]);
+    assert!(unsafe { helix_language_servers_rename_at(servers, document, c_path(&other).as_ptr(), 1, 3, lime.as_ptr(), lime.len()) });
+    let (reply, edited, _) = edit_arrives(servers);
+    assert_eq!((reply, edited.iter().map(|file| file.2.clone()).collect::<Vec<_>>()), (HelixReply::Said, vec!["x\n😀b lime\n".to_string()]));
+    let file = "file";
+    assert!(unsafe { helix_language_servers_rename(servers, document, file.as_ptr(), file.len()) });
+    assert_eq!(edit_arrives(servers), (HelixReply::Failed, Vec::new(), "pearuser does not take an edit that creates, renames or deletes a file".to_string()));
 
     let formatted: Vec<_> = [("new one\n", "pearuser-formatted"), ("keep\n", "pearuser-unformattable")]
         .iter()
@@ -250,10 +311,10 @@ fn the_server_has_the_document_text() {
         })
         .collect();
     assert!(unsafe { helix_language_servers_format(servers, formatted[0], INDENT) });
-    assert_eq!(format_arrives(servers, formatted[0]), (HelixFormatting::Formatted, String::new()));
+    assert_eq!(format_arrives(servers, formatted[0]), (HelixReply::Said, String::new()));
     assert_eq!(text(formatted[0]), "NEW ONE\n");
     assert!(unsafe { helix_language_servers_format(servers, formatted[1], INDENT) });
-    assert_eq!(format_arrives(servers, formatted[1]), (HelixFormatting::Failed, "fake-language-server failed: broken input".to_string()));
+    assert_eq!(format_arrives(servers, formatted[1]), (HelixReply::Failed, "fake-language-server failed: broken input".to_string()));
     assert_eq!(text(formatted[1]), "keep\n");
 
     let missing: Vec<_> = ["first", "second"].iter().map(|name| unsafe { helix_document_open(name.as_ptr(), name.len()) }).collect();

@@ -355,14 +355,26 @@ format :: proc(text: ^Text, indent: helix.Indent) -> bool {
 }
 
 // The format asked for, once it came. Temp-allocated.
-format_take :: proc(text: ^Text) -> (formatting: helix.Formatting, ok: bool) {
+format_take :: proc(text: ^Text) -> (reply: helix.Reply(helix.Formatted), ok: bool) {
     servers := text.servers.? or_return
-    formatting = helix.language_servers_format_take(servers, text.document, context.temp_allocator) or_return
-    if _, formatted := formatting.(helix.Formatted); formatted {
-        completion_close(text)
-        text.moved = true
+    reply = helix.language_servers_format_take(servers, text.document, context.temp_allocator) or_return
+    if _, formatted := reply.(helix.Formatted); formatted {
+        changed(text)
     }
-    return formatting, true
+    return reply, true
+}
+
+// Its text becomes after, as one undo step, changed only where a diff finds it differs.
+replace_diffed :: proc(text: ^Text, after: string) {
+    helix.replace_diffed(text.document, after)
+    changed(text)
+}
+
+// Changed by something other than typing: a list or hover shown no longer fits it.
+@(private = "file")
+changed :: proc(text: ^Text) {
+    completion_close(text)
+    text.moved = true
 }
 
 // Whether languages.toml's auto-format asks for it to be formatted as it is saved.

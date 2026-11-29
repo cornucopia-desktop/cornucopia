@@ -5,6 +5,7 @@
 //   edit <find> <replace>   the overlay's text with find replaced, then the save line ctrl+s runs
 //   toggle <find>           toggle_op with the caret on the first line holding find
 //   line <text>             runs a line
+//   tabs                    prints the tab count and the shown tab's name in place of the status line
 package main
 
 import "core:fmt"
@@ -41,6 +42,10 @@ main :: proc() {
             text.go_to_line(&overlay.text, line)
             pearuser.line_start(&host, "toggle_op")
             index += 2
+        case "tabs":
+            fmt.println(len(host.tabs), pearuser.tab_name(&host.tabs[host.shown.(pearuser.Tab_Index)]))
+            index += 1
+            continue
         case "line":
             pearuser.line_start(&host, os.args[index + 1])
             for len(host.waiting) > 0 {

@@ -4,6 +4,7 @@
 local shorthands, file_replace = ...
 
 local IGNORE = "^%s*%-%-IGNORE%s*$"
+local YOURS = "-- ==== yours: the rest of your pearline.lua, as it is ===="  -- the overlay's line above the user's own
 
 local shipped_text, shipped_name, user_path
 local shipped_ops, shipped_shorthands = {}, {}
@@ -56,7 +57,7 @@ local function units_of(text)
         local info = type(value) == "function" and debug.getinfo(value, "S")
         if info and info.source == "=overlay" then
             local first = info.linedefined
-            while first > 1 and lines[first - 1]:match("^%s*%-%-") and not lines[first - 1]:match(IGNORE) do
+            while first > 1 and lines[first - 1]:match("^%s*%-%-") and not lines[first - 1]:match(IGNORE) and lines[first - 1] ~= YOURS do
                 first = first - 1
             end
             units[name] = {
@@ -82,6 +83,12 @@ end
 local function replace(lines, first, last, text)
     for _ = first, last do table.remove(lines, first) end
     for index, line in ipairs(text and lines_of(text) or {}) do table.insert(lines, first + index - 1, line) end
+end
+
+-- After a blank line.
+local function append(lines, text)
+    if #lines > 0 and lines[#lines] ~= "" then lines[#lines + 1] = "" end
+    for _, line in ipairs(lines_of(text)) do lines[#lines + 1] = line end
 end
 
 local function ship(text, name)
@@ -132,58 +139,92 @@ local function user_broken()
     if not cut then return "error when run, please fix: " .. tostring(cut_problem) end
 end
 
--- The shipped Lua with each of the user's units in place of the shipped one of its name, then
--- the user's own.
+-- The shipped Lua with each of the user's units in place of the shipped one of its name; below the
+-- YOURS line, the rest of the user's file as it is.
 local function overlay()
-    local mine = units_of(user_read())
-    local lines = lines_of(shipped_text)
+    local user_text = user_read()
+    local mine = units_of(user_text)
     local shipped_units = units_of(shipped_text)
+    local lines = lines_of(shipped_text)
     local sorted = in_order(shipped_units)
     for index = #sorted, 1, -1 do
         local each, unit = sorted[index], mine[sorted[index].name]
         if unit and not unit.ignored then replace(lines, each.unit.first, each.unit.last, unit.text) end
     end
-    for _, each in ipairs(in_order(mine)) do
-        if shipped_units[each.name] == nil and not each.unit.ignored then
-            table.insert(lines, #lines + 1, "")
-            for _, line in ipairs(lines_of(each.unit.text)) do lines[#lines + 1] = line end
-        end
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = YOURS
+    local rest = lines_of(user_text)
+    sorted = in_order(mine)
+    for index = #sorted, 1, -1 do
+        local each = sorted[index]
+        if shipped_units[each.name] then replace(rest, each.unit.first, each.unit.last + (each.unit.ignored and 1 or 0), nil) end
     end
+    for _, line in ipairs(rest) do lines[#lines + 1] = line end
     return table.concat(lines, "\n")
 end
 
--- text is an edited overlay. A unit that differs from the shipped one of its name is written into
--- the user's file; one of the user's that text has no more is taken out, so the shipped one is
--- back. The shipped Lua is never changed.
-local function save(text)
-    local edited = units_of(text)
-    local shipped_units = units_of(shipped_text)
-    local user_text = user_read()
-    local mine = units_of(user_text)
-    local lines = lines_of(user_text)
-    local added = {}
-    local sorted = in_order(mine)
-    for index = #sorted, 1, -1 do
-        local name, unit = sorted[index].name, sorted[index].unit
-        local now = edited[name]
-        if not unit.ignored and now == nil then
-            replace(lines, unit.first, unit.last, nil)
-        elseif not unit.ignored and now.text ~= unit.text then
-            replace(lines, unit.first, unit.last, now.text)
-        elseif unit.ignored and now and (shipped_units[name] == nil or now.text ~= shipped_units[name].text) then
-            replace(lines, unit.first, unit.last + 1, now.text)
+-- text's lines that no unit holds, blank ones left out, each { number, line }.
+local function outside_units(text)
+    local inside = {}
+    for _, unit in pairs(units_of(text)) do
+        for number = unit.first, unit.last do inside[number] = true end
+    end
+    local outside = {}
+    for number, line in ipairs(lines_of(text)) do
+        if not inside[number] and line:match("%S") then outside[#outside + 1] = { number = number, line = line } end
+    end
+    return outside
+end
+
+-- An error when above, the overlay's shipped part, changed a line outside the units.
+local function outside_kept(above)
+    local now, before = outside_units(above), outside_units(shipped_text)
+    for index = 1, math.max(#now, #before) do
+        if now[index] == nil or before[index] == nil or now[index].line ~= before[index].line then
+            error("line " .. (now[index] or before[index]).number .. " is shipped and outside the ops: above the line " .. YOURS .. " only an op, a function given to pearline.NAME with the -- lines right above it, is saved", 0)
         end
     end
-    for name, unit in pairs(edited) do
-        local base = shipped_units[name]
-        if mine[name] == nil and (base == nil or base.text ~= unit.text) then added[#added + 1] = unit end
+end
+
+-- text is an edited overlay. Above the YOURS line, a unit that differs from the shipped one of its
+-- name is the user's; one of the user's that is gone or as shipped there is taken out, so the
+-- shipped one is back. Below it is the rest of the user's file. The shipped Lua is never changed.
+local function save(text)
+    local lines = lines_of(text)
+    local at
+    for number, line in ipairs(lines) do
+        if line == YOURS and at then error("the line " .. YOURS .. " is there twice", 0) end
+        if line == YOURS then at = number end
     end
-    table.sort(added, function(first, second) return first.first < second.first end)
-    for _, unit in ipairs(added) do
-        if #lines > 0 and lines[#lines] ~= "" then lines[#lines + 1] = "" end
-        for _, line in ipairs(lines_of(unit.text)) do lines[#lines + 1] = line end
+    if at == nil then error("the line " .. YOURS .. " is gone: put it back above your own Lua", 0) end
+    local above, below = table.concat(lines, "\n", 1, at - 1), {}
+    for number = at + 1, #lines do below[#below + 1] = lines[number] end
+    local _, problem = load(string.rep("\n", at) .. table.concat(below, "\n"), "=overlay", "t")
+    if problem then error(problem, 0) end
+    local edited = units_of(above)
+    local shipped_units = units_of(shipped_text)
+    local mine = units_of(user_read())
+    outside_kept(above)
+    for name in pairs(units_of(table.concat(below, "\n"))) do
+        if shipped_units[name] then error("pearline." .. name .. " is shipped: edit it above the line " .. YOURS, 0) end
     end
-    user_write(lines)
+    for name in pairs(shipped_units) do
+        if edited[name] == nil and (mine[name] == nil or mine[name].ignored) then
+            error("pearline." .. name .. " is shipped: it can be replaced, not taken out", 0)
+        end
+    end
+    for _, each in ipairs(in_order(shipped_units)) do
+        local now, unit = edited[each.name], mine[each.name]
+        if now and now.text ~= each.unit.text then
+            append(below, now.text)
+        elseif now and unit and unit.ignored then
+            append(below, unit.text .. "\n--IGNORE")
+        end
+    end
+    for _, each in ipairs(in_order(edited)) do
+        if shipped_units[each.name] == nil then append(below, each.unit.text) end
+    end
+    if table.concat(below, "\n") ~= table.concat(lines_of(user_read()), "\n") then user_write(below) end
 end
 
 -- The unit at line of text, an unsaved overlay, goes between the user's and the shipped one.

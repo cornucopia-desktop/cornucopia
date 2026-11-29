@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """pearuser's Lua overlay, kept by libpearline: an edit to a shipped op is saved into the user's one
 file as its replacement and used at once; toggle_op puts the shipped op back and yours again; an op
-taken out of the overlay leaves the user's file; a new op goes into it. The shipped Lua never
-changes. A user's file with a syntax error opens as plain text, and saving it loads it. Usage: test.py. Needs odin, cargo, and ../build.sh run once for the libs."""
+taken out of the overlay, or edited back to the shipped one, leaves the user's file; a new op goes
+into it. Below a line, the overlay shows the rest of the user's file, saved as edited. An edit
+save cannot keep, outside the ops or taking out a shipped op, is refused. edit_lua shows its one
+tab, named apart from the plain file. The
+shipped Lua never changes. A user's file with a syntax error opens as plain text, and saving it loads it. Usage: test.py. Needs odin, cargo, and ../build.sh run once for the libs."""
 import os, shutil, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -48,6 +51,38 @@ check("--IGNORE" not in user_text() and status[2] == "mine: hi", "toggle_op agai
 status = run("edit", "function pearline.say(", "function pearline.shout(", "line", "echo hi | shout")
 check("pearline.say(" not in user_text() and status[2] == "mine: hi",
       "an op taken out of the overlay leaves the user's file, and a new op goes into it")
+
+before = user_text()
+status = run("edit", "function helpers.lines(text)", "function helpers.lines(text, more)")
+check(status[1].startswith("not saved: line ") and user_text() == before,
+      "an edit outside the ops is refused, not lost, and the user's file stays")
+
+status = run("edit", "function pearline.go_up(", "function pearline.go_upward(")
+check(status[1] == "not saved: pearline.go_up is shipped: it can be replaced, not taken out" and user_text() == before,
+      "a shipped op taken out is refused")
+
+run("edit", SHIPPED_SAY, MINE_SAY)
+run("edit", MINE_SAY, SHIPPED_SAY)
+check("pearline.say(" not in user_text() and "pearline.shout(" in user_text(),
+      "an op edited back to the shipped one leaves the user's file")
+
+status = run("line", "edit_lua", "tabs")
+check(status[2] == "1 pearline-overlay", "edit_lua again shows the one overlay tab, named apart from the plain file")
+
+with open(user_file, "w") as file:
+    file.write('local loudness = "quiet"\nfunction pearline.shout() return loudness end\n')
+status = run("edit", '"quiet"', '"loud"')
+check(status[1].startswith("saved ") and 'local loudness = "loud"' in user_text(),
+      "the user's own Lua shows below the line, and an edit there is saved")
+
+before = user_text()
+status = run("edit", "function pearline.shout()", "function pearline.say() end\nfunction pearline.shout()")
+check(status[1].startswith("not saved: pearline.say is shipped: edit it above") and user_text() == before,
+      "a shipped op written below the line is refused")
+
+status = run("edit", "return loudness end", "return loudness")
+check(status[1].startswith("not saved: overlay:") and user_text() == before,
+      "a syntax error below the line is refused, with its line in the overlay, and nothing is written")
 
 with open(user_file, "w") as file:
     file.write("function pearline.broken(\n")

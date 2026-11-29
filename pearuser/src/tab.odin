@@ -314,6 +314,9 @@ tab_path :: proc(tab: ^Tab) -> (path: string, ok: bool) {
 }
 
 tab_name :: proc(tab: ^Tab) -> string {
+    if overlay, is_overlay := tab.body.(Lua_Overlay); is_overlay {
+        return fmt.tprintf("%s-overlay", filepath.stem(overlay.text.path))
+    }
     if path, ok := tab_path(tab); ok {
         return filepath.base(path)
     }

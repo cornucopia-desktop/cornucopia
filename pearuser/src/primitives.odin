@@ -13,6 +13,7 @@ import ui "figlibs:libsc2ui/src"
 import lua "vendor:lua/5.4"
 import "archive"
 import "conf"
+import "helix"
 import "listing"
 import "terminal"
 import "text"
@@ -55,6 +56,12 @@ PRIMITIVES := [?]Primitive {
     {"text", "collapse", text_collapse},
     {"text", "select_all", text_select_all},
     {"text", "select_line", text_select_line},
+    {"text", "comment_toggle", text_comment_toggle},
+    {"text", "insert_indent", text_insert_indent},
+    {"text", "indent", text_indent},
+    {"text", "dedent", text_dedent},
+    {"text", "move_lines", text_move_lines},
+    {"text", "duplicate_lines", text_duplicate_lines},
     {"text", "line", text_line},
     {"text", "undo", text_undo},
     {"text", "redo", text_redo},
@@ -200,6 +207,19 @@ target_argument :: proc(state: ^lua.State, position: c.int) -> text.Target {
         fail(state, fmt.tprintf("%q is not one of %s", name, text.target_names()))
     }
     return target
+}
+
+@(private = "file")
+direction_argument :: proc(state: ^lua.State, position: c.int) -> helix.Line_Direction {
+    switch name := text_argument(state, position); name {
+    case "up":
+        return .Up
+    case "down":
+        return .Down
+    case:
+        fail(state, fmt.tprintf("%q is not up or down", name))
+    }
+    return .Up
 }
 
 // ~ is home. Temp-allocated.
@@ -521,6 +541,52 @@ text_select_all :: proc "c" (state: ^lua.State) -> c.int {
 text_select_line :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     text.line_select(text_tab_argument(state, pearuser_of(state), 1))
+    return 0
+}
+
+@(private = "file")
+text_comment_toggle :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    text.comment_toggle(text_tab_argument(state, pearuser_of(state), 1))
+    return 0
+}
+
+@(private = "file")
+text_insert_indent :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    text.insert_indent(text_tab_argument(state, pearuser, 1), pearuser.configuration.indent)
+    return 0
+}
+
+@(private = "file")
+text_indent :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    text.indent_lines(text_tab_argument(state, pearuser, 1), pearuser.configuration.indent)
+    return 0
+}
+
+@(private = "file")
+text_dedent :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    text.dedent_lines(text_tab_argument(state, pearuser, 1), pearuser.configuration.indent)
+    return 0
+}
+
+// (tab, up or down): gives false when nothing moved, at the text's end.
+@(private = "file")
+text_move_lines :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return give(state, text.lines_move(text_tab_argument(state, pearuser_of(state), 1), direction_argument(state, 2)))
+}
+
+// (tab, up or down)
+@(private = "file")
+text_duplicate_lines :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    text.lines_duplicate(text_tab_argument(state, pearuser_of(state), 1), direction_argument(state, 2))
     return 0
 }
 

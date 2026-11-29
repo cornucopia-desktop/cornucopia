@@ -30,6 +30,23 @@ Motion :: enum i32 {
     Document_End,
 }
 
+// The indent unit for a text that has no indent of its own yet.
+Indent_Kind :: enum i32 {
+    Language,  // its language's, else a tab: helix's
+    Tabs,
+    Spaces,
+}
+
+Indent :: struct {
+    kind:  Indent_Kind,
+    width: uint,  // columns a level takes, for tabs and spaces
+}
+
+Line_Direction :: enum i32 {
+    Up,
+    Down,
+}
+
 // Chars [from, to) in a base16 slot.
 Span :: struct {
     from, to: uint,
@@ -72,6 +89,12 @@ foreign rust_util_deps {
     helix_document_extend :: proc(document: ^Document, motion: Motion, count: uint) ---
     helix_document_insert :: proc(document: ^Document, text: [^]u8, length: uint) ---
     helix_document_delete :: proc(document: ^Document, motion: Motion, count: uint) -> bool ---
+    helix_document_comment_toggle :: proc(document: ^Document) ---
+    helix_document_insert_indent :: proc(document: ^Document, indent: Indent) ---
+    helix_document_indent :: proc(document: ^Document, indent: Indent) ---
+    helix_document_dedent :: proc(document: ^Document, indent: Indent) ---
+    helix_document_lines_move :: proc(document: ^Document, direction: Line_Direction) -> bool ---
+    helix_document_lines_duplicate :: proc(document: ^Document, direction: Line_Direction) ---
     helix_document_commit :: proc(document: ^Document) -> bool ---
     helix_document_undo :: proc(document: ^Document) -> bool ---
     helix_document_redo :: proc(document: ^Document) -> bool ---
@@ -179,6 +202,40 @@ insert :: proc(document: ^Document, text: string) {
 // went.
 delete :: proc(document: ^Document, motion: Motion, count := 1) -> bool {
     return helix_document_delete(document, motion, uint(count))
+}
+
+// The lines the ranges are on are commented, or uncommented when they all are, by the tokens of
+// the language at the primary caret.
+comment_toggle :: proc(document: ^Document) {
+    helix_document_comment_toggle(document)
+}
+
+// An indent unit in place of each range; spaces fill only to the next stop. The unit is the one
+// the text already uses, else indent's; likewise for indent_lines and dedent_lines.
+insert_indent :: proc(document: ^Document, indent: Indent) {
+    helix_document_insert_indent(document, indent)
+}
+
+// Each non-blank line the ranges are on gets one more indent unit.
+indent_lines :: proc(document: ^Document, indent: Indent) {
+    helix_document_indent(document, indent)
+}
+
+// Each line the ranges are on loses up to one indent unit.
+dedent_lines :: proc(document: ^Document, indent: Indent) {
+    helix_document_dedent(document, indent)
+}
+
+// Each block of lines the ranges are on swaps with the line beyond it, the ranges going along.
+// false, and nothing moves, when a block is at the text's end.
+lines_move :: proc(document: ^Document, direction: Line_Direction) -> bool {
+    return helix_document_lines_move(document, direction)
+}
+
+// Each block of lines the ranges are on is copied beside itself. The ranges go onto the copy
+// below; up, they stay on the copy above.
+lines_duplicate :: proc(document: ^Document, direction: Line_Direction) {
+    helix_document_lines_duplicate(document, direction)
 }
 
 // The edits since the last commit become one undo step. false when there were none.

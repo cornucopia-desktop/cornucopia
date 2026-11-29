@@ -5,6 +5,7 @@ import "core:mem/virtual"
 import "core:strings"
 import forms "figlibs:libforms/src"
 import ui "figlibs:libsc2ui/src"
+import "helix"
 
 BUILT_IN :: #load("pearuser.conf", string)
 
@@ -61,6 +62,7 @@ Configuration :: struct {
     language:  Language,
     pick_warning: int,  // MB fff's index of a folder may take before a popup asks
     folders_first: bool,  // completions list folders before files
+    indent:    helix.Indent,  // for a text with no indent of its own yet
 }
 
 VIEW_NAMES := [View_Kind]string {
@@ -70,6 +72,12 @@ VIEW_NAMES := [View_Kind]string {
     .Conf     = "conf",
     .Image    = "image",
     .Terminal = "terminal",
+}
+
+INDENT_NAMES := [helix.Indent_Kind]string {
+    .Language = "language",
+    .Tabs     = "tabs",
+    .Spaces   = "spaces",
 }
 
 LANGUAGE_NAMES := [Language]string {
@@ -97,6 +105,13 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
     }
     configuration.pick_warning = int(warning)
     configuration.folders_first = setting_text(configuration, file, "complete", "folders-first") == "true"
+    configuration.indent.kind, _ = choice_read(setting_text(configuration, file, "text", "indent"), INDENT_NAMES)
+    width: i64
+    if !forms.integer(setting_value(configuration, file, "text", "indent-width"), 1, 8, &width) {
+        fmt.eprintln("pearuser: :indent-width in (text) is not a whole number from 1 to 8, so the built-in one")
+        forms.integer(setting_value(configuration, configuration.built_in, "text", "indent-width"), 1, 8, &width)
+    }
+    configuration.indent.width = uint(width)
 }
 
 @(private = "file")

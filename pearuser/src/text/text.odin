@@ -280,8 +280,57 @@ select_all :: proc(text: ^Text) {
     text.moved = true
 }
 
+// The lines the ranges are on are commented, or uncommented when they all are; one undo step.
+comment_toggle :: proc(text: ^Text) {
+    helix.commit(text.document)
+    helix.comment_toggle(text.document)
+    helix.commit(text.document)
+    text.moved = true
+}
+
+// An indent unit in place of each range: the one the text uses, else indent's. One undo step.
+insert_indent :: proc(text: ^Text, indent: helix.Indent) {
+    helix.commit(text.document)
+    helix.insert_indent(text.document, indent)
+    helix.commit(text.document)
+    text.moved = true
+}
+
+// Each non-blank line the ranges are on gets one more indent unit; one undo step.
+indent_lines :: proc(text: ^Text, indent: helix.Indent) {
+    helix.commit(text.document)
+    helix.indent_lines(text.document, indent)
+    helix.commit(text.document)
+    text.moved = true
+}
+
+// Each line the ranges are on loses up to one indent unit; one undo step.
+dedent_lines :: proc(text: ^Text, indent: helix.Indent) {
+    helix.commit(text.document)
+    helix.dedent_lines(text.document, indent)
+    helix.commit(text.document)
+    text.moved = true
+}
+
+// The lines the ranges are on swap with the line beyond them; one undo step. false, and nothing
+// moves, at the text's end.
+lines_move :: proc(text: ^Text, direction: helix.Line_Direction) -> bool {
+    helix.commit(text.document)
+    moved := helix.lines_move(text.document, direction)
+    helix.commit(text.document)
+    text.moved = true
+    return moved
+}
+
+// The lines the ranges are on are copied beside themselves; one undo step.
+lines_duplicate :: proc(text: ^Text, direction: helix.Line_Direction) {
+    helix.commit(text.document)
+    helix.lines_duplicate(text.document, direction)
+    helix.commit(text.document)
+    text.moved = true
+}
+
 // The caret's line and its line ending, as one range.
-// (hole text-binds :tags editor :sev polish) no duplicate line, comment toggle, indent or dedent of a selection, move line.
 line_select :: proc(text: ^Text) {
     document := text.document
     line := caret_line(text)
@@ -385,6 +434,7 @@ shown_ranges :: proc(document: ^helix.Document) -> []Shown_Range {
 
 // Line numbers in the gutter, then each shown line, colored by its grammar, with its selections and
 // carets.
+// (hole tab-width-shown :tags editor :sev gap) a tab character shows as one cell, not up to the next stop of :indent-width columns; a column is a char.
 @(private = "file")
 lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) {
     ctx := app.ctx

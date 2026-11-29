@@ -8,12 +8,14 @@ use std::ffi::{CStr, c_char};
 use crate::ffi::require;
 use crate::helix_language::handed_out;
 use crate::helix_syntax::{self, HelixSpan};
-use helix_core::syntax::Syntax;
+use helix_core::syntax::{Loader, Syntax, config::LanguageConfiguration};
 use helix_core::{
-    ChangeSet, Range, Rope, Selection, Tendril, Transaction,
+    Change, ChangeSet, Range, Rope, RopeSlice, Selection, Tendril, Transaction,
     chars::char_is_whitespace,
+    comment,
     doc_formatter::TextFormat,
     history::{History, State},
+    indent::{self, IndentStyle, auto_detect_indent_style},
     line_ending::{NATIVE_LINE_ENDING, auto_detect_line_ending, line_end_char_index},
     movement::{self, Direction, Movement},
     text_annotations::TextAnnotations,
@@ -78,6 +80,31 @@ pub enum HelixMotion {
     DocumentEnd,
 }
 
+#[repr(i32)]
+#[derive(Clone, Copy)]
+pub enum HelixLineDirection {
+    Up,
+    Down,
+}
+
+/// The indent unit for a text that has no indent of its own yet.
+#[repr(i32)]
+#[derive(Clone, Copy)]
+pub enum HelixIndentKind {
+    Language, // its language's, else a tab: helix's
+    Tabs,
+    Spaces,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HelixIndent {
+    pub kind: HelixIndentKind,
+    pub width: usize, // columns a level takes, for tabs and spaces
+}
+
+const TAB_WIDTH: usize = 4; // helix's, for a language that sets none
+
 impl HelixDocument {
     /// The range a caret at range's head reaches: its head is the new caret, its
     /// old_visual_position the column kept through line moves.
@@ -123,12 +150,72 @@ impl HelixDocument {
             .collect();
         let primary = self.selection.primary_index().min(carets.len() - 1);
         let transaction = Transaction::change(&self.text, spans.into_iter()).with_selection(Selection::new(carets.into_iter().collect(), primary));
+        self.record(transaction);
+    }
+
+    /// Applies transaction as part of the edits since the last commit. One that changes nothing is
+    /// not recorded.
+    fn record(&mut self, transaction: Transaction) {
+        if transaction.changes().is_empty() {
+            return;
+        }
         let pending = self.pending.get_or_insert_with(|| Pending {
             changes: ChangeSet::new(self.text.slice(..)),
             before: State { doc: self.text.clone(), selection: self.selection.clone() },
         });
         pending.changes = pending.changes.clone().compose(transaction.changes().clone());
         self.step(&transaction);
+    }
+
+    /// Each block of lines the ranges are on, adjacent blocks joined, becomes the change edit gives
+    /// for its first and last line. A range moves by its block's shift, after the changes before it.
+    /// false, and nothing changes, when edit gives no change for a block.
+    fn line_blocks_edit(&mut self, edit: impl Fn(RopeSlice, usize, usize) -> Option<(Change, isize)>) -> bool {
+        let slice = self.text.slice(..);
+        let mut changes: Vec<Change> = Vec::new();
+        let mut shifts: Vec<(usize, usize, isize)> = Vec::new();
+        let mut shift_before = 0isize;
+        for (first, last) in self.selection.line_ranges(slice) {
+            let Some((change, shift)) = edit(slice, first, last) else {
+                return false;
+            };
+            shifts.push((first, last, shift_before + shift));
+            shift_before += change.2.as_ref().map_or(0, |text| text.chars().count()) as isize - (change.1 - change.0) as isize;
+            changes.push(change);
+        }
+        let ranges = self
+            .selection
+            .ranges()
+            .iter()
+            .map(|range| {
+                let line = range.line_range(slice).0;
+                let shift = shifts.iter().find(|(first, last, _)| (*first..=*last).contains(&line)).map_or(0, |entry| entry.2);
+                Range::new((range.anchor as isize + shift) as usize, (range.head as isize + shift) as usize)
+            })
+            .collect();
+        let transaction = Transaction::change(&self.text, changes.into_iter()).with_selection(Selection::new(ranges, self.selection.primary_index()));
+        self.record(transaction);
+        true
+    }
+
+    /// Its syntax's language's; none with no syntax.
+    fn language_configuration<'a>(&self, loader: &'a Loader) -> Option<&'a LanguageConfiguration> {
+        let language = loader.language_for_name(self.syntax.as_ref()?.language.as_str())?;
+        Some(loader.language(language).config())
+    }
+
+    /// The indent unit and tab width: the unit the text already uses, else the one indent asks for.
+    fn indent_style(&self, loader: &Loader, indent: HelixIndent) -> (IndentStyle, usize) {
+        let width = indent.width.clamp(1, 8);
+        let (asked, tab_width) = match indent.kind {
+            HelixIndentKind::Language => {
+                let indentation = self.language_configuration(loader).and_then(|configuration| configuration.indent.as_ref());
+                (indentation.map_or(IndentStyle::Tabs, |indentation| IndentStyle::from_str(&indentation.unit)), indentation.map_or(TAB_WIDTH, |indentation| indentation.tab_width))
+            }
+            HelixIndentKind::Tabs => (IndentStyle::Tabs, width),
+            HelixIndentKind::Spaces => (IndentStyle::Spaces(width as u8), width),
+        };
+        (auto_detect_indent_style(&self.text).unwrap_or(asked), tab_width)
     }
 
     /// Applies transaction outside the history. A syntax that cannot follow it is dropped, as
@@ -361,6 +448,94 @@ pub unsafe extern "C" fn helix_document_delete(document: *mut HelixDocument, mot
     }
     document.replace(spans.into_iter().map(|(from, to)| (from, to, None)).collect());
     true
+}
+
+/// The lines the ranges are on are commented, or uncommented when they all are, by the tokens of
+/// the language at the primary caret, as helix's comment toggle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_comment_toggle(document: *mut HelixDocument) {
+    let document = unsafe { self::document(document) };
+    let loader = crate::helix_language::loader();
+    let slice = document.text.slice(..);
+    let caret = document.selection.primary().cursor(slice);
+    let (line_token, block_tokens) = comment::comment_tokens_at(document.syntax.as_ref().map(|syntax| &syntax.syntax), &loader, document.language_configuration(&loader), slice, caret);
+    let transaction = comment::toggle_comments(line_token, block_tokens, &document.text, &document.selection);
+    document.record(transaction);
+}
+
+/// An indent unit in place of each range; spaces fill only to the next stop.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_insert_indent(document: *mut HelixDocument, indent: HelixIndent) {
+    let document = unsafe { self::document(document) };
+    let (style, _) = document.indent_style(&crate::helix_language::loader(), indent);
+    let slice = document.text.slice(..);
+    let spans = document.selection.ranges().iter().map(|range| (range.from(), range.to(), Some(indent::indent_at(slice, range.from(), style, 1)))).collect();
+    document.replace(spans);
+}
+
+/// Each non-blank line the ranges are on gets one more indent unit.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_indent(document: *mut HelixDocument, indent: HelixIndent) {
+    let document = unsafe { self::document(document) };
+    let (style, _) = document.indent_style(&crate::helix_language::loader(), indent);
+    let transaction = indent::indent_lines(&document.text, &document.selection, style, 1);
+    document.record(transaction);
+}
+
+/// Each line the ranges are on loses up to one indent unit.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_dedent(document: *mut HelixDocument, indent: HelixIndent) {
+    let document = unsafe { self::document(document) };
+    let (style, tab_width) = document.indent_style(&crate::helix_language::loader(), indent);
+    let transaction = indent::unindent_lines(&document.text, &document.selection, style, tab_width, 1);
+    document.record(transaction);
+}
+
+/// Each block of lines the ranges are on swaps with the line beyond it, the ranges going along.
+/// false, and nothing moves, when a block is at the text's end.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_lines_move(document: *mut HelixDocument, direction: HelixLineDirection) -> bool {
+    let document = unsafe { self::document(document) };
+    document.line_blocks_edit(|slice, first, last| {
+        let (block_start, block_end) = (slice.line_to_char(first), line_end_char_index(&slice, last));
+        match direction {
+            HelixLineDirection::Up => {
+                let above = first.checked_sub(1)?;
+                let (start, above_end) = (slice.line_to_char(above), line_end_char_index(&slice, above));
+                let moved = format!("{}{}{}", slice.slice(block_start..block_end), slice.slice(above_end..block_start), slice.slice(start..above_end));
+                Some(((start, block_end, Some(moved.into())), start as isize - block_start as isize))
+            }
+            HelixLineDirection::Down => {
+                let below = last + 1;
+                if below >= slice.len_lines() {
+                    return None;
+                }
+                let (below_start, end) = (slice.line_to_char(below), line_end_char_index(&slice, below));
+                let moved = format!("{}{}{}", slice.slice(below_start..end), slice.slice(block_end..below_start), slice.slice(block_start..block_end));
+                Some(((block_start, end, Some(moved.into())), (end - block_end) as isize))
+            }
+        }
+    })
+}
+
+/// Each block of lines the ranges are on is copied beside itself. The ranges go onto the copy
+/// below; up, they stay on the copy above.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_lines_duplicate(document: *mut HelixDocument, direction: HelixLineDirection) {
+    let document = unsafe { self::document(document) };
+    let text_ending = auto_detect_line_ending(&document.text).unwrap_or(NATIVE_LINE_ENDING).as_str();
+    document.line_blocks_edit(|slice, first, last| {
+        let (block_start, block_end) = (slice.line_to_char(first), line_end_char_index(&slice, last));
+        let block = slice.slice(block_start..block_end);
+        let ending = match last + 1 < slice.len_lines() {
+            true => slice.slice(block_end..slice.line_to_char(last + 1)).to_string(),
+            false => text_ending.to_string(),
+        };
+        Some(match direction {
+            HelixLineDirection::Up => ((block_start, block_start, Some(format!("{block}{ending}").into())), 0),
+            HelixLineDirection::Down => ((block_end, block_end, Some(format!("{ending}{block}").into())), (block.len_chars() + ending.chars().count()) as isize),
+        })
+    });
 }
 
 /// The edits since the last commit become one undo step. false when there were none.

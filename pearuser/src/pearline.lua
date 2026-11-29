@@ -188,6 +188,44 @@ function pearline.insert_tab()
     pearuser.text.replace_selection(pearuser.tabs.shown(), "\t")
 end
 
+-- Indent the selected lines; with nothing selected, put an indent unit at the caret, as (text
+-- :indent) in pearuser.conf sets it.
+function pearline.indent_or_insert_indent()
+    local shown = pearuser.tabs.shown()
+    if pearuser.text.has_selection(shown) then
+        pearuser.text.indent(shown)
+    else
+        pearuser.text.insert_indent(shown)
+    end
+end
+
+-- Indent the lines the selection or caret is on by one unit.
+function pearline.indent_lines()
+    pearuser.text.indent(pearuser.tabs.shown())
+end
+
+-- Take one indent unit off the lines the selection or caret is on.
+function pearline.dedent_lines()
+    pearuser.text.dedent(pearuser.tabs.shown())
+end
+
+-- Comment the lines the selection or caret is on, or uncomment them when they all are, in the
+-- language at the caret.
+function pearline.toggle_comment()
+    pearuser.text.comment_toggle(pearuser.tabs.shown())
+end
+
+-- Move the lines the selection or caret is on one line in DIRECTION: up or down.
+function pearline.move_lines(direction)
+    pearuser.text.move_lines(pearuser.tabs.shown(), direction)
+end
+
+-- Copy the lines the selection or caret is on, in DIRECTION: up or down. Down, the caret goes
+-- onto the copy; up, it stays on the copy above.
+function pearline.duplicate_lines(direction)
+    pearuser.text.duplicate_lines(pearuser.tabs.shown(), direction)
+end
+
 -- Drop the selection, keeping one caret where it ends.
 function pearline.collapse_selection()
     pearuser.text.collapse(pearuser.tabs.shown())

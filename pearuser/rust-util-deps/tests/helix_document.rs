@@ -35,6 +35,21 @@ impl Document {
     fn insert(&self, text: &str) {
         unsafe { helix_document_insert(self.0, text.as_ptr(), text.len()) }
     }
+    fn select(&self, anchor: usize, head: usize) {
+        unsafe { helix_document_select(self.0, anchor, head) }
+    }
+    fn lines_moved(&self, direction: HelixLineDirection) -> bool {
+        unsafe { helix_document_lines_move(self.0, direction) }
+    }
+    fn lines_duplicated(&self, direction: HelixLineDirection) {
+        unsafe { helix_document_lines_duplicate(self.0, direction) }
+    }
+    fn committed(&self) -> bool {
+        unsafe { helix_document_commit(self.0) }
+    }
+    fn undone(&self) -> bool {
+        unsafe { helix_document_undo(self.0) }
+    }
 }
 
 impl Drop for Document {
@@ -115,4 +130,118 @@ fn undo_steps_back_one_commit_at_a_time() {
     assert!(!unsafe { helix_document_undo(document.0) });
     assert!(unsafe { helix_document_redo(document.0) });
     assert_eq!((document.text().as_str(), document.range()), ("ab", (2, 2)));
+}
+
+#[test]
+fn a_line_moves_with_its_caret_and_stops_at_the_ends() {
+    let document = Document::open("a\nbb\ncc");
+    document.caret(3);
+    assert!(document.lines_moved(HelixLineDirection::Up));
+    assert_eq!(document.text(), "bb\na\ncc");
+    assert_eq!(document.range(), (1, 1), "the caret stays in bb, at its column");
+    assert!(!document.lines_moved(HelixLineDirection::Up), "the first line goes no higher");
+    assert_eq!(document.text(), "bb\na\ncc");
+    document.caret(7);
+    assert!(document.lines_moved(HelixLineDirection::Up));
+    assert_eq!(document.text(), "bb\ncc\na", "the last line, which has no line ending, moves up");
+    assert_eq!(document.range(), (5, 5), "the caret keeps its column 2");
+    document.caret(7);
+    assert!(!document.lines_moved(HelixLineDirection::Down), "the last line goes no lower");
+}
+
+#[test]
+fn a_selection_over_lines_moves_as_one_block() {
+    let document = Document::open("a\nb\nc\nd");
+    document.select(2, 5);
+    assert!(document.lines_moved(HelixLineDirection::Down));
+    assert_eq!(document.text(), "a\nd\nb\nc");
+    assert_eq!(document.range(), (4, 7), "the selection goes along with its lines");
+}
+
+#[test]
+fn a_selected_whole_line_moves_alone() {
+    let document = Document::open("a\nb\nc");
+    document.select(0, 2);
+    assert!(document.lines_moved(HelixLineDirection::Down), "a line selected with its line ending is one line, not two");
+    assert_eq!(document.text(), "b\na\nc");
+    assert_eq!(document.range(), (2, 4));
+}
+
+#[test]
+fn a_line_move_keeps_crlf_line_endings() {
+    let document = Document::open("a\r\nb\r\nc");
+    document.caret(0);
+    assert!(document.lines_moved(HelixLineDirection::Down));
+    assert_eq!(document.text(), "b\r\na\r\nc");
+    assert_eq!(document.range(), (3, 3));
+}
+
+#[test]
+fn a_duplicate_goes_below_with_the_caret_or_above_without() {
+    let document = Document::open("ab\ncd");
+    document.caret(1);
+    document.lines_duplicated(HelixLineDirection::Down);
+    assert_eq!(document.text(), "ab\nab\ncd");
+    assert_eq!(document.range(), (4, 4), "the caret goes onto the copy below");
+    document.caret(7);
+    document.lines_duplicated(HelixLineDirection::Up);
+    assert_eq!(document.text(), "ab\nab\ncd\ncd", "the last line, which has no line ending, gets the text's");
+    assert_eq!(document.range(), (7, 7), "the caret stays on the copy above");
+}
+
+#[test]
+fn a_line_move_or_duplicate_is_one_undo_step() {
+    let document = Document::open("a\nb");
+    document.caret(0);
+    document.lines_duplicated(HelixLineDirection::Down);
+    document.committed();
+    document.lines_moved(HelixLineDirection::Down);
+    document.committed();
+    assert!(document.undone());
+    assert_eq!(document.text(), "a\na\nb");
+    assert!(document.undone());
+    assert_eq!(document.text(), "a\nb");
+}
+
+#[test]
+fn indent_and_dedent_change_whole_lines_but_blank_ones() {
+    let document = Document::open("a\n\nb");
+    document.select(0, 4);
+    unsafe { helix_document_indent(document.0, LANGUAGE) };
+    assert_eq!(document.text(), "\ta\n\n\tb", "a text with no indent and no language indents by a tab");
+    document.select(0, 6);
+    unsafe { helix_document_dedent(document.0, LANGUAGE) };
+    assert_eq!(document.text(), "a\n\nb");
+}
+
+const LANGUAGE: HelixIndent = HelixIndent { kind: HelixIndentKind::Language, width: 4 };
+const FOUR_SPACES: HelixIndent = HelixIndent { kind: HelixIndentKind::Spaces, width: 4 };
+
+#[test]
+fn the_asked_indent_counts_until_the_text_has_its_own() {
+    let document = Document::open("ab\ncd");
+    document.caret(1);
+    unsafe { helix_document_insert_indent(document.0, FOUR_SPACES) };
+    assert_eq!(document.text(), "a   b\ncd", "spaces fill only to the next stop");
+    document.select(0, 0);
+    unsafe { helix_document_indent(document.0, HelixIndent { kind: HelixIndentKind::Tabs, width: 4 }) };
+    assert_eq!(document.text(), "    a   b\ncd", "a text indented by spaces keeps them, whatever is asked");
+}
+
+#[test]
+fn a_dedent_takes_one_level_of_the_asked_width() {
+    let document = Document::open("\t\ta");
+    document.caret(0);
+    unsafe { helix_document_dedent(document.0, HelixIndent { kind: HelixIndentKind::Tabs, width: 2 }) };
+    assert_eq!(document.text(), "\ta");
+}
+
+#[test]
+fn a_comment_toggles_back_with_no_language() {
+    let document = Document::open("a\nb");
+    document.select(0, 3);
+    unsafe { helix_document_comment_toggle(document.0) };
+    assert_eq!(document.text(), "# a\n# b", "helix's default token for a text with no language");
+    unsafe { helix_document_comment_toggle(document.0) };
+    assert_eq!(document.text(), "a\nb");
 }

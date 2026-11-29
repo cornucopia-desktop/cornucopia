@@ -1,0 +1,270 @@
+diff --git a/helix-core/src/comment.rs b/helix-core/src/comment.rs
+index 814f8c2b0..6cf7eb354 100644
+--- a/helix-core/src/comment.rs
++++ b/helix-core/src/comment.rs
+@@ -4,8 +4,11 @@
+ use smallvec::SmallVec;
+ 
+ use crate::{
+-    syntax::config::BlockCommentToken, Change, Range, Rope, RopeSlice, Selection, Tendril,
+-    Transaction,
++    syntax::{
++        config::{BlockCommentToken, LanguageConfiguration},
++        Loader,
++    },
++    Change, Range, Rope, RopeSlice, Selection, Syntax, Tendril, Transaction,
+ };
+ use helix_stdx::rope::RopeSliceExt;
+ use std::borrow::Cow;
+@@ -327,6 +330,121 @@ pub fn split_lines_of_selection(text: RopeSlice, selection: &Selection) -> Selec
+     Selection::new(ranges, 0)
+ }
+ 
++/// The line comment token and the block comment tokens a comment toggle at `cursor` uses. They
++/// come from the enclosing injection layer that owns the comment, not the innermost layer at the
++/// cursor: the innermost layer that defines line comment tokens, else block comment tokens, else
++/// `fallback`. The line token is the one the cursor's line is already commented with (longest
++/// match, so `///` wins over `//`), else the first. Moved from helix-term's `toggle_comments_impl`.
++pub fn comment_tokens_at<'a>(
++    syntax: Option<&Syntax>,
++    loader: &'a Loader,
++    fallback: Option<&'a LanguageConfiguration>,
++    text: RopeSlice,
++    cursor: usize,
++) -> (Option<&'a str>, Option<&'a [BlockCommentToken]>) {
++    let byte_pos = text.char_to_byte(cursor) as u32;
++    let mut line_layer = None;
++    let mut block_layer = None;
++    if let Some(syntax) = syntax {
++        for layer in syntax.layers_for_byte_range(byte_pos, byte_pos) {
++            let language = syntax.layer(layer).language;
++            let config = loader.language(language).config();
++            if config.comment_tokens.is_some() {
++                line_layer = Some(language);
++            }
++            if config.block_comment_tokens.is_some() {
++                block_layer = Some(language);
++            }
++        }
++    }
++    let lang_config = line_layer
++        .or(block_layer)
++        .map(|language| &**loader.language(language).config())
++        .or(fallback);
++
++    let cursor_line = text.char_to_line(cursor);
++    let line_token = lang_config
++        .and_then(|lc| lc.comment_tokens.as_ref())
++        .and_then(|tokens| {
++            get_comment_token(text, tokens, cursor_line)
++                .or_else(|| tokens.first().map(|token| token.as_str()))
++        });
++    let block_tokens = lang_config
++        .and_then(|lc| lc.block_comment_tokens.as_ref())
++        .map(|tc| &tc[..]);
++    (line_token, block_tokens)
++}
++
++/// commenting behavior:
++/// 1. only line comment tokens -> line comment
++/// 2. each line block commented -> uncomment all lines
++/// 3. whole selection block commented -> uncomment selection
++/// 4. all lines not commented and block tokens -> comment uncommented lines
++/// 5. no comment tokens and not block commented -> line comment
++///
++/// Moved from helix-term's `toggle_comments`.
++#[must_use]
++pub fn toggle_comments(
++    line_token: Option<&str>,
++    block_tokens: Option<&[BlockCommentToken]>,
++    doc: &Rope,
++    selection: &Selection,
++) -> Transaction {
++    let text = doc.slice(..);
++
++    // only have line comment tokens
++    if line_token.is_some() && block_tokens.is_none() {
++        return toggle_line_comments(doc, selection, line_token);
++    }
++
++    let split_lines = split_lines_of_selection(text, selection);
++
++    let default_block_tokens = &[BlockCommentToken::default()];
++    let block_comment_tokens = block_tokens.unwrap_or(default_block_tokens);
++
++    let (line_commented, line_comment_changes) =
++        find_block_comments(block_comment_tokens, text, &split_lines);
++
++    // block commented by line would also be block commented so check this first
++    if line_commented {
++        return create_block_comment_transaction(
++            doc,
++            &split_lines,
++            line_commented,
++            line_comment_changes,
++        )
++        .0;
++    }
++
++    let (block_commented, comment_changes) =
++        find_block_comments(block_comment_tokens, text, selection);
++
++    // check if selection has block comments
++    if block_commented {
++        return create_block_comment_transaction(
++            doc,
++            selection,
++            block_commented,
++            comment_changes,
++        )
++        .0;
++    }
++
++    // not commented and only have block comment tokens
++    if line_token.is_none() && block_tokens.is_some() {
++        return create_block_comment_transaction(
++            doc,
++            &split_lines,
++            line_commented,
++            line_comment_changes,
++        )
++        .0;
++    }
++
++    // not block commented at all and don't have any tokens
++    toggle_line_comments(doc, selection, line_token)
++}
++
+ #[cfg(test)]
+ mod test {
+     use super::*;
+diff --git a/helix-core/src/indent.rs b/helix-core/src/indent.rs
+index 436b56207..98f4830cf 100644
+--- a/helix-core/src/indent.rs
++++ b/helix-core/src/indent.rs
+@@ -15,7 +15,7 @@
+         query::{InvalidPredicateError, UserPredicate},
+         Capture, Grammar, InactiveQueryCursor, Node, Pattern, Query, QueryMatch, RopeInput,
+     },
+-    Position, Rope, RopeSlice, Syntax, Tendril,
++    Position, Rope, RopeSlice, Selection, Syntax, Tendril, Transaction,
+ };
+ 
+ /// Enum representing indentation style.
+@@ -1501,6 +1501,116 @@ pub fn get_scopes<'a>(syntax: Option<&'a Syntax>, text: RopeSlice, pos: usize) -
+     scopes
+ }
+ 
++/// The lines the selection's ranges are on, each once, in order. Moved from helix-term's
++/// `get_lines`.
++pub fn selected_lines(text: RopeSlice, selection: &Selection) -> Vec<usize> {
++    let mut lines = Vec::new();
++
++    // Get all line numbers
++    for range in selection {
++        let (start, end) = range.line_range(text);
++
++        for line in start..=end {
++            lines.push(line)
++        }
++    }
++    lines.sort_unstable(); // sorting by usize so _unstable is preferred
++    lines.dedup();
++    lines
++}
++
++/// Indents each non-blank line the selection is on by `count` levels. Moved from helix-term's
++/// `indent`.
++#[must_use]
++pub fn indent_lines(
++    doc: &Rope,
++    selection: &Selection,
++    indent_style: IndentStyle,
++    count: usize,
++) -> Transaction {
++    let lines = selected_lines(doc.slice(..), selection);
++
++    // Indent by one level
++    let indent = Tendril::from(indent_style.as_str().repeat(count));
++
++    Transaction::change(
++        doc,
++        lines.into_iter().filter_map(|line| {
++            let is_blank = doc.line(line).chunks().all(|s| s.trim().is_empty());
++            if is_blank {
++                return None;
++            }
++            let pos = doc.line_to_char(line);
++
++            let indent = if let IndentStyle::Spaces(indent_width) = indent_style {
++                let line = doc.line(line);
++                let offset = line.first_non_whitespace_char().unwrap_or(0) % indent_width as usize;
++                indent.clone().split_off(offset)
++            } else {
++                indent.clone()
++            };
++
++            Some((pos, pos, Some(indent)))
++        }),
++    )
++}
++
++/// Takes up to `count` levels of indentation from each line the selection is on. Moved from
++/// helix-term's `unindent`.
++#[must_use]
++pub fn unindent_lines(
++    doc: &Rope,
++    selection: &Selection,
++    indent_style: IndentStyle,
++    tab_width: usize,
++    count: usize,
++) -> Transaction {
++    let lines = selected_lines(doc.slice(..), selection);
++    let mut changes = Vec::with_capacity(lines.len());
++    let indent_width = count * indent_style.indent_width(tab_width);
++
++    for line_idx in lines {
++        let line = doc.line(line_idx);
++        let mut width = 0;
++        let mut pos = 0;
++
++        for ch in line.chars() {
++            match ch {
++                ' ' => width += 1,
++                '\t' => width = (width / tab_width + 1) * tab_width,
++                _ => break,
++            }
++
++            pos += 1;
++
++            if width >= indent_width {
++                break;
++            }
++        }
++
++        // now delete from start to first non-blank
++        if pos > 0 {
++            let start = doc.line_to_char(line_idx);
++            changes.push((start, start + pos, None))
++        }
++    }
++
++    Transaction::change(doc, changes.into_iter())
++}
++
++/// The indent helix's insert-mode tab puts at `position`: `count` units, spaces filling only up
++/// to the next stop. Moved from helix-term's `insert_tab_impl`.
++pub fn indent_at(text: RopeSlice, position: usize, indent_style: IndentStyle, count: usize) -> Tendril {
++    if let IndentStyle::Spaces(indent_width) = indent_style {
++        let line_start = text.line_to_char(text.char_to_line(position));
++        let offset = (position - line_start) % indent_width as usize;
++
++        Tendril::from(indent_style.as_str().repeat(count)).split_off(offset)
++    } else {
++        Tendril::from(indent_style.as_str().repeat(count))
++    }
++}
++
+ #[cfg(test)]
+ mod test {
+     use super::*;

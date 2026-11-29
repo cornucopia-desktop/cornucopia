@@ -206,35 +206,15 @@ picker_search :: proc(pearuser: ^Pearuser, picker: ^Picker, query: string) {
                 picker_row_add(picker, each.path, ui.Item{ui.Icon_Name("folder"), each.path})
             }
         case .Grep:
-            if query == "" {
-                break
-            }
-            found, next, finished := fff.grep(finder, query, offset, GREP_BUDGET)
-            for each in found[:min(len(found), PICKER_FOUND - len(picker.found))] {
-                text := strings.trim_left_space(each.text)
-                cut := len(each.text) - len(text)
-                text = strings.trim_right_space(text)
-                start := clamp(each.match_start - cut, 0, len(text))
-                shown := Grep_Shown{text, start, clamp(each.match_end - cut, start, len(text)), each.number}
-                picker_row_add(picker, each.path, shown)
-            }
-            if !finished && len(picker.found) < PICKER_FOUND {
-                picker.left = Grep_From(next)
+            if query != "" {
+                picker_grep(picker, finder, query, offset)
             }
         }
         if scanning {
             picker.left = Search_Again{}
         }
     case Given_Lines:
-        if query == "" {
-            for each in source[:min(len(source), PICKER_FOUND)] {
-                picker_row_add(picker, each, ui.Item{nil, each})
-            }
-        } else {
-            for index in fff.fuzzy(query, ([]string)(source), PICKER_FOUND) {
-                picker_row_add(picker, source[index], ui.Item{nil, source[index]})
-            }
-        }
+        picker_given(picker, source, query)
     }
     if fresh {
         picker.list.cursor, picker.list.scroll = 0, 0
@@ -246,6 +226,38 @@ picker_search :: proc(pearuser: ^Pearuser, picker: ^Picker, query: string) {
     picker.list.cursor = min(picker.list.cursor, max(len(picker.found) - 1, 0))
     if _, settled := picker.left.(Search_Done); !settled {
         ui.wake()
+    }
+}
+
+// One budget of grep matches from offset, each trimmed with its match kept on the same characters.
+// What the budget leaves is the picker's next search.
+@(private = "file")
+picker_grep :: proc(picker: ^Picker, finder: fff.Finder, query: string, offset: int) {
+    found, next, finished := fff.grep(finder, query, offset, GREP_BUDGET)
+    for each in found[:min(len(found), PICKER_FOUND - len(picker.found))] {
+        text := strings.trim_left_space(each.text)
+        cut := len(each.text) - len(text)
+        text = strings.trim_right_space(text)
+        start := clamp(each.match_start - cut, 0, len(text))
+        shown := Grep_Shown{text, start, clamp(each.match_end - cut, start, len(text)), each.number}
+        picker_row_add(picker, each.path, shown)
+    }
+    if !finished && len(picker.found) < PICKER_FOUND {
+        picker.left = Grep_From(next)
+    }
+}
+
+// The first lines when the query is empty, else the best fuzzy matches.
+@(private = "file")
+picker_given :: proc(picker: ^Picker, lines: Given_Lines, query: string) {
+    if query == "" {
+        for each in lines[:min(len(lines), PICKER_FOUND)] {
+            picker_row_add(picker, each, ui.Item{nil, each})
+        }
+        return
+    }
+    for index in fff.fuzzy(query, ([]string)(lines), PICKER_FOUND) {
+        picker_row_add(picker, lines[index], ui.Item{nil, lines[index]})
     }
 }
 

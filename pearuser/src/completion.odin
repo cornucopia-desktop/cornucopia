@@ -93,6 +93,9 @@ completion_fill_folder :: proc(completion: ^Completion, folder: string, hidden: 
 }
 
 // The ops, or the shorthands, each with its description.
+// (hole op-name-matches :tags pearuser :sev gap) no test types what people reach for (def, refs, rename, fmt) and checks fff ranks the op they mean first.
+// (hole op-name-ranking :tags pearuser :sev polish :needs (op-name-matches)) an op the test finds ranked low has neither its name nor fff's scoring changed to put it first.
+// (hole programs-completed :tags pearuser :sev gap) the first word completes ops only, never the programs on PATH; with them, (complete :ops-first true) puts ops before programs, sorted as :folders-first sorts folders.
 completion_fill_names :: proc(pearuser: ^Pearuser, completion: ^Completion, names: Completed_Names) {
     if held, filled := completion.source.(Completed_Names); filled && held == names {
         return

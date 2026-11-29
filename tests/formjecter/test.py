@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """formjecter: with no config it writes the built-in one to the config home; an inject form puts
 a value from fig's global.conf, times :times or as it is, into each matching line of another
-program's config and leaves the rest of it; a file with no such line is left as it is, and that is
-said.
+program's config and leaves the rest of it; a file with no such line, or a product that is no finite
+number, is left as it is, and that is said.
 Usage: test.py formjecter/build/formjecter."""
 import os, subprocess, sys, tempfile
 
@@ -44,5 +44,14 @@ check("font=Iosevka:pixelsize=16\npad=8x8\n" in foot,
 check(foot.startswith("[main]\ninclude=/x/nord.yaml\n"), "without :times, a text value goes in as it is")
 check(open(config + "/other.ini").read() == "colour=red\n" and "no line like size=$" in result.stdout,
       "a file with no matching line is left as it is, and formjecter says so")
+
+write(config + "/formjecter/formjecter.conf",
+      '(inject :file "~/.config/size.ini" :line "a=$" :value inf :times 2)\n'
+      '(inject :file "~/.config/size.ini" :line "b=$" :value 1e300 :times 1e300)\n'
+      '(inject :file "~/.config/size.ini" :line "c=$" :value " 5" :times 2)\n')
+write(config + "/size.ini", "a=1\nb=1\nc=1\n")
+result = run(sys.argv[1], home)
+check(open(config + "/size.ini").read() == "a=1\nb=1\nc=1\n" and result.stdout.count(":times needs a number") == 3,
+      "a :value or :times that is no finite number, or whose product is none, leaves the file as it is, said")
 
 sys.exit(1 if headless.failures else 0)

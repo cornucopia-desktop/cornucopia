@@ -2,6 +2,7 @@
 // ~/.config/formjecter/formjecter.conf, written from the built-in one when missing, applies every
 // inject form once and exits; 1 when any form was not applied.
 #include <limits.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -107,13 +108,13 @@ static bool inject(forms_file *config, const forms_value *form) {
     }
     char number[64];
     if (times) {
-        char  *value_end, *times_end;
-        double result = strtod(value, &value_end) * strtod(times, &times_end);
-        if (value_end == value || *value_end || times_end == times || *times_end) {
-            printf("formjecter: %s: :times needs a number, and a :value that is one\n", file);
+        double value_number, times_number;
+        if (!forms_decimal(forms_field(config, form, "value"), &value_number) ||
+            !forms_decimal(forms_field(config, form, "times"), &times_number) || !isfinite(value_number * times_number)) {
+            printf("formjecter: %s: :times needs a number, and a :value that is one, with a finite product\n", file);
             return false;
         }
-        snprintf(number, sizeof number, "%g", result);
+        snprintf(number, sizeof number, "%g", value_number * times_number);
         value = number;
     }
 

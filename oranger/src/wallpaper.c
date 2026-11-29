@@ -1,16 +1,18 @@
 /* See LICENSE file for copyright and license details. */
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <sys/stat.h>
 #include "oranger.h"
 #include "forms.h"
 
-/* Each monitor's (wallpaper ...) under the background layer. Images are read on their own
- * thread, which hands the finished task back through a pipe. */
+/* Each monitor's (wallpaper ...) under the background layer. Images are read on one worker
+ * thread, in the order asked, which hands each finished task back through a pipe. */
 
 typedef struct {
 	struct wl_list link;
+	struct wl_list queuelink; /* while queued, under queuelock */
 	Monitor *monitor; /* NULL once the monitor is gone */
 	unsigned long serial;
 	WallpaperForm form;
@@ -20,6 +22,11 @@ typedef struct {
 } Task;
 
 static struct wl_list tasks; /* Task.link; the main thread's alone */
+static struct wl_list queue; /* Task.queuelink: the tasks the worker has not begun */
+static pthread_mutex_t queuelock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t queued = PTHREAD_COND_INITIALIZER;
+static int stopping; /* under queuelock */
+static pthread_t worker;
 static int taskpipe[2];
 
 EMBED(orangeslices, "assets/orange-slices-by-anastasiya-trefelova.png");
@@ -34,22 +41,22 @@ scaleinto(PixelBuffer *buffer, const icons_image *image, struct wlr_box region, 
 	int row, column, top, bottom, left, right, sourcerow, sourcecolumn, channel;
 
 	for (row = 0; row < into.height; row++) {
-		top = region.y + row * region.height / into.height;
-		bottom = MAX(top + 1, region.y + (row + 1) * region.height / into.height);
+		top = region.y + (int)((long)row * region.height / into.height);
+		bottom = MAX(top + 1, region.y + (int)((long)(row + 1) * region.height / into.height));
 		for (column = 0; column < into.width; column++) {
-			left = region.x + column * region.width / into.width;
-			right = MAX(left + 1, region.x + (column + 1) * region.width / into.width);
+			left = region.x + (int)((long)column * region.width / into.width);
+			right = MAX(left + 1, region.x + (int)((long)(column + 1) * region.width / into.width));
 			memset(sums, 0, sizeof(sums));
 			for (sourcerow = top; sourcerow < bottom; sourcerow++) {
 				for (sourcecolumn = left; sourcecolumn < right; sourcecolumn++) {
-					pixel = (const uint8_t *)&image->pixels[sourcerow * image->width + sourcecolumn];
+					pixel = (const uint8_t *)&image->pixels[(size_t)sourcerow * image->width + sourcecolumn];
 					for (channel = 0; channel < 3; channel++)
 						sums[channel] += (uint64_t)pixel[channel] * pixel[3];
 					sums[3] += pixel[3];
 				}
 			}
 			count = (uint64_t)(bottom - top) * (uint64_t)(right - left);
-			buffer->pixels[(into.y + row) * buffer->width + into.x + column] = (uint32_t)(sums[3] / count) << 24
+			buffer->pixels[(size_t)(into.y + row) * buffer->width + into.x + column] = (uint32_t)(sums[3] / count) << 24
 					| (uint32_t)(sums[0] / 255 / count) << 16 | (uint32_t)(sums[1] / 255 / count) << 8
 					| (uint32_t)(sums[2] / 255 / count);
 		}
@@ -116,11 +123,9 @@ readimage(const Task *task, icons_image *image)
 	return icons_by_memory((const unsigned char *)bytes[0], (size_t)(bytes[1] - bytes[0]), image);
 }
 
-/* the task's own thread */
-static void *
-readtask(void *data)
+static void
+readtask(Task *task)
 {
-	Task *task = data;
 	icons_image image;
 
 	if (task->form.source == SourceColor) {
@@ -131,9 +136,57 @@ readtask(void *data)
 		compose(task->buffer, &image, task->form.fit);
 		icons_free(&image);
 	}
-	if (write(taskpipe[1], &task, sizeof(task)) != sizeof(task))
-		die("oranger: cannot hand back a wallpaper");
-	return NULL;
+}
+
+/* the worker thread: each queued task read and handed back, until stopped or the pipe is gone */
+static void *
+readtasks(void *data)
+{
+	Task *task;
+	ssize_t written;
+
+	for (;;) {
+		pthread_mutex_lock(&queuelock);
+		while (wl_list_empty(&queue) && !stopping)
+			pthread_cond_wait(&queued, &queuelock);
+		if (stopping) {
+			pthread_mutex_unlock(&queuelock);
+			return NULL;
+		}
+		task = wl_container_of(queue.next, task, queuelink);
+		wl_list_remove(&task->queuelink);
+		pthread_mutex_unlock(&queuelock);
+		readtask(task);
+		while ((written = write(taskpipe[1], &task, sizeof(task))) < 0 && errno == EINTR)
+			;
+		if (written != sizeof(task)) {
+			fprintf(stderr, "oranger: cannot hand back a wallpaper, so no more are read\n");
+			return NULL;
+		}
+	}
+}
+
+/* the monitor's tasks the worker has not begun, dropped */
+static void
+dropqueued(Monitor *monitor)
+{
+	Task *task, *next;
+	struct wl_list dropped;
+
+	wl_list_init(&dropped);
+	pthread_mutex_lock(&queuelock);
+	wl_list_for_each_safe(task, next, &queue, queuelink) {
+		if (task->monitor == monitor) {
+			wl_list_remove(&task->queuelink);
+			wl_list_insert(&dropped, &task->queuelink);
+		}
+	}
+	pthread_mutex_unlock(&queuelock);
+	wl_list_for_each_safe(task, next, &dropped, queuelink) {
+		wl_list_remove(&task->link);
+		wlr_buffer_drop(&task->buffer->base);
+		free(task);
+	}
 }
 
 int
@@ -148,8 +201,8 @@ drawwallpaper(Monitor *monitor)
 {
 	Wallpaper *wallpaper = &monitor->wallpaper;
 	Task *task = ecalloc(1, sizeof(*task));
-	pthread_t thread;
 
+	dropqueued(monitor);
 	wallpaper->drawn = 1;
 	task->monitor = monitor;
 	task->serial = ++wallpaper->serial;
@@ -159,9 +212,10 @@ drawwallpaper(Monitor *monitor)
 	wallpaper->width = task->buffer->width;
 	wallpaper->height = task->buffer->height;
 	wl_list_insert(&tasks, &task->link);
-	if (pthread_create(&thread, NULL, readtask, task))
-		die("oranger: cannot start a thread to read the wallpaper");
-	pthread_detach(thread);
+	pthread_mutex_lock(&queuelock);
+	wl_list_insert(queue.prev, &task->queuelink);
+	pthread_cond_signal(&queued);
+	pthread_mutex_unlock(&queuelock);
 }
 
 static void
@@ -339,11 +393,25 @@ void
 startwallpapers(void)
 {
 	wl_list_init(&tasks);
+	wl_list_init(&queue);
 	if (pipe(taskpipe) || fcntl(taskpipe[0], F_SETFL, O_NONBLOCK) || fcntl(taskpipe[0], F_SETFD, FD_CLOEXEC)
 			|| fcntl(taskpipe[1], F_SETFD, FD_CLOEXEC))
 		die("oranger: cannot make the wallpaper pipe");
+	if (pthread_create(&worker, NULL, readtasks, NULL))
+		die("oranger: cannot start the wallpaper thread");
 	wl_event_loop_add_fd(event_loop, taskpipe[0], WL_EVENT_READABLE, taskdone, NULL);
 	srand((unsigned int)time(NULL));
+}
+
+/* the worker ends once its task under way is done; the queued ones go with their monitors */
+void
+stopwallpapers(void)
+{
+	pthread_mutex_lock(&queuelock);
+	stopping = 1;
+	pthread_cond_signal(&queued);
+	pthread_mutex_unlock(&queuelock);
+	pthread_join(worker, NULL);
 }
 
 void
@@ -358,6 +426,7 @@ destroywallpaper(Monitor *monitor)
 {
 	Task *task;
 
+	dropqueued(monitor);
 	wl_list_for_each(task, &tasks, link) {
 		if (task->monitor == monitor)
 			task->monitor = NULL;

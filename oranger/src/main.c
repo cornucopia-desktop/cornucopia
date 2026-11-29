@@ -102,6 +102,7 @@ cleanup(void)
 	reportclose();
 	closeitems();
 	closeconfig();
+	stopwallpapers();
 #ifdef XWAYLAND
 	wlr_xwayland_destroy(xwayland);
 	xwayland = NULL;

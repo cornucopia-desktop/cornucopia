@@ -540,6 +540,7 @@ void createwallpaper(Monitor *monitor);
 void destroywallpaper(Monitor *monitor);
 void placewallpaper(Monitor *monitor);
 void startwallpapers(void);
+void stopwallpapers(void);
 
 /* tabrow.c */
 void drawtabrow(Monitor *monitor);

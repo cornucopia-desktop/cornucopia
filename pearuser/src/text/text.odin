@@ -176,14 +176,103 @@ contents :: proc(text: ^Text, allocator := context.allocator) -> string {
     return helix.text(text.document, allocator)
 }
 
-// Where the caret is, how long the text is, and the grammar coloring it. Temp-allocated.
+// Where the caret is, how long the text is, the grammar coloring it, and the diagnostic on the
+// caret's line or closest to it, with the counts. Temp-allocated.
 status :: proc(text: ^Text) -> string {
     head := caret(text)
-    place := fmt.tprintf("line %d of %d, column %d", head.line + 1, helix.line_count(text.document), head.column + 1)
+    parts := make([dynamic]string, context.temp_allocator)
+    append(&parts, fmt.tprintf("line %d of %d, column %d", head.line + 1, helix.line_count(text.document), head.column + 1))
     if language, colored := helix.syntax_language(text.document); colored {
-        return fmt.tprintf("%s  %s", place, language)
+        append(&parts, language)
     }
-    return place
+    found := diagnostics(text)
+    if len(found) == 0 {
+        return strings.join(parts[:], "  ", context.temp_allocator)
+    }
+    closest := found[0]
+    for each in found[1:] {
+        if abs(each.line - head.line) < abs(closest.line - head.line) {
+            closest = each
+        }
+    }
+    first_line, _, _ := strings.partition(closest.message, "\n")
+    append(&parts, fmt.tprintf("· %d: %s", closest.line + 1, first_line))
+    counts: [helix.Severity]int
+    for each in found {
+        counts[each.severity] += 1
+    }
+    for severity in ([?]helix.Severity{.Error, .Warning}) {
+        if counts[severity] > 0 {
+            append(&parts, fmt.tprintf("%d %s%s", counts[severity], SEVERITY_NAMES[severity], counts[severity] == 1 ? "" : "s"))
+        }
+    }
+    return strings.join(parts[:], "  ", context.temp_allocator)
+}
+
+SEVERITY_NAMES := [helix.Severity]string {
+    .Error       = "error",
+    .Warning     = "warning",
+    .Information = "information",
+    .Hint        = "hint",
+}
+
+// The base16 slot a line number takes from its worst diagnostic.
+@(private = "file")
+SEVERITY_SLOTS := [helix.Severity]u8 {
+    .Error       = 0x8,
+    .Warning     = 0xA,
+    .Information = 0xD,
+    .Hint        = 0xC,
+}
+
+// Its servers', in order of where they start; none when no server follows it. Temp-allocated.
+diagnostics :: proc(text: ^Text) -> []helix.Diagnostic {
+    servers, served := text.servers.?
+    if !served {
+        return {}
+    }
+    return helix.language_servers_diagnostics(servers, text.document)
+}
+
+// The caret goes to the start of the first diagnostic past it, from the last to the first. false,
+// and it stays, with none.
+diagnostic_next :: proc(text: ^Text) -> bool {
+    found := diagnostics(text)
+    if len(found) == 0 {
+        return false
+    }
+    head := int(primary_range(text).head)
+    for each in found {
+        if at := char_of(text.document, {each.line, each.column}); at > head {
+            return caret_put(text, at)
+        }
+    }
+    return caret_put(text, char_of(text.document, {found[0].line, found[0].column}))
+}
+
+// The caret goes to the start of the last diagnostic before it, from the first to the last. false,
+// and it stays, with none.
+diagnostic_previous :: proc(text: ^Text) -> bool {
+    found := diagnostics(text)
+    if len(found) == 0 {
+        return false
+    }
+    head := int(primary_range(text).head)
+    #reverse for each in found {
+        if at := char_of(text.document, {each.line, each.column}); at < head {
+            return caret_put(text, at)
+        }
+    }
+    last := found[len(found) - 1]
+    return caret_put(text, char_of(text.document, {last.line, last.column}))
+}
+
+@(private = "file")
+caret_put :: proc(text: ^Text, at: int) -> bool {
+    helix.commit(text.document)
+    helix.select(text.document, at, at)
+    text.moved = true
+    return true
 }
 
 // Counted from 0.
@@ -566,6 +655,7 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
     dim := ui.color(ui.palette(app)[3])
     spans := helix.spans(document, text.top_line, text.top_line + int(body.h))
     ranges := shown_ranges(document)
+    worst := worst_severities(text, int(body.h))
     mu.push_clip_rect(ctx, area)
     defer mu.pop_clip_rect(ctx)
     for row in 0 ..< int(body.h) {
@@ -574,8 +664,11 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
             break
         }
         y := body.y + i32(row)
-        // (hole lsp-diagnostics :tags editor :sev gap) no diagnostic is shown.
-        mu.draw_text(ctx, nil, fmt.tprintf("%*d", gutter - 1, line + 1), {area.x, y}, dim)
+        number_color := dim
+        if severity, marked := worst[row].?; marked {
+            number_color = ui.color(ui.palette(app)[SEVERITY_SLOTS[severity]])
+        }
+        mu.draw_text(ctx, nil, fmt.tprintf("%*d", gutter - 1, line + 1), {area.x, y}, number_color)
         runes := line_runes(document, line)
         for range in ranges {
             if range.start == range.end || line < range.start.line || line > range.end.line {
@@ -613,6 +706,22 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
             }
         }
     }
+}
+
+// The worst diagnostic of each of rows lines from the top one. Temp-allocated.
+@(private = "file")
+worst_severities :: proc(text: ^Text, rows: int) -> []Maybe(helix.Severity) {
+    worst := make([]Maybe(helix.Severity), rows, context.temp_allocator)
+    for each in diagnostics(text) {
+        row := each.line - text.top_line
+        if row < 0 || row >= rows {
+            continue
+        }
+        if marked, has := worst[row].?; !has || each.severity < marked {
+            worst[row] = each.severity
+        }
+    }
+    return worst
 }
 
 // Each cell of the line starting at char start: text, unless a span paints it. Temp-allocated.

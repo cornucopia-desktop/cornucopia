@@ -1,6 +1,7 @@
 //! A served document's text is its server's (ws.md Workstream H): through edits made before the
 //! server is initialized, typing not yet committed, undo, a whole replacement, and characters past
-//! UTF-16's first plane. A server that is not installed says so, once. One test in its own binary: helix-loader reads the config folder once.
+//! UTF-16's first plane. Its diagnostics are placed in chars and go when the server clears them. A
+//! server that is not installed says so, once. One test in its own binary: helix-loader reads the config folder once.
 
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
@@ -30,6 +31,24 @@ fn insert(document: *mut HelixDocument, text: &str) {
 
 fn caret(document: *mut HelixDocument, position: usize) {
     unsafe { helix_document_select(document, position, position) }
+}
+
+/// Until the document's diagnostics are as expected, by line, column and message, or the wait runs out.
+fn diagnostics_are(servers: *mut HelixLanguageServers, document: *mut HelixDocument, expected: &[(usize, usize, &str)]) {
+    let started = Instant::now();
+    loop {
+        let given = unsafe { helix_language_servers_diagnostics(servers, document) };
+        let found: Vec<(usize, usize, String)> = unsafe { std::slice::from_raw_parts(given.pointer, given.length) }
+            .iter()
+            .map(|each| (each.line, each.column, String::from_utf8(unsafe { std::slice::from_raw_parts(each.message.pointer, each.message.length) }.to_vec()).unwrap()))
+            .collect();
+        let found: Vec<(usize, usize, &str)> = found.iter().map(|(line, column, message)| (*line, *column, message.as_str())).collect();
+        if found == expected || started.elapsed() > SERVER_WAIT {
+            assert_eq!(found, expected);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// Every message taken until the wait runs out.
@@ -110,6 +129,13 @@ fn the_server_has_the_document_text() {
     insert(document, "!");
     unsafe { helix_language_servers_saved(servers, document) };
     server_follows(&written, document);
+    diagnostics_are(servers, document, &[(1, 5, "bang\nmore")]);
+
+    caret(document, 10);
+    unsafe { helix_document_delete(document, HelixMotion::CharacterLeft, 1) };
+    unsafe { helix_language_servers_sync(servers, document) };
+    server_follows(&written, document);
+    diagnostics_are(servers, document, &[]);
 
     let missing: Vec<_> = ["first", "second"].iter().map(|name| unsafe { helix_document_open(name.as_ptr(), name.len()) }).collect();
     for (index, each) in missing.iter().enumerate() {

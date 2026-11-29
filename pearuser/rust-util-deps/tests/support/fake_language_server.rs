@@ -1,6 +1,7 @@
 //! A language server for tests/helix_lsp.rs. It keeps the opened text through incremental changes,
 //! in UTF-16 positions (the protocol's default), and writes it to $PEARUSER_FAKE_SERVER_TEXT after
-//! each. Its initialize reply waits, so a client's first edits land before it is initialized.
+//! each. Its initialize reply waits, so a client's first edits land before it is initialized. It
+//! publishes one error, "bang", at the text's first `!`, and none when it has none.
 
 use std::io::{BufRead, BufReader, Write};
 use std::time::Duration;
@@ -14,6 +15,7 @@ fn main() {
     let mut input = BufReader::new(std::io::stdin().lock());
     let mut output = std::io::stdout().lock();
     let mut text = String::new();
+    let mut uri = Value::Null;
     while let Some(message) = read(&mut input) {
         let params = &message["params"];
         match message["method"].as_str().unwrap_or_default() {
@@ -25,18 +27,36 @@ fn main() {
             "shutdown" => write(&mut output, json!({"jsonrpc": "2.0", "id": message["id"], "result": null})),
             "exit" => return,
             "textDocument/didOpen" => {
+                uri = params["textDocument"]["uri"].clone();
                 text = params["textDocument"]["text"].as_str().unwrap_or_default().to_string();
                 std::fs::write(&written, &text).unwrap();
+                write(&mut output, bang_published(&uri, &text));
             }
             "textDocument/didChange" => {
                 for change in params["contentChanges"].as_array().into_iter().flatten() {
                     change_apply(&mut text, change);
                 }
                 std::fs::write(&written, &text).unwrap();
+                write(&mut output, bang_published(&uri, &text));
             }
             _ => {}
         }
     }
+}
+
+fn bang_published(uri: &Value, text: &str) -> Value {
+    let diagnostics: Vec<Value> = text
+        .find('!')
+        .map(|at| {
+            let line = text[..at].matches('\n').count();
+            let line_start = text[..at].rfind('\n').map_or(0, |newline| newline + 1);
+            let column: usize = text[line_start..at].chars().map(char::len_utf16).sum();
+            let position = json!({"line": line, "character": column});
+            json!({"range": {"start": position, "end": position}, "severity": 1, "message": "bang\nmore"})
+        })
+        .into_iter()
+        .collect();
+    json!({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": diagnostics}})
 }
 
 fn read(input: &mut impl BufRead) -> Option<Value> {

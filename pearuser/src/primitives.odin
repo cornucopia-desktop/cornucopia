@@ -70,6 +70,9 @@ PRIMITIVES := [?]Primitive {
     {"text", "caret_centered", text_caret_centered},
     {"text", "center_caret", text_center_caret},
     {"text", "uncenter_caret", text_uncenter_caret},
+    {"text", "diagnostic_next", text_diagnostic_next},
+    {"text", "diagnostic_previous", text_diagnostic_previous},
+    {"language_servers", "diagnostics", language_servers_diagnostics},
     // (hole lsp-definition :tags editor :sev gap) no op goes to a definition or lists references.
     // (hole lsp-format :tags editor :sev gap) no op formats a text through its server.
     // (hole lsp-rename :tags editor :sev gap :needs (lsp-files-changed)) no op renames a name or runs a code action.
@@ -83,6 +86,7 @@ PRIMITIVES := [?]Primitive {
     {"pick", "folder", pick_folder},
     {"pick", "grep", pick_grep},
     {"pick", "line", pick_line},
+    {"pick", "row", pick_row},
     {"programs", "run", programs_run},
     {"programs", "shell", programs_shell},
     {"programs", "test", programs_test},
@@ -160,6 +164,31 @@ texts_argument :: proc(state: ^lua.State, position: c.int) -> []string {
         lua.pop(state, 1)
     }
     return texts
+}
+
+// A list of tables, each with a string label and value. Temp-allocated.
+@(private = "file")
+rows_argument :: proc(state: ^lua.State, position: c.int) -> []Given_Row {
+    lua.L_checktype(state, position, c.int(lua.TTABLE))
+    rows := make([]Given_Row, int(lua.rawlen(state, position)), context.temp_allocator)
+    for &each, index in rows {
+        if lua.rawgeti(state, position, lua.Integer(index + 1)) != c.int(lua.TTABLE) {
+            fail(state, fmt.tprintf("item %d of argument %d is not a table", index + 1, position))
+        }
+        each = {row_field(state, index, "label"), row_field(state, index, "value")}
+        lua.pop(state, 1)
+    }
+    return rows
+}
+
+// The string field name of the table on top of the stack, item index of a rows argument.
+@(private = "file")
+row_field :: proc(state: ^lua.State, index: int, name: cstring) -> string {
+    if lua.getfield(state, -1, name) != c.int(lua.TSTRING) {
+        fail(state, fmt.tprintf("item %d has no string %s", index + 1, name))
+    }
+    defer lua.pop(state, 1)
+    return lua_string(state, -1)
 }
 
 @(private = "file")
@@ -664,6 +693,42 @@ text_line :: proc "c" (state: ^lua.State) -> c.int {
     return give(state, text.caret_line_text(text_tab_argument(state, pearuser_of(state), 1)))
 }
 
+// (tab): gives false when it has no diagnostic.
+@(private = "file")
+text_diagnostic_next :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return give(state, text.diagnostic_next(text_tab_argument(state, pearuser_of(state), 1)))
+}
+
+// (tab): gives false when it has no diagnostic.
+@(private = "file")
+text_diagnostic_previous :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return give(state, text.diagnostic_previous(text_tab_argument(state, pearuser_of(state), 1)))
+}
+
+// Gives every file's, open or not, by path and then line: tables of a path, a line counted from
+// 1, a severity (error, warning, information or hint) and a message.
+@(private = "file")
+language_servers_diagnostics :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    found := helix.language_servers_file_diagnostics(pearuser_of(state).language_servers)
+    lua.createtable(state, c.int(len(found)), 0)
+    for each, index in found {
+        lua.createtable(state, 0, 4)
+        lua_value_push(state, each.path)
+        lua.setfield(state, -2, "path")
+        lua_value_push(state, each.line + 1)
+        lua.setfield(state, -2, "line")
+        lua_value_push(state, text.SEVERITY_NAMES[each.severity])
+        lua.setfield(state, -2, "severity")
+        lua_value_push(state, each.message)
+        lua.setfield(state, -2, "message")
+        lua.rawseti(state, -2, lua.Integer(index + 1))
+    }
+    return 1
+}
+
 // Gives false when there was nothing to undo.
 @(private = "file")
 text_undo :: proc "c" (state: ^lua.State) -> c.int {
@@ -776,7 +841,22 @@ pick_line :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "pick.line", true)
-    picker_open_lines(pearuser, texts_argument(state, 1), state)
+    lines := texts_argument(state, 1)
+    rows := make([]Given_Row, len(lines), context.temp_allocator)
+    for each, index in lines {
+        rows[index] = {each, each}
+    }
+    picker_open_rows(pearuser, rows, state)
+    return line_wait(state)
+}
+
+// (rows): each a table of a label, matched and shown, and the value the pick gives.
+@(private = "file")
+pick_row :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    waits_check(state, pearuser, "pick.row", true)
+    picker_open_rows(pearuser, rows_argument(state, 1), state)
     return line_wait(state)
 }
 

@@ -38,6 +38,7 @@ pub struct HelixDocument {
 /// A language server follows the document: its changes are kept until they are sent.
 pub(crate) struct Served {
     pub identifier: u64,
+    pub path: std::path::PathBuf,
     unsent: Option<Unsent>,
 }
 
@@ -295,17 +296,17 @@ impl HelixDocument {
         unsent.changes = unsent.changes.clone().compose(changes.clone());
     }
 
-    /// From now on its changes are kept for the server, under identifier.
-    pub(crate) fn serve(&mut self, identifier: u64) {
-        self.served = Some(Served { identifier, unsent: None });
+    /// From now on its changes are kept for the servers of path, under identifier.
+    pub(crate) fn serve(&mut self, identifier: u64, path: std::path::PathBuf) {
+        self.served = Some(Served { identifier, path, unsent: None });
     }
 
     pub(crate) fn unserve(&mut self) -> Option<Served> {
         self.served.take()
     }
 
-    pub(crate) fn served(&self) -> Option<u64> {
-        self.served.as_ref().map(|served| served.identifier)
+    pub(crate) fn served(&self) -> Option<&Served> {
+        self.served.as_ref()
     }
 
     /// The changes kept since the last take, and the text after them.

@@ -8,6 +8,51 @@ foreign import rust_util_deps {"../../rust-util-deps/target/release/libpearuser_
 
 Language_Servers :: struct {}
 
+// In order of how bad; one a server gives none of is an error.
+Severity :: enum i32 {
+    Error,
+    Warning,
+    Information,
+    Hint,
+}
+
+// Where it starts in its document, in chars, counted from 0.
+Diagnostic :: struct {
+    line, column: int,
+    severity:     Severity,
+    message:      string,
+}
+
+// A file's, open or not: its line counted from 0.
+File_Diagnostic :: struct {
+    path:     string,
+    line:     int,
+    severity: Severity,
+    message:  string,
+}
+
+@(private)
+C_Diagnostic :: struct {
+    line, column: uint,
+    severity:     Severity,
+    message:      C_Text,
+}
+
+@(private)
+C_File_Diagnostic :: struct {
+    path:     C_Text,
+    line:     uint,
+    severity: Severity,
+    message:  C_Text,
+}
+
+// Valid until the next call that hands out diagnostics.
+@(private)
+C_Slice :: struct($Item: typeid) {
+    pointer: [^]Item,
+    length:  uint,
+}
+
 @(private, default_calling_convention = "c")
 foreign rust_util_deps {
     helix_language_servers_start :: proc(wake: proc "c" ()) -> ^Language_Servers ---
@@ -18,6 +63,8 @@ foreign rust_util_deps {
     helix_language_servers_saved :: proc(servers: ^Language_Servers, document: ^Document) ---
     helix_language_servers_close :: proc(servers: ^Language_Servers, document: ^Document) ---
     helix_language_servers_message_take :: proc(servers: ^Language_Servers, message: ^cstring) -> bool ---
+    helix_language_servers_diagnostics :: proc(servers: ^Language_Servers, document: ^Document) -> C_Slice(C_Diagnostic) ---
+    helix_language_servers_file_diagnostics :: proc(servers: ^Language_Servers) -> C_Slice(C_File_Diagnostic) ---
 }
 
 // wake is called from the worker whenever a message waits. language_servers_stop frees them.
@@ -61,4 +108,24 @@ language_servers_message_take :: proc(servers: ^Language_Servers, allocator := c
     helix_language_servers_message_take(servers, &taken) or_return
     defer helix_string_free(taken)
     return strings.clone_from_cstring(taken, allocator), true
+}
+
+// document's, in order of where they start, against its text now. Temp-allocated.
+language_servers_diagnostics :: proc(servers: ^Language_Servers, document: ^Document) -> []Diagnostic {
+    given := helix_language_servers_diagnostics(servers, document)
+    diagnostics := make([]Diagnostic, given.length, context.temp_allocator)
+    for each, index in given.pointer[:given.length] {
+        diagnostics[index] = {int(each.line), int(each.column), each.severity, taken(each.message, context.temp_allocator)}
+    }
+    return diagnostics
+}
+
+// Every file's, by path and then line. Temp-allocated.
+language_servers_file_diagnostics :: proc(servers: ^Language_Servers) -> []File_Diagnostic {
+    given := helix_language_servers_file_diagnostics(servers)
+    diagnostics := make([]File_Diagnostic, given.length, context.temp_allocator)
+    for each, index in given.pointer[:given.length] {
+        diagnostics[index] = {taken(each.path, context.temp_allocator), int(each.line), each.severity, taken(each.message, context.temp_allocator)}
+    }
+    return diagnostics
 }

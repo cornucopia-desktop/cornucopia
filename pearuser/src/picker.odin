@@ -1,6 +1,6 @@
 // One picker for every fuzzy pick: a popup with a query field over the best matches from fff's
 // index of the folder it picks from (decision 37), its files' lines that grep finds, or given
-// lines. Enter picks the row under the cursor, and the line that asked goes on with it; escape
+// rows. Enter picks the row under the cursor, and the line that asked goes on with it; escape
 // ends that line.
 package pearuser
 
@@ -26,15 +26,20 @@ PICKER_ROWS :: 16
 PICKER_FOUND :: PICKER_ROWS * 4  // at most
 GREP_BUDGET :: 20  // milliseconds of grep a frame
 
-// What a picker picks from: fff's index, its files or its folders, or given lines.
+// What a picker picks from: fff's index, its files or its folders, or given rows.
 Picker_Source :: union #no_nil {
     Pick_Kind,
-    Given_Lines,
+    Given_Rows,
 }
 
-Given_Lines :: distinct []string
+Given_Rows :: distinct []Given_Row
 
-// Its arena holds the given lines.
+// label is matched and shown; value is what the pick gives.
+Given_Row :: struct {
+    label, value: string,
+}
+
+// Its arena holds the given rows.
 Picker :: struct {
     source:      Picker_Source,
     query:       [256]u8,
@@ -59,7 +64,7 @@ Search_Done :: struct {}
 Search_Again :: struct {}
 Grep_From :: distinct int
 
-// value is as its source gave it: a path under the indexed folder, or a given line.
+// value is as its source gave it: a path under the indexed folder, or a given row's.
 Picker_Row :: struct {
     value: string,
     shown: Picker_Shown,
@@ -90,17 +95,18 @@ picker_open :: proc(pearuser: ^Pearuser, kind: Pick_Kind, folder: string, line: 
     picker_show(pearuser, picker, folder)
 }
 
-// One of lines, empty ones left out. No popup is up.
-picker_open_lines :: proc(pearuser: ^Pearuser, lines: []string, line: ^lua.State) {
+// One of rows, those with an empty label left out. No popup is up.
+picker_open_rows :: proc(pearuser: ^Pearuser, rows: []Given_Row, line: ^lua.State) {
     picker := new(Picker)
     picker.line = line
-    given := make([dynamic]string, virtual.arena_allocator(&picker.arena))
-    for each in lines {
-        if each != "" {
-            append(&given, strings.clone(each, virtual.arena_allocator(&picker.arena)))
+    allocator := virtual.arena_allocator(&picker.arena)
+    given := make([dynamic]Given_Row, allocator)
+    for each in rows {
+        if each.label != "" {
+            append(&given, Given_Row{strings.clone(each.label, allocator), strings.clone(each.value, allocator)})
         }
     }
-    picker.source = Given_Lines(given[:])
+    picker.source = Given_Rows(given[:])
     pearuser.picker = picker
 }
 
@@ -140,28 +146,34 @@ picker_draw :: proc(pearuser: ^Pearuser) {
     ui.input_take(pearuser)
     switch {
     case (entered || chosen) && len(picker.found) > 0:
-        row := picker.found[picker.list.cursor]
-        picked := strings.clone(row.value, context.temp_allocator)
-        line := picker.line
-        kind, indexed := picker.source.(Pick_Kind)
-        if indexed && kind != .Grep {
-            fff.pick_record(pearuser.finder.?.index, query, picked)
-        }
-        pearuser.picker = nil
-        picker_free(picker)
-        if !indexed {
-            line_give(pearuser, line, picked)
-            return
-        }
-        finder := pearuser.finder.?
-        switch kind {
-        case .File, .Folder:
-            line_give(pearuser, line, filepath.join({finder.folder, strings.trim_suffix(picked, "/")}, context.temp_allocator) or_else "")
-        case .Grep:
-            line_give(pearuser, line, filepath.join({finder.folder, picked}, context.temp_allocator) or_else "", row.shown.(Grep_Shown).number)
-        }
+        picker_pick(pearuser, picker, picker.found[picker.list.cursor], strings.clone(query, context.temp_allocator))
     case presses[.ESCAPE] > 0:
         picker_close(pearuser)
+    }
+}
+
+// The picker goes, then the line that asked goes on with row: an indexed path made whole, with its
+// line for grep, or a given row's value. query must outlive the picker.
+@(private = "file")
+picker_pick :: proc(pearuser: ^Pearuser, picker: ^Picker, row: Picker_Row, query: string) {
+    line := picker.line
+    value := strings.clone(row.value, context.temp_allocator)
+    source := picker.source
+    pearuser.picker = nil
+    picker_free(picker)
+    switch kind in source {
+    case Pick_Kind:
+        finder := pearuser.finder.?
+        path := filepath.join({finder.folder, strings.trim_suffix(value, "/")}, context.temp_allocator) or_else ""
+        switch kind {
+        case .File, .Folder:
+            fff.pick_record(finder.index, query, value)
+            line_give(pearuser, line, path)
+        case .Grep:
+            line_give(pearuser, line, path, row.shown.(Grep_Shown).number)
+        }
+    case Given_Rows:
+        line_give(pearuser, line, value)
     }
 }
 
@@ -175,7 +187,7 @@ picker_close :: proc(pearuser: ^Pearuser) {
 }
 
 // A new query, or one fff was still scanning for, searches from the start; else grep goes on from
-// the file it stopped at. Either wakes the next frame while more may come. Given lines keep their
+// the file it stopped at. Either wakes the next frame while more may come. Given rows keep their
 // order for an empty query.
 @(private = "file")
 picker_search :: proc(pearuser: ^Pearuser, picker: ^Picker, query: string) {
@@ -214,7 +226,7 @@ picker_search :: proc(pearuser: ^Pearuser, picker: ^Picker, query: string) {
         if scanning {
             picker.left = Search_Again{}
         }
-    case Given_Lines:
+    case Given_Rows:
         picker_given(picker, source, query)
     }
     if fresh {
@@ -248,17 +260,21 @@ picker_grep :: proc(picker: ^Picker, finder: fff.Finder, query: string, offset: 
     }
 }
 
-// The first lines when the query is empty, else the best fuzzy matches.
+// The first rows when the query is empty, else the best fuzzy matches of their labels.
 @(private = "file")
-picker_given :: proc(picker: ^Picker, lines: Given_Lines, query: string) {
+picker_given :: proc(picker: ^Picker, rows: Given_Rows, query: string) {
     if query == "" {
-        for each in lines[:min(len(lines), PICKER_FOUND)] {
-            picker_row_add(picker, each, ui.Item{nil, each})
+        for each in rows[:min(len(rows), PICKER_FOUND)] {
+            picker_row_add(picker, each.value, ui.Item{nil, each.label})
         }
         return
     }
-    for index in fff.fuzzy(query, ([]string)(lines), PICKER_FOUND) {
-        picker_row_add(picker, lines[index], ui.Item{nil, lines[index]})
+    labels := make([]string, len(rows), context.temp_allocator)
+    for each, index in rows {
+        labels[index] = each.label
+    }
+    for index in fff.fuzzy(query, labels, PICKER_FOUND) {
+        picker_row_add(picker, rows[index].value, ui.Item{nil, rows[index].label})
     }
 }
 

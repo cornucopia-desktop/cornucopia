@@ -317,6 +317,29 @@ function pearline.redo()
     pearuser.text.redo(pearuser.tabs.shown())
 end
 
+-- Move the caret to the next diagnostic in the shown text tab, from the last back to the first.
+function pearline.next_diagnostic()
+    pearuser.text.diagnostic_next(pearuser.tabs.shown())
+end
+
+-- Move the caret to the diagnostic before it in the shown text tab, from the first to the last.
+function pearline.previous_diagnostic()
+    pearuser.text.diagnostic_previous(pearuser.tabs.shown())
+end
+
+-- Pick a diagnostic of any file a language server reported on. Gives PATH:LINE.
+function pearline.diagnostics()
+    local workspace = pearuser.workspace.folder():gsub("/+$", "") .. "/"
+    local rows = {}
+    for _, each in ipairs(pearuser.language_servers.diagnostics()) do
+        local shown = each.path
+        if shown:sub(1, #workspace) == workspace then shown = shown:sub(#workspace + 1) end
+        local label = shown .. ":" .. each.line .. "  " .. each.severity .. "  " .. each.message:match("[^\n]*")
+        rows[#rows + 1] = { label = label, value = each.path .. ":" .. each.line }
+    end
+    return pearuser.pick.row(rows)
+end
+
 -- Pick a file under FOLDER, or the workspace; . is the shown tab's folder.
 function pearline.pick(folder)
     return pearuser.pick.file(pearuser.paths.resolve(folder or pearuser.workspace.folder()))

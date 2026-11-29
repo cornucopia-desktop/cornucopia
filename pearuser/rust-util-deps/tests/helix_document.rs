@@ -223,9 +223,14 @@ fn the_asked_indent_counts_until_the_text_has_its_own() {
     document.caret(1);
     unsafe { helix_document_insert_indent(document.0, FOUR_SPACES) };
     assert_eq!(document.text(), "a   b\ncd", "spaces fill only to the next stop");
-    document.select(0, 0);
+}
+
+#[test]
+fn a_text_indented_by_spaces_keeps_them_whatever_is_asked() {
+    let document = Document::open("a {\n    b\n}\nc");
+    document.caret(13);
     unsafe { helix_document_indent(document.0, HelixIndent { kind: HelixIndentKind::Tabs, width: 4 }) };
-    assert_eq!(document.text(), "    a   b\ncd", "a text indented by spaces keeps them, whatever is asked");
+    assert_eq!(document.text(), "a {\n    b\n}\n    c");
 }
 
 #[test]

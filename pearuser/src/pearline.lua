@@ -278,6 +278,12 @@ function pearline.select_around(what)
     helpers.object_select(what, "around")
 end
 
+-- Keep the shown text's caret line in the middle of the view, or stop.
+function pearline.toggle_caret_centered()
+    local shown = pearuser.tabs.shown()
+    if pearuser.text.caret_centered(shown) then pearuser.text.uncenter_caret(shown) else pearuser.text.center_caret(shown) end
+end
+
 -- Copy the selected text, or the caret's line.
 function pearline.copy_text()
     local shown = pearuser.tabs.shown()

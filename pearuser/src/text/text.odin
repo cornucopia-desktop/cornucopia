@@ -22,6 +22,7 @@ Text :: struct {
     dragging:  bool,
     moved:     bool,  // the caret moved since the last draw, which scrolls to it
     fig_forms: bool,  // judged fig forms when it opened: it cannot be saved while a piece is broken
+    caret_centered: bool,  // a caret moved by an op takes its line to the view's middle
 }
 
 // Where a text op takes the caret, by its name in an op's line.
@@ -261,8 +262,11 @@ draw :: proc(app: ^ui.App, text: ^Text) {
     }
     if mouse_take(app, text, body) || text.moved {
         follow(text, int(body.h), int(body.w))
-        text.moved = false
     }
+    if text.moved && text.caret_centered {
+        center(text, int(body.h))
+    }
+    text.moved = false
     lines_draw(app, text, area, body, gutter)
 }
 
@@ -487,15 +491,30 @@ go_to_line :: proc(text: ^Text, line: int) {
     start := char_of(text.document, {line, 0})
     helix.select(text.document, start, start)
     text.top_line = max(caret_line(text) - LINES_ABOVE, 0)
+    text.moved = true
+}
+
+// From now on, a caret moved by an op takes its line to the view's middle.
+center_caret :: proc(text: ^Text) {
+    text.caret_centered = true
+    text.moved = true
+}
+
+uncenter_caret :: proc(text: ^Text) {
+    text.caret_centered = false
 }
 
 // Scrolls just far enough that the primary caret shows.
-// (hole caret-centered :tags editor :sev polish) no config keeps the caret's line centered in the view, and no op or button turns that on and off.
 @(private = "file")
 follow :: proc(text: ^Text, rows, columns: int) {
     head := caret(text)
     text.top_line = clamp(text.top_line, head.line - rows + 1, head.line)
     text.left_cell = clamp(text.left_cell, head.column - columns + 1, head.column)
+}
+
+@(private = "file")
+center :: proc(text: ^Text, rows: int) {
+    text.top_line = max(caret(text).line - rows / 2, 0)
 }
 
 // A range's ends in order, and its head.

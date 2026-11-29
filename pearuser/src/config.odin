@@ -50,6 +50,18 @@ Language :: enum {
     Bash,
 }
 
+// What opens a text file: the text view, or a program in a terminal tab.
+Built_In_Editor :: struct {}
+
+Terminal_Editor :: struct {
+    program: string,  // typed into the shell, the file's path after it
+}
+
+Editor :: union #no_nil {
+    Built_In_Editor,
+    Terminal_Editor,
+}
+
 // Rebuilt at each load, in its own arena.
 Configuration :: struct {
     arena:     virtual.Arena,
@@ -63,6 +75,8 @@ Configuration :: struct {
     pick_warning: int,  // MB fff's index of a folder may take before a popup asks
     folders_first: bool,  // completions list folders before files
     indent:    helix.Indent,  // for a text with no indent of its own yet
+    editor:    Editor,
+    caret_centered: bool,  // a new text tab keeps its caret's line centered
 }
 
 VIEW_NAMES := [View_Kind]string {
@@ -112,6 +126,20 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
         forms.integer(setting_value(configuration, configuration.built_in, "text", "indent-width"), 1, 8, &width)
     }
     configuration.indent.width = uint(width)
+    configuration.editor = editor_read(setting_text(configuration, file, "text", "editor"))
+    configuration.caret_centered = setting_text(configuration, file, "text", "caret-centered") == "true"
+}
+
+@(private = "file")
+editor_read :: proc(word: string) -> Editor {
+    switch word {
+    case "built-in":
+        return Built_In_Editor{}
+    case "":
+        fmt.eprintln("pearuser: :editor in (text) names no program, so the text view")
+        return Built_In_Editor{}
+    }
+    return Terminal_Editor{word}
 }
 
 @(private = "file")

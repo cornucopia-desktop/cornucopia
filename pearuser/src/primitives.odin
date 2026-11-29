@@ -67,6 +67,9 @@ PRIMITIVES := [?]Primitive {
     {"text", "redo", text_redo},
     {"text", "syntax_step", text_syntax_step},
     {"text", "select_object", text_select_object},
+    {"text", "caret_centered", text_caret_centered},
+    {"text", "center_caret", text_center_caret},
+    {"text", "uncenter_caret", text_uncenter_caret},
     {"workspace", "folder", workspace_folder},
     {"workspace", "go", workspace_go},
     {"files", "copy", files_copy},
@@ -616,6 +619,26 @@ text_select_object :: proc "c" (state: ^lua.State) -> c.int {
         return fail(state, fmt.tprintf("%q is not one of %s", part_name, text.object_part_names()))
     }
     return selecting_give(state, text.select_object(shown, object, part))
+}
+
+@(private = "file")
+text_caret_centered :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return give(state, text_tab_argument(state, pearuser_of(state), 1).caret_centered)
+}
+
+@(private = "file")
+text_center_caret :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    text.center_caret(text_tab_argument(state, pearuser_of(state), 1))
+    return 0
+}
+
+@(private = "file")
+text_uncenter_caret :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    text.uncenter_caret(text_tab_argument(state, pearuser_of(state), 1))
+    return 0
 }
 
 @(private = "file")

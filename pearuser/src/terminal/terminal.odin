@@ -8,7 +8,8 @@ import ui "figlibs:libsc2ui/src"
 import mu "../../../vendor/microui"
 
 Terminal :: struct {
-    shell: libterminal.Terminal,
+    shell:    libterminal.Terminal,
+    starting: Maybe(string),  // typed into the shell once it starts
 }
 
 // A shell that starts in folder the first time it shows.
@@ -16,10 +17,24 @@ open :: proc(terminal: ^Terminal, folder: string) {
     terminal.shell.folder = strings.clone(folder)
 }
 
+// A shell in folder that runs program on path once it starts.
+open_on_file :: proc(terminal: ^Terminal, folder, program, path: string) -> Maybe(Refusal) {
+    quoted, ok := libterminal.quote(path)
+    if !ok {
+        return .Unquotable
+    }
+    open(terminal, folder)
+    terminal.starting = strings.concatenate({program, " ", quoted})
+    return nil
+}
+
 // Hangs up its shell.
 close :: proc(terminal: ^Terminal) {
     libterminal.close(&terminal.shell)
     delete(terminal.shell.folder)
+    if command, waiting := terminal.starting.?; waiting {
+        delete(command)
+    }
 }
 
 // The shell's working folder; none before it starts. Temp-allocated.
@@ -102,6 +117,11 @@ draw :: proc(app: ^ui.App, terminal: ^Terminal) {
     if !libterminal.ready(&terminal.shell, app, u16(area.w), u16(area.h)) {
         mu.draw_text(ctx, nil, "no shell starts", {area.x, area.y}, ctx.style.colors[.TEXT])
         return
+    }
+    if command, waiting := terminal.starting.?; waiting {
+        run(terminal, command)
+        delete(command)
+        terminal.starting = nil
     }
     if ctx.focus_id == 0 && .ALT not_in ctx.key_down_bits {
         libterminal.send(&terminal.shell, libterminal.keys(app))

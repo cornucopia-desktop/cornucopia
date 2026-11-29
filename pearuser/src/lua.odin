@@ -88,7 +88,7 @@ lua_overlay_open :: proc(pearuser: ^Pearuser) -> (problem: string, ok: bool) {
     if pearline.user_broken_push(pearuser.lua) {
         broken := lua_string(pearuser.lua, -1)
         lua.pop(pearuser.lua, 1)
-        tab_open(pearuser, user_lua_path())
+        text_tab_open(pearuser, user_lua_path())  // its save loads it again
         say(pearuser, broken)
         return "", true
     }

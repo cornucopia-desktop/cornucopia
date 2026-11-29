@@ -68,17 +68,15 @@ tab_open :: proc(pearuser: ^Pearuser, path: string) {
         tab_add(pearuser, shown)
         added := pearuser.tabs[len(pearuser.tabs) - 1]
         archive_open(pearuser, added.number, added.body.(listing.Listing).directory, path)
-    case .Text, .Conf:
-        // (hole terminal-editor :tags editor :sev gap) no config opens a text file in a terminal running an editor (hx PATH) in place of the text view.
-        shown: text.Text
-        if problem := text.open(&shown, path); problem != nil {
-            say(pearuser, fmt.tprintf("cannot open %s: %s", path, os.error_string(problem)))
-            return
+    case .Text:
+        switch editor in pearuser.configuration.editor {
+        case Built_In_Editor:
+            text_tab_open(pearuser, path)
+        case Terminal_Editor:
+            editor_tab_open(pearuser, editor, path)
         }
-        // the .conf view is to come (decision 28): the text view, judged once (decision 16)
-        shown.fig_forms = view_for_path(&pearuser.configuration, path) == .Conf && conf.is_forms(conf.cut(path, text.contents(&shown, context.temp_allocator), context.temp_allocator)[:])
-        highlight_start(pearuser, &shown)
-        tab_add(pearuser, shown)
+    case .Conf:
+        text_tab_open(pearuser, path)
     case .Image:
         shown: image.Image
         if !image.open(&shown, path) {
@@ -89,6 +87,31 @@ tab_open :: proc(pearuser: ^Pearuser, path: string) {
     case:
         say(pearuser, fmt.tprintf("no view opens %s yet", path))
     }
+}
+
+// The text view, whatever the configured editor.
+text_tab_open :: proc(pearuser: ^Pearuser, path: string) {
+    shown: text.Text
+    if problem := text.open(&shown, path); problem != nil {
+        say(pearuser, fmt.tprintf("cannot open %s: %s", path, os.error_string(problem)))
+        return
+    }
+    // the .conf view is to come (decision 28): the text view, judged once (decision 16)
+    shown.fig_forms = view_for_path(&pearuser.configuration, path) == .Conf && conf.is_forms(conf.cut(path, text.contents(&shown, context.temp_allocator), context.temp_allocator)[:])
+    shown.caret_centered = pearuser.configuration.caret_centered
+    highlight_start(pearuser, &shown)
+    tab_add(pearuser, shown)
+}
+
+// A terminal tab in the file's folder, running the editor on it.
+@(private = "file")
+editor_tab_open :: proc(pearuser: ^Pearuser, editor: Terminal_Editor, path: string) {
+    shell: terminal.Terminal
+    if refusal, refused := terminal.open_on_file(&shell, filepath.dir(path), editor.program, path).?; refused {
+        say(pearuser, fmt.tprintf("cannot open %s in %s: %s", path, editor.program, terminal.REFUSAL_TEXTS[refusal]))
+        return
+    }
+    tab_add(pearuser, shell)
 }
 
 // The tab to its left is shown if it was, else the first, else t0.

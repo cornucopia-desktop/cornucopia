@@ -3,7 +3,6 @@ package ui
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
-import "core:strconv"
 import "core:strings"
 import base16 "figlibs:libbase16/src"
 import forms "figlibs:libforms/src"
@@ -127,19 +126,26 @@ theme_load :: proc(theme: ^Theme) {
         watch_add(&theme.watch, filepath.dir(string(forms.source(file, index))))
     }
     theme.missing = {}
-    look :: proc(theme: ^Theme, file: ^forms.File, key: Look_Key) -> string {
-        if forms.find(file, LOOK_NAMES[key]) != nil {
-            return string(forms.find_text(file, LOOK_NAMES[key]))
+    look_value :: proc(theme: ^Theme, file: ^forms.File, key: Look_Key) -> ^forms.Value {
+        if value := forms.find(file, LOOK_NAMES[key]); value != nil {
+            return value
         }
         theme.missing += {key}
-        return string(forms.find_text(theme.built_in, LOOK_NAMES[key]))
+        return forms.find(theme.built_in, LOOK_NAMES[key])
+    }
+    look :: proc(theme: ^Theme, file: ^forms.File, key: Look_Key) -> string {
+        value := look_value(theme, file, key)
+        return value != nil && value.type != forms.LIST ? string(value.text) : ""
     }
     delete(theme.scheme)
     theme.scheme = strings.clone(look(theme, file, .THEME))
     watch_add(&theme.watch, filepath.dir(theme.scheme))
     theme.themed = base16.read(strings.clone_to_cstring(theme.scheme, context.temp_allocator), &theme.palette)
-    size, _ := strconv.parse_int(look(theme, file, .CELLS))
-    theme.size = u16(clamp(size, 0, 200))
+    size: i64
+    if !forms.integer_clamped(look_value(theme, file, .CELLS), 6, 200, &size) {
+        forms.integer_clamped(forms.find(theme.built_in, LOOK_NAMES[.CELLS]), 6, 200, &size)
+    }
+    theme.size = u16(size)
     delete(theme.font)
     theme.font = strings.clone(look(theme, file, .FONT))
     icons.theme(strings.clone_to_cstring(look(theme, file, .ICONS), context.temp_allocator))

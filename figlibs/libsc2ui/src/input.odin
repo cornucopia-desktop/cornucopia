@@ -248,12 +248,39 @@ non_modifier_key_pressed :: proc(app: ^App) -> bool {
     return false
 }
 
-// Takes this tick's presses of key, so no widget after sees them, a textbox included.
+// The control code each of these keys types.
+@(private = "file")
+NAVIGATION_CODES := [?]struct {
+    navigation: Navigation,
+    codepoint:  rune,
+    key:        Maybe(mu.Key),  // microui's, for those it has
+}{{.ENTER, 0x0d, mu.Key.RETURN}, {.TAB, 0x09, nil}, {.ESCAPE, 0x1b, nil}}
+
+// Takes this tick's presses of key, so nothing after sees them: no widget, a textbox included,
+// and no chord.
 navigation_take :: proc(app: ^App, key: Navigation) {
-    container_of(app.ctx, State, "ctx").input.presses[key] = 0
+    input := &container_of(app.ctx, State, "ctx").input
+    input.presses[key] = 0
+    input.went_down[NAVIGATION_SCANCODES[key]] = false
     for entry in TEXTBOX_REPEATS {
         if entry.navigation == key {
             app.ctx.key_pressed_bits -= {entry.key}
+        }
+    }
+    for entry in NAVIGATION_CODES {
+        if entry.navigation != key {
+            continue
+        }
+        kept := 0
+        for each in input.typed {
+            if each != entry.codepoint {
+                input.typed[kept] = each
+                kept += 1
+            }
+        }
+        resize(&input.typed, kept)
+        if microui_key, has := entry.key.?; has {
+            app.ctx.key_pressed_bits -= {microui_key}
         }
     }
 }

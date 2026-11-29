@@ -2,7 +2,6 @@ package pearuser
 
 import "core:fmt"
 import "core:strings"
-import "core:thread"
 import "core:time"
 import ui "figlibs:libsc2ui/src"
 import mu "../../vendor/microui"
@@ -113,21 +112,15 @@ command_line_run :: proc(pearuser: ^Pearuser, line: string) {
             say(pearuser, fmt.tprintf("t0 cannot run it: %s", terminal.REFUSAL_TEXTS[refusal]))
             return
         }
-        pearuser.bash_check = time.tick_add(time.tick_now(), BASH_SHOW_AFTER)
-        thread.run(proc() {
-            time.sleep(BASH_SHOW_AFTER)
-            ui.wake()
-        })
+        ui.timer_set(&pearuser.bash_check, BASH_SHOW_AFTER)
     }
 }
 
 // Once the bash run has had its time, t0 is shown if it is still busy.
 bash_check_take :: proc(pearuser: ^Pearuser) {
-    due, pending := pearuser.bash_check.?
-    if !pending || time.tick_diff(due, time.tick_now()) < 0 {
+    if !ui.timer_take(&pearuser.bash_check) {
         return
     }
-    pearuser.bash_check = nil
     if terminal.busy(&pearuser.t0) {
         pearuser.shown = T0{}
     }

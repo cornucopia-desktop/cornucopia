@@ -4,7 +4,6 @@ package pearuser
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import "core:time"
 import "core:unicode/utf8"
 import ui "figlibs:libsc2ui/src"
 import shapes "figlibs:libshapes/src"
@@ -39,7 +38,7 @@ Pearuser :: struct {
     lua:               ^lua.State,  // where lines run
     waiting:           [dynamic]^Waiting,  // lines waiting on a run off the frame
     t0_output:         strings.Builder,  // lines' last output, until t0 is at its prompt
-    bash_check:        Maybe(time.Tick),  // when to see if bash from the command line still runs
+    bash_check:        ui.Timer,  // due when bash from the command line has had its time
     drives:            Drives,  // in places
     archive_reads:     [dynamic]Archive_Read,
     extractions:       [dynamic]^archive.Extraction,
@@ -73,6 +72,9 @@ main :: proc() {
     pearuser.workspace = os.get_working_directory(context.allocator) or_else strings.clone("/")
     listing.open(&pearuser.workspace_listing, pearuser.workspace)
     terminal.open(&pearuser.t0, pearuser.workspace)
+    if !ui.timer_open(&pearuser.bash_check) {
+        say(&pearuser, "no timer for bash runs, so a slow one does not show t0 by itself")
+    }
     drives_start(&pearuser)
     append(&pearuser.opening, ..os.args[1:])
     if len(os.args) == 1 {

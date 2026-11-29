@@ -44,12 +44,13 @@ function helpers.paths_and_folder(name, ...)
     return words, pearuser.paths.resolve(folder)
 end
 
--- A text tab's selected text; a listing's selected paths, or the cursor's entry when none are.
+-- A text tab's selected text; a listing's selected paths, or, while the keys drive, the cursor's
+-- entry when none are.
 function pearline.selection()
     local shown = pearuser.tabs.shown()
     if pearuser.tabs.view(shown) == "text" then return pearuser.text.selection(shown) end
     local paths = pearuser.listing.selection(shown)
-    if #paths == 0 then return { pearuser.listing.cursor(shown) } end
+    if #paths == 0 and pearuser.input.mode() == "keyboard" then return { pearuser.listing.cursor(shown) } end
     return paths
 end
 
@@ -227,6 +228,21 @@ end
 -- Bookmark FOLDER, or the shown tab's folder, in places.
 function pearline.bookmark(folder)
     pearuser.bookmarks.add(folder and pearuser.paths.resolve(folder) or pearuser.tabs.folder(pearuser.tabs.shown()))
+end
+
+-- Make everything larger.
+function pearline.zoom_in()
+    pearuser.look.zoom(1)
+end
+
+-- Make everything smaller.
+function pearline.zoom_out()
+    pearuser.look.zoom(-1)
+end
+
+-- Back to the size the config gives.
+function pearline.zoom_reset()
+    pearuser.look.zoom_reset()
 end
 
 -- Save the shown tab.

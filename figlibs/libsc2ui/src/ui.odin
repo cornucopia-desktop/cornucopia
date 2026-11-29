@@ -36,13 +36,36 @@ State :: struct {
     images:    Images,
     theme:     Theme,
     clipboard: Clipboard,
+    zoom:      int,  // ZOOM_STEPs from the config's cell size
     quitting:  bool,
 }
+
+ZOOM_STEP :: 2  // pixels of cell height
+ZOOM_SMALLEST :: 6
+ZOOM_LARGEST :: 200
 
 // A contract text field: text, cut to fit, ending in a 0.
 text_put :: proc(field: []u8, text: string) {
     length := copy(field[:len(field) - 1], text)
     field[length] = 0
+}
+
+// Cells grow by steps, or shrink when steps is negative, inside ZOOM_SMALLEST and ZOOM_LARGEST.
+zoom :: proc(app: ^App, steps: int) {
+    state := container_of(app.ctx, State, "ctx")
+    base := zoom_base(state)
+    state.zoom = (clamp(base + (state.zoom + steps) * ZOOM_STEP, ZOOM_SMALLEST, ZOOM_LARGEST) - base) / ZOOM_STEP
+}
+
+// Back to the config's cell size.
+zoom_reset :: proc(app: ^App) {
+    container_of(app.ctx, State, "ctx").zoom = 0
+}
+
+// The config's cell size; the host's when the config gives none.
+@(private = "file")
+zoom_base :: proc(state: ^State) -> int {
+    return state.theme.size != 0 ? int(state.theme.size) : int(state.app.screen.host_font_size)
 }
 
 // Ends run after this tick.
@@ -86,7 +109,7 @@ run :: proc(app: ^App) -> int {
         input_feed(&state.input, ctx, screen, &state.picture)
         clipboard_feed(state)
         theme_take(&state.theme)
-        screen.font_size = state.theme.size
+        screen.font_size = state.zoom == 0 ? state.theme.size : u16(zoom_base(state) + state.zoom * ZOOM_STEP)
         text_put(screen.font_path[:], state.theme.font)
         text_put(screen.scheme_path[:], state.theme.scheme)
         images_begin(&state.images, app)

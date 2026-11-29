@@ -10,7 +10,6 @@ import "core:path/filepath"
 import "core:strings"
 import forms "figlibs:libforms/src"
 import ui "figlibs:libsc2ui/src"
-import mu "../../vendor/microui"
 import lua "vendor:lua/5.4"
 import "archive"
 import "conf"
@@ -47,6 +46,7 @@ PRIMITIVES := [?]Primitive {
     {"listing", "forward", listing_forward},
     {"text", "selection", text_selection},
     {"text", "replace_selection", text_replace_selection},
+    // (hole syntax-selection :tags editor :needs (syntax-on-helix text-ops) :sev gap) no selection by the syntax tree: expand, shrink, siblings, inside or around a pair or function (helix's textobject).
     {"workspace", "folder", workspace_folder},
     {"workspace", "go", workspace_go},
     {"files", "copy", files_copy},
@@ -65,6 +65,9 @@ PRIMITIVES := [?]Primitive {
     {"bookmarks", "list", bookmarks_list},
     {"bookmarks", "add", bookmarks_add},
     {"bookmarks", "remove", bookmarks_remove},
+    {"input", "mode", input_mode},
+    {"look", "zoom", look_zoom},
+    {"look", "zoom_reset", look_zoom_reset},
     {"sidebar", "focused", sidebar_focused},
     {"sidebar", "focus", sidebar_focus},
     {"sidebar", "unfocus", sidebar_unfocus},
@@ -692,6 +695,28 @@ config_file :: proc(pearuser: ^Pearuser) -> string {
     return fmt.tprintf("%s/%s", ui.config_home(), pearuser.config_path)
 }
 
+// What last moved through the lists: "keyboard" or "mouse".
+@(private = "file")
+input_mode :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return give(state, ui.input_mode(pearuser_of(state)) == .Keyboard ? "keyboard" : "mouse")
+}
+
+// (steps): cells grow, or shrink for a negative count.
+@(private = "file")
+look_zoom :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    ui.zoom(pearuser_of(state), int(lua.L_checkinteger(state, 1)))
+    return 0
+}
+
+@(private = "file")
+look_zoom_reset :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    ui.zoom_reset(pearuser_of(state))
+    return 0
+}
+
 // Whether the sidebar is the pane that has the keys.
 @(private = "file")
 sidebar_focused :: proc "c" (state: ^lua.State) -> c.int {
@@ -709,9 +734,7 @@ sidebar_focus :: proc "c" (state: ^lua.State) -> c.int {
 @(private = "file")
 sidebar_unfocus :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    pearuser := pearuser_of(state)
-    mu.set_focus(pearuser.ctx, 0)
-    pearuser.pane = .Area
+    area_focus(pearuser_of(state))
     return 0
 }
 

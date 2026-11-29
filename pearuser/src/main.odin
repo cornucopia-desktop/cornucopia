@@ -11,9 +11,12 @@ import shapes "figlibs:libshapes/src"
 import mu "../../vendor/microui"
 import lua "vendor:lua/5.4"
 import "archive"
+import "conf"
 import "grammar"
+import "image"
 import "listing"
 import "terminal"
+import "text"
 
 SIDEBAR_COLUMNS :: 24
 
@@ -30,7 +33,7 @@ Pearuser :: struct {
     workspace_listing: listing.Listing,  // the sidebar's
     path_bar:          Path_Bar,
     opening:           [dynamic]string,  // paths the next frame opens, once the config is read
-    status:            strings.Builder,  // the bottom strip, while nothing is typed there
+    message:           Maybe(string),  // the bottom strip until the next key or click, over the shown tab's status
     command_line:      Field,  // the bottom strip, while typed in
     command_line_completion: Completion,
     lua:               ^lua.State,  // where lines run
@@ -90,7 +93,7 @@ frame :: proc(app: ^ui.App) {
     pearuser := (^Pearuser)(app)
     ctx := pearuser.ctx
     if ui.non_modifier_key_pressed(pearuser) || ctx.mouse_pressed_bits != {} {
-        status_clear(pearuser)  // a message stays until the next input
+        message_clear(pearuser)  // a message stays until the next input
     }
     waiting_take(pearuser)
     t0_output_take(pearuser)
@@ -158,7 +161,7 @@ area_draw :: proc(pearuser: ^Pearuser) {
     }
 }
 
-// The status; the command line takes the strip while it is typed in.
+// A message, else the shown tab's status; the command line takes the strip while it is typed in.
 bottom_strip_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     if pearuser.command_line.typing {
         command_line_draw(pearuser, rect)
@@ -167,7 +170,7 @@ bottom_strip_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     if percent, extracting := extraction_percent_shown(pearuser); extracting {
         progress_draw(pearuser, rect, percent)
     }
-    status := strings.to_string(pearuser.status)
+    status := pearuser.message.? or_else shown_status(pearuser)
     mu.draw_text(pearuser.ctx, nil, ui.label_cut(status, int(rect.w)), {rect.x, rect.y}, pearuser.ctx.style.colors[.TEXT])
 }
 
@@ -188,12 +191,38 @@ progress_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect, percent: u8) {
 
 // Puts message in the status line.
 say :: proc(pearuser: ^Pearuser, message: string) {
-    status_clear(pearuser)
-    strings.write_string(&pearuser.status, message)
+    message_clear(pearuser)
+    pearuser.message = strings.clone(message)
 }
 
-status_clear :: proc(pearuser: ^Pearuser) {
-    strings.builder_reset(&pearuser.status)
+message_clear :: proc(pearuser: ^Pearuser) {
+    if message, has := pearuser.message.?; has {
+        delete(message)
+    }
+    pearuser.message = nil
+}
+
+// What the shown tab is: a listing's counts, a text's caret, an image's size, a terminal's folder.
+// Temp-allocated.
+shown_status :: proc(pearuser: ^Pearuser) -> string {
+    index, is_tab := pearuser.shown.(Tab_Index)
+    if !is_tab {
+        return terminal.status(&pearuser.t0)
+    }
+    switch &body in pearuser.tabs[index].body {
+    case listing.Listing:
+        return listing.status(&body)
+    case text.Text:
+        return text.status(&body)
+    case Lua_Overlay:
+        return text.status(&body.text)
+    case image.Image:
+        return image.status(&body)
+    case terminal.Terminal:
+        return terminal.status(&body)
+    case grammar.Grammar, conf.Conf:
+    }
+    return ""
 }
 
 // The shown view's actions and separators, in config order. A click runs the action's line. The

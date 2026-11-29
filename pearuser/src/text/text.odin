@@ -45,6 +45,17 @@ contents_replace :: proc(text: ^Text, contents: string) {
     document_reset_cursor(&text.document, {line, 0})
 }
 
+// Where the caret is, how long the text is, and the grammar coloring it. Temp-allocated.
+status :: proc(text: ^Text) -> string {
+    document := &text.document
+    head := document.cursors[document.primary].head
+    place := fmt.tprintf("line %d of %d, column %d", head.line + 1, document_line_count(document), document_cell_column(document, head) + 1)
+    if highlighter, has := text.highlighter.?; has {
+        return fmt.tprintf("%s  %s", place, highlighter.name)
+    }
+    return place
+}
+
 // Counted from 0.
 caret_line :: proc(text: ^Text) -> int {
     return text.document.cursors[text.document.primary].head.line
@@ -129,6 +140,7 @@ draw :: proc(app: ^ui.App, text: ^Text) {
 }
 
 // Whether the cursors moved or the text changed. Each key acts, whatever came before it.
+// (hole text-ops :tags editor :needs text-on-helix :sev gap) the text view's keys are its own layer, not helix's commands as text ops bound in pearuser.conf (decision 32).
 @(private = "file")
 keys_take :: proc(app: ^ui.App, text: ^Text, rows: int) -> (moved: bool) {
     ctx := app.ctx
@@ -142,7 +154,7 @@ keys_take :: proc(app: ^ui.App, text: ^Text, rows: int) -> (moved: bool) {
         moved = (control ? document_delete_word_back(document) : document_backspace(document)) || moved
     }
     if .DELETE in ctx.key_pressed_bits {
-        moved = document_delete(document) || moved
+        moved = (control ? document_delete_word_forward(document) : document_delete(document)) || moved
     }
     if .RETURN in ctx.key_pressed_bits {
         line := document_line(document, document.cursors[document.primary].head.line)
@@ -155,6 +167,7 @@ keys_take :: proc(app: ^ui.App, text: ^Text, rows: int) -> (moved: bool) {
     return
 }
 
+// (hole text-on-helix) keys move by slopd's motions, not helix-core's movement.
 @(private = "file")
 motions_take :: proc(app: ^ui.App, document: ^Document, rows: int) -> (moved: bool) {
     shift, control := .SHIFT in app.ctx.key_down_bits, .CTRL in app.ctx.key_down_bits
@@ -166,8 +179,8 @@ motions_take :: proc(app: ^ui.App, document: ^Document, rows: int) -> (moved: bo
     }{
         {.LEFT, .Left, .Word_Left, false},
         {.RIGHT, .Right, .Word_Right, false},
-        {.UP, .Up, .Up, false},
-        {.DOWN, .Down, .Down, false},
+        {.UP, .Up, .Paragraph_Up, false},
+        {.DOWN, .Down, .Paragraph_Down, false},
         {.PAGE_UP, .Up, .Up, true},
         {.PAGE_DOWN, .Down, .Down, true},
         {.HOME, .Home, .Document_Start, false},
@@ -183,6 +196,7 @@ motions_take :: proc(app: ^ui.App, document: ^Document, rows: int) -> (moved: bo
 }
 
 // Tab and the ctrl codes typed: select all, copy, cut, paste, undo, redo.
+// (hole text-binds :tags editor :needs text-ops :sev polish) no select line, duplicate line, comment toggle, indent or dedent of a selection, move line.
 @(private = "file")
 controls_take :: proc(app: ^ui.App, text: ^Text) -> (moved: bool) {
     document := &text.document
@@ -327,6 +341,7 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
 }
 
 // The document's splices, into the tree. Taken with no tree too, so they do not pile up.
+// (hole syntax-on-helix) the tree is pearuser's, fed slopd's splices, not helix's Syntax fed the transaction's change set.
 @(private = "file")
 changes_take :: proc(text: ^Text) {
     document := &text.document

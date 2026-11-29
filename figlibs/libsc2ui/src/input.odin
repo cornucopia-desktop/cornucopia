@@ -18,7 +18,18 @@ Input :: struct {
     held_since:        [Navigation]time.Tick,
     repeated:          [Navigation]int,
     typed:             [dynamic]rune,  // this tick's text as the host sent it, control codes too
+    mode:              Input_Mode,
 }
+
+// What last moved through the lists: a list draws its cursor for the keys, the row under the
+// mouse for the mouse.
+Input_Mode :: enum {
+    Keyboard,
+    Mouse,
+}
+
+// The keys that move a list's cursor or select at it.
+CURSOR_KEYS :: bit_set[Navigation]{.UP, .DOWN, .LEFT, .RIGHT, .PAGE_UP, .PAGE_DOWN, .HOME, .END, .SPACE}
 
 // The keys a list or a row of buttons moves by. sc2 repeats only keys that type text, so the arrows
 // and pages repeat here, at fig's input defaults.
@@ -99,6 +110,9 @@ input_feed :: proc(input: ^Input, ctx: ^mu.Context, screen: ^sc2.Screen, picture
             }
         }
         column, row = eighths.x >> 3, eighths.y >> 3
+        if column != ctx.mouse_pos.x || row != ctx.mouse_pos.y || screen.wheel_total != input.wheel_total {
+            input.mode = .Mouse
+        }
     }
     mu.input_mouse_move(ctx, column, row)
     for &seen, scancode in input.key_transitions {
@@ -129,6 +143,7 @@ input_feed :: proc(input: ^Input, ctx: ^mu.Context, screen: ^sc2.Screen, picture
         }
         if pressed {
             mu.input_mouse_down(ctx, column, row, button)
+            input.mode = .Mouse
         }
         if released && !held {
             mu.input_mouse_up(ctx, column, row, button)
@@ -136,6 +151,11 @@ input_feed :: proc(input: ^Input, ctx: ^mu.Context, screen: ^sc2.Screen, picture
     }
     mu.input_scroll(ctx, 0, screen.wheel_total - input.wheel_total)  // eighths, microui's scroll steps
     navigation_feed(input, screen)
+    for key in CURSOR_KEYS {
+        if input.presses[key] > 0 {
+            input.mode = .Keyboard
+        }
+    }
     for entry in TEXTBOX_REPEATS {
         if input.presses[entry.navigation] > 0 {
             mu.input_key_down(ctx, entry.key)
@@ -175,6 +195,10 @@ text_key :: proc(ctx: ^mu.Context, codepoint: rune) {
 // This tick's navigation presses, repeats included, for an app's own keys.
 navigation_presses :: proc(app: ^App) -> [Navigation]int {
     return container_of(app.ctx, State, "ctx").input.presses
+}
+
+input_mode :: proc(app: ^App) -> Input_Mode {
+    return container_of(app.ctx, State, "ctx").input.mode
 }
 
 // This tick's text as the host sent it, with ctrl's control codes, return, escape and the rest

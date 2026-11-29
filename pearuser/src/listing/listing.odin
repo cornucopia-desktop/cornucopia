@@ -1,6 +1,7 @@
 // A folder's entries, ported from oter's pane.
 package listing
 
+import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:slice"
@@ -190,6 +191,22 @@ icon :: proc(listing: ^Listing, entry: Entry) -> ui.Icon {
         return ui.Icon_Name("folder")
     }
     return ui.Icon_File_Name(entry.name)
+}
+
+// How many folders, files and selected. Temp-allocated.
+status :: proc(listing: ^Listing) -> string {
+    folders, selected := 0, 0
+    for entry in listing.entries {
+        folders += int(entry.is_directory)
+    }
+    for chosen in listing.list.selected {
+        selected += int(chosen)
+    }
+    shown := fmt.tprintf("%d folders, %d files", folders, len(listing.entries) - folders)
+    if selected > 0 {
+        return fmt.tprintf("%s, %d selected", shown, selected)
+    }
+    return shown
 }
 
 // The entry under the cursor; none in an empty folder. Temp-allocated.

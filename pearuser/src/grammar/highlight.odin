@@ -9,7 +9,9 @@ import "core:text/regex"
 import ts "../../vendor/odin-tree-sitter"
 
 // slopd's highlighter, without its parse thread: the whole text is parsed again when it changes.
+// (hole syntax-on-helix :tags editor :needs (text-on-helix grammars-on-helix) :sev gap) coloring is pearuser's own highlighter on odin-tree-sitter, not helix's Syntax with its queries (injections too).
 Highlighter :: struct {
+    name:       string,  // the language's, in arena
     loaded:     Loaded,
     highlights: ts.Query,
     predicates: [][]Predicate,  // by pattern, in arena
@@ -71,6 +73,7 @@ highlighter_open :: proc(name, source: string) -> (highlighter: Highlighter, pro
     }
     highlighter.highlights = query
     highlighter.predicates = predicates_read(query, virtual.arena_allocator(&highlighter.arena))
+    highlighter.name = strings.clone(name, virtual.arena_allocator(&highlighter.arena))
     highlighter.parser = ts.parser_new()
     ts.parser_set_language(highlighter.parser, highlighter.loaded.language)
     highlighter.cursor = ts.query_cursor_new()

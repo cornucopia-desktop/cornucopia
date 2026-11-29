@@ -13,6 +13,11 @@ Image :: struct {
     pixels:        []u8,  // RGBA
 }
 
+// Its size in pixels. Temp-allocated.
+status :: proc(image: ^Image) -> string {
+    return fmt.tprintf("%d × %d", image.width, image.height)
+}
+
 // false when stb_image cannot read it.
 open :: proc(image: ^Image, path: string) -> (ok: bool) {
     decoded: icons.Image

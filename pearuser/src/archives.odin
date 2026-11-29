@@ -46,7 +46,7 @@ archive_reads_take :: proc(pearuser: ^Pearuser) {
             say(pearuser, archive.refusal(pending.read))
             continue
         }
-        status_clear(pearuser)
+        message_clear(pearuser)
         if int(pending.tab) >= len(pearuser.tabs) {
             continue
         }
@@ -152,7 +152,7 @@ extractions_take :: proc(pearuser: ^Pearuser) {
             say(pearuser, fmt.tprintf("cannot extract %s: %s", extraction.inner, extraction.message))
             continue
         }
-        status_clear(pearuser)
+        message_clear(pearuser)
         tab_open(pearuser, archive.extraction_path(extraction))
     }
 }

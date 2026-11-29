@@ -46,10 +46,13 @@ listings_refresh :: proc(pearuser: ^Pearuser) {
     listing.refresh(&pearuser.workspace_listing)
 }
 
-// Back, forward, home and the title beside the path bar; the switch between its two tabs beside
-// the button row, half the width each; the shown one's body down the rest. A rule at its right
-// edge.
-// (hole pearuser-version :tags pearuser :sev polish) no vX.Y.Z by the title: the --version of ../build.sh --public does not reach the binary.
+// The release, as vX.Y.Z.
+// (hole pearuser-version :tags pearuser :sev polish) nothing defines VERSION: the --version of ../build.sh --public does not reach the binary.
+VERSION :: #config(VERSION, "unreleased")
+
+// Back, forward, home, grid and the version beside the path bar; the switch between its two tabs
+// beside the button row, half the width each; the shown one's body down the rest. A rule at its
+// right edge.
 sidebar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     ctx := pearuser.ctx
     band(pearuser, rect, 1)
@@ -66,10 +69,12 @@ sidebar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     if .SUBMIT in ui.glyph_button(pearuser, '\U000f02dc') {
         folder_open(pearuser, os.get_env("HOME", context.temp_allocator))
     }
-    title_left := rect.x + 9
+    mu.layout_set_next(ctx, {rect.x + 9, rect.y, 2, 1}, false)
+    // (hole listing-grid :tags pearuser :sev gap) the grid button does nothing: a listing has no grid mode.
+    ui.glyph_button(pearuser, '\U000f0570')
+    title_left := rect.x + 12
     title_room := rect.x + rect.w - 1 - title_left
-    title := "pearuser"
-    mu.draw_text(ctx, nil, title, {title_left + (title_room - ui.text_width(nil, title)) / 2, rect.y}, ctx.style.colors[.TEXT])
+    mu.draw_text(ctx, nil, VERSION, {title_left + (title_room - ui.text_width(nil, VERSION)) / 2, rect.y}, ctx.style.colors[.TEXT])
     half := (rect.w - 1) / 2
     mu.layout_set_next(ctx, {rect.x, rect.y + 1, half, 1}, false)
     if .SUBMIT in ui.text_button(pearuser, "places", lit = pearuser.sidebar == .Places, centered = true) {
@@ -88,6 +93,12 @@ sidebar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     mu.layout_end_column(ctx)
 }
 
+// The area takes the keys.
+area_focus :: proc(pearuser: ^Pearuser) {
+    mu.set_focus(pearuser.ctx, 0)
+    pearuser.pane = .Area
+}
+
 // Back or forward in the shown listing; other tabs have no history.
 history_step :: proc(pearuser: ^Pearuser, step: proc(listing: ^listing.Listing) -> bool) {
     if shown, _, is_listing := shown_listing(pearuser); is_listing {
@@ -98,7 +109,7 @@ history_step :: proc(pearuser: ^Pearuser, step: proc(listing: ^listing.Listing) 
 // Places: home, the bookmarks, then the drives; one entered takes the shown listing there, else
 // opens a tab, and a drive is mounted or unlocked first. Workspace: a listing of t0's cwd; a file
 // entered opens a tab. The shown one takes the keys while the sidebar is the pane that has them;
-// a click on it makes it so.
+// a click on it makes it so. Right or escape gives the keys to the area.
 sidebar_body_draw :: proc(pearuser: ^Pearuser) {
     ctx := pearuser.ctx
     mu.layout_row(ctx, {-1}, -1)
@@ -106,6 +117,11 @@ sidebar_body_draw :: proc(pearuser: ^Pearuser) {
     id := mu.get_id(ctx, uintptr(shown))
     if pearuser.pane == .Sidebar && ctx.focus_id == 0 {
         mu.set_focus(ctx, id)
+    }
+    presses := ui.navigation_presses(pearuser)
+    if ctx.focus_id == id && (presses[.RIGHT] > 0 || presses[.ESCAPE] > 0) {
+        ui.input_take(pearuser)  // the area's own list would move on them too
+        area_focus(pearuser)
     }
     defer if ctx.focus_id == id {
         pearuser.pane = .Sidebar

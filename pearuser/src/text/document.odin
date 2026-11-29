@@ -10,6 +10,7 @@ import "core:unicode/utf8"
 //
 // Held: at least one line, at least one cursor, cursors sorted by head and not overlapping.
 // primary is the cursor the view follows; after an edit it is the topmost.
+// (hole text-on-helix :tags editor :needs helix-text-ffi :sev gap) the document is slopd's piece table, cursors and undo, not helix-core's rope, selection and history.
 Document :: struct {
     table:   Piece_Table,
     cursors: [dynamic]Cursor,
@@ -56,6 +57,8 @@ Motion :: enum {
     Document_End,
     Up,
     Down,
+    Paragraph_Up,  // to the blank line before the paragraph, as emacs's backward-paragraph
+    Paragraph_Down,
 }
 
 document_init :: proc(document: ^Document) {
@@ -356,6 +359,24 @@ document_delete_word_back :: proc(document: ^Document) -> bool {
     return document_commit(document, edits[:])
 }
 
+// The word to the right, or a join with the line below at the line's end.
+document_delete_word_forward :: proc(document: ^Document) -> bool {
+    edits := make([dynamic]Edit, 0, len(document.cursors), context.temp_allocator)
+    for cursor in edit_cursors(document) {
+        head := cursor.head
+        if cursor_has_selection(cursor) {
+            start, end := cursor_range(cursor)
+            append(&edits, Edit{document_offset(document, start), document_offset(document, end), "", 0})
+        } else if head.column < document_line_length(document, head.line) {
+            to := word_right(document_line(document, head.line), head.column)
+            append(&edits, Edit{document_offset(document, head), document_offset(document, {head.line, to}), "", 0})
+        } else if head.line < document_line_count(document) - 1 {
+            append(&edits, Edit{document_offset(document, head), document_offset(document, {head.line + 1, 0}), "", 0})
+        }
+    }
+    return document_commit(document, edits[:])
+}
+
 // Only the primary moves. select extends; a plain move with a selection lands on the side it
 // moves toward. count is for up and down.
 document_move :: proc(document: ^Document, motion: Motion, select: bool, count := 1) {
@@ -397,8 +418,27 @@ document_move :: proc(document: ^Document, motion: Motion, select: bool, count :
             cursor_place(cursor, {line, document_byte_column(document, line, cursor.goal)}, select)
         }
         return  // the goal stays
+    case .Paragraph_Up, .Paragraph_Down:
+        step := motion == .Paragraph_Up ? -1 : 1
+        last := document_line_count(document) - 1
+        line := head.line + step
+        for line > 0 && line < last && line_blank(document, line) {
+            line += step
+        }
+        for line > 0 && line < last && !line_blank(document, line) {
+            line += step
+        }
+        line = clamp(line, 0, last)
+        cursor_place(cursor, {line, line == last && step > 0 ? document_line_length(document, line) : 0}, select)
     }
     cursor.goal = document_cell_column(document, cursor.head)
+}
+
+// Empty, or only spaces and tabs.
+@(private = "file")
+line_blank :: proc(document: ^Document, line: int) -> bool {
+    text := document_line(document, line)
+    return line_indent_columns(text) == len(text)
 }
 
 // Back to front, so each edit sits after the ones still to come, then the cursors collapse onto

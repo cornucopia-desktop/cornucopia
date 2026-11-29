@@ -1,6 +1,7 @@
 // A shell on a pty, through libterminal. t0 sets the workspace; any tab can be another.
 package terminal
 
+import "core:fmt"
 import "core:strings"
 import libterminal "figlibs:libterminal/src"
 import ui "figlibs:libsc2ui/src"
@@ -74,6 +75,18 @@ print :: proc(terminal: ^Terminal, text: string) -> Maybe(Refusal) {
 // exit, or a hangup from outside.
 ended :: proc(terminal: ^Terminal) -> bool {
     return terminal.shell.handle != nil && libterminal.ended(terminal.shell.handle)
+}
+
+// Its folder, and whether a job runs. Temp-allocated.
+status :: proc(terminal: ^Terminal) -> string {
+    folder, known := folder(terminal)
+    switch {
+    case !known:
+        return "its shell has not started"
+    case busy(terminal):
+        return fmt.tprintf("%s  a job is running", folder)
+    }
+    return folder
 }
 
 busy :: proc(terminal: ^Terminal) -> bool {

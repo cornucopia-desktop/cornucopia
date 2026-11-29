@@ -32,6 +32,19 @@ pub struct HelixDocument {
     expansions: Vec<Selection>, // the selection before each expand, for shrink to go back to
     handed_out: String, // the last text handed out, valid until the next call that hands out text
     handed_out_spans: Vec<HelixSpan>, // likewise for spans
+    served: Option<Served>,
+}
+
+/// A language server follows the document: its changes are kept until they are sent.
+pub(crate) struct Served {
+    pub identifier: u64,
+    unsent: Option<Unsent>,
+}
+
+/// The changes since they were last sent, and the text before them.
+pub(crate) struct Unsent {
+    pub before: Rope,
+    pub changes: ChangeSet,
 }
 
 struct DocumentSyntax {
@@ -263,6 +276,7 @@ impl HelixDocument {
     /// helix's own documents do.
     fn step(&mut self, transaction: &Transaction) {
         let before = self.text.clone();
+        self.unsent_add(&before, transaction.changes());
         transaction.apply(&mut self.text);
         self.selection = transaction.selection().cloned().unwrap_or_else(|| self.selection.clone().map(transaction.changes()));
         self.expansions.clear();
@@ -271,6 +285,37 @@ impl HelixDocument {
                 self.syntax = None;
             }
         }
+    }
+
+    fn unsent_add(&mut self, before: &Rope, changes: &ChangeSet) {
+        let Some(served) = &mut self.served else {
+            return;
+        };
+        let unsent = served.unsent.get_or_insert_with(|| Unsent { before: before.clone(), changes: ChangeSet::new(before.slice(..)) });
+        unsent.changes = unsent.changes.clone().compose(changes.clone());
+    }
+
+    /// From now on its changes are kept for the server, under identifier.
+    pub(crate) fn serve(&mut self, identifier: u64) {
+        self.served = Some(Served { identifier, unsent: None });
+    }
+
+    pub(crate) fn unserve(&mut self) -> Option<Served> {
+        self.served.take()
+    }
+
+    pub(crate) fn served(&self) -> Option<u64> {
+        self.served.as_ref().map(|served| served.identifier)
+    }
+
+    /// The changes kept since the last take, and the text after them.
+    pub(crate) fn unsent_take(&mut self) -> Option<(Unsent, Rope)> {
+        let unsent = self.served.as_mut()?.unsent.take()?;
+        Some((unsent, self.text.clone()))
+    }
+
+    pub(crate) fn rope(&self) -> Rope {
+        self.text.clone()
     }
 
     fn syntax_start(&mut self, language: &str) -> Result<(), String> {
@@ -302,7 +347,7 @@ impl HelixDocument {
     }
 }
 
-unsafe fn document<'a>(document: *mut HelixDocument) -> &'a mut HelixDocument {
+pub(crate) unsafe fn document<'a>(document: *mut HelixDocument) -> &'a mut HelixDocument {
     require(!document.is_null(), "a null document");
     unsafe { &mut *document }
 }
@@ -327,6 +372,7 @@ pub unsafe extern "C" fn helix_document_open(text: *const u8, length: usize) -> 
         expansions: Vec::new(),
         handed_out: String::new(),
         handed_out_spans: Vec::new(),
+        served: None,
     }))
 }
 
@@ -685,7 +731,11 @@ pub unsafe extern "C" fn helix_document_redo(document: *mut HelixDocument) -> bo
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_document_replace_whole(document: *mut HelixDocument, text: *const u8, length: usize) {
     let document = unsafe { self::document(document) };
-    document.text = Rope::from_str(unsafe { self::text(text, length) });
+    let text = unsafe { self::text(text, length) };
+    let before = document.text.clone();
+    let whole = Transaction::change(&before, std::iter::once((0, before.len_chars(), Some(Tendril::from(text)))));
+    document.unsent_add(&before, whole.changes());
+    document.text = Rope::from_str(text);
     document.selection = Selection::point(0);
     document.history = History::default();
     document.pending = None;

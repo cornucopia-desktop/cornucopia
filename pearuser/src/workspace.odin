@@ -4,6 +4,7 @@ import "core:os"
 import "core:strings"
 import ui "figlibs:libsc2ui/src"
 import mu "../../vendor/microui"
+import "helix"
 import "listing"
 import "terminal"
 
@@ -21,6 +22,7 @@ workspace_follow :: proc(pearuser: ^Pearuser) {
     }
     delete(pearuser.workspace)
     pearuser.workspace = strings.clone(folder)
+    helix.language_servers_workspace(pearuser.language_servers, pearuser.workspace)
     listing.open(&pearuser.workspace_listing, pearuser.workspace)
     for &tab in pearuser.tabs {
         if tab.locked {

@@ -12,6 +12,7 @@ import lua "vendor:lua/5.4"
 import "archive"
 import "conf"
 import "grammar"
+import "helix"
 import "image"
 import "listing"
 import "terminal"
@@ -49,6 +50,7 @@ Pearuser :: struct {
     question:          Question,  // the popup, while one is up
     finder:            Maybe(Finder),  // fff's index, of the folder the last pick was from
     picker:            ^Picker,  // while a pick is asked
+    language_servers:  ^helix.Language_Servers,
 }
 
 Pane :: enum {
@@ -78,11 +80,13 @@ main :: proc() {
         say(&pearuser, "no timer for bash runs, so a slow one does not show t0 by itself")
     }
     drives_start(&pearuser)
+    language_servers_start(&pearuser)
     append(&pearuser.opening, ..os.args[1:])
     if len(os.args) == 1 {
         append(&pearuser.opening, pearuser.workspace)
     }
     code := ui.run(&pearuser)
+    helix.language_servers_stop(pearuser.language_servers)
     finder_close(&pearuser)
     if folder, made := pearuser.extract_folder.?; made {
         os.remove_all(folder)
@@ -106,6 +110,7 @@ frame :: proc(app: ^ui.App) {
     archive_reads_take(pearuser)
     extractions_take(pearuser)
     grammar_builds_take(pearuser)
+    language_servers_take(pearuser)
     question_draw(pearuser)
     picker_draw(pearuser)
     binds_take(pearuser)

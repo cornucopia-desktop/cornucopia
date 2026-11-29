@@ -7,6 +7,11 @@ publish = false
 [lib]
 crate-type = ["staticlib", "rlib"]  # rlib for tests/
 
+[[bin]]
+name = "fake-language-server"  # for tests/helix_lsp.rs
+path = "tests/support/fake_language_server.rs"
+test = false
+
 # Cargo.lock started as vendor/fff/Cargo.lock: fff 0.11 does not build with the notify 9 a fresh
 # resolve takes.
 [dependencies]
@@ -20,7 +25,11 @@ libc = "0.2"
 arc-swap = "1"
 helix-core = { path = "../vendor/helix/helix-core" }
 helix-loader = { path = "../vendor/helix/helix-loader" }
-helix-stdx = { path = "../vendor/helix/helix-stdx" }
+helix-stdx = { path = "../vendor/helix/helix-stdx" } # set_working_directory_only by patches/helix/working-directory-only.patch
+helix-lsp = { path = "../vendor/helix/helix-lsp" }
+tokio = { version = "1", features = ["rt", "sync", "macros", "time"] }
+futures-util = "0.3"
+serde_json = "1"
 
 [profile.release]
 lto = "thin"

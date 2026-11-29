@@ -23,6 +23,7 @@ Text :: struct {
     moved:     bool,  // the caret moved since the last draw, which scrolls to it
     fig_forms: bool,  // judged fig forms when it opened: it cannot be saved while a piece is broken
     caret_centered: bool,  // a caret moved by an op takes its line to the view's middle
+    servers:   Maybe(^helix.Language_Servers),  // its language's servers follow it, once served
 }
 
 // Where a text op takes the caret, by its name in an op's line.
@@ -200,7 +201,23 @@ primary_range :: proc(text: ^Text) -> helix.Range {
     return helix.range(text.document, helix.primary(text.document))
 }
 
+// From now on the language servers languages.toml gives its path follow it.
+serve :: proc(text: ^Text, servers: ^helix.Language_Servers) {
+    text.servers = servers
+    helix.language_servers_open(servers, text.document, text.path)
+}
+
+// Its changes since the last sync go to its servers.
+sync :: proc(text: ^Text) {
+    if servers, served := text.servers.?; served {
+        helix.language_servers_sync(servers, text.document)
+    }
+}
+
 close :: proc(text: ^Text) {
+    if servers, served := text.servers.?; served {
+        helix.language_servers_close(servers, text.document)
+    }
     helix.close(text.document)
     delete(text.path)
 }
@@ -227,6 +244,9 @@ save :: proc(text: ^Text) -> (said: string, ok: bool) {
     }
     if problem := ui.file_replace_with_string(text.path, bytes); problem != nil {
         return fmt.tprintf("cannot save %s: %s", text.path, os.error_string(problem)), false
+    }
+    if servers, served := text.servers.?; served {
+        helix.language_servers_saved(servers, text.document)
     }
     return fmt.tprintf("saved %s", text.path), true
 }
@@ -277,7 +297,7 @@ typing_take :: proc(app: ^ui.App, text: ^Text) {
     if typed == "" {
         return
     }
-    // (hole lsp-completion :tags editor :sev gap :needs language-servers) typing opens no completion list.
+    // (hole lsp-completion :tags editor :sev gap) typing opens no completion list.
     helix.insert(text.document, typed)
     if strings.index_any(typed, " \t\n") >= 0 {
         helix.commit(text.document)
@@ -456,7 +476,7 @@ mouse_take :: proc(app: ^ui.App, text: ^Text, body: mu.Rect) -> (moved: bool) {
         text.top_line = clamp(text.top_line + int(ctx.scroll_delta.y) * 3 / 8, 0, helix.line_count(document) - 1)
         ctx.scroll_delta.y = 0
     }
-    // (hole lsp-hover :tags editor :sev gap :needs language-servers) a mouse resting on a name shows nothing of it.
+    // (hole lsp-hover :tags editor :sev gap) a mouse resting on a name shows nothing of it.
     if .LEFT in ctx.mouse_pressed_bits && mu.mouse_over(ctx, body) {
         helix.commit(document)
         at := char_under(text, body, ctx.mouse_pos)
@@ -554,7 +574,7 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
             break
         }
         y := body.y + i32(row)
-        // (hole lsp-diagnostics :tags editor :sev gap :needs language-servers) no diagnostic is shown.
+        // (hole lsp-diagnostics :tags editor :sev gap) no diagnostic is shown.
         mu.draw_text(ctx, nil, fmt.tprintf("%*d", gutter - 1, line + 1), {area.x, y}, dim)
         runes := line_runes(document, line)
         for range in ranges {

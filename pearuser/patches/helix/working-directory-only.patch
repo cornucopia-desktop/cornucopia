@@ -1,0 +1,18 @@
+diff --git a/helix-stdx/src/env.rs b/helix-stdx/src/env.rs
+index fb043843a..33cfd741e 100644
+--- a/helix-stdx/src/env.rs
++++ b/helix-stdx/src/env.rs
+@@ -47,6 +47,13 @@ pub fn set_current_working_dir(path: impl AsRef<Path>) -> std::io::Result<Option
+     Ok(cwd.replace(path))
+ }
+ 
++/// The folder helix's searches start from (the workspace, a language server's root), while the
++/// process stays where it is.
++pub fn set_working_directory_only(path: impl AsRef<Path>) {
++    let path = crate::path::canonicalize(path);
++    *CWD.write().unwrap() = Some(path);
++}
++
+ /// Checks if the given environment variable is set.
+ pub fn env_var_is_set(env_var_name: &str) -> bool {
+     std::env::var_os(env_var_name).is_some()

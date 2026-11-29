@@ -61,7 +61,7 @@ pub const SCOPES: [(&str, u8); 15] = [
 
 /// A grammar's syntax config is read once per loader, a grammar not built as none: after a build,
 /// a new loader, as helix does on a config reload.
-static LOADER: LazyLock<ArcSwap<Loader>> = LazyLock::new(|| ArcSwap::from_pointee(loader_new()));
+static LOADER: LazyLock<Arc<ArcSwap<Loader>>> = LazyLock::new(|| Arc::new(ArcSwap::from_pointee(loader_new())));
 
 fn loader_new() -> Loader {
     grammar::initialize_carried_queries(CARRIED_QUERIES);
@@ -72,6 +72,11 @@ fn loader_new() -> Loader {
 
 pub fn loader() -> Arc<Loader> {
     LOADER.load_full()
+}
+
+/// The swap itself, which a reload stores into: for a holder that must see each new loader.
+pub fn loader_swap() -> Arc<ArcSwap<Loader>> {
+    LOADER.clone()
 }
 
 /// The languages as the first loader read them: indexes handed out stay valid.
@@ -98,7 +103,7 @@ fn text(text: &'static str) -> HelixText {
     HelixText { pointer: text.as_ptr(), length: text.len() }
 }
 
-unsafe fn path<'a>(path: *const c_char) -> &'a Path {
+pub(crate) unsafe fn path<'a>(path: *const c_char) -> &'a Path {
     Path::new(OsStr::from_bytes(unsafe { CStr::from_ptr(path) }.to_bytes()))
 }
 

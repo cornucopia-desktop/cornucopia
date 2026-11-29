@@ -78,6 +78,7 @@ Configuration :: struct {
     editor:    Editor,
     caret_centered: bool,  // a new text tab keeps its caret's line centered
     completion: bool,  // typing in a new text tab opens its servers' completion list
+    hover: bool,  // a new text tab shows what its servers say of the name the mouse rests on
 }
 
 VIEW_NAMES := [View_Kind]string {
@@ -130,6 +131,7 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
     configuration.editor = editor_read(setting_text(configuration, file, "text", "editor"))
     configuration.caret_centered = setting_text(configuration, file, "text", "caret-centered") == "true"
     configuration.completion = setting_text(configuration, file, "text", "completion") == "true"
+    configuration.hover = setting_text(configuration, file, "text", "hover") == "true"
 }
 
 @(private = "file")

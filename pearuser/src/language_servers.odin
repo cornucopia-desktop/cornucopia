@@ -1,9 +1,16 @@
 package pearuser
 
 import "base:runtime"
+import "core:fmt"
+import lua "vendor:lua/5.4"
 import ui "figlibs:libsc2ui/src"
 import "helix"
 import "text"
+
+// A line waits for the definitions or references it asked for.
+Places_Asked :: struct {
+    line: ^lua.State,
+}
 
 language_servers_start :: proc(pearuser: ^Pearuser) {
     pearuser.language_servers = helix.language_servers_start(language_servers_wake)
@@ -35,7 +42,28 @@ language_servers_take :: proc(pearuser: ^Pearuser) {
             text.sync(shown)
         }
     }
+    places_give(pearuser)
     for message in helix.language_servers_message_take(pearuser.language_servers, context.temp_allocator) {
         say(pearuser, message)
     }
+}
+
+// The line waiting for places goes on with them, once they came: each PATH:LINE:COLUMN, counted
+// from 1.
+@(private = "file")
+places_give :: proc(pearuser: ^Pearuser) {
+    asked, waiting := pearuser.places_asked.?
+    if !waiting {
+        return
+    }
+    places, came := helix.language_servers_places_take(pearuser.language_servers)
+    if !came {
+        return
+    }
+    pearuser.places_asked = nil
+    found := make([]string, len(places), context.temp_allocator)
+    for place, index in places {
+        found[index] = fmt.tprintf("%s:%d:%d", place.path, place.line + 1, place.column + 1)
+    }
+    line_give(pearuser, asked.line, found)
 }

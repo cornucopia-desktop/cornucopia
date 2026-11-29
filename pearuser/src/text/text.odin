@@ -27,6 +27,8 @@ Text :: struct {
     completing: bool,  // its servers' completions open as it is typed
     completion: Maybe(^Completion),
     typed_mark: Maybe(Typed_Mark),
+    hovering:  bool,  // what its servers say of the name the mouse rests on shows
+    hover:     Maybe(Hover),
 }
 
 // Where a text op takes the caret, by its name in an op's line.
@@ -308,6 +310,7 @@ sync :: proc(text: ^Text) {
 
 close :: proc(text: ^Text) {
     completion_close(text)
+    hover_close(text)
     if servers, served := text.servers.?; served {
         helix.language_servers_close(servers, text.document)
     }
@@ -379,10 +382,12 @@ draw :: proc(app: ^ui.App, text: ^Text) {
     if text.moved && text.caret_centered {
         center(text, int(body.h))
     }
+    hover_follow(app, text, body)
     text.moved = false
     completion_update(text)
     lines_draw(app, text, area, body, gutter)
     completion_draw(app, text, body)
+    hover_draw(app, text, body)
 }
 
 // Typing joins one undo step until whitespace or a text op.
@@ -571,7 +576,6 @@ mouse_take :: proc(app: ^ui.App, text: ^Text, body: mu.Rect) -> (moved: bool) {
         text.top_line = clamp(text.top_line + int(ctx.scroll_delta.y) * 3 / 8, 0, helix.line_count(document) - 1)
         ctx.scroll_delta.y = 0
     }
-    // (hole lsp-hover :tags editor :sev gap) a mouse resting on a name shows nothing of it.
     if .LEFT in ctx.mouse_pressed_bits && mu.mouse_over(ctx, body) {
         helix.commit(document)
         at := char_under(text, body, ctx.mouse_pos)
@@ -605,7 +609,12 @@ LINES_ABOVE :: 3  // shown above a line gone to
 
 // One caret at the start of line, counted from 0, with a few lines shown above it.
 go_to_line :: proc(text: ^Text, line: int) {
-    start := char_of(text.document, {line, 0})
+    go_to(text, {line, 0})
+}
+
+// One caret at position, counted from 0, with a few lines shown above it.
+go_to :: proc(text: ^Text, position: Position) {
+    start := char_of(text.document, position)
     helix.select(text.document, start, start)
     text.top_line = max(caret_line(text) - LINES_ABOVE, 0)
     text.moved = true

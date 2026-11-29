@@ -57,6 +57,18 @@ Completion :: struct {
     offers: []Offer,
 }
 
+// Where a definition or a reference is: its line and column in chars, counted from 0.
+Place :: struct {
+    path:         string,
+    line, column: int,
+}
+
+@(private)
+C_Place :: struct {
+    path:         C_Text,
+    line, column: uint,
+}
+
 @(private)
 C_Offer :: struct {
     label, detail, filter: C_Text,
@@ -92,6 +104,12 @@ foreign rust_util_deps {
     helix_language_servers_completion_take :: proc(servers: ^Language_Servers, document: ^Document, completion: ^C_Completion) -> bool ---
     helix_language_servers_completion_accept :: proc(servers: ^Language_Servers, document: ^Document, index: uint) -> bool ---
     helix_language_servers_completion_close :: proc(servers: ^Language_Servers, document: ^Document) ---
+    helix_language_servers_definition :: proc(servers: ^Language_Servers, document: ^Document) -> bool ---
+    helix_language_servers_references :: proc(servers: ^Language_Servers, document: ^Document) -> bool ---
+    helix_language_servers_places_take :: proc(servers: ^Language_Servers, places: ^C_Slice(C_Place)) -> bool ---
+    helix_language_servers_hover :: proc(servers: ^Language_Servers, document: ^Document, at: uint) ---
+    helix_language_servers_hover_take :: proc(servers: ^Language_Servers, text: ^C_Text) -> bool ---
+    helix_language_servers_hover_close :: proc(servers: ^Language_Servers) ---
 }
 
 // wake is called from the worker whenever a message waits. language_servers_stop frees them.
@@ -189,4 +207,44 @@ language_servers_completion_accept :: proc(servers: ^Language_Servers, document:
 // Its list goes, and any completion asked for is not waited on.
 language_servers_completion_close :: proc(servers: ^Language_Servers, document: ^Document) {
     helix_language_servers_completion_close(servers, document)
+}
+
+// The definitions of the name at document's caret, in place of any places asked before;
+// language_servers_places_take gives them. false for a document no server follows.
+language_servers_definition :: proc(servers: ^Language_Servers, document: ^Document) -> bool {
+    return helix_language_servers_definition(servers, document)
+}
+
+// Its references, its declaration with them, as language_servers_definition.
+language_servers_references :: proc(servers: ^Language_Servers, document: ^Document) -> bool {
+    return helix_language_servers_references(servers, document)
+}
+
+// The places asked for last, once they came: none when no server found any. Temp-allocated.
+language_servers_places_take :: proc(servers: ^Language_Servers) -> (places: []Place, ok: bool) {
+    given: C_Slice(C_Place)
+    helix_language_servers_places_take(servers, &given) or_return
+    places = make([]Place, given.length, context.temp_allocator)
+    for each, index in given.pointer[:given.length] {
+        places[index] = {taken(each.path, context.temp_allocator), int(each.line), int(each.column)}
+    }
+    return places, true
+}
+
+// What document's servers say of the name at char at, asked for after a pause, in place of any
+// hover asked before; language_servers_hover_take gives it.
+language_servers_hover :: proc(servers: ^Language_Servers, document: ^Document, at: int) {
+    helix_language_servers_hover(servers, document, uint(at))
+}
+
+// The hover asked for last, once it came with something to show. Allocated with allocator.
+language_servers_hover_take :: proc(servers: ^Language_Servers, allocator := context.allocator) -> (said: string, ok: bool) {
+    given: C_Text
+    helix_language_servers_hover_take(servers, &given) or_return
+    return taken(given, allocator), true
+}
+
+// The hover asked for is not waited on.
+language_servers_hover_close :: proc(servers: ^Language_Servers) {
+    helix_language_servers_hover_close(servers)
 }

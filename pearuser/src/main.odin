@@ -51,6 +51,7 @@ Pearuser :: struct {
     finder:            Maybe(Finder),  // fff's index, of the folder the last pick was from
     picker:            ^Picker,  // while a pick is asked
     language_servers:  ^helix.Language_Servers,
+    places_asked:      Maybe(Places_Asked),
 }
 
 Pane :: enum {

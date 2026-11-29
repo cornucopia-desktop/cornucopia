@@ -100,6 +100,7 @@ text_tab_open :: proc(pearuser: ^Pearuser, path: string) {
     shown.fig_forms = view_for_path(&pearuser.configuration, path) == .Conf && conf.is_forms(conf.cut(path, text.contents(&shown, context.temp_allocator), context.temp_allocator)[:])
     shown.caret_centered = pearuser.configuration.caret_centered
     shown.completing = pearuser.configuration.completion
+    shown.hovering = pearuser.configuration.hover
     highlight_start(pearuser, &shown)
     text.serve(&shown, pearuser.language_servers)
     tab_add(pearuser, shown)

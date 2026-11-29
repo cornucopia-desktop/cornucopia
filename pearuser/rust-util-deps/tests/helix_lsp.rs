@@ -2,8 +2,9 @@
 //! server is initialized, typing not yet committed, undo, a whole replacement, and characters past
 //! UTF-16's first plane. Its diagnostics are placed in chars and go when the server clears them. A
 //! trigger character and a pause in a word bring a completion list, a space none; an accepted item
-//! lands where it was offered though typing went on, its import edit with it. A server that is
-//! not installed says so, once. One test in its own binary: helix-loader reads the config folder once.
+//! lands where it was offered though typing went on, its import edit with it. A definition in a
+//! file not open is placed in chars; a hover's text comes without its code fences. A server that
+//! is not installed says so, once. One test in its own binary: helix-loader reads the config folder once.
 
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
@@ -65,6 +66,33 @@ fn completion_arrives(servers: *mut HelixLanguageServers, document: *mut HelixDo
         std::thread::sleep(Duration::from_millis(20));
     }
     None
+}
+
+/// The places asked for last, as path, line and column, once they come.
+fn places_arrive(servers: *mut HelixLanguageServers) -> Vec<(String, usize, usize)> {
+    let started = Instant::now();
+    while started.elapsed() < SERVER_WAIT {
+        let mut places = HelixPlaces { pointer: std::ptr::null(), length: 0 };
+        if unsafe { helix_language_servers_places_take(servers, &mut places) } {
+            let found = unsafe { std::slice::from_raw_parts(places.pointer, places.length) };
+            return found.iter().map(|place| (String::from_utf8(unsafe { std::slice::from_raw_parts(place.path.pointer, place.path.length) }.to_vec()).unwrap(), place.line, place.column)).collect();
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("no places came");
+}
+
+/// The hover asked for last, once it comes.
+fn hover_arrives(servers: *mut HelixLanguageServers) -> String {
+    let started = Instant::now();
+    while started.elapsed() < SERVER_WAIT {
+        let mut said = HelixText { pointer: std::ptr::null(), length: 0 };
+        if unsafe { helix_language_servers_hover_take(servers, &mut said) } {
+            return String::from_utf8(unsafe { std::slice::from_raw_parts(said.pointer, said.length) }.to_vec()).unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("no hover came");
 }
 
 fn typed(servers: *mut HelixLanguageServers, document: *mut HelixDocument, typed: &str) {
@@ -172,6 +200,13 @@ fn the_server_has_the_document_text() {
     typed(servers, document, "ab");
     assert_eq!(completion_arrives(servers, document, SERVER_WAIT), Some(vec!["lemon".to_string()]));
     unsafe { helix_language_servers_completion_close(servers, document) };
+
+    let other = folder.join("other.pearuser-fake");
+    std::fs::write(&other, "x\n😀b target\n").unwrap();
+    assert!(unsafe { helix_language_servers_definition(servers, document) });
+    assert_eq!(places_arrive(servers), vec![(other.display().to_string(), 1, 2)]);
+    unsafe { helix_language_servers_hover(servers, document, 0) };
+    assert_eq!(hover_arrives(servers), "foo :: proc()\nmakes a foo");
 
     let missing: Vec<_> = ["first", "second"].iter().map(|name| unsafe { helix_document_open(name.as_ptr(), name.len()) }).collect();
     for (index, each) in missing.iter().enumerate() {

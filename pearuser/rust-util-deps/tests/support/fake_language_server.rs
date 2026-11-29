@@ -2,7 +2,9 @@
 //! in UTF-16 positions (the protocol's default), and writes it to $PEARUSER_FAKE_SERVER_TEXT after
 //! each. Its initialize reply waits, so a client's first edits land before it is initialized. It
 //! publishes one error, "bang", at the text's first `!`, and none when it has none. A period (.)
-//! triggers completion; it offers "lemon" at the position asked, with an import at the top.
+//! triggers completion; it offers "lemon" at the position asked, with an import at the top. A
+//! definition is always at line 1, UTF-16 column 3, of other.pearuser-fake beside the text; a
+//! hover is markdown with a code fence.
 
 use std::io::{BufRead, BufReader, Write};
 use std::time::Duration;
@@ -22,10 +24,19 @@ fn main() {
         match message["method"].as_str().unwrap_or_default() {
             "initialize" => {
                 std::thread::sleep(INITIALIZE_WAIT);
-                let capabilities = json!({"textDocumentSync": {"openClose": true, "change": 2, "save": true}, "completionProvider": {"triggerCharacters": ["."]}});
+                let capabilities = json!({"textDocumentSync": {"openClose": true, "change": 2, "save": true}, "completionProvider": {"triggerCharacters": ["."]}, "definitionProvider": true, "hoverProvider": true});
                 write(&mut output, json!({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": capabilities}}));
             }
             "shutdown" => write(&mut output, json!({"jsonrpc": "2.0", "id": message["id"], "result": null})),
+            "textDocument/definition" => {
+                let other = params["textDocument"]["uri"].as_str().unwrap_or_default().replace("text.pearuser-fake", "other.pearuser-fake");
+                let position = json!({"line": 1, "character": 3});
+                write(&mut output, json!({"jsonrpc": "2.0", "id": message["id"], "result": {"uri": other, "range": {"start": position, "end": position}}}));
+            }
+            "textDocument/hover" => {
+                let contents = json!({"kind": "markdown", "value": "```odin\nfoo :: proc()\n```\nmakes a foo"});
+                write(&mut output, json!({"jsonrpc": "2.0", "id": message["id"], "result": {"contents": contents}}));
+            }
             "textDocument/completion" => {
                 let position = &params["position"];
                 let top = json!({"line": 0, "character": 0});

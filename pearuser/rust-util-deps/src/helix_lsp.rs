@@ -3,6 +3,7 @@
 //! sent from the frame, in order, so the worker's copy of each text is the server's.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::future::Future;
 use std::ffi::c_char;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -27,6 +28,8 @@ use crate::helix_language::{handed_out, loader, loader_swap, path};
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(1); // for every server at quit, together
 const COMPLETION_PAUSE: Duration = Duration::from_millis(250); // helix's completion-timeout
 const COMPLETION_WORD: usize = 2; // chars of a word before a pause in it asks: helix's completion-trigger-len
+const HOVER_PAUSE: Duration = Duration::from_millis(500); // the mouse resting on a char before it asks
+const PLACE_FILE_CAP: u64 = 16 << 20; // bytes of a file not open read to place a column in it
 
 pub struct HelixLanguageServers {
     commands: UnboundedSender<Command>,
@@ -42,6 +45,43 @@ pub struct HelixLanguageServers {
     requests_given: u64,
     shown: HashMap<u64, Offered>, // by document: the list handed out, until it is taken or closed
     handed_out_offers: Vec<HelixOffer>, // the shown list's, valid until the next completion call
+    places: Answer<Vec<Place>>,
+    asked_places: Option<u64>,
+    handed_out_places: Vec<HelixPlace>, // valid until the next take
+    handed_out_place_paths: Vec<String>,
+    hover: Answer<Option<String>>,
+    asked_hover: Option<u64>,
+    handed_out_hover: String, // valid until the next take
+}
+
+/// The answer to the request of its kind asked last, by that request's number.
+type Answer<T> = Arc<Mutex<Option<(u64, T)>>>;
+
+/// Where a definition or a reference is: its line and column in chars, counted from 0.
+struct Place {
+    path: String,
+    line: usize,
+    column: usize,
+}
+
+#[repr(C)]
+pub struct HelixPlace {
+    pub path: HelixText,
+    pub line: usize,
+    pub column: usize,
+}
+
+#[repr(C)]
+pub struct HelixPlaces {
+    pub pointer: *const HelixPlace,
+    pub length: usize,
+}
+
+/// What the places asked for are of the name at the caret.
+#[derive(Clone, Copy)]
+enum Placing {
+    Definition,
+    References,
 }
 
 /// A completion list its servers offered for the word before the caret, against the text it was
@@ -142,6 +182,9 @@ enum Command {
     Complete { identifier: u64, request: u64, caret: usize },
     Typed { identifier: u64, request: u64, caret: usize, character: char },
     CompletionCancel { identifier: u64 },
+    Places { identifier: u64, request: u64, caret: usize, placing: Placing },
+    Hover { identifier: u64, request: u64, at: usize },
+    HoverCancel,
     Workspace { folder: PathBuf },
     Quit,
 }
@@ -165,6 +208,10 @@ struct Worker {
     said: HashSet<String>, // servers whose failure to start was said, once each
     offered: Arc<Mutex<HashMap<u64, Offered>>>,
     asking: HashMap<u64, AbortHandle>, // by document: the completion waiting on its pause or servers
+    places: Answer<Vec<Place>>,
+    asking_places: Option<AbortHandle>,
+    hover: Answer<Option<String>>,
+    asking_hover: Option<AbortHandle>,
 }
 
 /// Why a completion is asked for.
@@ -231,6 +278,24 @@ impl Worker {
             Command::Complete { identifier, request, caret } => self.completion_ask(identifier, request, caret, Asking::Invoked),
             Command::Typed { identifier, request, caret, character } => self.completion_ask(identifier, request, caret, Asking::Typed(character)),
             Command::CompletionCancel { identifier } => self.completion_cancel(identifier),
+            Command::Places { identifier, request, caret, placing } => {
+                abort(&mut self.asking_places);
+                let texts: HashMap<PathBuf, Rope> = self.documents.values().filter_map(|served| Some((served.uri.to_file_path().ok()?, served.text.clone()))).collect();
+                let placed = move |found: Option<Vec<lsp::Location>>, encoding| places_of(found.unwrap_or_default(), encoding, texts);
+                self.asking_places = match placing {
+                    Placing::Definition => self.answer_ask(identifier, request, caret, Duration::ZERO, self.places.clone(), placed, |client, document, position| {
+                        let reply = client.goto_definition(document, position, None)?;
+                        Some(async move { reply.await.map(|found| found.map(definitions)) })
+                    }),
+                    Placing::References => self.answer_ask(identifier, request, caret, Duration::ZERO, self.places.clone(), placed, |client, document, position| client.goto_reference(document, position, true, None)),
+                };
+            }
+            Command::Hover { identifier, request, at } => {
+                abort(&mut self.asking_hover);
+                let shown = |found: Option<lsp::Hover>, _| found.map(|hover| hover_text(hover.contents)).filter(|text| !text.trim().is_empty());
+                self.asking_hover = self.answer_ask(identifier, request, at, HOVER_PAUSE, self.hover.clone(), shown, |client, document, position| client.text_document_hover(document, position, None));
+            }
+            Command::HoverCancel => abort(&mut self.asking_hover),
             Command::Close { identifier } => {
                 self.completion_cancel(identifier);
                 let Some(served) = self.documents.remove(&identifier) else {
@@ -433,11 +498,105 @@ impl Worker {
         self.asking.insert(identifier, task.abort_handle());
     }
 
+    /// After pause, the first of the document's servers that takes the request answers it at
+    /// char at; answer makes its answer into slot's, none when no server takes it.
+    fn answer_ask<R, T, F>(
+        &self,
+        identifier: u64,
+        request: u64,
+        at: usize,
+        pause: Duration,
+        slot: Answer<T>,
+        answer: impl FnOnce(Option<R>, OffsetEncoding) -> T + Send + 'static,
+        ask: impl Fn(&helix_lsp::Client, lsp::TextDocumentIdentifier, lsp::Position) -> Option<F> + Send + 'static,
+    ) -> Option<AbortHandle>
+    where
+        F: Future<Output = helix_lsp::Result<Option<R>>> + Send + 'static,
+        R: Send + 'static,
+        T: Send + 'static,
+    {
+        let wake = self.wake;
+        let Some(served) = self.documents.get(&identifier) else {
+            *slot.lock().unwrap() = Some((request, answer(None, OffsetEncoding::default())));
+            wake();
+            return None;
+        };
+        let clients: Vec<_> = served.servers.iter().filter(|server| served.opened.contains(server)).filter_map(|server| self.registry.get_by_id(*server)).cloned().collect();
+        let text = served.text.clone();
+        let document = lsp::TextDocumentIdentifier { uri: served.uri.clone() };
+        let task = tokio::spawn(async move {
+            tokio::time::sleep(pause).await;
+            let mut found = None;
+            let mut encoding = OffsetEncoding::default();
+            for client in &clients {
+                let position = pos_to_lsp_pos(&text, at.min(text.len_chars()), client.offset_encoding());
+                if let Some(reply) = ask(client, document.clone(), position) {
+                    encoding = client.offset_encoding();
+                    found = reply.await.ok().flatten();
+                    break;
+                }
+            }
+            *slot.lock().unwrap() = Some((request, answer(found, encoding)));
+            wake();
+        });
+        Some(task.abort_handle())
+    }
+
     fn completion_cancel(&mut self, identifier: u64) {
         if let Some(asking) = self.asking.remove(&identifier) {
             asking.abort();
         }
     }
+}
+
+fn abort(asking: &mut Option<AbortHandle>) {
+    if let Some(asking) = asking.take() {
+        asking.abort();
+    }
+}
+
+fn definitions(response: lsp::GotoDefinitionResponse) -> Vec<lsp::Location> {
+    match response {
+        lsp::GotoDefinitionResponse::Scalar(location) => vec![location],
+        lsp::GotoDefinitionResponse::Array(locations) => locations,
+        lsp::GotoDefinitionResponse::Link(links) => links.into_iter().map(|link| lsp::Location { uri: link.target_uri, range: link.target_selection_range }).collect(),
+    }
+}
+
+/// Each location's column counted in chars: of the text as its servers have it when it is open,
+/// else of its file, read once; as the server gave it when neither is there.
+fn places_of(found: Vec<lsp::Location>, encoding: OffsetEncoding, mut texts: HashMap<PathBuf, Rope>) -> Vec<Place> {
+    found
+        .into_iter()
+        .filter_map(|location| {
+            let path = location.uri.to_file_path().ok()?;
+            let line = location.range.start.line as usize;
+            if !texts.contains_key(&path) {
+                if let Some(read) = std::fs::metadata(&path).ok().filter(|metadata| metadata.len() <= PLACE_FILE_CAP).and_then(|_| std::fs::read_to_string(&path).ok()) {
+                    texts.insert(path.clone(), Rope::from(read));
+                }
+            }
+            let column = texts
+                .get(&path)
+                .and_then(|text| Some(lsp_pos_to_pos(text, location.range.start, encoding)? - text.line_to_char(line.min(text.len_lines() - 1))))
+                .unwrap_or(location.range.start.character as usize);
+            Some(Place { path: path.to_string_lossy().into_owned(), line, column })
+        })
+        .collect()
+}
+
+/// Its text, markdown's code fences left out.
+fn hover_text(contents: lsp::HoverContents) -> String {
+    let marked = |marked: lsp::MarkedString| match marked {
+        lsp::MarkedString::String(text) => text,
+        lsp::MarkedString::LanguageString(code) => code.value,
+    };
+    let joined = match contents {
+        lsp::HoverContents::Scalar(each) => marked(each),
+        lsp::HoverContents::Array(all) => all.into_iter().map(marked).collect::<Vec<_>>().join("\n\n"),
+        lsp::HoverContents::Markup(markup) => markup.value,
+    };
+    joined.lines().filter(|line| !line.trim_start().starts_with("```")).collect::<Vec<_>>().join("\n").trim().to_string()
 }
 
 /// Where the word that ends at caret starts.
@@ -510,6 +669,23 @@ impl HelixLanguageServers {
         self.send(command(identifier, self.requests_given, document.caret()));
     }
 
+    /// The next request's number, the document's changes sent first; none for one not followed.
+    fn request_number(&mut self, document: &mut HelixDocument) -> Option<(u64, u64)> {
+        self.sync(document);
+        let identifier = document.served()?.identifier;
+        self.requests_given += 1;
+        Some((identifier, self.requests_given))
+    }
+
+    fn places_ask(&mut self, document: &mut HelixDocument, placing: Placing) -> bool {
+        let Some((identifier, request)) = self.request_number(document) else {
+            return false;
+        };
+        self.asked_places = Some(request);
+        self.send(Command::Places { identifier, request, caret: document.caret(), placing });
+        true
+    }
+
     fn completion_forget(&mut self, identifier: u64) {
         self.shown.remove(&identifier);
         self.offered.lock().unwrap().remove(&identifier);
@@ -542,6 +718,10 @@ pub extern "C" fn helix_language_servers_start(wake: Option<extern "C" fn()>) ->
     let worker_diagnostics = diagnostics.clone();
     let offered = Arc::new(Mutex::new(HashMap::new()));
     let worker_offered = offered.clone();
+    let places: Answer<Vec<Place>> = Arc::new(Mutex::new(None));
+    let worker_places = places.clone();
+    let hover: Answer<Option<String>> = Arc::new(Mutex::new(None));
+    let worker_hover = hover.clone();
     let worker = std::thread::Builder::new().name("language-servers".into()).spawn(move || {
         let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
             Ok(runtime) => runtime,
@@ -561,6 +741,10 @@ pub extern "C" fn helix_language_servers_start(wake: Option<extern "C" fn()>) ->
                 said: HashSet::new(),
                 offered: worker_offered,
                 asking: HashMap::new(),
+                places: worker_places,
+                asking_places: None,
+                hover: worker_hover,
+                asking_hover: None,
             };
             worker.run(received).await;
         });
@@ -582,6 +766,13 @@ pub extern "C" fn helix_language_servers_start(wake: Option<extern "C" fn()>) ->
         requests_given: 0,
         shown: HashMap::new(),
         handed_out_offers: Vec::new(),
+        places,
+        asked_places: None,
+        handed_out_places: Vec::new(),
+        handed_out_place_paths: Vec::new(),
+        hover,
+        asked_hover: None,
+        handed_out_hover: String::new(),
     }))
 }
 
@@ -815,4 +1006,80 @@ pub unsafe extern "C" fn helix_language_servers_file_diagnostics(servers: *mut H
         .map(|((_, line, severity, _), texts)| HelixFileDiagnostic { path: text_of(&texts[0]), line: *line, severity: *severity, message: text_of(&texts[1]) })
         .collect();
     HelixFileDiagnostics { pointer: servers.handed_out_files.as_ptr(), length: servers.handed_out_files.len() }
+}
+
+/// The answer to the request asked last, once it came; one to an older request stays unread.
+fn answer_take<T>(slot: &Answer<T>, asked: &mut Option<u64>) -> Option<T> {
+    let request = (*asked)?;
+    let mut slot = slot.lock().unwrap();
+    if slot.as_ref().is_none_or(|(answered, _)| *answered != request) {
+        return None;
+    }
+    *asked = None;
+    slot.take().map(|(_, answer)| answer)
+}
+
+/// The definitions of the name at the caret are asked for, in place of any places asked before;
+/// `helix_language_servers_places_take` gives them. false for a document not followed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_definition(servers: *mut HelixLanguageServers, document: *mut HelixDocument) -> bool {
+    let servers = unsafe { self::servers(servers) };
+    servers.places_ask(unsafe { helix_document::document(document) }, Placing::Definition)
+}
+
+/// Its references, its declaration with them, as `helix_language_servers_definition`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_references(servers: *mut HelixLanguageServers, document: *mut HelixDocument) -> bool {
+    let servers = unsafe { self::servers(servers) };
+    servers.places_ask(unsafe { helix_document::document(document) }, Placing::References)
+}
+
+/// The places asked for last, into places, once they came: none when no server found any. Valid
+/// until the next take. false while they have not come.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_places_take(servers: *mut HelixLanguageServers, places: *mut HelixPlaces) -> bool {
+    require(!places.is_null(), "null places");
+    let servers = unsafe { self::servers(servers) };
+    let Some(found) = answer_take(&servers.places, &mut servers.asked_places) else {
+        return false;
+    };
+    servers.handed_out_place_paths = found.iter().map(|place| place.path.clone()).collect();
+    servers.handed_out_places = found.iter().zip(&servers.handed_out_place_paths).map(|(place, path)| HelixPlace { path: text_of(path), line: place.line, column: place.column }).collect();
+    unsafe { *places = HelixPlaces { pointer: servers.handed_out_places.as_ptr(), length: servers.handed_out_places.len() } };
+    true
+}
+
+/// What its servers say of the name at char at, asked for after a pause, in place of any hover
+/// asked before; `helix_language_servers_hover_take` gives it. Nothing for a document not followed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_hover(servers: *mut HelixLanguageServers, document: *mut HelixDocument, at: usize) {
+    let servers = unsafe { self::servers(servers) };
+    let Some((identifier, request)) = servers.request_number(unsafe { helix_document::document(document) }) else {
+        return;
+    };
+    servers.asked_hover = Some(request);
+    servers.send(Command::Hover { identifier, request, at });
+}
+
+/// The hover asked for last, into text, once it came with something to show. Valid until the
+/// next take. false while it has not come, and when it said nothing.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_hover_take(servers: *mut HelixLanguageServers, text: *mut HelixText) -> bool {
+    require(!text.is_null(), "a null text");
+    let servers = unsafe { self::servers(servers) };
+    let Some(Some(said)) = answer_take(&servers.hover, &mut servers.asked_hover) else {
+        return false;
+    };
+    servers.handed_out_hover = said;
+    unsafe { *text = text_of(&servers.handed_out_hover) };
+    true
+}
+
+/// The hover asked for is not waited on.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_hover_close(servers: *mut HelixLanguageServers) {
+    let servers = unsafe { self::servers(servers) };
+    if servers.asked_hover.take().is_some() {
+        servers.send(Command::HoverCancel);
+    }
 }

@@ -74,7 +74,9 @@ PRIMITIVES := [?]Primitive {
     {"text", "diagnostic_previous", text_diagnostic_previous},
     {"text", "complete", text_complete},
     {"language_servers", "diagnostics", language_servers_diagnostics},
-    // (hole lsp-definition :tags editor :sev gap) no op goes to a definition or lists references.
+    // (hole definition-same-tab :tags editor :sev gap) (text :definition same-tab) is not read: definition | open_tab always opens a new tab.
+    {"language_servers", "definition", language_servers_definition},
+    {"language_servers", "references", language_servers_references},
     // (hole lsp-format :tags editor :sev gap) no op formats a text through its server.
     // (hole lsp-rename :tags editor :sev gap :needs (lsp-files-changed)) no op renames a name or runs a code action.
     {"workspace", "folder", workspace_folder},
@@ -327,13 +329,15 @@ tabs_open :: proc "c" (state: ^lua.State) -> c.int {
     return 0
 }
 
-// (path, line): the caret on line, counted from 1, when path opens as text.
+// (path, line, column): the caret on line and column, counted from 1, when path opens as text;
+// column is 1 when it is left out.
 @(private = "file")
 tabs_open_at :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     pearuser := pearuser_of(state)
     path := text_argument(state, 1)
     line := int(lua.L_checkinteger(state, 2))
+    column := int(lua.L_optinteger(state, 3, 1))
     if !os.exists(path) {
         return fail(state, fmt.tprintf("no such file %s", path))
     }
@@ -341,7 +345,7 @@ tabs_open_at :: proc "c" (state: ^lua.State) -> c.int {
     tab_open(pearuser, path)
     if len(pearuser.tabs) > count {
         if shown, is_text := &pearuser.tabs[count].body.(text.Text); is_text {
-            text.go_to_line(shown, line - 1)
+            text.go_to(shown, {line - 1, column - 1})
         }
     }
     return 0
@@ -714,6 +718,36 @@ text_complete :: proc "c" (state: ^lua.State) -> c.int {
 text_diagnostic_previous :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     return give(state, text.diagnostic_previous(text_tab_argument(state, pearuser_of(state), 1)))
+}
+
+// (tab): waits for the definitions of the name at its caret; gives each as PATH:LINE:COLUMN,
+// counted from 1, and none when its servers found none.
+@(private = "file")
+language_servers_definition :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return places_wait(state, "language_servers.definition", helix.language_servers_definition)
+}
+
+// (tab): its references, its declaration with them, as language_servers.definition.
+@(private = "file")
+language_servers_references :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return places_wait(state, "language_servers.references", helix.language_servers_references)
+}
+
+// A line already waiting for places ends; this one waits in its place.
+@(private = "file")
+places_wait :: proc(state: ^lua.State, name: string, ask: proc(servers: ^helix.Language_Servers, document: ^helix.Document) -> bool) -> c.int {
+    pearuser := pearuser_of(state)
+    waits_check(state, pearuser, name, false)
+    if !ask(pearuser.language_servers, text_tab_argument(state, pearuser, 1).document) {
+        return fail(state, "no language server follows this tab")
+    }
+    if waiting, has := pearuser.places_asked.?; has {
+        line_drop(pearuser, waiting.line)
+    }
+    pearuser.places_asked = Places_Asked{state}
+    return line_wait(state)
 }
 
 // Gives every file's, open or not, by path and then line: tables of a path, a line counted from

@@ -35,6 +35,23 @@ function helpers.parent(path)
     return folder == "" and "/" or folder
 end
 
+-- A path relative to the workspace when inside it.
+function helpers.shown_path(path)
+    local workspace = pearuser.workspace.folder():gsub("/+$", "") .. "/"
+    if path:sub(1, #workspace) == workspace then return path:sub(#workspace + 1) end
+    return path
+end
+
+-- One of PLACES, each PATH:LINE:COLUMN, picked by its shown path and line.
+function helpers.place_pick(places)
+    local rows = {}
+    for _, place in ipairs(places) do
+        local path, line = place:match("^(.*):(%d+):%d+$")
+        rows[#rows + 1] = { label = helpers.shown_path(path) .. ":" .. line, value = place }
+    end
+    return pearuser.pick.row(rows)
+end
+
 function helpers.object_select(what, part)
     if not pearuser.text.select_object(pearuser.tabs.shown(), what, part) then
         pearuser.say("no " .. what .. " to select")
@@ -84,13 +101,14 @@ function pearline.previous_tab()
 end
 
 -- Open each PATH, or each line of the input, in a new tab. PATH:LINE opens a file with the caret
--- on LINE.
+-- on LINE; PATH:LINE:COLUMN, on that column of it.
 function pearline.open_tab(...)
     for _, path in ipairs(helpers.given(...)) do
         local resolved = pearuser.paths.resolve(path)
-        local file, line = resolved:match("^(.*):(%d+)$")
+        local file, line, column = resolved:match("^(.*):(%d+):(%d+)$")
+        if not file then file, line = resolved:match("^(.*):(%d+)$") end
         if file and not pearuser.paths.exists(resolved) then
-            pearuser.tabs.open_at(file, helpers.number(line))
+            pearuser.tabs.open_at(file, helpers.number(line), column and helpers.number(column) or 1)
         else
             pearuser.tabs.open(resolved)
         end
@@ -237,6 +255,22 @@ function pearline.collapse_selection()
     pearuser.text.collapse(pearuser.tabs.shown())
 end
 
+-- The definition of the name at the caret, from the shown text's language servers, as
+-- PATH:LINE:COLUMN; of more than one, the one picked.
+function pearline.definition()
+    local places = pearuser.language_servers.definition(pearuser.tabs.shown())
+    if #places == 0 then error("no definition found", 0) end
+    if #places == 1 then return places[1] end
+    return helpers.place_pick(places)
+end
+
+-- A reference to the name at the caret, picked, as PATH:LINE:COLUMN; its declaration is one.
+function pearline.references()
+    local places = pearuser.language_servers.references(pearuser.tabs.shown())
+    if #places == 0 then error("no references found", 0) end
+    return helpers.place_pick(places)
+end
+
 -- Open a completion list at the caret, from the shown text's language servers.
 function pearline.complete()
     pearuser.text.complete(pearuser.tabs.shown())
@@ -334,12 +368,9 @@ end
 
 -- Pick a diagnostic of any file a language server reported on. Gives PATH:LINE.
 function pearline.diagnostics()
-    local workspace = pearuser.workspace.folder():gsub("/+$", "") .. "/"
     local rows = {}
     for _, each in ipairs(pearuser.language_servers.diagnostics()) do
-        local shown = each.path
-        if shown:sub(1, #workspace) == workspace then shown = shown:sub(#workspace + 1) end
-        local label = shown .. ":" .. each.line .. "  " .. each.severity .. "  " .. each.message:match("[^\n]*")
+        local label = helpers.shown_path(each.path) .. ":" .. each.line .. "  " .. each.severity .. "  " .. each.message:match("[^\n]*")
         rows[#rows + 1] = { label = label, value = each.path .. ":" .. each.line }
     end
     return pearuser.pick.row(rows)

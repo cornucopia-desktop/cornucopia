@@ -28,8 +28,11 @@ Job :: struct {
 // subscribe` and `dbus-monitor` do. Its output runs a tick and marks it changed.
 Watch :: struct {
     output:  ^os.File,
+    process: os.Process,
     changed: bool,  // set by the watch's thread
 }
+
+watches: [dynamic]^Watch  // each started one, until watches_stop
 
 // Says why a command failed: its last line on stderr, else on stdout, where bluetoothctl puts
 // its errors.
@@ -160,7 +163,8 @@ watch_start :: proc(figer: ^Figer, watch: ^Watch, command: ..string) {
         say(figer, fmt.tprint(command[0], "did not start:", error))
         return
     }
-    _, error = os.process_start({command = command, stdout = writer})
+    process: os.Process
+    process, error = os.process_start({command = command, stdout = writer})
     os.close(writer)
     if error != nil {
         say(figer, fmt.tprint(command[0], "did not start:", error))
@@ -168,7 +172,18 @@ watch_start :: proc(figer: ^Figer, watch: ^Watch, command: ..string) {
         return
     }
     watch.output = reader
+    watch.process = process
+    append(&watches, watch)
     ui.reader_start(watch, watch_wait)
+}
+
+// Kills and reaps each watch's command; its reader then reads the end and stops.
+watches_stop :: proc() {
+    for watch in watches {
+        _ = os.process_kill(watch.process)  // one that already ended is still reaped
+        _, _ = os.process_wait(watch.process)
+    }
+    clear(&watches)
 }
 
 @(private = "file")

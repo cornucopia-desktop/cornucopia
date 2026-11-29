@@ -85,7 +85,9 @@ main :: proc() {
     slice.sort_by(homes[:], proc(first, second: Home) -> bool { return first.name < second.name })
     surface := ui.Surface{kind = sc2.SURFACE_POPUP, position = sc2.POSITION_CENTER, columns = COLUMNS, rows = ROWS}
     figer := Figer{app = {app_id = "figer", config_path = "fig/global.conf", surface = surface, frame = frame}}
-    os.exit(ui.run(&figer))
+    code := ui.run(&figer)
+    watches_stop()
+    os.exit(code)
 }
 
 // ":nm cafe" gives nm "cafe"; ":nm" with no space and anything else go whole to the default home.

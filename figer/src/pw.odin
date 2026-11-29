@@ -3,8 +3,8 @@
 package figer
 
 import "base:runtime"
+import "core:encoding/json"
 import "core:fmt"
-import "core:mem/virtual"
 import "core:strconv"
 import "core:strings"
 import ui "figlibs:libsc2ui/src"
@@ -58,7 +58,8 @@ pw: Pw
 pw_sinks, pw_sources: [dynamic]Pactl_Device  // in the order of the cycles' choices
 pw_rows: []Pw_Row                             // in the order of the outline's items
 pw_watch: Watch
-pw_arena: virtual.Arena  // what the last read holds; the next frees it
+pw_read := Read(Pw_Part){begin = pw_read_begin, take = pw_take, show = pw_show}
+pw_report: Pw_Report
 
 @(init)
 pw_register :: proc "contextless" () {
@@ -69,13 +70,14 @@ pw_register :: proc "contextless" () {
 pw_start :: proc(figer: ^Figer) {
     pw.streams.form = pw_item_page.controls
     watch_start(figer, &pw_watch, "pactl", "subscribe")
-    pw_read(figer)
+    read_start(&pw_read)
 }
 
 pw_fill :: proc(figer: ^Figer, query: string) {
     if watch_changed(&pw_watch) {
-        pw_read(figer)
+        read_start(&pw_read)
     }
+    read_end(figer, &pw_read)
 }
 
 pw_act :: proc(figer: ^Figer, event: Event) {
@@ -97,17 +99,15 @@ pw_act :: proc(figer: ^Figer, event: Event) {
         }
     case Pick:
         outline_flip(&pw.streams, event.row)
-        return
     case Item_Change:
         index, item := fmt.tprint(pw_rows[event.row].listed.index), pw_rows[event.row].form
         switch event.name {
         case "volume":
-            pactl(figer, "set-sink-input-volume", index, pw_percent(item.volume))
+            pw_change("set-sink-input-volume", index, pw_percent(item.volume))
         case "mute":
-            pactl(figer, "set-sink-input-mute", index, item.mute ? "1" : "0")
+            pw_change("set-sink-input-mute", index, item.mute ? "1" : "0")
         }
     }
-    pw_read(figer)
 }
 
 // Runs pactl VERB on the device the cycle has chosen, then values.
@@ -119,43 +119,84 @@ pw_device_set :: proc(figer: ^Figer, devices: []Pactl_Device, cycle: Cycle, verb
     arguments := make([dynamic]string, context.temp_allocator)
     append(&arguments, verb, devices[cycle.chosen].name)
     append(&arguments, ..values)
-    pactl(figer, ..arguments[:])
+    pw_change(..arguments[:])
+}
+
+// Runs pactl with arguments, then reads pw again.
+pw_change :: proc(arguments: ..string) {
+    read_change_start(&pw_read, ..pactl_command(arguments))
 }
 
 pw_percent :: proc(level: int) -> string {
     return fmt.tprintf("%d%%", level)
 }
 
-// Reads the devices and streams into pw anew. A failed read leaves them empty.
-pw_read :: proc(figer: ^Figer) {
-    virtual.arena_free_all(&pw_arena)
-    allocator := virtual.arena_allocator(&pw_arena)
+// What a job of a read is for.
+Pw_Part :: enum {
+    Info,
+    Sinks,
+    Sources,
+    Streams,
+}
+
+// What one read took.
+Pw_Report :: struct {
+    info:             Pactl_Info,
+    sinks, sources:   []Pactl_Device,
+    streams:          []Pactl_Stream,
+    failed:           bool,  // a part did not run or gave no JSON
+}
+
+pw_read_begin :: proc() {
+    pw_report = {}
+    read_job_start(&pw_read, .Info, ..pactl_command({"info"}))
+    read_job_start(&pw_read, .Sinks, ..pactl_command({"list", "sinks"}))
+    read_job_start(&pw_read, .Sources, ..pactl_command({"list", "sources"}))
+    read_job_start(&pw_read, .Streams, ..pactl_command({"list", "sink-inputs"}))
+}
+
+pw_take :: proc(figer: ^Figer, part: Pw_Part, output: string, ran: bool) {
+    if !ran {
+        pw_report.failed = true
+        return
+    }
+    allocator := read_allocator(&pw_read)
+    read: bool
+    switch part {
+    case .Info:
+        read = pactl_json(figer, output, &pw_report.info, allocator)
+    case .Sinks:
+        read = pactl_json(figer, output, &pw_report.sinks, allocator)
+    case .Sources:
+        read = pactl_json(figer, output, &pw_report.sources, allocator)
+    case .Streams:
+        read = pactl_json(figer, output, &pw_report.streams, allocator)
+    }
+    pw_report.failed |= !read
+}
+
+// The devices and streams read into pw. A failed read leaves them empty.
+pw_show :: proc() {
+    allocator := read_allocator(&pw_read)
     pw_sinks = make([dynamic]Pactl_Device, allocator)
     pw_sources = make([dynamic]Pactl_Device, allocator)
     pw_rows = nil
     pw.output.choices = make([dynamic]string, allocator)
     pw.input.choices = make([dynamic]string, allocator)
     pw.streams.items = make([dynamic]Outline_Item, allocator)
-
-    info: Pactl_Info
-    sinks, sources: []Pactl_Device
-    streams: []Pactl_Stream
-    if !pactl_read(figer, &info, allocator, "info") ||
-       !pactl_read(figer, &sinks, allocator, "list", "sinks") ||
-       !pactl_read(figer, &sources, allocator, "list", "sources") ||
-       !pactl_read(figer, &streams, allocator, "list", "sink-inputs") {
+    if pw_report.failed {
         return
     }
-    append(&pw_sinks, ..sinks)
-    for source in sources {
+    append(&pw_sinks, ..pw_report.sinks)
+    for source in pw_report.sources {
         if source.monitor_source == "" {
             append(&pw_sources, source)
         }
     }
-    pw.output_volume, pw.output_mute = pw_cycle_fill(&pw.output, pw_sinks[:], info.default_sink_name)
-    pw.input_volume, pw.input_mute = pw_cycle_fill(&pw.input, pw_sources[:], info.default_source_name)
-    pw_rows = make([]Pw_Row, len(streams), allocator)
-    for stream, index in streams {
+    pw.output_volume, pw.output_mute = pw_cycle_fill(&pw.output, pw_sinks[:], pw_report.info.default_sink_name)
+    pw.input_volume, pw.input_mute = pw_cycle_fill(&pw.input, pw_sources[:], pw_report.info.default_source_name)
+    pw_rows = make([]Pw_Row, len(pw_report.streams), allocator)
+    for stream, index in pw_report.streams {
         icon: ui.Icon
         if binary, found := stream.properties["application.process.binary"]; found {
             icon = ui.Icon_App(binary)
@@ -202,14 +243,13 @@ pactl_percent :: proc(volume: map[string]Pactl_Volume) -> int {
     return loudest
 }
 
-// Runs pactl -f json with arguments and reads its JSON into into.
-pactl_read :: proc(figer: ^Figer, into: ^$T, allocator: runtime.Allocator, arguments: ..string) -> bool {
-    return command_read_json(figer, into, allocator, ..pactl_command(arguments))
-}
-
-// Runs pactl -f json with arguments.
-pactl :: proc(figer: ^Figer, arguments: ..string) -> (output: []byte, ran: bool) {
-    return command_run(figer, ..pactl_command(arguments))
+// Reads pactl's JSON output into into.
+pactl_json :: proc(figer: ^Figer, output: string, into: ^$T, allocator: runtime.Allocator) -> bool {
+    if error := json.unmarshal_string(output, into, allocator = allocator); error != nil {
+        say(figer, fmt.tprint("pactl gave no JSON:", error))
+        return false
+    }
+    return true
 }
 
 pactl_command :: proc(arguments: []string) -> []string {

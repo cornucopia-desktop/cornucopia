@@ -3,7 +3,6 @@
 package figer
 
 import "base:runtime"
-import "core:encoding/json"
 import "core:fmt"
 import "core:mem"
 import "core:os"
@@ -30,25 +29,6 @@ Job :: struct {
 Watch :: struct {
     output:  ^os.File,
     changed: bool,  // set by the watch's thread
-}
-
-// Runs command and gives its stdout.
-command_run :: proc(figer: ^Figer, command: ..string) -> (output: []byte, ran: bool) {
-    state, stdout, stderr, error := os.process_exec({command = command}, context.temp_allocator)
-    return stdout, command_succeeded(figer, command, state, stdout, stderr, error)
-}
-
-// Runs command and reads its JSON into into.
-command_read_json :: proc(figer: ^Figer, into: ^$T, allocator: runtime.Allocator, command: ..string) -> bool {
-    output, ran := command_run(figer, ..command)
-    if !ran {
-        return false
-    }
-    if error := json.unmarshal(output, into, allocator = allocator); error != nil {
-        say(figer, fmt.tprint(strings.join(command, " ", context.temp_allocator), "gave no JSON:", error))
-        return false
-    }
-    return true
 }
 
 // Says why a command failed: its last line on stderr, else on stdout, where bluetoothctl puts

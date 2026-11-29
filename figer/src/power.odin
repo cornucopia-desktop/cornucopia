@@ -4,7 +4,6 @@ package figer
 
 import "base:runtime"
 import "core:fmt"
-import "core:mem/virtual"
 import "core:os"
 import "core:strings"
 import ui "figlibs:libsc2ui/src"
@@ -16,10 +15,17 @@ Power :: struct {
     profile: Cycle,
 }
 
+// What a job of a read is for.
+Power_Part :: enum {
+    Battery,
+    Profiles,
+}
+
 power: Power
+power_read := Read(Power_Part){begin = power_read_begin, take = power_take, show = power_show}
+power_report: Power  // what one read took
 power_watch: Watch
 power_armed: Maybe(string)  // the button whose next press does it
-power_arena: virtual.Arena  // what the last read holds; the next frees it
 
 @(init)
 power_register :: proc "contextless" () {
@@ -29,13 +35,14 @@ power_register :: proc "contextless" () {
 
 power_start :: proc(figer: ^Figer) {
     watch_start(figer, &power_watch, "dbus-monitor", "--system", "type='signal',sender='org.freedesktop.UPower'", "type='signal',sender='net.hadess.PowerProfiles'")
-    power_read(figer)
+    read_start(&power_read)
 }
 
 power_fill :: proc(figer: ^Figer, query: string) {
     if watch_changed(&power_watch) {
-        power_read(figer)
+        read_start(&power_read)
     }
+    read_end(figer, &power_read)
 }
 
 power_act :: proc(figer: ^Figer, event: Event) {
@@ -43,22 +50,21 @@ power_act :: proc(figer: ^Figer, event: Event) {
     power_armed = nil
     #partial switch event in event {
     case Change:
-        command_run(figer, "powerprofilesctl", "set", power.profile.choices[power.profile.chosen])
-        power_read(figer)
+        read_change_start(&power_read, "powerprofilesctl", "set", power.profile.choices[power.profile.chosen])
     case Press:
         switch event.name {
         case "lock":
             ui.shell_detach("swaylock")
             ui.quit(figer)
         case "suspend":
-            command_run(figer, power_session_tool(), "suspend")
+            read_change_start(&power_read, power_session_tool(), "suspend")
         case "reboot", "poweroff":
             if held, ok := armed.?; !ok || held != event.name {
                 power_armed = event.name
                 say(figer, fmt.tprint("press again to", event.name))
                 return
             }
-            command_run(figer, power_session_tool(), event.name)
+            read_change_start(&power_read, power_session_tool(), event.name)
         }
     }
 }
@@ -68,18 +74,27 @@ power_session_tool :: proc() -> string {
     return os.exists("/run/systemd/system") ? "systemctl" : "loginctl"
 }
 
-// Reads the battery and the profiles into power anew.
-power_read :: proc(figer: ^Figer) {
-    virtual.arena_free_all(&power_arena)
-    allocator := virtual.arena_allocator(&power_arena)
-    power.battery = "not read"
-    power.profile = {choices = make([dynamic]string, allocator)}
-    if output, ran := command_run(figer, "upower", "-i", POWER_DISPLAY_DEVICE); ran {
-        power.battery = power_battery(string(output), allocator)
+power_read_begin :: proc() {
+    power_report = {battery = "not read", profile = {choices = make([dynamic]string, read_allocator(&power_read))}}
+    read_job_start(&power_read, .Battery, "upower", "-i", POWER_DISPLAY_DEVICE)
+    read_job_start(&power_read, .Profiles, "powerprofilesctl", "list")
+}
+
+power_take :: proc(figer: ^Figer, part: Power_Part, output: string, ran: bool) {
+    if !ran {
+        return
     }
-    if output, ran := command_run(figer, "powerprofilesctl", "list"); ran {
-        power_profiles_fill(&power.profile, string(output), allocator)
+    allocator := read_allocator(&power_read)
+    switch part {
+    case .Battery:
+        power_report.battery = power_battery(output, allocator)
+    case .Profiles:
+        power_profiles_fill(&power_report.profile, output, allocator)
     }
+}
+
+power_show :: proc() {
+    power = power_report
 }
 
 // "81.4%, discharging, 4.4 hours left", or "none" when the display device is no power supply.

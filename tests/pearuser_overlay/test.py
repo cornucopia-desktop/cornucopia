@@ -4,8 +4,8 @@ file as its replacement and used at once; toggle_op puts the shipped op back and
 taken out of the overlay, or edited back to the shipped one, leaves the user's file; a new op goes
 into it. Below a line, the overlay shows the rest of the user's file, saved as edited. An edit
 save cannot keep, outside the ops or taking out a shipped op, is refused. edit_lua shows its one
-tab, named apart from the plain file. The
-shipped Lua never changes. A user's file with a syntax error opens as plain text, and saving it loads it. Usage: test.py. Needs odin, cargo, and ../build.sh run once for the libs."""
+tab, named apart from the plain file. A --DISABLED shipped op is no op until the user's file has
+its own, so its word runs the program of that name. The shipped Lua never changes. A user's file with a syntax error opens as plain text, and saving it loads it. Usage: test.py. Needs odin, cargo, and ../build.sh run once for the libs."""
 import os, shutil, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -20,11 +20,14 @@ subprocess.run(["odin", "build", f"{repository}/tests/pearuser_overlay/helper", 
 
 config = scratch + "/config"
 os.makedirs(config + "/pearuser")
+os.makedirs(config + "/helix")
+with open(config + "/helix/languages.toml", "w") as file:
+    file.write('[[language]]\nname = "lua"\nlanguage-servers = []\n')  # no server starts, nor says so
 user_file = config + "/pearuser/pearline.lua"
 environment = dict(os.environ, XDG_CONFIG_HOME=config)
 
 
-def run(*steps):
+def run(*steps, environment=environment):
     """The status line after each step."""
     done = subprocess.run([helper, scratch, *steps], capture_output=True, text=True, env=environment, timeout=60)
     return done.stdout.split("\n")[:-1]
@@ -89,6 +92,20 @@ with open(user_file, "w") as file:
 status = run()
 check(status[0].startswith("syntax error, please fix: ") and status[1:] == ["plain text"],
       "a user's file with a syntax error opens as plain text, and the status line says to fix it")
+
+os.makedirs(scratch + "/bin")
+with open(scratch + "/bin/rename_symbol", "w") as file:
+    file.write("#!/bin/sh\necho program >&2\nexit 1\n")  # a failed step's stderr is the status line
+os.chmod(scratch + "/bin/rename_symbol", 0o755)
+programs = dict(environment, PATH=scratch + "/bin:" + os.environ["PATH"])
+with open(user_file, "w") as file:
+    file.write("")
+status = run("line", "rename_symbol a b", environment=programs)
+check(status[1:] == ["program"], "a --DISABLED shipped op is no op: the program of its name runs")
+with open(user_file, "w") as file:
+    file.write('function pearline.rename_symbol(old, new) pearuser.say("mine " .. old .. " " .. new) end\n')
+status = run("line", "rename_symbol a b", environment=programs)
+check(status[1:] == ["mine a b"], "the user's file enables a --DISABLED op by having its own")
 
 shutil.rmtree(scratch)
 sys.exit(1 if headless.failures else 0)

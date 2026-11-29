@@ -18,6 +18,7 @@ import "../../../pearuser/src/text"
 main :: proc() {
     host: pearuser.Pearuser
     host.workspace = os.args[1]
+    pearuser.language_servers_start(&host)
     pearuser.lua_start(&host)
     pearuser.line_start(&host, "edit_lua")
     fmt.println(host.message.? or_else "")

@@ -65,11 +65,14 @@ fn code(e: &anyhow::Error) -> c_int {
 /// Lists the archive at `path` into `out`, which `hz_free` releases. Read-only.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hz_list(path: *const c_char, password: *const c_char, out: *mut HzList) -> c_int {
+    if path.is_null() || out.is_null() {
+        return HZ_FAILED;
+    }
     let opened = match open(unsafe { self::path(path) }, unsafe { self::password(password) }) {
         Ok(o) => o,
         Err(e) => return code(&e),
     };
-    let mut items: Vec<HzItem> = opened
+    let items: Box<[HzItem]> = opened
         .units
         .iter()
         .flat_map(|u| &u.items)
@@ -81,24 +84,25 @@ pub unsafe extern "C" fn hz_list(path: *const c_char, password: *const c_char, o
             })
         })
         .collect();
-    items.shrink_to_fit(); // hz_free rebuilds the Vec from count alone
     let count = items.len();
     unsafe {
-        *out = HzList { items: items.as_mut_ptr(), count };
+        *out = HzList { items: Box::into_raw(items).cast(), count };
     }
-    std::mem::forget(items);
     HZ_OK
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hz_free(list: *mut HzList) {
+    if list.is_null() {
+        return;
+    }
     let list = unsafe { &mut *list };
     if list.items.is_null() {
         return;
     }
-    let items = unsafe { Vec::from_raw_parts(list.items, list.count, list.count) };
-    for i in items {
-        drop(unsafe { CString::from_raw(i.path) });
+    let items = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(list.items, list.count)) };
+    for item in items {
+        drop(unsafe { CString::from_raw(item.path) });
     }
     *list = HzList { items: std::ptr::null_mut(), count: 0 };
 }
@@ -116,6 +120,12 @@ pub unsafe extern "C" fn hz_extract(
     ctx: *mut c_void,
     err: *mut *mut c_char,
 ) -> c_int {
+    if archive.is_null() || dst_dir.is_null() || err.is_null() || (n > 0 && picks.is_null()) {
+        return HZ_FAILED;
+    }
+    if (0..n).any(|index| unsafe { *picks.add(index) }.is_null()) {
+        return HZ_FAILED;
+    }
     let picks: Vec<&Path> = (0..n).map(|i| unsafe { path(*picks.add(i)) }).collect();
     let mut report = |i, pct, state| report(ctx, i, pct, state);
     let (archive, password) = unsafe { (path(archive), self::password(password)) };

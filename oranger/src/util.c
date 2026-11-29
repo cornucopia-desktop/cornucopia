@@ -5,7 +5,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <libgen.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -95,27 +97,38 @@ makeparents(char *path)
 	}
 }
 
-/* Written beside the file and renamed over it, so no crash leaves half a file; through a
- * symlink to where it points, so the link stays, and with the old file's mode. */
+/* Written to a new file beside it, synced and renamed over it, so no crash leaves half a file;
+ * through a symlink to where it points, so the link stays, and with the old file's mode. */
 int
 replacefile(const char *path, const char *text)
 {
-	char target[PATH_MAX], temporary[PATH_MAX + 8];
+	char target[PATH_MAX], folder[PATH_MAX], name[PATH_MAX], temporary[2 * PATH_MAX + 16];
 	struct stat status;
 	mode_t mode = 0644;
-	FILE *stream;
-	int written;
+	size_t length = strlen(text), written = 0;
+	ssize_t count;
+	int descriptor, filled;
 
 	if (!realpath(path, target))
 		snprintf(target, sizeof(target), "%s", path); /* a new file */
 	else if (!stat(target, &status))
 		mode = status.st_mode & 07777;
-	snprintf(temporary, sizeof(temporary), "%s.new", target);
-	if (!(stream = fopen(temporary, "w")))
+	snprintf(folder, sizeof(folder), "%s", target);
+	snprintf(name, sizeof(name), "%s", target);
+	snprintf(temporary, sizeof(temporary), "%s/.%s.XXXXXX", dirname(folder), basename(name));
+	if ((descriptor = mkstemp(temporary)) < 0)
 		return 0;
-	written = fputs(text, stream) != EOF;
-	written &= fclose(stream) != EOF;
-	if (!written || chmod(temporary, mode) || rename(temporary, target)) {
+	fcntl(descriptor, F_SETFD, FD_CLOEXEC);
+	while (written < length) {
+		count = write(descriptor, text + written, length - written);
+		if (count > 0)
+			written += (size_t)count;
+		else if (count == 0 || errno != EINTR)
+			break;
+	}
+	filled = written == length && !fchmod(descriptor, mode) && !fsync(descriptor);
+	filled &= !close(descriptor);
+	if (!filled || rename(temporary, target)) {
 		unlink(temporary);
 		return 0;
 	}

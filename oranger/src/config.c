@@ -952,7 +952,6 @@ static void
 locateconfig(void)
 {
 	const char *home = getenv("XDG_CONFIG_HOME");
-	FILE *stream;
 
 	if (home && home[0] == '/')
 		snprintf(configpath, sizeof(configpath), "%s/oranger/oranger.conf", home);
@@ -961,10 +960,8 @@ locateconfig(void)
 	if (access(configpath, F_OK) == 0)
 		return;
 	makeparents(configpath);
-	if (!(stream = fopen(configpath, "w")) || fputs(defaultconfig, stream) == EOF)
+	if (!replacefile(configpath, defaultconfig))
 		problem(NULL, "cannot write the default config");
-	if (stream)
-		fclose(stream);
 }
 
 static void

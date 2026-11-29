@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [lib]
-crate-type = ["staticlib"]
+crate-type = ["staticlib", "rlib"]  # rlib for tests/
 
 # Cargo.lock started as vendor/fff/Cargo.lock: fff 0.11 does not build with the notify 9 a fresh
 # resolve takes.

@@ -10,7 +10,7 @@ import "core:unicode/utf8"
 //
 // Held: at least one line, at least one cursor, cursors sorted by head and not overlapping.
 // primary is the cursor the view follows; after an edit it is the topmost.
-// (hole text-on-helix :tags editor :needs helix-text-ffi :sev gap) the document is slopd's piece table, cursors and undo, not helix-core's rope, selection and history.
+// (hole text-on-helix :tags editor :sev gap) the document is slopd's piece table, cursors and undo, not helix-core's rope, selection and history.
 Document :: struct {
     table:   Piece_Table,
     cursors: [dynamic]Cursor,

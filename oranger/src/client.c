@@ -127,6 +127,8 @@ commitpopup(struct wl_listener *listener, void *data)
 	popup->base->surface->data = wlr_scene_xdg_surface_create(
 			popup->parent->data, popup->base);
 	if ((layer && !layer->monitor) || (client && !client->monitor)) {
+		wl_list_remove(&listener->link);
+		free(listener);
 		wlr_xdg_popup_destroy(popup);
 		return;
 	}

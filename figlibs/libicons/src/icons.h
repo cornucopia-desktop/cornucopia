@@ -15,8 +15,11 @@ typedef struct {
     uint32_t *pixels;         // R, G, B, A bytes, unpremultiplied, as sc2's pixels; icons_free releases it
 } icons_image;
 
+// The theme and the lookups by name, app, path and file name share caches: one thread at a time.
+// icons_by_file and icons_by_memory share nothing, so any thread may call them.
+
 // The icon theme the lookups take first, then the ones it inherits, then hicolor. 0 or "" for
-// hicolor alone, which is also where it starts. Not for more than one thread at a time.
+// hicolor alone, which is also where it starts.
 void icons_theme(const char *name);
 // Each fills image and returns true, or returns false when nothing is found.
 bool icons_by_name(const char *name, int32_t size, icons_image *image);

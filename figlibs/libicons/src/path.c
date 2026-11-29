@@ -1,3 +1,5 @@
+#include <errno.h>
+#include <fcntl.h>
 #include <fnmatch.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -235,9 +237,17 @@ static void thumbnail_write(const char *path, const char *uri, const char *folde
     int descriptor = mkstemp(temporary);
     if (descriptor < 0)
         return;
-    bool written = write(descriptor, png, length) == (ssize_t)length;
+    fcntl(descriptor, F_SETFD, FD_CLOEXEC);
+    size_t written = 0;
+    while (written < length) {
+        ssize_t count = write(descriptor, png + written, length - written);
+        if (count > 0)
+            written += (size_t)count;
+        else if (count == 0 || errno != EINTR)
+            break;
+    }
     close(descriptor);
-    if (!written || rename(temporary, target) != 0)
+    if (written != length || rename(temporary, target) != 0)
         unlink(temporary);
 }
 

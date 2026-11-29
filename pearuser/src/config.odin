@@ -2,7 +2,6 @@ package pearuser
 
 import "core:fmt"
 import "core:mem/virtual"
-import "core:strconv"
 import "core:strings"
 import forms "figlibs:libforms/src"
 import ui "figlibs:libsc2ui/src"
@@ -91,12 +90,12 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
     configuration.bookmarks = bookmarks_read(file)
     configuration.locked = setting_text(configuration, file, "tabs", "locked") == "true"
     configuration.language, _ = choice_read(setting_text(configuration, file, "command-line", "language"), LANGUAGE_NAMES)
-    warning, parsed := strconv.parse_int(setting_text(configuration, file, "pick", "warning"))
-    if !parsed {
-        fmt.eprintln("pearuser: :warning in (pick) is not a number of MB, so the built-in one")
-        warning, _ = strconv.parse_int(setting_text(configuration, configuration.built_in, "pick", "warning"))
+    warning: i64
+    if !forms.integer(setting_value(configuration, file, "pick", "warning"), 1, i64(max(int)), &warning) {
+        fmt.eprintln("pearuser: :warning in (pick) is not a whole number of MB above 0, so the built-in one")
+        forms.integer(setting_value(configuration, configuration.built_in, "pick", "warning"), 1, i64(max(int)), &warning)
     }
-    configuration.pick_warning = warning
+    configuration.pick_warning = int(warning)
     configuration.folders_first = setting_text(configuration, file, "complete", "folders-first") == "true"
 }
 
@@ -185,17 +184,29 @@ file_of :: proc(configuration: ^Configuration, file: ^forms.File, kinds: ..cstri
     return configuration.built_in
 }
 
-// :key's text in the first form of kind that has it: the user's file first, then the built-in one.
+// :key's value in the first form of kind that has it: the user's file first, then the built-in one.
 @(private = "file")
-setting_text :: proc(configuration: ^Configuration, file: ^forms.File, kind, key: cstring) -> string {
+setting_value :: proc(configuration: ^Configuration, file: ^forms.File, kind, key: cstring) -> ^forms.Value {
     for source in ([]^forms.File{file, configuration.built_in}) {
         for &form in forms.items(forms.all(source)) {
-            if forms.kind(&form) == kind && forms.field(source, &form, key) != nil {
-                return strings.clone(string(forms.field_text(source, &form, key)))
+            if forms.kind(&form) != kind {
+                continue
+            }
+            if value := forms.field(source, &form, key); value != nil {
+                return value
             }
         }
     }
-    return ""
+    return nil
+}
+
+@(private = "file")
+setting_text :: proc(configuration: ^Configuration, file: ^forms.File, kind, key: cstring) -> string {
+    value := setting_value(configuration, file, kind, key)
+    if value == nil {
+        return ""
+    }
+    return strings.clone(value.type != forms.LIST ? string(value.text) : "")
 }
 
 @(private = "file")

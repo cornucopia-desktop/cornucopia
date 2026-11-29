@@ -264,6 +264,13 @@ function pearline.definition()
     return helpers.place_pick(places)
 end
 
+-- Format the shown text with languages.toml's formatter, else its language servers; one undo step.
+function pearline.format()
+    if not pearuser.language_servers.format(pearuser.tabs.shown()) then
+        error("nothing formats this text", 0)
+    end
+end
+
 -- A reference to the name at the caret, picked, as PATH:LINE:COLUMN; its declaration is one.
 function pearline.references()
     local places = pearuser.language_servers.references(pearuser.tabs.shown())
@@ -459,9 +466,16 @@ function pearline.zoom_reset()
     pearuser.look.zoom_reset()
 end
 
--- Save the shown tab.
+-- Save the shown tab, formatted first when its language's auto-format in languages.toml says so;
+-- saved anyway when formatting fails, as helix does.
 function pearline.save()
-    pearuser.say(pearuser.tabs.save(pearuser.tabs.shown()))
+    local tab = pearuser.tabs.shown()
+    local formatted, problem = true, nil
+    if pearuser.language_servers.formats_on_save(tab) then
+        formatted, problem = pcall(pearuser.language_servers.format, tab)
+    end
+    local said = pearuser.tabs.save(tab)
+    pearuser.say(formatted and said or said .. "; " .. problem)
 end
 
 -- Take FOLDER's bookmark, or the shown tab's folder's, out of places.

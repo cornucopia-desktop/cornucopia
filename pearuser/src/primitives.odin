@@ -77,7 +77,8 @@ PRIMITIVES := [?]Primitive {
     // (hole definition-same-tab :tags editor :sev gap) (text :definition same-tab) is not read: definition | open_tab always opens a new tab.
     {"language_servers", "definition", language_servers_definition},
     {"language_servers", "references", language_servers_references},
-    // (hole lsp-format :tags editor :sev gap) no op formats a text through its server.
+    {"language_servers", "format", language_servers_format},
+    {"language_servers", "formats_on_save", language_servers_formats_on_save},
     // (hole lsp-rename :tags editor :sev gap :needs (lsp-files-changed)) no op renames a name or runs a code action.
     {"workspace", "folder", workspace_folder},
     {"workspace", "go", workspace_go},
@@ -748,6 +749,34 @@ places_wait :: proc(state: ^lua.State, name: string, ask: proc(servers: ^helix.L
     }
     pearuser.places_asked = Places_Asked{state}
     return line_wait(state)
+}
+
+// (tab): waits for its text to be formatted, as one undo step; gives true once it is, false when
+// nothing formats it. A format already waited for ends.
+@(private = "file")
+language_servers_format :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    waits_check(state, pearuser, "language_servers.format", false)
+    index := own_tab_argument(state, pearuser, 1)
+    if !text.format(text_tab_argument(state, pearuser, 1), pearuser.configuration.indent) {
+        return fail(state, "no language server follows this tab")
+    }
+    if waiting, has := pearuser.formatting_asked.?; has {
+        line_drop(pearuser, waiting.line)
+    }
+    pearuser.formatting_asked = Formatting_Asked{state, pearuser.tabs[index].number}
+    return line_wait(state)
+}
+
+// (tab): whether languages.toml's auto-format asks for its text to be formatted as it is saved;
+// false for a tab that is not a text.
+@(private = "file")
+language_servers_formats_on_save :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    shown, is_text := tab_text(&pearuser.tabs[own_tab_argument(state, pearuser, 1)])
+    return give(state, is_text && text.formats_on_save(shown))
 }
 
 // Gives every file's, open or not, by path and then line: tables of a path, a line counted from

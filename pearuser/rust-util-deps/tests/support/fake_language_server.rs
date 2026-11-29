@@ -4,9 +4,11 @@
 //! publishes one error, "bang", at the text's first `!`, and none when it has none. A period (.)
 //! triggers completion; it offers "lemon" at the position asked, with an import at the top. A
 //! definition is always at line 1, UTF-16 column 3, of other.pearuser-fake beside the text; a
-//! hover is markdown with a code fence.
+//! hover is markdown with a code fence. Formatting puts a tab before each line that starts with
+//! "new", as one edit over the whole text. Run with --format it is a formatter instead, printing
+//! its stdin in capitals; with --fail, one that fails.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -14,6 +16,19 @@ use serde_json::{Value, json};
 const INITIALIZE_WAIT: Duration = Duration::from_millis(300);
 
 fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some("--format") => {
+            let mut text = String::new();
+            std::io::stdin().read_to_string(&mut text).unwrap();
+            print!("{}", text.to_uppercase());
+            return;
+        }
+        Some("--fail") => {
+            eprintln!("\nbroken input");
+            std::process::exit(1);
+        }
+        _ => {}
+    }
     let written = std::env::var_os("PEARUSER_FAKE_SERVER_TEXT").expect("PEARUSER_FAKE_SERVER_TEXT is set");
     let mut input = BufReader::new(std::io::stdin().lock());
     let mut output = std::io::stdout().lock();
@@ -24,7 +39,7 @@ fn main() {
         match message["method"].as_str().unwrap_or_default() {
             "initialize" => {
                 std::thread::sleep(INITIALIZE_WAIT);
-                let capabilities = json!({"textDocumentSync": {"openClose": true, "change": 2, "save": true}, "completionProvider": {"triggerCharacters": ["."]}, "definitionProvider": true, "hoverProvider": true});
+                let capabilities = json!({"textDocumentSync": {"openClose": true, "change": 2, "save": true}, "completionProvider": {"triggerCharacters": ["."]}, "definitionProvider": true, "hoverProvider": true, "documentFormattingProvider": true});
                 write(&mut output, json!({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": capabilities}}));
             }
             "shutdown" => write(&mut output, json!({"jsonrpc": "2.0", "id": message["id"], "result": null})),
@@ -36,6 +51,13 @@ fn main() {
             "textDocument/hover" => {
                 let contents = json!({"kind": "markdown", "value": "```odin\nfoo :: proc()\n```\nmakes a foo"});
                 write(&mut output, json!({"jsonrpc": "2.0", "id": message["id"], "result": {"contents": contents}}));
+            }
+            "textDocument/formatting" => {
+                let formatted: String = text.split_inclusive('\n').map(|line| if line.starts_with("new") { format!("\t{line}") } else { line.to_string() }).collect();
+                let last_line = text.rsplit('\n').next().unwrap_or_default();
+                let end = json!({"line": text.matches('\n').count(), "character": last_line.chars().map(char::len_utf16).sum::<usize>()});
+                let whole = json!({"range": {"start": {"line": 0, "character": 0}, "end": end}, "newText": formatted});
+                write(&mut output, json!({"jsonrpc": "2.0", "id": message["id"], "result": [whole]}));
             }
             "textDocument/completion" => {
                 let position = &params["position"];

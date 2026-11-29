@@ -260,7 +260,7 @@ impl HelixDocument {
     }
 
     /// The indent unit and tab width: the unit the text already uses, else the one indent asks for.
-    fn indent_style(&self, loader: &Loader, indent: HelixIndent) -> (IndentStyle, usize) {
+    pub(crate) fn indent_style(&self, loader: &Loader, indent: HelixIndent) -> (IndentStyle, usize) {
         let width = indent.width.clamp(1, 8);
         let (asked, tab_width) = match indent.kind {
             HelixIndentKind::Language => {
@@ -330,6 +330,13 @@ impl HelixDocument {
         let transaction = Transaction::change(&self.text, edits.into_iter().map(|(from, to, text)| (from, to, Some(text))));
         let caret = transaction.changes().map_pos(main_end, helix_core::Assoc::After);
         self.record(transaction.with_selection(Selection::point(caret)));
+        self.commit();
+    }
+
+    /// changes, made against the text now, as one undo step; the selection follows them.
+    pub(crate) fn changes_apply(&mut self, changes: ChangeSet) {
+        self.commit();
+        self.record(Transaction::from(changes));
         self.commit();
     }
 

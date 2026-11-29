@@ -27,7 +27,7 @@ helix-core = { path = "../vendor/helix/helix-core" }
 helix-loader = { path = "../vendor/helix/helix-loader" }
 helix-stdx = { path = "../vendor/helix/helix-stdx" } # set_working_directory_only by patches/helix/working-directory-only.patch
 helix-lsp = { path = "../vendor/helix/helix-lsp" }
-tokio = { version = "1", features = ["rt", "sync", "macros", "time"] }
+tokio = { version = "1", features = ["rt", "sync", "macros", "time", "process", "io-util"] }
 futures-util = "0.3"
 serde_json = "1"
 

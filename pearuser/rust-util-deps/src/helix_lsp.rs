@@ -6,23 +6,25 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::ffi::c_char;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use futures_util::StreamExt;
 use futures_util::future::join_all;
-use helix_core::{ChangeSet, Rope, Tendril, chars::char_is_word};
+use helix_core::{ChangeSet, Rope, Tendril, chars::char_is_word, diff::compare_ropes, indent::IndentStyle};
 use helix_lsp::{
     Call, LanguageServerId, MethodCall, Notification, OffsetEncoding, Registry, jsonrpc, lsp,
-    util::{lsp_pos_to_pos, lsp_range_to_range, pos_to_lsp_pos},
+    util::{generate_transaction_from_edits, lsp_pos_to_pos, lsp_range_to_range, pos_to_lsp_pos},
 };
 use serde_json::{Value, json};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::AbortHandle;
 
 use crate::ffi::require;
-use crate::helix_document::{self, HelixDocument, HelixText};
+use crate::helix_document::{self, HelixDocument, HelixIndent, HelixText};
 use crate::helix_language::{handed_out, loader, loader_swap, path};
 
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(1); // for every server at quit, together
@@ -30,6 +32,8 @@ const COMPLETION_PAUSE: Duration = Duration::from_millis(250); // helix's comple
 const COMPLETION_WORD: usize = 2; // chars of a word before a pause in it asks: helix's completion-trigger-len
 const HOVER_PAUSE: Duration = Duration::from_millis(500); // the mouse resting on a char before it asks
 const PLACE_FILE_CAP: u64 = 16 << 20; // bytes of a file not open read to place a column in it
+const FORMATTER_WAIT: Duration = Duration::from_secs(20); // helix-lsp's own request timeout
+const FORMATTED_CAP: u64 = 64 << 20; // bytes a formatter may print, on stdout and on stderr
 
 pub struct HelixLanguageServers {
     commands: UnboundedSender<Command>,
@@ -52,10 +56,51 @@ pub struct HelixLanguageServers {
     hover: Answer<Option<String>>,
     asked_hover: Option<u64>,
     handed_out_hover: String, // valid until the next take
+    formatting: Answer<Reply<Formatted>>,
+    asked_format: Option<u64>,
+    handed_out_format_problem: String, // valid until the next take
 }
 
 /// The answer to the request of its kind asked last, by that request's number.
 type Answer<T> = Arc<Mutex<Option<(u64, T)>>>;
+
+/// What was said to a request asked of a document.
+enum Reply<R> {
+    Untaken, // nothing of the document takes the request
+    Failed(String),
+    Said(R),
+}
+
+impl<R> Reply<R> {
+    fn said(self) -> Option<R> {
+        match self {
+            Reply::Said(said) => Some(said),
+            Reply::Untaken | Reply::Failed(_) => None,
+        }
+    }
+
+    fn map<U>(self, said: impl FnOnce(R) -> U) -> Reply<U> {
+        match self {
+            Reply::Untaken => Reply::Untaken,
+            Reply::Failed(problem) => Reply::Failed(problem),
+            Reply::Said(each) => Reply::Said(said(each)),
+        }
+    }
+}
+
+/// The changes that format the text it was asked of.
+struct Formatted {
+    before: Rope,
+    changes: ChangeSet,
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HelixFormatting {
+    Formatted,
+    Unformatted, // nothing of the text formats it
+    Failed,
+}
 
 /// Where a definition or a reference is: its line and column in chars, counted from 0.
 struct Place {
@@ -185,6 +230,7 @@ enum Command {
     Places { identifier: u64, request: u64, caret: usize, placing: Placing },
     Hover { identifier: u64, request: u64, at: usize },
     HoverCancel,
+    Format { identifier: u64, request: u64, options: lsp::FormattingOptions },
     Workspace { folder: PathBuf },
     Quit,
 }
@@ -212,6 +258,8 @@ struct Worker {
     asking_places: Option<AbortHandle>,
     hover: Answer<Option<String>>,
     asking_hover: Option<AbortHandle>,
+    formatting: Answer<Reply<Formatted>>,
+    asking_format: Option<AbortHandle>,
 }
 
 /// Why a completion is asked for.
@@ -281,7 +329,7 @@ impl Worker {
             Command::Places { identifier, request, caret, placing } => {
                 abort(&mut self.asking_places);
                 let texts: HashMap<PathBuf, Rope> = self.documents.values().filter_map(|served| Some((served.uri.to_file_path().ok()?, served.text.clone()))).collect();
-                let placed = move |found: Option<Vec<lsp::Location>>, encoding| places_of(found.unwrap_or_default(), encoding, texts);
+                let placed = move |reply: Reply<Option<Vec<lsp::Location>>>, encoding| places_of(reply.said().flatten().unwrap_or_default(), encoding, texts);
                 self.asking_places = match placing {
                     Placing::Definition => self.answer_ask(identifier, request, caret, Duration::ZERO, self.places.clone(), placed, |client, document, position| {
                         let reply = client.goto_definition(document, position, None)?;
@@ -292,10 +340,11 @@ impl Worker {
             }
             Command::Hover { identifier, request, at } => {
                 abort(&mut self.asking_hover);
-                let shown = |found: Option<lsp::Hover>, _| found.map(|hover| hover_text(hover.contents)).filter(|text| !text.trim().is_empty());
+                let shown = |reply: Reply<Option<lsp::Hover>>, _| reply.said().flatten().map(|hover| hover_text(hover.contents)).filter(|text| !text.trim().is_empty());
                 self.asking_hover = self.answer_ask(identifier, request, at, HOVER_PAUSE, self.hover.clone(), shown, |client, document, position| client.text_document_hover(document, position, None));
             }
             Command::HoverCancel => abort(&mut self.asking_hover),
+            Command::Format { identifier, request, options } => self.format_ask(identifier, request, options),
             Command::Close { identifier } => {
                 self.completion_cancel(identifier);
                 let Some(served) = self.documents.remove(&identifier) else {
@@ -499,7 +548,7 @@ impl Worker {
     }
 
     /// After pause, the first of the document's servers that takes the request answers it at
-    /// char at; answer makes its answer into slot's, none when no server takes it.
+    /// char at; answer makes its reply into slot's.
     fn answer_ask<R, T, F>(
         &self,
         identifier: u64,
@@ -507,18 +556,17 @@ impl Worker {
         at: usize,
         pause: Duration,
         slot: Answer<T>,
-        answer: impl FnOnce(Option<R>, OffsetEncoding) -> T + Send + 'static,
+        answer: impl FnOnce(Reply<R>, OffsetEncoding) -> T + Send + 'static,
         ask: impl Fn(&helix_lsp::Client, lsp::TextDocumentIdentifier, lsp::Position) -> Option<F> + Send + 'static,
     ) -> Option<AbortHandle>
     where
-        F: Future<Output = helix_lsp::Result<Option<R>>> + Send + 'static,
+        F: Future<Output = helix_lsp::Result<R>> + Send + 'static,
         R: Send + 'static,
         T: Send + 'static,
     {
         let wake = self.wake;
         let Some(served) = self.documents.get(&identifier) else {
-            *slot.lock().unwrap() = Some((request, answer(None, OffsetEncoding::default())));
-            wake();
+            answered(&slot, request, answer(Reply::Untaken, OffsetEncoding::default()), wake);
             return None;
         };
         let clients: Vec<_> = served.servers.iter().filter(|server| served.opened.contains(server)).filter_map(|server| self.registry.get_by_id(*server)).cloned().collect();
@@ -526,20 +574,59 @@ impl Worker {
         let document = lsp::TextDocumentIdentifier { uri: served.uri.clone() };
         let task = tokio::spawn(async move {
             tokio::time::sleep(pause).await;
-            let mut found = None;
+            let mut reply = Reply::Untaken;
             let mut encoding = OffsetEncoding::default();
             for client in &clients {
                 let position = pos_to_lsp_pos(&text, at.min(text.len_chars()), client.offset_encoding());
-                if let Some(reply) = ask(client, document.clone(), position) {
+                if let Some(asked) = ask(client, document.clone(), position) {
                     encoding = client.offset_encoding();
-                    found = reply.await.ok().flatten();
+                    reply = match asked.await {
+                        Ok(said) => Reply::Said(said),
+                        Err(error) => Reply::Failed(format!("{} could not answer: {error}", client.name())),
+                    };
                     break;
                 }
             }
-            *slot.lock().unwrap() = Some((request, answer(found, encoding)));
-            wake();
+            answered(&slot, request, answer(reply, encoding), wake);
         });
         Some(task.abort_handle())
+    }
+
+    /// By languages.toml's formatter when it gives one that is installed, else by the first of
+    /// the document's servers that formats, as helix does; in place of any format asked before.
+    fn format_ask(&mut self, identifier: u64, request: u64, options: lsp::FormattingOptions) {
+        abort(&mut self.asking_format);
+        let Some(served) = self.documents.get(&identifier) else {
+            answered(&self.formatting, request, Reply::Untaken, self.wake);
+            return;
+        };
+        let before = served.text.clone();
+        let path = served.uri.to_file_path().ok();
+        let loader = loader();
+        let formatter = path.as_deref().and_then(|path| loader.language_for_filename(path)).and_then(|language| loader.language(language).config().formatter.clone());
+        if let Some((command, arguments)) = formatter.and_then(|formatter| Some((helix_stdx::env::which(&formatter.command).ok()?, formatter.args))) {
+            let folder = path.and_then(|path| path.parent().map(Path::to_path_buf));
+            let (slot, wake) = (self.formatting.clone(), self.wake);
+            let task = tokio::spawn(async move {
+                let reply = match formatter_run(&command, &arguments, folder, &before).await {
+                    Ok(after) => Reply::Said(formatted(before, &after)),
+                    Err(problem) => Reply::Failed(problem),
+                };
+                answered(&slot, request, reply, wake);
+            });
+            self.asking_format = Some(task.abort_handle());
+            return;
+        }
+        let edited = move |reply: Reply<Option<Vec<lsp::TextEdit>>>, encoding| {
+            reply.map(|edits| {
+                let mut after = before.clone();
+                generate_transaction_from_edits(&before, edits.unwrap_or_default(), encoding).apply(&mut after);
+                formatted(before, &after)
+            })
+        };
+        self.asking_format = self.answer_ask(identifier, request, 0, Duration::ZERO, self.formatting.clone(), edited, move |client, document, _| {
+            client.text_document_formatting(document, options.clone(), None)
+        });
     }
 
     fn completion_cancel(&mut self, identifier: u64) {
@@ -547,6 +634,59 @@ impl Worker {
             asking.abort();
         }
     }
+}
+
+fn answered<T>(slot: &Answer<T>, request: u64, answer: T, wake: extern "C" fn()) {
+    *slot.lock().unwrap() = Some((request, answer));
+    wake();
+}
+
+/// The changes a diff finds from before to after, so the selection keeps its place though a
+/// server replaced the whole text.
+fn formatted(before: Rope, after: &Rope) -> Formatted {
+    let changes = compare_ropes(&before, after).changes().clone();
+    Formatted { before, changes }
+}
+
+/// What command prints for text on its stdin, run from folder. It fails on a nonzero exit, past
+/// FORMATTER_WAIT, past FORMATTED_CAP, or printing what is not UTF-8; it is killed once dropped.
+async fn formatter_run(command: &Path, arguments: &[String], folder: Option<PathBuf>, text: &Rope) -> Result<Rope, String> {
+    let name = command.file_name().unwrap_or(command.as_os_str()).to_string_lossy().into_owned();
+    let mut process = tokio::process::Command::new(command);
+    process.args(arguments).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    if let Some(folder) = folder {
+        process.current_dir(folder);
+    }
+    let mut child = process.spawn().map_err(|error| format!("{name} did not start: {error}"))?;
+    let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+    let input = text.to_string();
+    let ran = async {
+        let written = async move {
+            if let Some(mut stdin) = stdin {
+                stdin.write_all(input.as_bytes()).await.ok(); // a formatter that stops reading says so by its exit
+            }
+        };
+        let (_, printed, complained) = tokio::join!(written, read_capped(stdout), read_capped(stderr));
+        let printed = printed.ok_or_else(|| format!("{name} printed over {} MB", FORMATTED_CAP >> 20))?;
+        let status = child.wait().await.map_err(|error| format!("{name}: {error}"))?;
+        Ok::<_, String>((status, printed, complained.unwrap_or_default()))
+    };
+    let (status, printed, complained) = tokio::time::timeout(FORMATTER_WAIT, ran).await.map_err(|_| format!("{name} took over {} seconds", FORMATTER_WAIT.as_secs()))??;
+    if !status.success() {
+        let complaint = String::from_utf8_lossy(&complained);
+        return Err(format!("{name} failed: {}", complaint.lines().find(|line| !line.trim().is_empty()).map_or_else(|| status.to_string(), str::to_string)));
+    }
+    let printed = String::from_utf8(printed).map_err(|_| format!("{name} printed what is not UTF-8"))?;
+    Ok(Rope::from(printed))
+}
+
+/// All a pipe gives, none past FORMATTED_CAP.
+async fn read_capped(pipe: Option<impl AsyncRead + Unpin>) -> Option<Vec<u8>> {
+    let mut read = Vec::new();
+    if let Some(pipe) = pipe {
+        pipe.take(FORMATTED_CAP + 1).read_to_end(&mut read).await.ok()?;
+    }
+    (read.len() as u64 <= FORMATTED_CAP).then_some(read)
 }
 
 fn abort(asking: &mut Option<AbortHandle>) {
@@ -722,6 +862,8 @@ pub extern "C" fn helix_language_servers_start(wake: Option<extern "C" fn()>) ->
     let worker_places = places.clone();
     let hover: Answer<Option<String>> = Arc::new(Mutex::new(None));
     let worker_hover = hover.clone();
+    let formatting: Answer<Reply<Formatted>> = Arc::new(Mutex::new(None));
+    let worker_formatting = formatting.clone();
     let worker = std::thread::Builder::new().name("language-servers".into()).spawn(move || {
         let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
             Ok(runtime) => runtime,
@@ -745,6 +887,8 @@ pub extern "C" fn helix_language_servers_start(wake: Option<extern "C" fn()>) ->
                 asking_places: None,
                 hover: worker_hover,
                 asking_hover: None,
+                formatting: worker_formatting,
+                asking_format: None,
             };
             worker.run(received).await;
         });
@@ -773,6 +917,9 @@ pub extern "C" fn helix_language_servers_start(wake: Option<extern "C" fn()>) ->
         hover,
         asked_hover: None,
         handed_out_hover: String::new(),
+        formatting,
+        asked_format: None,
+        handed_out_format_problem: String::new(),
     }))
 }
 
@@ -1082,4 +1229,72 @@ pub unsafe extern "C" fn helix_language_servers_hover_close(servers: *mut HelixL
     if servers.asked_hover.take().is_some() {
         servers.send(Command::HoverCancel);
     }
+}
+
+/// The text is formatted, in place of any format asked before: by languages.toml's formatter when
+/// it gives one that is installed, else by the first of its servers that formats, with indent's
+/// unit when the text has none of its own; `helix_language_servers_format_take` applies it. false
+/// for a document not followed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_format(servers: *mut HelixLanguageServers, document: *mut HelixDocument, indent: HelixIndent) -> bool {
+    let servers = unsafe { self::servers(servers) };
+    let document = unsafe { helix_document::document(document) };
+    let (style, tab_width) = document.indent_style(&loader(), indent);
+    let tab_size = match style {
+        IndentStyle::Spaces(width) => width as u32,
+        IndentStyle::Tabs => tab_width as u32,
+    };
+    let options = lsp::FormattingOptions { tab_size, insert_spaces: matches!(style, IndentStyle::Spaces(_)), ..Default::default() };
+    let Some((identifier, request)) = servers.request_number(document) else {
+        return false;
+    };
+    servers.asked_format = Some(request);
+    servers.send(Command::Format { identifier, request, options });
+    true
+}
+
+/// The format asked for last, once it came, into formatting: Formatted once applied to the text as
+/// one undo step, the selection kept in place; Failed, with problem, when its formatter failed or
+/// the text changed since. problem is valid until the next take. false while it has not come.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_format_take(servers: *mut HelixLanguageServers, document: *mut HelixDocument, formatting: *mut HelixFormatting, problem: *mut HelixText) -> bool {
+    require(!formatting.is_null(), "a null formatting");
+    require(!problem.is_null(), "a null problem");
+    let servers = unsafe { self::servers(servers) };
+    let document = unsafe { helix_document::document(document) };
+    let Some(reply) = answer_take(&servers.formatting, &mut servers.asked_format) else {
+        return false;
+    };
+    let taken = match reply {
+        Reply::Untaken => HelixFormatting::Unformatted,
+        Reply::Said(formatted) if formatted.before == document.rope() => {
+            document.changes_apply(formatted.changes);
+            HelixFormatting::Formatted
+        }
+        Reply::Said(_) => {
+            servers.handed_out_format_problem = "not formatted: the text changed while it was formatted".to_string();
+            HelixFormatting::Failed
+        }
+        Reply::Failed(failure) => {
+            servers.handed_out_format_problem = failure;
+            HelixFormatting::Failed
+        }
+    };
+    unsafe { *formatting = taken };
+    if taken == HelixFormatting::Failed {
+        unsafe { *problem = text_of(&servers.handed_out_format_problem) };
+    }
+    true
+}
+
+/// Whether languages.toml's auto-format asks for the text to be formatted as it is saved. false
+/// for a document not followed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_formats_on_save(document: *mut HelixDocument) -> bool {
+    let document = unsafe { helix_document::document(document) };
+    let Some(served) = document.served() else {
+        return false;
+    };
+    let loader = loader();
+    loader.language_for_filename(&served.path).is_some_and(|language| loader.language(language).config().auto_format)
 }

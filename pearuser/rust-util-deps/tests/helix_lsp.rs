@@ -4,7 +4,10 @@
 //! trigger character and a pause in a word bring a completion list, a space none; an accepted item
 //! lands where it was offered though typing went on, its import edit with it. A definition in a
 //! file not open is placed in chars; a hover's text comes without its code fences. A server that
-//! is not installed says so, once. One test in its own binary: helix-loader reads the config folder once.
+//! replaces the whole text to format it leaves the caret in place; a format that comes back after
+//! the text changed is not applied. languages.toml's formatter, when given, formats in the
+//! server's place, and one that fails says why and leaves the text. A server that is not
+//! installed says so, once. One test in its own binary: helix-loader reads the config folder once.
 
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
@@ -16,6 +19,7 @@ use pearuser_rust_util_deps::helix_language::helix_string_free;
 use pearuser_rust_util_deps::helix_lsp::*;
 
 const SERVER_WAIT: Duration = Duration::from_secs(10);
+const INDENT: HelixIndent = HelixIndent { kind: HelixIndentKind::Tabs, width: 4 };
 
 extern "C" fn wake() {}
 
@@ -95,6 +99,21 @@ fn hover_arrives(servers: *mut HelixLanguageServers) -> String {
     panic!("no hover came");
 }
 
+/// The format asked for last, once it comes: its kind, and its problem when it failed.
+fn format_arrives(servers: *mut HelixLanguageServers, document: *mut HelixDocument) -> (HelixFormatting, String) {
+    let started = Instant::now();
+    while started.elapsed() < SERVER_WAIT {
+        let mut formatting = HelixFormatting::Unformatted;
+        let mut problem = HelixText { pointer: std::ptr::null(), length: 0 };
+        if unsafe { helix_language_servers_format_take(servers, document, &mut formatting, &mut problem) } {
+            let problem = if formatting == HelixFormatting::Failed { String::from_utf8(unsafe { std::slice::from_raw_parts(problem.pointer, problem.length) }.to_vec()).unwrap() } else { String::new() };
+            return (formatting, problem);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("no format came");
+}
+
 fn typed(servers: *mut HelixLanguageServers, document: *mut HelixDocument, typed: &str) {
     insert(document, typed);
     unsafe { helix_language_servers_typed(servers, document, typed.chars().last().unwrap() as u32) };
@@ -139,10 +158,14 @@ fn the_server_has_the_document_text() {
     let languages = format!(
         "[language-server.pearuser-fake]\ncommand = {:?}\nenvironment = {{ PEARUSER_FAKE_SERVER_TEXT = {:?} }}\n\n\
          [[language]]\nname = \"pearuser-fake\"\nscope = \"source.pearuser-fake\"\nfile-types = [\"pearuser-fake\"]\nlanguage-servers = [\"pearuser-fake\"]\n\n\
+         [[language]]\nname = \"pearuser-formatted\"\nscope = \"source.pearuser-formatted\"\nfile-types = [\"pearuser-formatted\"]\nlanguage-servers = [\"pearuser-fake\"]\nformatter = {{ command = {:?}, args = [\"--format\"] }}\n\n\
+         [[language]]\nname = \"pearuser-unformattable\"\nscope = \"source.pearuser-unformattable\"\nfile-types = [\"pearuser-unformattable\"]\nlanguage-servers = [\"pearuser-fake\"]\nformatter = {{ command = {:?}, args = [\"--fail\"] }}\n\n\
          [language-server.pearuser-missing]\ncommand = \"pearuser-no-such-server\"\n\n\
          [[language]]\nname = \"pearuser-missing\"\nscope = \"source.pearuser-missing\"\nfile-types = [\"pearuser-missing\"]\nlanguage-servers = [\"pearuser-missing\"]\n",
         env!("CARGO_BIN_EXE_fake-language-server"),
         written.display().to_string(),
+        env!("CARGO_BIN_EXE_fake-language-server"),
+        env!("CARGO_BIN_EXE_fake-language-server"),
     );
     std::fs::write(config.join("languages.toml"), languages).unwrap();
     unsafe { std::env::set_var("XDG_CONFIG_HOME", folder.join("config")) };
@@ -208,6 +231,31 @@ fn the_server_has_the_document_text() {
     unsafe { helix_language_servers_hover(servers, document, 0) };
     assert_eq!(hover_arrives(servers), "foo :: proc()\nmakes a foo");
 
+    caret(document, 21);
+    assert!(unsafe { helix_language_servers_format(servers, document, INDENT) });
+    insert(document, "x");
+    assert_eq!(format_arrives(servers, document), (HelixFormatting::Failed, "not formatted: the text changed while it was formatted".to_string()));
+    unsafe { helix_document_delete(document, HelixMotion::CharacterLeft, 1) };
+    assert!(unsafe { helix_language_servers_format(servers, document, INDENT) });
+    assert_eq!(format_arrives(servers, document), (HelixFormatting::Formatted, String::new()));
+    assert_eq!(text(document), "use fruit;\nall\n\tnew 😀.lemon ab\n");
+    assert_eq!(unsafe { helix_document_range(document, 0) }.head, 22);
+
+    let formatted: Vec<_> = [("new one\n", "pearuser-formatted"), ("keep\n", "pearuser-unformattable")]
+        .iter()
+        .map(|(opened, extension)| {
+            let each = unsafe { helix_document_open(opened.as_ptr(), opened.len()) };
+            unsafe { helix_language_servers_open(servers, each, c_path(&folder.join(format!("text.{extension}"))).as_ptr()) };
+            each
+        })
+        .collect();
+    assert!(unsafe { helix_language_servers_format(servers, formatted[0], INDENT) });
+    assert_eq!(format_arrives(servers, formatted[0]), (HelixFormatting::Formatted, String::new()));
+    assert_eq!(text(formatted[0]), "NEW ONE\n");
+    assert!(unsafe { helix_language_servers_format(servers, formatted[1], INDENT) });
+    assert_eq!(format_arrives(servers, formatted[1]), (HelixFormatting::Failed, "fake-language-server failed: broken input".to_string()));
+    assert_eq!(text(formatted[1]), "keep\n");
+
     let missing: Vec<_> = ["first", "second"].iter().map(|name| unsafe { helix_document_open(name.as_ptr(), name.len()) }).collect();
     for (index, each) in missing.iter().enumerate() {
         unsafe { helix_language_servers_open(servers, *each, c_path(&folder.join(format!("{index}.pearuser-missing"))).as_ptr()) };
@@ -217,7 +265,7 @@ fn the_server_has_the_document_text() {
     assert!(said[0].starts_with("pearuser-missing did not start"), "{said:?}");
 
     unsafe {
-        for each in missing {
+        for each in missing.into_iter().chain(formatted) {
             helix_language_servers_close(servers, each);
             helix_document_close(each);
         }

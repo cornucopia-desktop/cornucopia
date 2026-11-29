@@ -347,6 +347,29 @@ save :: proc(text: ^Text) -> (said: string, ok: bool) {
     return fmt.tprintf("saved %s", text.path), true
 }
 
+// Formatted by languages.toml's formatter, else by its servers, in place of any format asked
+// before; format_take applies it. false for a text no server follows.
+format :: proc(text: ^Text, indent: helix.Indent) -> bool {
+    servers := text.servers.? or_return
+    return helix.language_servers_format(servers, text.document, indent)
+}
+
+// The format asked for, once it came. Temp-allocated.
+format_take :: proc(text: ^Text) -> (formatting: helix.Formatting, ok: bool) {
+    servers := text.servers.? or_return
+    formatting = helix.language_servers_format_take(servers, text.document, context.temp_allocator) or_return
+    if _, formatted := formatting.(helix.Formatted); formatted {
+        completion_close(text)
+        text.moved = true
+    }
+    return formatting, true
+}
+
+// Whether languages.toml's auto-format asks for it to be formatted as it is saved.
+formats_on_save :: proc(text: ^Text) -> bool {
+    return helix.language_servers_formats_on_save(text.document)
+}
+
 // The selected text; none when nothing is selected. Temp-allocated.
 selection :: proc(text: ^Text) -> (selected: string, ok: bool) {
     range := primary_range(text)

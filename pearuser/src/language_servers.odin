@@ -12,6 +12,12 @@ Places_Asked :: struct {
     line: ^lua.State,
 }
 
+// A line waits for its tab's text to be formatted.
+Formatting_Asked :: struct {
+    line: ^lua.State,
+    tab:  Tab_Number,
+}
+
 language_servers_start :: proc(pearuser: ^Pearuser) {
     pearuser.language_servers = helix.language_servers_start(language_servers_wake)
     helix.language_servers_workspace(pearuser.language_servers, pearuser.workspace)
@@ -43,6 +49,7 @@ language_servers_take :: proc(pearuser: ^Pearuser) {
         }
     }
     places_give(pearuser)
+    formatting_give(pearuser)
     for message in helix.language_servers_message_take(pearuser.language_servers, context.temp_allocator) {
         say(pearuser, message)
     }
@@ -66,4 +73,37 @@ places_give :: proc(pearuser: ^Pearuser) {
         found[index] = fmt.tprintf("%s:%d:%d", place.path, place.line + 1, place.column + 1)
     }
     line_give(pearuser, asked.line, found)
+}
+
+// The line waiting for a format goes on once it came: true when formatted, false when nothing
+// formats its text. It fails when formatting failed, or its tab no longer holds a text.
+@(private = "file")
+formatting_give :: proc(pearuser: ^Pearuser) {
+    asked, waiting := pearuser.formatting_asked.?
+    if !waiting {
+        return
+    }
+    formatted_text: ^text.Text
+    is_text := false
+    if index, open := tab_numbered(pearuser, asked.tab); open {
+        formatted_text, is_text = tab_text(&pearuser.tabs[index])
+    }
+    if !is_text {
+        pearuser.formatting_asked = nil
+        line_fail(pearuser, asked.line, "not formatted: its tab closed")
+        return
+    }
+    formatting, came := text.format_take(formatted_text)
+    if !came {
+        return
+    }
+    pearuser.formatting_asked = nil
+    switch answer in formatting {
+    case helix.Formatted:
+        line_give(pearuser, asked.line, true)
+    case helix.Unformatted:
+        line_give(pearuser, asked.line, false)
+    case helix.Format_Failed:
+        line_fail(pearuser, asked.line, string(answer))
+    }
 }

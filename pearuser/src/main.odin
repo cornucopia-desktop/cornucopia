@@ -52,6 +52,7 @@ Pearuser :: struct {
     picker:            ^Picker,  // while a pick is asked
     language_servers:  ^helix.Language_Servers,
     places_asked:      Maybe(Places_Asked),
+    formatting_asked:  Maybe(Formatting_Asked),
 }
 
 Pane :: enum {

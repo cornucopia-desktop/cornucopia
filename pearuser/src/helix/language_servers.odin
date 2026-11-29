@@ -57,6 +57,23 @@ Completion :: struct {
     offers: []Offer,
 }
 
+// What a format came to.
+Formatted :: struct {}  // applied as one undo step
+Unformatted :: struct {}  // nothing of the text formats it
+Format_Failed :: distinct string
+Formatting :: union #no_nil {
+    Formatted,
+    Unformatted,
+    Format_Failed,
+}
+
+@(private)
+C_Formatting :: enum i32 {
+    Formatted,
+    Unformatted,
+    Failed,
+}
+
 // Where a definition or a reference is: its line and column in chars, counted from 0.
 Place :: struct {
     path:         string,
@@ -110,6 +127,9 @@ foreign rust_util_deps {
     helix_language_servers_hover :: proc(servers: ^Language_Servers, document: ^Document, at: uint) ---
     helix_language_servers_hover_take :: proc(servers: ^Language_Servers, text: ^C_Text) -> bool ---
     helix_language_servers_hover_close :: proc(servers: ^Language_Servers) ---
+    helix_language_servers_format :: proc(servers: ^Language_Servers, document: ^Document, indent: Indent) -> bool ---
+    helix_language_servers_format_take :: proc(servers: ^Language_Servers, document: ^Document, formatting: ^C_Formatting, problem: ^C_Text) -> bool ---
+    helix_language_servers_formats_on_save :: proc(document: ^Document) -> bool ---
 }
 
 // wake is called from the worker whenever a message waits. language_servers_stop frees them.
@@ -247,4 +267,31 @@ language_servers_hover_take :: proc(servers: ^Language_Servers, allocator := con
 // The hover asked for is not waited on.
 language_servers_hover_close :: proc(servers: ^Language_Servers) {
     helix_language_servers_hover_close(servers)
+}
+
+// document is formatted, in place of any format asked before: by languages.toml's formatter when
+// it gives one that is installed, else by its servers, with indent's unit when it has none of its
+// own; language_servers_format_take applies it. false for a document no server follows.
+language_servers_format :: proc(servers: ^Language_Servers, document: ^Document, indent: Indent) -> bool {
+    return helix_language_servers_format(servers, document, indent)
+}
+
+// The format asked for last, once it came; a Format_Failed is allocated with allocator.
+language_servers_format_take :: proc(servers: ^Language_Servers, document: ^Document, allocator := context.allocator) -> (formatting: Formatting, ok: bool) {
+    kind: C_Formatting
+    problem: C_Text
+    helix_language_servers_format_take(servers, document, &kind, &problem) or_return
+    switch kind {
+    case .Formatted:
+        return Formatted{}, true
+    case .Unformatted:
+        return Unformatted{}, true
+    case .Failed:
+    }
+    return Format_Failed(taken(problem, allocator)), true
+}
+
+// Whether languages.toml's auto-format asks for document to be formatted as it is saved.
+language_servers_formats_on_save :: proc(document: ^Document) -> bool {
+    return helix_language_servers_formats_on_save(document)
 }

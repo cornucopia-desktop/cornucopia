@@ -15,15 +15,15 @@ main :: proc() {
     host.workspace = os.args[1]
     host.config_path = "pearuser/pearuser.conf"
     pearuser.lua_start(&host)
-    fmt.println(strings.to_string(host.status))
+    fmt.println(host.message.? or_else "")
     for line in os.args[2:] {
-        pearuser.status_clear(&host)
+        pearuser.message_clear(&host)
         strings.builder_reset(&host.t0_output)
         pearuser.line_start(&host, line)
         for len(host.waiting) > 0 {
             time.sleep(5 * time.Millisecond)
             pearuser.waiting_take(&host)
         }
-        fmt.printf("%s\t%s\n", strings.to_string(host.status), strings.trim_right(strings.to_string(host.t0_output), "\n"))
+        fmt.printf("%s\t%s\n", host.message.? or_else "", strings.trim_right(strings.to_string(host.t0_output), "\n"))
     }
 }

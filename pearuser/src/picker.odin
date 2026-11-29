@@ -14,6 +14,7 @@ import lua "vendor:lua/5.4"
 import "fff"
 
 // What fff's index is picked for.
+// (hole lsp-files-changed :tags editor :sev gap) no popup lists the files an edit changes, each with its diff, to accept.
 Pick_Kind :: enum {
     File,
     Folder,

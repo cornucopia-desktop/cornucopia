@@ -70,6 +70,9 @@ PRIMITIVES := [?]Primitive {
     {"text", "caret_centered", text_caret_centered},
     {"text", "center_caret", text_center_caret},
     {"text", "uncenter_caret", text_uncenter_caret},
+    // (hole lsp-definition :tags editor :sev gap :needs language-servers) no op goes to a definition or lists references.
+    // (hole lsp-format :tags editor :sev gap :needs language-servers) no op formats a text through its server.
+    // (hole lsp-rename :tags editor :sev gap :needs (language-servers lsp-files-changed)) no op renames a name or runs a code action.
     {"workspace", "folder", workspace_folder},
     {"workspace", "go", workspace_go},
     {"files", "copy", files_copy},

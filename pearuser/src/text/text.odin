@@ -277,6 +277,7 @@ typing_take :: proc(app: ^ui.App, text: ^Text) {
     if typed == "" {
         return
     }
+    // (hole lsp-completion :tags editor :sev gap :needs language-servers) typing opens no completion list.
     helix.insert(text.document, typed)
     if strings.index_any(typed, " \t\n") >= 0 {
         helix.commit(text.document)
@@ -455,6 +456,7 @@ mouse_take :: proc(app: ^ui.App, text: ^Text, body: mu.Rect) -> (moved: bool) {
         text.top_line = clamp(text.top_line + int(ctx.scroll_delta.y) * 3 / 8, 0, helix.line_count(document) - 1)
         ctx.scroll_delta.y = 0
     }
+    // (hole lsp-hover :tags editor :sev gap :needs language-servers) a mouse resting on a name shows nothing of it.
     if .LEFT in ctx.mouse_pressed_bits && mu.mouse_over(ctx, body) {
         helix.commit(document)
         at := char_under(text, body, ctx.mouse_pos)
@@ -552,6 +554,7 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
             break
         }
         y := body.y + i32(row)
+        // (hole lsp-diagnostics :tags editor :sev gap :needs language-servers) no diagnostic is shown.
         mu.draw_text(ctx, nil, fmt.tprintf("%*d", gutter - 1, line + 1), {area.x, y}, dim)
         runes := line_runes(document, line)
         for range in ranges {

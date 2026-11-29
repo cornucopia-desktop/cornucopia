@@ -162,6 +162,80 @@ function pearline.replace_selection()
     pearuser.text.replace_selection(pearuser.tabs.shown(), line_input())
 end
 
+-- Move the caret to WHERE: left, right, up, down, word_previous, word_next, paragraph_previous,
+-- paragraph_next, line_start, line_end, page_up, page_down, text_start or text_end.
+function pearline.move_caret(where)
+    pearuser.text.move(pearuser.tabs.shown(), where)
+end
+
+-- Extend the selection to WHERE, as move_caret names it.
+function pearline.extend_selection(where)
+    pearuser.text.extend(pearuser.tabs.shown(), where)
+end
+
+-- Delete the selection, or from the caret to WHERE, as move_caret names it.
+function pearline.delete_to(where)
+    pearuser.text.delete(pearuser.tabs.shown(), where)
+end
+
+-- Start a new line, indented as the caret's.
+function pearline.new_line()
+    pearuser.text.new_line(pearuser.tabs.shown())
+end
+
+-- Put a tab in place of the selection, or at the caret.
+function pearline.insert_tab()
+    pearuser.text.replace_selection(pearuser.tabs.shown(), "\t")
+end
+
+-- Drop the selection, keeping one caret where it ends.
+function pearline.collapse_selection()
+    pearuser.text.collapse(pearuser.tabs.shown())
+end
+
+-- Select the whole text.
+function pearline.select_all()
+    pearuser.text.select_all(pearuser.tabs.shown())
+end
+
+-- Select the caret's line.
+function pearline.select_line()
+    pearuser.text.select_line(pearuser.tabs.shown())
+end
+
+-- Copy the selected text, or the caret's line.
+function pearline.copy_text()
+    local shown = pearuser.tabs.shown()
+    if pearuser.text.has_selection(shown) then
+        pearuser.clipboard.set(pearuser.text.selection(shown))
+    else
+        pearuser.clipboard.set(pearuser.text.line(shown))
+    end
+end
+
+-- Cut the selected text, or the caret's line.
+function pearline.cut_text()
+    local shown = pearuser.tabs.shown()
+    if not pearuser.text.has_selection(shown) then pearuser.text.select_line(shown) end
+    pearuser.clipboard.set(pearuser.text.selection(shown))
+    pearuser.text.delete_selection(shown)
+end
+
+-- Type the clipboard's text into what has the keys.
+function pearline.paste()
+    pearuser.clipboard.paste()
+end
+
+-- Undo the shown text tab's last change.
+function pearline.undo()
+    pearuser.text.undo(pearuser.tabs.shown())
+end
+
+-- Redo the shown text tab's last undone change.
+function pearline.redo()
+    pearuser.text.redo(pearuser.tabs.shown())
+end
+
 -- Pick a file under FOLDER, or the workspace; . is the shown tab's folder.
 function pearline.pick(folder)
     return pearuser.pick.file(pearuser.paths.resolve(folder or pearuser.workspace.folder()))

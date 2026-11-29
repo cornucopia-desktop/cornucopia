@@ -45,8 +45,20 @@ PRIMITIVES := [?]Primitive {
     {"listing", "back", listing_back},
     {"listing", "forward", listing_forward},
     {"text", "selection", text_selection},
+    {"text", "has_selection", text_has_selection},
     {"text", "replace_selection", text_replace_selection},
-    // (hole syntax-selection :tags editor :needs (text-ops) :sev gap) no selection by the syntax tree: expand, shrink, siblings, inside or around a pair or function (helix's textobject).
+    {"text", "delete_selection", text_delete_selection},
+    {"text", "move", text_move},
+    {"text", "extend", text_extend},
+    {"text", "delete", text_delete},
+    {"text", "new_line", text_new_line},
+    {"text", "collapse", text_collapse},
+    {"text", "select_all", text_select_all},
+    {"text", "select_line", text_select_line},
+    {"text", "line", text_line},
+    {"text", "undo", text_undo},
+    {"text", "redo", text_redo},
+    // (hole syntax-selection :tags editor :sev gap) no selection by the syntax tree: expand, shrink, siblings, inside or around a pair or function (helix's textobject).
     {"workspace", "folder", workspace_folder},
     {"workspace", "go", workspace_go},
     {"files", "copy", files_copy},
@@ -71,6 +83,8 @@ PRIMITIVES := [?]Primitive {
     {"sidebar", "focused", sidebar_focused},
     {"sidebar", "focus", sidebar_focus},
     {"sidebar", "unfocus", sidebar_unfocus},
+    {"clipboard", "set", clipboard_set},
+    {"clipboard", "paste", clipboard_paste},
     {"command_line", "stage", command_line_stage},
     {"command_line", "clear", command_line_clear},
     {"overlay", "open", overlay_open},
@@ -168,11 +182,24 @@ listing_argument :: proc(state: ^lua.State, pearuser: ^Pearuser, position: c.int
 
 @(private = "file")
 text_tab_argument :: proc(state: ^lua.State, pearuser: ^Pearuser, position: c.int) -> ^text.Text {
-    shown, is_text := &pearuser.tabs[own_tab_argument(state, pearuser, position)].body.(text.Text)
-    if !is_text {
-        fail(state, fmt.tprintf("tab %d is not a text tab", lua.tointeger(state, position)))
+    #partial switch &body in pearuser.tabs[own_tab_argument(state, pearuser, position)].body {
+    case text.Text:
+        return &body
+    case Lua_Overlay:
+        return &body.text
     }
-    return shown
+    fail(state, fmt.tprintf("tab %d is not a text tab", lua.tointeger(state, position)))
+    return nil
+}
+
+@(private = "file")
+target_argument :: proc(state: ^lua.State, position: c.int) -> text.Target {
+    name := text_argument(state, position)
+    target, ok := text.target_read(name)
+    if !ok {
+        fail(state, fmt.tprintf("%q is not one of %s", name, text.target_names()))
+    }
+    return target
 }
 
 // ~ is home. Temp-allocated.
@@ -424,12 +451,98 @@ text_selection :: proc "c" (state: ^lua.State) -> c.int {
     return give(state, selected)
 }
 
+@(private = "file")
+text_has_selection :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    _, selected := text.selection(text_tab_argument(state, pearuser_of(state), 1))
+    return give(state, selected)
+}
+
 // (tab, text): in place of the selection, or at the caret.
 @(private = "file")
 text_replace_selection :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     text.selection_replace(text_tab_argument(state, pearuser_of(state), 1), text_argument(state, 2))
     return 0
+}
+
+// Gives false when nothing was selected.
+@(private = "file")
+text_delete_selection :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return give(state, text.selection_delete(text_tab_argument(state, pearuser_of(state), 1)))
+}
+
+// (tab, target)
+@(private = "file")
+text_move :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    text.move(text_tab_argument(state, pearuser_of(state), 1), target_argument(state, 2))
+    return 0
+}
+
+// (tab, target)
+@(private = "file")
+text_extend :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    text.extend(text_tab_argument(state, pearuser_of(state), 1), target_argument(state, 2))
+    return 0
+}
+
+// (tab, target): gives false when nothing went.
+@(private = "file")
+text_delete :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return give(state, text.delete_to(text_tab_argument(state, pearuser_of(state), 1), target_argument(state, 2)))
+}
+
+@(private = "file")
+text_new_line :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    text.new_line(text_tab_argument(state, pearuser_of(state), 1))
+    return 0
+}
+
+@(private = "file")
+text_collapse :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    text.collapse(text_tab_argument(state, pearuser_of(state), 1))
+    return 0
+}
+
+@(private = "file")
+text_select_all :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    text.select_all(text_tab_argument(state, pearuser_of(state), 1))
+    return 0
+}
+
+@(private = "file")
+text_select_line :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    text.line_select(text_tab_argument(state, pearuser_of(state), 1))
+    return 0
+}
+
+// The caret's line and its line ending.
+@(private = "file")
+text_line :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return give(state, text.caret_line_text(text_tab_argument(state, pearuser_of(state), 1)))
+}
+
+// Gives false when there was nothing to undo.
+@(private = "file")
+text_undo :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return give(state, text.undo(text_tab_argument(state, pearuser_of(state), 1)))
+}
+
+// Gives false when there was nothing to redo.
+@(private = "file")
+text_redo :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return give(state, text.redo(text_tab_argument(state, pearuser_of(state), 1)))
 }
 
 @(private = "file")
@@ -739,6 +852,21 @@ sidebar_unfocus :: proc "c" (state: ^lua.State) -> c.int {
 }
 
 // (text): the command line opens with it, and enter runs it.
+@(private = "file")
+clipboard_set :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    ui.clipboard_set(pearuser_of(state), text_argument(state, 1))
+    return 0
+}
+
+// The clipboard's text comes in later, typed into what has the keys.
+@(private = "file")
+clipboard_paste :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    ui.clipboard_request(pearuser_of(state))
+    return 0
+}
+
 @(private = "file")
 command_line_stage :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()

@@ -17,9 +17,69 @@ Text :: struct {
     document:  ^helix.Document,
     top_line:  int,  // the first line shown
     left_cell: int,  // the first cell shown
+    rows:      int,   // shown at the last draw; a page moves by them
     clicked:   time.Tick,
     dragging:  bool,
+    moved:     bool,  // the caret moved since the last draw, which scrolls to it
     fig_forms: bool,  // judged fig forms when it opened: it cannot be saved while a piece is broken
+}
+
+// Where a text op takes the caret, by its name in an op's line.
+Target :: enum {
+    Left,
+    Right,
+    Up,
+    Down,
+    Word_Previous,
+    Word_Next,
+    Paragraph_Previous,
+    Paragraph_Next,
+    Line_Start,
+    Line_End,
+    Page_Up,
+    Page_Down,
+    Text_Start,
+    Text_End,
+}
+
+@(private = "file")
+TARGETS := [Target]struct {
+    name:    string,
+    motion:  helix.Motion,
+    by_page: bool,
+}{
+    .Left               = {"left", .Character_Left, false},
+    .Right              = {"right", .Character_Right, false},
+    .Up                 = {"up", .Line_Up, false},
+    .Down               = {"down", .Line_Down, false},
+    .Word_Previous      = {"word_previous", .Word_Start_Previous, false},
+    .Word_Next          = {"word_next", .Word_End_Next, false},
+    .Paragraph_Previous = {"paragraph_previous", .Paragraph_Previous, false},
+    .Paragraph_Next     = {"paragraph_next", .Paragraph_Next, false},
+    .Line_Start         = {"line_start", .Line_Start, false},
+    .Line_End           = {"line_end", .Line_End, false},
+    .Page_Up            = {"page_up", .Line_Up, true},
+    .Page_Down          = {"page_down", .Line_Down, true},
+    .Text_Start         = {"text_start", .Document_Start, false},
+    .Text_End           = {"text_end", .Document_End, false},
+}
+
+target_read :: proc(name: string) -> (target: Target, ok: bool) {
+    for entry, each in TARGETS {
+        if entry.name == name {
+            return each, true
+        }
+    }
+    return
+}
+
+// Every target's name, joined by commas. Temp-allocated.
+target_names :: proc() -> string {
+    names: [len(Target)]string
+    for entry, each in TARGETS {
+        names[each] = entry.name
+    }
+    return strings.join(names[:], ", ", context.temp_allocator)
 }
 
 open :: proc(text: ^Text, path: string) -> os.Error {
@@ -116,8 +176,9 @@ selection_replace :: proc(text: ^Text, value: string) {
     edit(text, value)
 }
 
-// It takes the keys while it has focus or nothing has, except with alt held: those are
-// pearuser's.
+// It takes typed text while it has focus or nothing has, except with alt held: alt chords are
+// binds. A pasted text is typed in, often with ctrl still held. Its other keys are text ops,
+// bound in pearuser.conf.
 draw :: proc(app: ^ui.App, text: ^Text) {
     ctx := app.ctx
     mu.layout_row(ctx, {-1}, -1)
@@ -126,150 +187,127 @@ draw :: proc(app: ^ui.App, text: ^Text) {
     mu.update_control(ctx, id, area, {.HOLD_FOCUS})
     gutter := i32(len(fmt.tprint(helix.line_count(text.document)))) + 1
     body := mu.Rect{area.x + gutter, area.y, max(area.w - gutter, 1), area.h}
-    moved := false
+    text.rows = int(body.h)
     if (ctx.focus_id == id || ctx.focus_id == 0) && .ALT not_in ctx.key_down_bits {
-        moved = keys_take(app, text, int(body.h))
+        typing_take(app, text)
     }
-    moved = mouse_take(app, text, body) || moved
-    if moved {
+    if mouse_take(app, text, body) || text.moved {
         follow(text, int(body.h), int(body.w))
+        text.moved = false
     }
     lines_draw(app, text, area, body, gutter)
+}
+
+// Typing joins one undo step until whitespace or a text op.
+@(private = "file")
+typing_take :: proc(app: ^ui.App, text: ^Text) {
+    typed := strings.to_string(app.ctx.text_input)
+    if typed == "" {
+        return
+    }
+    helix.insert(text.document, typed)
+    if strings.index_any(typed, " \t\n") >= 0 {
+        helix.commit(text.document)
+    }
+    text.moved = true
 }
 
 // value in place of each range, as one undo step.
 @(private = "file")
 edit :: proc(text: ^Text, value: string) {
+    helix.commit(text.document)
     helix.insert(text.document, value)
     helix.commit(text.document)
+    text.moved = true
 }
 
-// Each range's text, or a caret's up to where motion takes it, as one undo step.
 @(private = "file")
-delete_to :: proc(text: ^Text, motion: helix.Motion) -> bool {
-    deleted := helix.delete(text.document, motion)
+reach :: proc(text: ^Text, target: Target) -> (motion: helix.Motion, count: int) {
+    entry := TARGETS[target]
+    return entry.motion, entry.by_page ? max(text.rows - 1, 1) : 1
+}
+
+// One caret on each range's head, gone to target.
+move :: proc(text: ^Text, target: Target) {
+    motion, count := reach(text, target)
     helix.commit(text.document)
+    helix.move(text.document, motion, count)
+    text.moved = true
+}
+
+// Each range's head goes to target; its anchor stays.
+extend :: proc(text: ^Text, target: Target) {
+    motion, count := reach(text, target)
+    helix.commit(text.document)
+    helix.extend(text.document, motion, count)
+    text.moved = true
+}
+
+// Each range's text, or a caret's up to target, as one undo step. false when nothing went.
+delete_to :: proc(text: ^Text, target: Target) -> bool {
+    motion, count := reach(text, target)
+    helix.commit(text.document)
+    deleted := helix.delete(text.document, motion, count)
+    helix.commit(text.document)
+    text.moved = true
     return deleted
 }
 
-// Whether the cursors moved or the text changed. Each key acts, whatever came before it. Typing
-// joins one undo step until whitespace or any other key.
-// (hole text-ops :tags editor :sev gap) the text view's keys are its own layer, not helix's commands as text ops bound in pearuser.conf (decision 32).
-@(private = "file")
-keys_take :: proc(app: ^ui.App, text: ^Text, rows: int) -> (moved: bool) {
-    ctx := app.ctx
-    document := text.document
-    control := .CTRL in ctx.key_down_bits
-    moved = motions_take(app, document, rows)
-    if ui.navigation_presses(app)[.ESCAPE] > 0 {
-        head := primary_range(text).head
-        helix.select(document, int(head), int(head))
+// The selected text, as one undo step. false when nothing is selected.
+selection_delete :: proc(text: ^Text) -> bool {
+    if _, selected := selection(text); !selected {
+        return false
     }
-    if .BACKSPACE in ctx.key_pressed_bits {
-        moved = delete_to(text, control ? .Word_Start_Previous : .Character_Left) || moved
-    }
-    if .DELETE in ctx.key_pressed_bits {
-        moved = delete_to(text, control ? .Word_End_Next : .Character_Right) || moved
-    }
-    if .RETURN in ctx.key_pressed_bits {
-        edit(text, strings.concatenate({helix.line_ending(document), line_indent(helix.line(document, caret_line(text)))}, context.temp_allocator))
-        moved = true
-    }
-    moved = controls_take(app, text) || moved
-    if typed := strings.to_string(ctx.text_input); typed != "" && !control {
-        helix.insert(document, typed)
-        if strings.index_any(typed, " \t\n") >= 0 {
-            helix.commit(document)
-        }
-        moved = true
-    }
-    return
+    return delete_to(text, .Left)
 }
 
-// helix's motions; shift extends. Control moves by words and paragraphs, and home and end go to
-// the text's ends.
-@(private = "file")
-motions_take :: proc(app: ^ui.App, document: ^helix.Document, rows: int) -> (moved: bool) {
-    shift, control := .SHIFT in app.ctx.key_down_bits, .CTRL in app.ctx.key_down_bits
-    presses := ui.navigation_presses(app)
-    MOVES :: [?]struct {
-        key:                  ui.Navigation,
-        motion, with_control: helix.Motion,
-        count_page:           bool,
-    }{
-        {.LEFT, .Character_Left, .Word_Start_Previous, false},
-        {.RIGHT, .Character_Right, .Word_End_Next, false},
-        {.UP, .Line_Up, .Paragraph_Previous, false},
-        {.DOWN, .Line_Down, .Paragraph_Next, false},
-        {.PAGE_UP, .Line_Up, .Line_Up, true},
-        {.PAGE_DOWN, .Line_Down, .Line_Down, true},
-        {.HOME, .Line_Start, .Document_Start, false},
-        {.END, .Line_End, .Document_End, false},
-    }
-    for move in MOVES {
-        for _ in 0 ..< presses[move.key] {
-            helix.commit(document)
-            motion := control ? move.with_control : move.motion
-            count := move.count_page ? max(rows - 1, 1) : 1
-            if shift {
-                helix.extend(document, motion, count)
-            } else {
-                helix.move(document, motion, count)
-            }
-            moved = true
-        }
-    }
-    return
+// A line ending, then the caret's line's indent, in place of each range.
+new_line :: proc(text: ^Text) {
+    edit(text, strings.concatenate({helix.line_ending(text.document), line_indent(helix.line(text.document, caret_line(text)))}, context.temp_allocator))
 }
 
-// Tab and the ctrl codes typed: select all, copy, cut, paste, undo, redo.
-// (hole text-binds :tags editor :needs text-ops :sev polish) no select line, duplicate line, comment toggle, indent or dedent of a selection, move line.
-@(private = "file")
-controls_take :: proc(app: ^ui.App, text: ^Text) -> (moved: bool) {
-    document := text.document
-    for codepoint in ui.text_typed(app) {
-        switch codepoint {
-        case '\t':
-            edit(text, "\t")
-            moved = true
-        case 0x01:  // ctrl+a
-            helix.select_all(document)
-            moved = true
-        case 0x03:
-            ui.clipboard_set(app, copied(text))
-        case 0x18:
-            if _, selected := selection(text); !selected {
-                line_select(text)
-            }
-            ui.clipboard_set(app, helix.selected_text(document, context.temp_allocator))
-            moved = delete_to(text, .Character_Left) || moved
-        case 0x16:
-            ui.clipboard_request(app)  // its text comes in as typing
-        case 0x1a:
-            moved = (.SHIFT in app.ctx.key_down_bits ? helix.redo : helix.undo)(document) || moved
-        case 0x19:
-            moved = helix.redo(document) || moved
-        }
-    }
-    return
+// One caret, on the primary range's head.
+collapse :: proc(text: ^Text) {
+    head := int(primary_range(text).head)
+    helix.commit(text.document)
+    helix.select(text.document, head, head)
+    text.moved = true
 }
 
-// The selected text, or with none the caret's line and its line ending. Temp-allocated.
-@(private = "file")
-copied :: proc(text: ^Text) -> string {
-    if selected, ok := selection(text); ok {
-        return selected
-    }
-    return strings.concatenate({helix.line(text.document, caret_line(text)), helix.line_ending(text.document)}, context.temp_allocator)
+select_all :: proc(text: ^Text) {
+    helix.commit(text.document)
+    helix.select_all(text.document)
+    text.moved = true
 }
 
 // The caret's line and its line ending, as one range.
-@(private = "file")
+// (hole text-binds :tags editor :sev polish) no duplicate line, comment toggle, indent or dedent of a selection, move line.
 line_select :: proc(text: ^Text) {
     document := text.document
     line := caret_line(text)
     end := line + 1 < helix.line_count(document) ? helix.line_start(document, line + 1) : helix.char_count(document)
+    helix.commit(document)
     helix.select(document, helix.line_start(document, line), end)
+    text.moved = true
+}
+
+// The caret's line and its line ending. Temp-allocated.
+caret_line_text :: proc(text: ^Text) -> string {
+    return strings.concatenate({helix.line(text.document, caret_line(text)), helix.line_ending(text.document)}, context.temp_allocator)
+}
+
+// false when there was nothing to undo.
+undo :: proc(text: ^Text) -> bool {
+    helix.commit(text.document)
+    text.moved = true
+    return helix.undo(text.document)
+}
+
+// false when there was nothing to redo.
+redo :: proc(text: ^Text) -> bool {
+    helix.commit(text.document)
+    text.moved = true
+    return helix.redo(text.document)
 }
 
 // A click puts the caret, shift+click selects to it, a double click selects a word, a drag
@@ -321,6 +359,7 @@ go_to_line :: proc(text: ^Text, line: int) {
 }
 
 // Scrolls just far enough that the primary caret shows.
+// (hole caret-centered :tags editor :sev polish) no config keeps the caret's line centered in the view, and no op or button turns that on and off.
 @(private = "file")
 follow :: proc(text: ^Text, rows, columns: int) {
     head := caret(text)

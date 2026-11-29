@@ -12,7 +12,7 @@ Watch :: struct {
 }
 
 watch_open :: proc(watch: ^Watch) {
-    events, failed := linux.inotify_init1({})
+    events, failed := linux.inotify_init1({.CLOEXEC})
     if failed != .NONE {
         watch.events = -1
         return

@@ -52,7 +52,10 @@ drives_start :: proc(pearuser: ^Pearuser) {
 drives_take :: proc(pearuser: ^Pearuser) {
     drives := &pearuser.drives
     if run, running := drives.doing.?; running && step_run_done(run) {
-        if run.exit_code != 0 {
+        if run.problem != nil {
+            say(pearuser, fmt.tprintf("%s does not start: %s", run.text, os.error_string(run.problem)))
+            drives_opening_drop(drives)
+        } else if run.exit_code != 0 {
             say(pearuser, strings.trim_space(string(run.errors)))
             drives_opening_drop(drives)
         }
@@ -65,13 +68,17 @@ drives_take :: proc(pearuser: ^Pearuser) {
         drives.reading = nil
     }
     if _, running := drives.reading.?; !running && sync.atomic_exchange(&drives.changed, false) {
-        drives.reading = drives_run(fmt.tprintf("lsblk -J -o %s", libdrives.COLUMNS))
+        drives.reading = drives_run("lsblk", "-J", "-o", libdrives.COLUMNS)
     }
 }
 
 @(private = "file")
 drives_read_take :: proc(pearuser: ^Pearuser, run: ^Step_Run) {
     drives := &pearuser.drives
+    if run.problem != nil {
+        say(pearuser, fmt.tprintf("%s does not start: %s", run.text, os.error_string(run.problem)))
+        return
+    }
     if run.exit_code != 0 {
         return
     }
@@ -122,7 +129,7 @@ drive_enter :: proc(pearuser: ^Pearuser, index: int) {
     case libdrives.Unlock:
         problem, started = drives_in_t0(pearuser, "udisksctl unlock -b ", enter.path)
     case libdrives.Mount_Quietly:
-        if problem, started = drives_quietly(pearuser, "udisksctl mount --no-user-interaction -b ", enter.path); started {
+        if problem, started = drives_quietly(pearuser, "mount", enter.path); started {
             drives_opening_set(drives, enter.path)
         }
     case libdrives.Mount_In_Terminal:
@@ -148,11 +155,11 @@ drive_eject :: proc(pearuser: ^Pearuser, path: string) -> (problem: string, ok: 
     }
     switch eject in libdrives.eject(drives.devices, index) {
     case libdrives.Unmount:
-        return drives_quietly(pearuser, "udisksctl unmount --no-user-interaction -b ", eject.path)
+        return drives_quietly(pearuser, "unmount", eject.path)
     case libdrives.Lock:
-        return drives_quietly(pearuser, "udisksctl lock --no-user-interaction -b ", eject.path)
+        return drives_quietly(pearuser, "lock", eject.path)
     case libdrives.Power_Off:
-        return drives_quietly(pearuser, "udisksctl power-off --no-user-interaction -b ", eject.path)
+        return drives_quietly(pearuser, "power-off", eject.path)
     case libdrives.Refuse:
         return eject.reason, false
     }
@@ -182,23 +189,24 @@ drives_in_t0 :: proc(pearuser: ^Pearuser, command, path: string) -> (problem: st
     return "", true
 }
 
-// One at a time; a failure once it runs goes to the status line.
+// udisksctl verb on the device, asking nothing. One at a time; a failure once it runs goes to the
+// status line.
 @(private = "file")
-drives_quietly :: proc(pearuser: ^Pearuser, command, path: string) -> (problem: string, ok: bool) {
+drives_quietly :: proc(pearuser: ^Pearuser, verb, path: string) -> (problem: string, ok: bool) {
     if _, running := pearuser.drives.doing.?; running {
         return "udisksctl is still busy", false
     }
-    quoted, quotable := libterminal.quote(path)
-    if !quotable {
-        return "this path holds a control character", false
-    }
-    pearuser.drives.doing = drives_run(strings.concatenate({command, quoted}, context.temp_allocator))
+    pearuser.drives.doing = drives_run("udisksctl", verb, "--no-user-interaction", "-b", path)
     return "", true
 }
 
 @(private = "file")
-drives_run :: proc(command: string) -> ^Step_Run {
-    run := new_clone(Step_Run{work = Shell_Work(strings.clone(command)), text = strings.clone(command), input = strings.clone(""), folder = strings.clone("/")})
+drives_run :: proc(command: ..string) -> ^Step_Run {
+    owned := make([]string, len(command))
+    for word, index in command {
+        owned[index] = strings.clone(word)
+    }
+    run := new_clone(Step_Run{work = Program_Work(owned), text = strings.join(command, " "), input = strings.clone(""), folder = strings.clone("/")})
     step_run_start(run)
     return run
 }

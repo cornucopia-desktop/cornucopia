@@ -9,9 +9,9 @@ import "core:text/regex"
 import ts "../../vendor/odin-tree-sitter"
 
 // slopd's highlighter, without its parse thread: the whole text is parsed again when it changes.
-// (hole syntax-on-helix :tags editor :needs (grammars-on-helix) :sev gap) coloring is pearuser's own highlighter on odin-tree-sitter, not helix's Syntax with its queries (injections too).
+// (hole syntax-on-helix :tags editor :sev gap) coloring is pearuser's own highlighter on odin-tree-sitter, not helix's Syntax with its queries (injections too).
 Highlighter :: struct {
-    name:       string,  // the language's, in arena
+    name:       string,  // the language's
     loaded:     Loaded,
     highlights: ts.Query,
     predicates: [][]Predicate,  // by pattern, in arena
@@ -53,8 +53,8 @@ Test :: union #no_nil {
 @(private = "file") Has_Parent :: distinct []string  // an ancestor of one of these node types
 
 // Only a grammar with a highlights.scm colors.
-highlighter_open :: proc(name, source: string) -> (highlighter: Highlighter, problem: string, ok: bool) {
-    loaded, load_problem, loaded_ok := load(name)
+highlighter_open :: proc(language: Language, source: string) -> (highlighter: Highlighter, problem: string, ok: bool) {
+    loaded, load_problem, loaded_ok := load(language.grammar)
     if !loaded_ok {
         return {}, load_problem, false
     }
@@ -62,11 +62,11 @@ highlighter_open :: proc(name, source: string) -> (highlighter: Highlighter, pro
     query, has := highlighter.loaded.highlights.?
     if !has {
         unload(&highlighter.loaded)
-        return {}, fmt.tprintf("%s's repository has no highlights.scm, so it gives no colors", name), false
+        return {}, fmt.tprintf("%s's repository has no highlights.scm, so it gives no colors", language.name), false
     }
     highlighter.highlights = query
     highlighter.predicates = predicates_read(query, virtual.arena_allocator(&highlighter.arena))
-    highlighter.name = strings.clone(name, virtual.arena_allocator(&highlighter.arena))
+    highlighter.name = language.name
     highlighter.parser = ts.parser_new()
     ts.parser_set_language(highlighter.parser, highlighter.loaded.language)
     highlighter.cursor = ts.query_cursor_new()

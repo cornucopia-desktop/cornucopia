@@ -6,6 +6,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import ui "figlibs:libsc2ui/src"
+import "helix"
 
 // A config already there is the user's and stays.
 install :: proc(pearuser: ^Pearuser) -> int {
@@ -35,13 +36,13 @@ install :: proc(pearuser: ^Pearuser) -> int {
     return 0
 }
 
-// Every file pearuser owns: the binary, its config folder, its data folder with the grammars.
-// (hole grammars-on-helix) grammars are pearuser's own, removed without a question; in helix's shared runtime, uninstall asks first.
+// Every file pearuser owns: the binary, its config folder, its data folder. The grammars it built
+// are in helix's runtime, which an installed helix shares: they go only when the user says so.
 uninstall :: proc() -> int {
-    paths := []string{
-        fmt.tprintf("%s/pearuser", user_binaries()),
-        fmt.tprintf("%s/pearuser", ui.config_home()),
-        fmt.tprintf("%s/pearuser", ui.data_home()),
+    paths := make([dynamic]string, context.temp_allocator)
+    append(&paths, fmt.tprintf("%s/pearuser", user_binaries()), fmt.tprintf("%s/pearuser", ui.config_home()), fmt.tprintf("%s/pearuser", ui.data_home()))
+    if grammars := helix.grammars_folder(); os.exists(grammars) && confirmed(fmt.tprintf("remove the grammars in %s too? helix uses them as well [y/N] ", grammars)) {
+        append(&paths, grammars)
     }
     removed, failed := 0, 0
     for path in paths {
@@ -66,6 +67,16 @@ uninstall :: proc() -> int {
         fmt.println("uninstalled.")
     }
     return 0
+}
+
+// A yes typed in answer to question.
+@(private = "file")
+confirmed :: proc(question: string) -> bool {
+    fmt.print(question)
+    answer: [64]u8
+    count, _ := os.read(os.stdin, answer[:])
+    reply := strings.to_lower(strings.trim_space(string(answer[:count])), context.temp_allocator)
+    return reply == "y" || reply == "yes"
 }
 
 @(private = "file")

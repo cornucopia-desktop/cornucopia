@@ -3,5 +3,6 @@
 mod finder_count;
 mod fuzzy;
 pub mod helix_document;
+pub mod helix_language;
 mod hz;
 pub use fff_c;

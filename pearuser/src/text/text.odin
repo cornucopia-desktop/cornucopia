@@ -82,8 +82,8 @@ close :: proc(text: ^Text) {
 }
 
 // Colored by the grammar from now on.
-highlight :: proc(text: ^Text, name: string) -> (problem: string, ok: bool) {
-    highlighter, open_problem, opened := grammar.highlighter_open(name, contents(text, context.temp_allocator))
+highlight :: proc(text: ^Text, language: grammar.Language) -> (problem: string, ok: bool) {
+    highlighter, open_problem, opened := grammar.highlighter_open(language, contents(text, context.temp_allocator))
     if !opened {
         return open_problem, false
     }

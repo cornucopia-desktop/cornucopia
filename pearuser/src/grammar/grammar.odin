@@ -11,7 +11,7 @@ import mu "../../../vendor/microui"
 NAME_COLUMNS :: 16
 
 Grammar :: struct {
-    languages: [dynamic]Language,
+    languages: []Language,
     built:     [dynamic]bool,  // by languages' index, as last read
     filter:    strings.Builder,
     list:      ui.List,
@@ -33,7 +33,7 @@ close :: proc(grammar: ^Grammar) {
 // Again when a build ends.
 built_read :: proc(grammar: ^Grammar) {
     for language, index in grammar.languages {
-        grammar.built[index] = os.exists(library_path(language.name))
+        grammar.built[index] = os.exists(library_path(language.grammar))
     }
 }
 
@@ -75,7 +75,7 @@ draw :: proc(app: ^ui.App, grammar: ^Grammar, builds: []^Build) -> (chosen: Lang
         language := rows.grammar.languages[language_index]
         after := language.extensions
         for build in rows.builds {
-            if build.language.name == language.name {
+            if build.language.grammar == language.grammar {
                 after = "building…"
             }
         }

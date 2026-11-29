@@ -1,0 +1,46 @@
+diff --git a/helix-loader/src/grammar.rs b/helix-loader/src/grammar.rs
+index f55237b09..5ad635ac8 100644
+--- a/helix-loader/src/grammar.rs
++++ b/helix-loader/src/grammar.rs
+@@ -250,7 +250,7 @@ pub fn build_grammars(target: Option<String>, strict: bool) -> Result<()> {
+ // Grammars are configured in the default and user `languages.toml` and are
+ // merged. The `grammar_selection` key of the config is then used to filter
+ // down all grammars into a subset of the user's choosing.
+-fn get_grammar_configs() -> Result<Vec<GrammarConfiguration>> {
++pub fn get_grammar_configs() -> Result<Vec<GrammarConfiguration>> {
+     // `--grammar fetch/build` clones grammar sources from URLs in `languages.toml` and compiles
+     // them into `.so` files helix later loads at runtime. If we let workspace
+     // `.helix/languages.toml` in through `fully_trusted`, a malicious workspace could inject a
+@@ -329,7 +329,7 @@ fn run_parallel<F, Res>(grammars: Vec<GrammarConfiguration>, job: F) -> Vec<(Str
+     rx.iter().collect()
+ }
+ 
+-enum FetchStatus {
++pub enum FetchStatus {
+     GitUpToDate,
+     GitUpdated { revision: String },
+     NonGit,
+@@ -446,7 +446,7 @@ fn set_remote(&self, remote: &str) -> Result<()> {
+     }
+ }
+ 
+-fn fetch_grammar(grammar: GrammarConfiguration) -> Result<FetchStatus> {
++pub fn fetch_grammar(grammar: GrammarConfiguration) -> Result<FetchStatus> {
+     let GrammarSource::Git {
+         remote, revision, ..
+     } = grammar.source
+@@ -504,12 +504,12 @@ fn git<I, S>(repository_dir: &Path, args: I) -> Result<String>
+     }
+ }
+ 
+-enum BuildStatus {
++pub enum BuildStatus {
+     AlreadyBuilt,
+     Built,
+ }
+ 
+-fn build_grammar(grammar: GrammarConfiguration, target: Option<&str>) -> Result<BuildStatus> {
++pub fn build_grammar(grammar: GrammarConfiguration, target: Option<&str>) -> Result<BuildStatus> {
+     let grammar_dir = if let GrammarSource::Local { path } = &grammar.source {
+         PathBuf::from(&path)
+     } else {

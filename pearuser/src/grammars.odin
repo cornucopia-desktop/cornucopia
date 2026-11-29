@@ -6,10 +6,10 @@ import "core:path/filepath"
 import "grammar"
 import "text"
 
-// One build of a language at a time.
+// One build of a grammar at a time.
 grammar_build :: proc(pearuser: ^Pearuser, language: grammar.Language) {
     for build in pearuser.grammar_builds {
-        if build.language.name == language.name {
+        if build.language.grammar == language.grammar {
             say(pearuser, fmt.tprintf("%s is building already", language.name))
             return
         }
@@ -20,15 +20,15 @@ grammar_build :: proc(pearuser: ^Pearuser, language: grammar.Language) {
 
 // A text of a language whose grammar is built is colored by it.
 highlight_start :: proc(pearuser: ^Pearuser, shown: ^text.Text) {
-    name, known := grammar.language_for_path(shown.path)
+    language, known := grammar.language_for_path(shown.path)
     if !known {
         return
     }
-    if !os.exists(grammar.library_path(name)) {
-        say(pearuser, fmt.tprintf("build %s in the grammar tab to color %s", name, filepath.base(shown.path)))
+    if !os.exists(grammar.library_path(language.grammar)) {
+        say(pearuser, fmt.tprintf("build %s in the grammar tab to color %s", language.name, filepath.base(shown.path)))
         return
     }
-    if problem, colored := text.highlight(shown, name); !colored {
+    if problem, colored := text.highlight(shown, language); !colored {
         say(pearuser, problem)
     }
 }
@@ -52,11 +52,11 @@ grammar_builds_take :: proc(pearuser: ^Pearuser) {
             continue
         }
         // dlopen gives back a library still open, not the one just built
-        texts := texts_of_language(pearuser, name)
+        texts := texts_of_grammar(pearuser, build.language.grammar)
         for shown in texts {
             text.highlight_stop(shown)
         }
-        loaded, problem, ok := grammar.load(name)
+        loaded, problem, ok := grammar.load(build.language.grammar)
         if !ok {
             say(pearuser, fmt.tprintf("built %s, but it does not load: %s", name, problem))
             continue
@@ -76,7 +76,7 @@ grammar_builds_take :: proc(pearuser: ^Pearuser) {
 
 // Temp-allocated.
 @(private = "file")
-texts_of_language :: proc(pearuser: ^Pearuser, name: string) -> []^text.Text {
+texts_of_grammar :: proc(pearuser: ^Pearuser, name: string) -> []^text.Text {
     texts := make([dynamic]^text.Text, context.temp_allocator)
     for &tab in pearuser.tabs {
         shown: ^text.Text
@@ -88,7 +88,7 @@ texts_of_language :: proc(pearuser: ^Pearuser, name: string) -> []^text.Text {
         case:
             continue
         }
-        if language, known := grammar.language_for_path(shown.path); known && language == name {
+        if language, known := grammar.language_for_path(shown.path); known && language.grammar == name {
             append(&texts, shown)
         }
     }

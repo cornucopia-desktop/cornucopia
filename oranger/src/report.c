@@ -10,7 +10,7 @@
 #define FACTLIMIT 256
 
 typedef struct {
-	char topic[256];
+	char topic[KIPP_MAX_LINE];
 	char line[KIPP_MAX_LINE];
 	int seen;
 } Fact;
@@ -63,6 +63,7 @@ dropreader(Reader *reader)
 void
 factset(const char *topic, struct kipp_record *record)
 {
+	static int toldfull;
 	const char *line = kipp_text(record);
 	int index;
 
@@ -78,8 +79,12 @@ factset(const char *topic, struct kipp_record *record)
 		}
 		return;
 	}
-	if (factcount == FACTLIMIT)
+	if (factcount == FACTLIMIT) {
+		if (!toldfull)
+			fprintf(stderr, "oranger: past %d facts, so the ones after are not published\n", FACTLIMIT);
+		toldfull = 1;
 		return;
+	}
 	snprintf(facts[factcount].topic, sizeof(facts[factcount].topic), "%s", topic);
 	strcpy(facts[factcount].line, line);
 	facts[factcount].seen = 1;
@@ -193,7 +198,7 @@ readerspeak(int descriptor, uint32_t mask, void *data)
 	Reader *reader = data;
 	struct kipp_message message;
 	char lines[KIPP_MAX_LINE + 1];
-	char *line, *end;
+	char *line, *end, *rest;
 	ssize_t count;
 	int used;
 
@@ -220,7 +225,7 @@ readerspeak(int descriptor, uint32_t mask, void *data)
 	memmove(reader->input, reader->input + used, (size_t)(reader->length - used));
 	reader->length -= used;
 
-	for (line = strtok(lines, "\n"); line; line = strtok(NULL, "\n")) {
+	for (line = strtok_r(lines, "\n", &rest); line; line = strtok_r(NULL, "\n", &rest)) {
 		if (kipp_parse(&message, line) == 0)
 			obey(&message);
 	}
@@ -234,6 +239,8 @@ sendline(Reader *reader, const char *line)
 	char text[KIPP_MAX_LINE + 1];
 	int length = snprintf(text, sizeof(text), "%s\n", line);
 
+	if (length < 0 || length >= (int)sizeof(text))
+		return 0;
 	return send(reader->descriptor, text, (size_t)length, MSG_NOSIGNAL | MSG_DONTWAIT) == length;
 }
 

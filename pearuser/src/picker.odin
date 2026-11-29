@@ -7,7 +7,6 @@ package pearuser
 import "core:fmt"
 import "core:mem/virtual"
 import "core:path/filepath"
-import "core:strconv"
 import "core:strings"
 import ui "figlibs:libsc2ui/src"
 import mu "../../vendor/microui"
@@ -59,8 +58,7 @@ Search_Done :: struct {}
 Search_Again :: struct {}
 Grep_From :: distinct int
 
-// value is as its source gave it: a path under the indexed folder, with grep's :line after it,
-// or a given line.
+// value is as its source gave it: a path under the indexed folder, or a given line.
 Picker_Row :: struct {
     value: string,
     shown: Picker_Shown,
@@ -72,10 +70,11 @@ Picker_Shown :: union #no_nil {
     Grep_Shown,
 }
 
-// The line's text, and the bytes of it the query matched.
+// The line's text, the bytes of it the query matched, and its number from 1.
 Grep_Shown :: struct {
     text:                   string,
     match_start, match_end: int,
+    number:                 int,
 }
 
 // fff's index moves to folder first. No popup is up.
@@ -140,7 +139,8 @@ picker_draw :: proc(pearuser: ^Pearuser) {
     ui.input_take(pearuser)
     switch {
     case (entered || chosen) && len(picker.found) > 0:
-        picked := strings.clone(picker.found[picker.list.cursor].value, context.temp_allocator)
+        row := picker.found[picker.list.cursor]
+        picked := strings.clone(row.value, context.temp_allocator)
         line := picker.line
         kind, indexed := picker.source.(Pick_Kind)
         if indexed && kind != .Grep {
@@ -157,9 +157,7 @@ picker_draw :: proc(pearuser: ^Pearuser) {
         case .File, .Folder:
             line_give(pearuser, line, filepath.join({finder.folder, strings.trim_suffix(picked, "/")}, context.temp_allocator) or_else "")
         case .Grep:
-            colon := strings.last_index_byte(picked, ':')
-            number, _ := strconv.parse_int(picked[colon + 1:])
-            line_give(pearuser, line, filepath.join({finder.folder, picked[:colon]}, context.temp_allocator) or_else "", number)
+            line_give(pearuser, line, filepath.join({finder.folder, picked}, context.temp_allocator) or_else "", row.shown.(Grep_Shown).number)
         }
     case presses[.ESCAPE] > 0:
         picker_close(pearuser)
@@ -217,8 +215,8 @@ picker_search :: proc(pearuser: ^Pearuser, picker: ^Picker, query: string) {
                 cut := len(each.text) - len(text)
                 text = strings.trim_right_space(text)
                 start := clamp(each.match_start - cut, 0, len(text))
-                shown := Grep_Shown{text, start, clamp(each.match_end - cut, start, len(text))}
-                picker_row_add(picker, fmt.tprintf("%s:%d", each.path, each.number), shown)
+                shown := Grep_Shown{text, start, clamp(each.match_end - cut, start, len(text)), each.number}
+                picker_row_add(picker, each.path, shown)
             }
             if !finished && len(picker.found) < PICKER_FOUND {
                 picker.left = Grep_From(next)
@@ -283,11 +281,10 @@ picker_row :: proc(app: ^ui.App, picker: ^Picker, index: int) -> ui.Item {
     case ui.Item:
         return shown
     case Grep_Shown:
-        path := row.value[:strings.last_index_byte(row.value, ':')]
-        prefix := fmt.tprintf("%s: ", row.value)
+        prefix := fmt.tprintf("%s:%d: ", row.value, shown.number)
         room := int(picker_columns(app)) - 1 - ui.ICON_COLUMNS - 1 - int(ui.text_width(nil, prefix))  // the scrollbar, the icon and its space
         label := strings.concatenate({prefix, ui.label_around(shown.text, shown.match_start, shown.match_end, room)}, context.temp_allocator)
-        return {ui.Icon_File_Name(filepath.base(path)), label}
+        return {ui.Icon_File_Name(filepath.base(row.value)), label}
     }
     return {}
 }

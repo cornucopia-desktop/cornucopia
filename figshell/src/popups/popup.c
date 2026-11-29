@@ -24,13 +24,21 @@ static const char *look_text(forms_file *config, forms_file *global, const char 
     return *text ? text : forms_find_text(global, key);
 }
 
+// :cells as look_text finds it, moved into 6 to 200; 0, sc2's "the host's size", when neither file has a whole number.
+static uint16_t look_cells(forms_file *config, forms_file *global) {
+    int64_t cells = 0;
+    if (!forms_integer_clamped(forms_find(config, "cells"), 6, 200, &cells))
+        forms_integer_clamped(forms_find(global, "cells"), 6, 200, &cells);
+    return (uint16_t)cells;
+}
+
 static void look_read(sc2_screen *screen) {
     char path[4096] = "";
     forms_path("~/.config/figshell/figshell.conf", path, sizeof path);
     forms_file *config = forms_read(path), *global = forms_read("/usr/share/fig/global.conf");
     text_copy(screen->scheme_path, sizeof screen->scheme_path, look_text(config, global, "theme"));
     text_copy(screen->font_path, sizeof screen->font_path, look_text(config, global, "font"));
-    screen->font_size = (uint16_t)atoi(look_text(config, global, "cells"));
+    screen->font_size = look_cells(config, global);
     forms_close(config);
     forms_close(global);
 }

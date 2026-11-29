@@ -1,5 +1,6 @@
 package ui
 
+import "core:slice"
 import "core:strings"
 import mu "../../../vendor/microui"
 
@@ -67,15 +68,40 @@ chord_read :: proc(text: string) -> (chord: Chord, ok: bool) {
     return {}, false
 }
 
-// Whether its key went down this tick with exactly its modifiers held.
-chord_went_down :: proc(app: ^App, chord: Chord) -> bool {
+// Its key's presses this tick with exactly its modifiers held, repeats included: the arrows and
+// pages repeat here, backspace, delete and return as sc2 repeats their text.
+chord_presses :: proc(app: ^App, chord: Chord) -> int {
     held: bit_set[Modifier]
     for key, modifier in MODIFIER_KEYS {
         if key in app.ctx.key_down_bits {
             held += {modifier}
         }
     }
-    return held == chord.modifiers && key_went_down(app, chord.scancode)
+    if held != chord.modifiers {
+        return 0
+    }
+    input := &container_of(app.ctx, State, "ctx").input
+    presses := input.went_down[chord.scancode] ? 1 : 0
+    for navigation in REPEATING {
+        if NAVIGATION_SCANCODES[navigation] == chord.scancode {
+            presses = max(presses, input.presses[navigation])
+        }
+    }
+    for entry in TEXT_KEYS {
+        if entry.scancode == chord.scancode {
+            presses = max(presses, slice.count(input.typed[:], entry.codepoint))
+        }
+    }
+    return presses
+}
+
+// Whether the key types a character: a letter, digit, mark or space. Return and tab do not.
+key_is_character :: proc(scancode: int) -> bool {
+    switch scancode {
+    case 2 ..= 13, 16 ..= 27, 30 ..= 41, 43 ..= 53, 57:
+        return true
+    }
+    return false
 }
 
 // Takes this tick's key presses and text, so no widget after sees them.

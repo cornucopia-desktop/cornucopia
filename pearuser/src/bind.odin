@@ -3,42 +3,50 @@ package pearuser
 import ui "figlibs:libsc2ui/src"
 import "grammar"
 
-// The first bind whose chord went down this tick, where it counts, runs its line; its keys go no
-// further.
+// The first bind whose chord was pressed this tick, where it counts, runs its line once a press,
+// repeats included; its keys go no further.
 binds_take :: proc(pearuser: ^Pearuser) {
     for bind in pearuser.configuration.binds {
-        if bind_counts(pearuser, bind) && ui.chord_went_down(pearuser, bind.chord) {
+        presses := ui.chord_presses(pearuser, bind.chord)
+        if presses > 0 && bind_counts(pearuser, bind) {
             ui.input_take(pearuser)
-            line_start(pearuser, bind.line)
+            for _ in 0 ..< presses {
+                line_start(pearuser, bind.line)
+            }
             return
         }
     }
 }
 
-// A chord without alt or ctrl counts only while nothing that takes typed text has the keys.
+// A chord without alt or ctrl never steals what is typed: never while a field is typed in, and
+// while the area shows something that takes typed text, only in a bind for that view, for a key
+// that types no character, while the area has the keys.
 @(private = "file")
 bind_counts :: proc(pearuser: ^Pearuser, bind: Bind) -> bool {
-    if bind.chord.modifiers & {.Alt, .Ctrl} == {} && keys_typed(pearuser) {
-        return false
-    }
     view, scoped := bind.scope.(View_Kind)
-    if !scoped {
-        return true
+    if scoped {
+        shown, has_view := shown_view(pearuser)
+        if !has_view || shown != view {
+            return false
+        }
     }
-    shown, has_view := shown_view(pearuser)
-    return has_view && shown == view
+    switch {
+    case bind.chord.modifiers & {.Alt, .Ctrl} != {}:
+        return true
+    case pearuser.path_bar.field.typing || pearuser.command_line.typing:
+        return false
+    case !area_typed(pearuser):
+        return true
+    case pearuser.pane != .Area:
+        return !scoped
+    }
+    return scoped && !ui.key_is_character(bind.chord.scancode)
 }
 
-// Whether the keys go to something that takes typed text: a field being typed in, or the area
-// while it shows text, a .conf file, a terminal or the grammar tab's filter.
+// Whether the area shows something that takes typed text: text, a .conf file, a terminal or the
+// grammar tab's filter.
 @(private = "file")
-keys_typed :: proc(pearuser: ^Pearuser) -> bool {
-    if pearuser.path_bar.field.typing || pearuser.command_line.typing {
-        return true
-    }
-    if pearuser.pane != .Area {
-        return false
-    }
+area_typed :: proc(pearuser: ^Pearuser) -> bool {
     if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
         if _, is_grammar := pearuser.tabs[index].body.(grammar.Grammar); is_grammar {
             return true

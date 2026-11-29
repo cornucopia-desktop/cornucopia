@@ -92,7 +92,8 @@ TEXTBOX_REPEATS := [?]struct {
 TEXT_KEYS := [?]struct {
     codepoint: rune,
     key:       mu.Key,
-}{{0x08, .BACKSPACE}, {0x0d, .RETURN}, {0x7f, .DELETE}}
+    scancode:  int,
+}{{0x08, .BACKSPACE, 14}, {0x0d, .RETURN, 28}, {0x7f, .DELETE, 111}}
 
 MOUSE_BUTTONS := [3]mu.Mouse{sc2.MOUSE_LEFT = .LEFT, sc2.MOUSE_RIGHT = .RIGHT, sc2.MOUSE_MIDDLE = .MIDDLE}
 

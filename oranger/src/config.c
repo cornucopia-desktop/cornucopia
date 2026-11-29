@@ -370,72 +370,66 @@ actionfind(const char *name)
 	return NULL;
 }
 
-/* An action list, (:tab +1): the action, the function its argument picks, and the argument. */
-static const Action *
-readaction(const forms_value *form, const forms_value *list, void (**function)(const Arg *), Arg *argument)
+/* (:run "PROGRAM" "ARGUMENT" ...): the program and its arguments, NULL ended */
+static int
+readprogram(const forms_value *form, const forms_value *list, Arg *argument)
 {
-	const Action *action;
-	const forms_value *items = list->items, *found;
-	const Choice *choice;
-	const char *word, **program;
-	char *end;
-	long value;
+	const char **program;
 	uint32_t index;
 
-	if (!list->length || items[0].type != FORMS_SYMBOL || items[0].text[0] != ':') {
-		problem(form, "the action list does not start with an action, like (:close)");
-		return NULL;
-	}
-	for (action = actions; action < END(actions) && strcmp(action->name, items[0].text + 1); action++)
+	for (index = 1; index < list->length && list->items[index].type != FORMS_LIST; index++)
 		;
-	if (action == END(actions)) {
-		problem(form, "no such action %s", items[0].text);
-		return NULL;
+	if (list->length < 2 || index < list->length) {
+		problem(form, "%s takes a program, then its arguments, as text", list->items[0].text);
+		return 0;
 	}
-	*function = action->function;
-	*argument = (Arg){0};
-	if (action->argument == ArgumentNone) {
-		if (list->length == 1)
-			return action;
-		problem(form, "%s takes nothing more", items[0].text);
-		return NULL;
+	program = ecalloc(list->length, sizeof(*program));
+	for (index = 1; index < list->length; index++)
+		program[index - 1] = list->items[index].text;
+	argument->pointer = program;
+	return 1;
+}
+
+/* (:action NAME): the :run of the (action :name NAME) form, as a shell line */
+static int
+readnamedaction(const forms_value *form, const forms_value *list, Arg *argument)
+{
+	const forms_value *name = &list->items[1], *found;
+	const char *run, **program;
+
+	if (list->length != 2 || name->type == FORMS_LIST) {
+		problem(form, "%s takes an action's name", list->items[0].text);
+		return 0;
 	}
-	if (action->argument == ArgumentProgram) {
-		for (index = 1; index < list->length && items[index].type != FORMS_LIST; index++)
-			;
-		if (list->length < 2 || index < list->length) {
-			problem(form, "%s takes a program, then its arguments, as text", items[0].text);
-			return NULL;
-		}
-		program = ecalloc(list->length, sizeof(*program));
-		for (index = 1; index < list->length; index++)
-			program[index - 1] = items[index].text;
-		argument->pointer = program;
-		return action;
+	if (!(found = actionfind(name->text))) {
+		problem(form, "no action named %s", name->text);
+		return 0;
 	}
-	if (action->argument == ArgumentAction) {
-		if (list->length != 2 || items[1].type == FORMS_LIST) {
-			problem(form, "%s takes an action's name", items[0].text);
-			return NULL;
-		}
-		if (!(found = actionfind(items[1].text))) {
-			problem(form, "no action named %s", items[1].text);
-			return NULL;
-		}
-		if (!*(word = forms_field_text(userconfig, found, "run"))) {
-			problem(found, "%s has no :run", items[1].text);
-			return NULL;
-		}
-		program = ecalloc(4, sizeof(*program));
-		program[0] = "sh";
-		program[1] = "-c";
-		program[2] = word;
-		argument->pointer = program;
-		return action;
+	if (!*(run = forms_field_text(userconfig, found, "run"))) {
+		problem(found, "%s has no :run", name->text);
+		return 0;
 	}
+	program = ecalloc(4, sizeof(*program));
+	program[0] = "sh";
+	program[1] = "-c";
+	program[2] = run;
+	argument->pointer = program;
+	return 1;
+}
+
+/* (:NAME WORD): a tag, a console, a place or percent (a signed one steps), or a choice */
+static int
+readword(const forms_value *form, const forms_value *list, const Action *action, void (**function)(const Arg *), Arg *argument)
+{
+	const forms_value *items = list->items;
+	const Choice *choice;
+	const char *word;
+	char *end;
+	long value;
+
 	if (list->length != 2 || items[1].type == FORMS_LIST) {
 		problem(form, "%s takes one argument", items[0].text);
-		return NULL;
+		return 0;
 	}
 	word = items[1].text;
 	value = strtol(word, &end, 10);
@@ -444,26 +438,26 @@ readaction(const forms_value *form, const forms_value *list, void (**function)(c
 		if (*end || value < 1 || value > TAGCOUNT)
 			break;
 		argument->unsignedinteger = 1u << (value - 1);
-		return action;
+		return 1;
 	case ArgumentConsole:
 		if (*end || value < 1 || value > 12)
 			break;
 		argument->unsignedinteger = (uint32_t)value;
-		return action;
+		return 1;
 	case ArgumentPlace:
 		if (*end || value == 0)
 			break;
 		if (word[0] == '+' || word[0] == '-')
 			*function = action->stepfunction;
 		argument->integer = (int)value;
-		return action;
+		return 1;
 	case ArgumentPercent:
 		if (*end || value == 0 || value < -100 || value > 100)
 			break;
 		if (word[0] == '+' || word[0] == '-')
 			*function = action->stepfunction;
 		argument->integer = (int)value;
-		return action;
+		return 1;
 	case ArgumentSide:
 	case ArgumentTray:
 	case ArgumentNightlight:
@@ -471,10 +465,47 @@ readaction(const forms_value *form, const forms_value *list, void (**function)(c
 		if (!(choice = findchoice(argumentchoices[action->argument], word)))
 			break;
 		argument->unsignedinteger = (uint32_t)choice->value;
-		return action;
+		return 1;
 	}
 	problem(form, "%s cannot take %s", items[0].text, word);
-	return NULL;
+	return 0;
+}
+
+/* An action list, (:tab +1): the action, the function its argument picks, and the argument. */
+static const Action *
+readaction(const forms_value *form, const forms_value *list, void (**function)(const Arg *), Arg *argument)
+{
+	const forms_value *head = list->items;
+	const Action *action;
+	int read;
+
+	if (!list->length || head->type != FORMS_SYMBOL || head->text[0] != ':') {
+		problem(form, "the action list does not start with an action, like (:close)");
+		return NULL;
+	}
+	for (action = actions; action < END(actions) && strcmp(action->name, head->text + 1); action++)
+		;
+	if (action == END(actions)) {
+		problem(form, "no such action %s", head->text);
+		return NULL;
+	}
+	*function = action->function;
+	*argument = (Arg){0};
+	switch (action->argument) {
+	case ArgumentNone:
+		if (!(read = list->length == 1))
+			problem(form, "%s takes nothing more", head->text);
+		break;
+	case ArgumentProgram:
+		read = readprogram(form, list, argument);
+		break;
+	case ArgumentAction:
+		read = readnamedaction(form, list, argument);
+		break;
+	default:
+		read = readword(form, list, action, function, argument);
+	}
+	return read ? action : NULL;
 }
 
 /* (bind :keys "CHORD" (ACTION ...)) or (bind :button "CHORD" (ACTION ...)) */

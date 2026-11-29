@@ -5,6 +5,7 @@
 package figer
 
 import "core:mem"
+import "core:sys/linux"
 import ui "figlibs:libsc2ui/src"
 import mu "../../vendor/microui"
 
@@ -25,6 +26,15 @@ Root :: struct {
 }
 
 root: Root
+
+@(private = "file")
+PR_SET_DUMPABLE :: 4
+
+// The held password stays out of swap, core files and other processes' ptrace and /proc/PID/mem.
+root_shield :: proc() {
+    linux.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0)
+    linux.mlock(&root.password.buffer, size_of(root.password.buffer))
+}
 
 // A job of command under sudo. It starts once the password is held.
 root_job_start :: proc(command: ..string) -> ^Job {

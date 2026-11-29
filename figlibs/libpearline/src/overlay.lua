@@ -195,7 +195,7 @@ end
 
 -- text is an edited overlay. Above the YOURS line, a unit that differs from the shipped one of its
 -- name is the user's; one of the user's that is gone or as shipped there is taken out, so the
--- shipped one is back. Below it is the rest of the user's file. The shipped Lua is never changed.
+-- shipped one is back, unless the shipped one is --DISABLED: the user's copy is what enables it. Below it is the rest of the user's file. The shipped Lua is never changed.
 local function save(text)
     local lines = lines_of(text)
     local at
@@ -222,7 +222,7 @@ local function save(text)
     end
     for _, each in ipairs(in_order(shipped_units)) do
         local now, unit = edited[each.name], mine[each.name]
-        if now and now.text ~= each.unit.text then
+        if now and (now.text ~= each.unit.text or (each.unit.disabled and unit and not unit.ignored)) then
             append(below, now.text)
         elseif now and unit and unit.ignored then
             append(below, unit.text .. "\n--IGNORE")
@@ -234,7 +234,8 @@ local function save(text)
     if table.concat(below, "\n") ~= table.concat(lines_of(user_read()), "\n") then user_write(below) end
 end
 
--- The unit at line of text, an unsaved overlay, goes between the user's and the shipped one.
+-- The unit at line of text, an unsaved overlay, goes between the user's and the shipped one; a
+-- --DISABLED shipped one the user has none of is copied into the user's file, which enables it.
 local function toggle(text, line)
     if text:gsub("\n*$", "") ~= overlay():gsub("\n*$", "") then error("save first", 0) end
     local name
@@ -243,9 +244,14 @@ local function toggle(text, line)
     end
     if name == nil then error("no op is at line " .. line, 0) end
     local unit = units_of(user_read())[name]
-    -- (hole disabled-op-toggle :tags lines :sev polish) toggling a --DISABLED shipped unit does not enable it: it says to edit it first.
-    if unit == nil then error(name .. " is shipped only; edit it to make it yours", 0) end
     local lines = lines_of(user_read())
+    local shipped_unit = units_of(shipped_text)[name]
+    if unit == nil and shipped_unit and shipped_unit.disabled then
+        append(lines, shipped_unit.text)
+        user_write(lines)
+        return
+    end
+    if unit == nil then error(name .. " is shipped only; edit it to make it yours", 0) end
     if unit.ignored then
         table.remove(lines, unit.last + 1)
     else

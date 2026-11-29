@@ -5,7 +5,8 @@ taken out of the overlay, or edited back to the shipped one, leaves the user's f
 into it. Below a line, the overlay shows the rest of the user's file, saved as edited. An edit
 save cannot keep, outside the ops or taking out a shipped op, is refused. edit_lua shows its one
 tab, named apart from the plain file. A --DISABLED shipped op is no op until the user's file has
-its own, so its word runs the program of that name. The shipped Lua never changes. A user's file with a syntax error opens as plain text, and saving it loads it. Usage: test.py. Needs odin, cargo, and ../build.sh run once for the libs."""
+its own, so its word runs the program of that name; toggle_op copies it in, saving keeps it, and
+toggling again disables it. The shipped Lua never changes. A user's file with a syntax error opens as plain text, and saving it loads it. Usage: test.py. Needs odin, cargo, and ../build.sh run once for the libs."""
 import os, shutil, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -106,6 +107,16 @@ with open(user_file, "w") as file:
     file.write('function pearline.rename_symbol(old, new) pearuser.say("mine " .. old .. " " .. new) end\n')
 status = run("line", "rename_symbol a b", environment=programs)
 check(status[1:] == ["mine a b"], "the user's file enables a --DISABLED op by having its own")
+
+with open(user_file, "w") as file:
+    file.write("")
+status = run("toggle", "function pearline.rename_symbol(", "line", "rename_symbol a b", environment=programs)
+check("function pearline.rename_symbol(" in user_text() and status[2] == "no language server follows this tab",
+      "toggling a --DISABLED op copies it into the user's file, which enables it")
+run("edit", SHIPPED_SAY, MINE_SAY)
+check("function pearline.rename_symbol(" in user_text(), "saving the overlay keeps the enabled copy, though it is as shipped")
+status = run("toggle", "function pearline.rename_symbol(", "line", "rename_symbol a b", environment=programs)
+check("--IGNORE" in user_text() and status[2] == "program", "toggling it again disables it")
 
 shutil.rmtree(scratch)
 sys.exit(1 if headless.failures else 0)

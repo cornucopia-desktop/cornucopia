@@ -19,6 +19,7 @@ grammar_build :: proc(pearuser: ^Pearuser, language: grammar.Language) {
 }
 
 // A text of a language whose grammar is built is colored by it.
+// (hole language-servers :tags editor :sev gap) no language server starts for a text of a known language: no diagnostics, completion or going to a definition (helix-lsp).
 highlight_start :: proc(pearuser: ^Pearuser, shown: ^text.Text) {
     language, known := grammar.language_for_path(shown.path)
     if !known {

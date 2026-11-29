@@ -189,14 +189,11 @@ listing_argument :: proc(state: ^lua.State, pearuser: ^Pearuser, position: c.int
 
 @(private = "file")
 text_tab_argument :: proc(state: ^lua.State, pearuser: ^Pearuser, position: c.int) -> ^text.Text {
-    #partial switch &body in pearuser.tabs[own_tab_argument(state, pearuser, position)].body {
-    case text.Text:
-        return &body
-    case Lua_Overlay:
-        return &body.text
+    shown, is_text := tab_text(&pearuser.tabs[own_tab_argument(state, pearuser, position)])
+    if !is_text {
+        fail(state, fmt.tprintf("tab %d is not a text tab", lua.tointeger(state, position)))
     }
-    fail(state, fmt.tprintf("tab %d is not a text tab", lua.tointeger(state, position)))
-    return nil
+    return shown
 }
 
 @(private = "file")

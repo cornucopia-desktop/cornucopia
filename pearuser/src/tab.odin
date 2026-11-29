@@ -156,6 +156,17 @@ tab_body_close :: proc(body: ^Tab_Body) {
     }
 }
 
+// A text tab's text, the overlay's too.
+tab_text :: proc(tab: ^Tab) -> (shown: ^text.Text, ok: bool) {
+    #partial switch &body in tab.body {
+    case text.Text:
+        return &body, true
+    case Lua_Overlay:
+        return &body.text, true
+    }
+    return nil, false
+}
+
 // The tab given number, while it is open.
 tab_numbered :: proc(pearuser: ^Pearuser, number: Tab_Number) -> (index: Tab_Index, open: bool) {
     for tab, candidate in pearuser.tabs {

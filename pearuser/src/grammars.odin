@@ -74,11 +74,8 @@ grammar_builds_take :: proc(pearuser: ^Pearuser) {
 texts :: proc(pearuser: ^Pearuser) -> []^text.Text {
     found := make([dynamic]^text.Text, context.temp_allocator)
     for &tab in pearuser.tabs {
-        #partial switch &body in tab.body {
-        case text.Text:
-            append(&found, &body)
-        case Lua_Overlay:
-            append(&found, &body.text)
+        if shown, is_text := tab_text(&tab); is_text {
+            append(&found, shown)
         }
     }
     return found[:]

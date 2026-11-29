@@ -17,12 +17,12 @@ EXTRACTION_WARNING :: 500 * 1000 * 1000  // bytes; past it a popup asks first
 // A read for a tab's listing, which must still show from when it lands.
 Archive_Read :: struct {
     read: ^archive.Read,
-    tab:  Tab_Index,
+    tab:  Tab_Number,
     from: string,
 }
 
 // The tab's listing, at from, goes into the archive at path once it is read.
-archive_open :: proc(pearuser: ^Pearuser, tab: Tab_Index, from, path: string) {
+archive_open :: proc(pearuser: ^Pearuser, tab: Tab_Number, from, path: string) {
     say(pearuser, fmt.tprintf("reading %s…", filepath.base(path)))
     append(&pearuser.archive_reads, Archive_Read{archive.read_start(path, password_held(pearuser, path)), tab, strings.clone(from)})
 }
@@ -48,10 +48,11 @@ archive_reads_take :: proc(pearuser: ^Pearuser) {
             continue
         }
         message_clear(pearuser)
-        if int(pending.tab) >= len(pearuser.tabs) {
+        index, open := tab_numbered(pearuser, pending.tab)
+        if !open {
             continue
         }
-        if shown, is_listing := &pearuser.tabs[pending.tab].body.(listing.Listing); is_listing && shown.directory == pending.from {
+        if shown, is_listing := &pearuser.tabs[index].body.(listing.Listing); is_listing && shown.directory == pending.from {
             listing.archive_enter(shown, pending.read.path, hz.items_clone(pending.read.items), pending.read.path)
         }
     }

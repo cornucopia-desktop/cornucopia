@@ -23,6 +23,7 @@ Pearuser :: struct {
     using app:         ui.App,
     configuration:     Configuration,
     tabs:              [dynamic]Tab,
+    tabs_numbered:     Tab_Number,  // the numbers given so far
     shown:             Shown,
     t0:                terminal.Terminal,  // alt+0; its cwd is the workspace
     workspace:         string,
@@ -63,6 +64,7 @@ Shown :: union #no_nil {
 
 T0 :: struct {}
 Tab_Index :: distinct int  // into tabs
+Tab_Number :: distinct u64  // a tab's own, which no other tab is given
 
 main :: proc() {
     pearuser := Pearuser{app = {app_id = "pearuser", config_path = "pearuser/pearuser.conf", frame = frame, config = config_read, config_built_in = BUILT_IN}}

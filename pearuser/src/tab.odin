@@ -24,6 +24,7 @@ View_Kind :: enum {
 }
 
 Tab :: struct {
+    number: Tab_Number,
     locked: bool,  // an unlocked listing or terminal follows the workspace
     body:   Tab_Body,
 }
@@ -65,8 +66,8 @@ tab_open :: proc(pearuser: ^Pearuser, path: string) {
         shown: listing.Listing
         listing.open_at(&shown, filepath.dir(path), filepath.base(path))
         tab_add(pearuser, shown)
-        index := Tab_Index(len(pearuser.tabs) - 1)
-        archive_open(pearuser, index, pearuser.tabs[index].body.(listing.Listing).directory, path)
+        added := pearuser.tabs[len(pearuser.tabs) - 1]
+        archive_open(pearuser, added.number, added.body.(listing.Listing).directory, path)
     case .Text, .Conf:
         // (hole terminal-editor :tags editor :sev gap) no config opens a text file in a terminal running an editor (hx PATH) in place of the text view.
         shown: text.Text
@@ -155,8 +156,19 @@ tab_body_close :: proc(body: ^Tab_Body) {
     }
 }
 
+// The tab given number, while it is open.
+tab_numbered :: proc(pearuser: ^Pearuser, number: Tab_Number) -> (index: Tab_Index, open: bool) {
+    for tab, candidate in pearuser.tabs {
+        if tab.number == number {
+            return Tab_Index(candidate), true
+        }
+    }
+    return
+}
+
 tab_add :: proc(pearuser: ^Pearuser, body: Tab_Body) {
-    append(&pearuser.tabs, Tab{locked = pearuser.configuration.locked, body = body})
+    pearuser.tabs_numbered += 1
+    append(&pearuser.tabs, Tab{number = pearuser.tabs_numbered, locked = pearuser.configuration.locked, body = body})
     pearuser.shown = Tab_Index(len(pearuser.tabs) - 1)
 }
 
@@ -266,7 +278,7 @@ listing_file_open :: proc(pearuser: ^Pearuser, index: Tab_Index, shown: ^listing
     if contents, inside := listing.in_archive(shown); inside {
         extraction_ask(pearuser, contents, file)
     } else if view_for_path(&pearuser.configuration, file) == .Archive {
-        archive_open(pearuser, index, shown.directory, file)
+        archive_open(pearuser, pearuser.tabs[index].number, shown.directory, file)
     } else {
         tab_open(pearuser, file)
     }

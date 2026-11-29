@@ -27,7 +27,7 @@ Retry :: union #no_nil {
 }
 
 Read_Retry :: struct {
-    tab:  Tab_Index,
+    tab:  Tab_Number,
     from: string,
 }
 

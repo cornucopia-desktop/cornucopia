@@ -45,6 +45,10 @@ const forms_value *forms_find(forms_file *file, const char *key);       // 0 whe
 const char        *forms_find_text(forms_file *file, const char *key);  // a symbol or text; "" otherwise
 const char        *forms_problem(const forms_file *file);  // "PATH:LINE: what"; the first one, 0 when none
 const char        *forms_source(const forms_file *file, uint32_t index);  // the files read so far, path first; 0 past the end
+// A symbol's or text's number; false, and number left as it was, when value is not all one number.
+bool               forms_decimal(const forms_value *value, double *number);  // a finite one
+bool               forms_integer(const forms_value *value, int64_t low, int64_t high, int64_t *number);  // a whole one, false outside low to high
+bool               forms_integer_clamped(const forms_value *value, int64_t low, int64_t high, int64_t *number);  // a whole one, the nearer end outside low to high
 // PATH as from takes it, full; false when it is neither full nor ~/, or does not fit in size.
 bool               forms_path(const char *path, char *expanded, size_t size);
 void               forms_close(forms_file *file);

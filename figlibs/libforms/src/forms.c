@@ -1,5 +1,7 @@
+#include <ctype.h>
 #include <errno.h>
 #include <limits.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -422,6 +424,53 @@ const forms_value *forms_field(forms_file *file, const forms_value *form, const 
 
 const char *forms_field_text(forms_file *file, const forms_value *form, const char *key) {
     return value_text(forms_field(file, form, key));
+}
+
+static bool number_text(const forms_value *value) {
+    return value && value->type != FORMS_LIST && value->text[0] && !isspace((unsigned char)value->text[0]);
+}
+
+bool forms_decimal(const forms_value *value, double *number) {
+    if (!number_text(value))
+        return false;
+    char  *end;
+    double result = strtod(value->text, &end);
+    if (*end || !isfinite(result))
+        return false;
+    *number = result;
+    return true;
+}
+
+// Past int64_t's range, past is set and whole is the nearer end.
+static bool whole_read(const forms_value *value, int64_t *whole, bool *past) {
+    if (!number_text(value))
+        return false;
+    char *end;
+    errno = 0;
+    long long result = strtoll(value->text, &end, 10);
+    if (*end)
+        return false;
+    *whole = result;
+    *past = errno == ERANGE;
+    return true;
+}
+
+bool forms_integer(const forms_value *value, int64_t low, int64_t high, int64_t *number) {
+    int64_t whole;
+    bool    past;
+    if (!whole_read(value, &whole, &past) || past || whole < low || whole > high)
+        return false;
+    *number = whole;
+    return true;
+}
+
+bool forms_integer_clamped(const forms_value *value, int64_t low, int64_t high, int64_t *number) {
+    int64_t whole;
+    bool    past;
+    if (!whole_read(value, &whole, &past))
+        return false;
+    *number = whole < low ? low : whole > high ? high : whole;
+    return true;
 }
 
 const forms_value *forms_find(forms_file *file, const char *key) {

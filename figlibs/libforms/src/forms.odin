@@ -30,6 +30,9 @@ foreign library {
     find_text :: proc(file: ^File, key: cstring) -> cstring ---
     problem :: proc(file: ^File) -> cstring ---
     source :: proc(file: ^File, index: u32) -> cstring ---
+    decimal :: proc(value: ^Value, number: ^f64) -> bool ---
+    integer :: proc(value: ^Value, low, high: i64, number: ^i64) -> bool ---
+    integer_clamped :: proc(value: ^Value, low, high: i64, number: ^i64) -> bool ---
     path :: proc(path: cstring, expanded: [^]u8, size: uint) -> bool ---
     close :: proc(file: ^File) ---
 }

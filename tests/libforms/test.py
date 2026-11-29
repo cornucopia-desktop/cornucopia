@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """libforms' problem line, "PATH:LINE: what", against hostile paths: one too long for it is cut,
-never written past, and a short one keeps its whole line. Built with ASan, so a write past the
-problem's end fails here. Usage: test.py. Needs clang."""
+never written past, and a short one keeps its whole line. Its number reads against hostile values:
+only all of one finite number is read, a whole one past its range is refused, or the nearer end
+when clamped, never cut down. Built with ASan and UBSan, so a write past the problem's end or an
+overflow fails here. Usage: test.py. Needs clang."""
 import os, shutil, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -19,7 +21,7 @@ CAPACITY = 512
 
 
 def problem(name, text):
-    result = subprocess.run([helper, name, text], capture_output=True, text=True, timeout=30)
+    result = subprocess.run([helper, "problem", name, text], capture_output=True, text=True, timeout=30)
     return result.returncode, result.stdout.rstrip("\n"), result.stderr
 
 
@@ -35,6 +37,38 @@ for length in (CAPACITY - 20, CAPACITY - 4, CAPACITY - 1, CAPACITY, CAPACITY + 1
         print("    ", errors[-600:])
 code, said, errors = problem("/%s%n%x.conf", "(button :run")
 check(code == 0 and said.startswith("/%s%n%x.conf:1: "), "a path holding printf's % is said as it is")
+
+
+
+def numbers(low, high, value):
+    """forms_decimal, forms_integer and forms_integer_clamped of (n :v value)."""
+    result = subprocess.run([helper, "number", str(low), str(high), value], capture_output=True, text=True, timeout=30)
+    if result.returncode != 0:
+        print("    ", result.stderr[-600:])
+    return result.stdout.split()
+
+
+INT64_MAX, INT64_MIN = 2 ** 63 - 1, -2 ** 63
+for value, wanted, requirement in (
+        ("5", ["5", "5", "5"], "a whole number is read by all three"),
+        ('"-7"', ["-7", "-7", "-7"], "a number in text is read as one in a symbol"),
+        ("1.5", ["1.5", "refused", "refused"], "a fraction is a decimal, never a whole number"),
+        ("101", ["101", "refused", "100"], "a whole number past high is refused, or high when clamped"),
+        ("-101", ["-101", "refused", "-100"], "a whole number under low is refused, or low when clamped"),
+        ("99999999999999999999", ["1e+20", "refused", "100"],
+         "a whole number past int64 is refused, or high when clamped, never cut down"),
+        ("-99999999999999999999", ["-1e+20", "refused", "-100"], "one under int64 is low when clamped"),
+        ('""', ["refused"] * 3, "empty text is no number, never 0"),
+        ('" 5"', ["refused"] * 3, "a number after a space is no number"),
+        ("5x", ["refused"] * 3, "a number with more after it is no number"),
+        ("1e400", ["refused"] * 3, "a decimal too big to hold is refused"),
+        ("nan", ["refused"] * 3, "nan is no number"),
+        ("inf", ["refused"] * 3, "inf is no number"),
+        ("(5)", ["refused"] * 3, "a list is no number"),
+        ("(from \"/missing.conf\" :v)", ["refused"] * 3, "a missing value is no number")):
+    check(numbers(-100, 100, value) == wanted, f"{requirement}: {value}")
+check(numbers(INT64_MIN, INT64_MAX, "99999999999999999999")[1:] == ["refused", str(INT64_MAX)],
+      "with int64's whole range, a number past it is still refused, and its end when clamped")
 
 shutil.rmtree(scratch)
 sys.exit(1 if headless.failures else 0)

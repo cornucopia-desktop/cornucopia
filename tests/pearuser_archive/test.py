@@ -104,6 +104,50 @@ check(run("extract-into", into, scratch + "/a.zip")[0].startswith("problem Faile
 check(run("extract-into", scratch + "/unpacked/b", scratch + "/a.zip/docs/deep") == ["ok", scratch + "/unpacked/b/deep"],
       "a folder inside an archive extracts into the folder")
 
+nested = scratch + "/unpacked/nested"
+os.makedirs(nested + "/docs/deep")
+with open(nested + "/docs/deep/x.txt", "w") as file:
+    file.write("deeper, same name")
+check(run("extract-into", nested, scratch + "/a.zip/docs/deep/x.txt") == ["ok", nested + "/x.txt"]
+      and open(nested + "/x.txt", "rb").read() == b"x" and open(nested + "/docs/deep/x.txt").read() == "deeper, same name",
+      "a nested pick comes out under its own name; one of that name deeper in the folder is no matter")
+with open(nested + "/x.txt", "w") as file:
+    file.write("there first")
+check(run("extract-into", nested, scratch + "/a.zip/docs/deep/x.txt")[0].startswith("problem Failed")
+      and open(nested + "/x.txt").read() == "there first", "a nested pick whose name is there already is stopped")
+
+# hostile entries: names that climb out, absolute ones, and links to write through
+outside = scratch + "/outside"
+os.makedirs(outside)
+with zipfile.ZipFile(scratch + "/climbing.zip", "w") as archive:
+    archive.writestr("../climbed.txt", b"out")
+    archive.writestr("inside/../../climbed-too.txt", b"out")
+    archive.writestr(outside + "/absolute.txt", b"out")
+    archive.writestr("kept.txt", b"kept")
+with tarfile.open(scratch + "/linking.tar", "w") as archive:
+    for name, target in (("link", "../outside"), ("absolute-link", outside)):
+        info = tarfile.TarInfo(name)
+        info.type, info.linkname = tarfile.SYMTYPE, target
+        archive.addfile(info)
+    for name in ("link/through.txt", "absolute-link/through-too.txt"):
+        info = tarfile.TarInfo(name)
+        info.size = 3
+        archive.addfile(info, io.BytesIO(b"out"))
+
+
+def everything_in_scratch():
+    return sorted(os.path.join(root, name) for root, folders, names in os.walk(scratch) for name in names + folders)
+
+
+for name in ("climbing.zip", "linking.tar"):
+    target = scratch + "/unpacked/" + name
+    before = set(everything_in_scratch())
+    run("extract-into", target, scratch + "/" + name)
+    escaped = [path for path in set(everything_in_scratch()) - before if not path.startswith(target + "/") and path != target]
+    check(not escaped and not os.listdir(outside), f"{name}: nothing it holds is written outside the folder it extracts into")
+    if escaped:
+        print("     written outside:", escaped)
+
 check(sorted(run("sizes", scratch + "/a.zip")) == ["1 docs/deep/x.txt", "3 top.txt", "7 docs/readme.txt"],
       "each item's size comes through")
 

@@ -65,7 +65,8 @@ PRIMITIVES := [?]Primitive {
     {"text", "line", text_line},
     {"text", "undo", text_undo},
     {"text", "redo", text_redo},
-    // (hole syntax-selection :tags editor :sev gap) no selection by the syntax tree: expand, shrink, siblings, inside or around a pair or function (helix's textobject).
+    {"text", "syntax_step", text_syntax_step},
+    {"text", "select_object", text_select_object},
     {"workspace", "folder", workspace_folder},
     {"workspace", "go", workspace_go},
     {"files", "copy", files_copy},
@@ -584,6 +585,49 @@ text_move_lines :: proc "c" (state: ^lua.State) -> c.int {
 text_duplicate_lines :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     text.lines_duplicate(text_tab_argument(state, pearuser_of(state), 1), direction_argument(state, 2))
+    return 0
+}
+
+// (tab, step): gives false when the selection stayed as it was.
+@(private = "file")
+text_syntax_step :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    shown := text_tab_argument(state, pearuser_of(state), 1)
+    name := text_argument(state, 2)
+    step, known := text.syntax_step_read(name)
+    if !known {
+        return fail(state, fmt.tprintf("%q is not one of %s", name, text.syntax_step_names()))
+    }
+    return selecting_give(state, text.syntax_step(shown, step))
+}
+
+// (tab, object, part): gives false when the selection stayed as it was.
+@(private = "file")
+text_select_object :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    shown := text_tab_argument(state, pearuser_of(state), 1)
+    object_name, part_name := text_argument(state, 2), text_argument(state, 3)
+    object, object_known := text.object_read(object_name)
+    if !object_known {
+        return fail(state, fmt.tprintf("%q is not one of %s", object_name, text.object_names()))
+    }
+    part, part_known := text.object_part_read(part_name)
+    if !part_known {
+        return fail(state, fmt.tprintf("%q is not one of %s", part_name, text.object_part_names()))
+    }
+    return selecting_give(state, text.select_object(shown, object, part))
+}
+
+@(private = "file")
+selecting_give :: proc(state: ^lua.State, selecting: helix.Selecting) -> c.int {
+    switch selecting {
+    case .Changed:
+        return give(state, true)
+    case .Unchanged:
+        return give(state, false)
+    case .No_Syntax:
+        return fail(state, fmt.tprintf("tab %d has no syntax tree: its grammar is not built, or helix knows no language for it", lua.tointeger(state, 1)))
+    }
     return 0
 }
 

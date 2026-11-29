@@ -47,6 +47,37 @@ Line_Direction :: enum i32 {
     Down,
 }
 
+// A step through the syntax tree from each range.
+Syntax_Step :: enum i32 {
+    Expand,
+    Shrink,
+    Next_Sibling,
+    Previous_Sibling,
+}
+
+// helix's textobjects; Pair is the closest brackets or quotes.
+Object :: enum i32 {
+    Function,
+    Class,
+    Parameter,
+    Comment,
+    Test,
+    Entry,
+    Xml_Element,
+    Pair,
+}
+
+Object_Part :: enum i32 {
+    Inside,
+    Around,
+}
+
+Selecting :: enum i32 {
+    Changed,
+    Unchanged,
+    No_Syntax,
+}
+
 // Chars [from, to) in a base16 slot.
 Span :: struct {
     from, to: uint,
@@ -85,6 +116,8 @@ foreign rust_util_deps {
     helix_document_select :: proc(document: ^Document, anchor, head: uint) ---
     helix_document_select_all :: proc(document: ^Document) ---
     helix_document_select_word :: proc(document: ^Document, position: uint) ---
+    helix_document_syntax_step :: proc(document: ^Document, step: Syntax_Step) -> Selecting ---
+    helix_document_select_object :: proc(document: ^Document, object: Object, part: Object_Part) -> Selecting ---
     helix_document_move :: proc(document: ^Document, motion: Motion, count: uint) ---
     helix_document_extend :: proc(document: ^Document, motion: Motion, count: uint) ---
     helix_document_insert :: proc(document: ^Document, text: [^]u8, length: uint) ---
@@ -181,6 +214,17 @@ select_all :: proc(document: ^Document) {
 // The word the char at position is in.
 select_word :: proc(document: ^Document, position: int) {
     helix_document_select_word(document, uint(position))
+}
+
+// Each range takes a step through the syntax tree. A shrink goes back to the selection before the
+// last expand while it still holds it.
+syntax_step :: proc(document: ^Document, step: Syntax_Step) -> Selecting {
+    return helix_document_syntax_step(document, step)
+}
+
+// Each range becomes the part of the object at its head. Only Pair needs no syntax.
+select_object :: proc(document: ^Document, object: Object, part: Object_Part) -> Selecting {
+    return helix_document_select_object(document, object, part)
 }
 
 // Each range becomes a caret where motion takes its head.

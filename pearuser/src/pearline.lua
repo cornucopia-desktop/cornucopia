@@ -35,6 +35,12 @@ function helpers.parent(path)
     return folder == "" and "/" or folder
 end
 
+function helpers.object_select(what, part)
+    if not pearuser.text.select_object(pearuser.tabs.shown(), what, part) then
+        pearuser.say("no " .. what .. " to select")
+    end
+end
+
 -- The paths, and the folder they go to: the last word.
 function helpers.paths_and_folder(name, ...)
     local words = { ... }
@@ -239,6 +245,37 @@ end
 -- Select the caret's line.
 function pearline.select_line()
     pearuser.text.select_line(pearuser.tabs.shown())
+end
+
+-- Select the syntax node around the selection, one step out each time.
+function pearline.expand_selection()
+    pearuser.text.syntax_step(pearuser.tabs.shown(), "expand")
+end
+
+-- Go back to the selection before the last expand_selection, else to the first node inside.
+function pearline.shrink_selection()
+    pearuser.text.syntax_step(pearuser.tabs.shown(), "shrink")
+end
+
+-- Select the syntax node after the selection.
+function pearline.select_next_sibling()
+    pearuser.text.syntax_step(pearuser.tabs.shown(), "next_sibling")
+end
+
+-- Select the syntax node before the selection.
+function pearline.select_previous_sibling()
+    pearuser.text.syntax_step(pearuser.tabs.shown(), "previous_sibling")
+end
+
+-- Select inside the WHAT at the caret: function, class, parameter, comment, test, entry,
+-- xml_element, or pair (the closest brackets or quotes).
+function pearline.select_inside(what)
+    helpers.object_select(what, "inside")
+end
+
+-- Select the whole WHAT at the caret, as select_inside names it.
+function pearline.select_around(what)
+    helpers.object_select(what, "around")
 end
 
 -- Copy the selected text, or the caret's line.

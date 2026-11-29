@@ -19,6 +19,7 @@ use helix_core::{
     line_ending::{NATIVE_LINE_ENDING, auto_detect_line_ending, line_end_char_index},
     movement::{self, Direction, Movement},
     text_annotations::TextAnnotations,
+    object,
     textobject::{self, TextObject},
 };
 
@@ -28,6 +29,7 @@ pub struct HelixDocument {
     history: History,
     pending: Option<Pending>,
     syntax: Option<DocumentSyntax>,
+    expansions: Vec<Selection>, // the selection before each expand, for shrink to go back to
     handed_out: String, // the last text handed out, valid until the next call that hands out text
     handed_out_spans: Vec<HelixSpan>, // likewise for spans
 }
@@ -101,6 +103,45 @@ pub enum HelixIndentKind {
 pub struct HelixIndent {
     pub kind: HelixIndentKind,
     pub width: usize, // columns a level takes, for tabs and spaces
+}
+
+/// A step through the syntax tree from each range.
+#[repr(i32)]
+#[derive(Clone, Copy)]
+pub enum HelixSyntaxStep {
+    Expand,
+    Shrink,
+    NextSibling,
+    PreviousSibling,
+}
+
+/// helix's textobjects, by their query capture names; Pair is the closest brackets or quotes.
+#[repr(i32)]
+#[derive(Clone, Copy)]
+pub enum HelixObject {
+    Function,
+    Class,
+    Parameter,
+    Comment,
+    Test,
+    Entry,
+    XmlElement,
+    Pair,
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy)]
+pub enum HelixObjectPart {
+    Inside,
+    Around,
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum HelixSelecting {
+    Changed,
+    Unchanged,
+    NoSyntax,
 }
 
 const TAB_WIDTH: usize = 4; // helix's, for a language that sets none
@@ -224,6 +265,7 @@ impl HelixDocument {
         let before = self.text.clone();
         transaction.apply(&mut self.text);
         self.selection = transaction.selection().cloned().unwrap_or_else(|| self.selection.clone().map(transaction.changes()));
+        self.expansions.clear();
         if let Some(syntax) = &mut self.syntax {
             if syntax.syntax.update(before.slice(..), self.text.slice(..), transaction.changes(), &crate::helix_language::loader()).is_err() {
                 self.syntax = None;
@@ -244,6 +286,14 @@ impl HelixDocument {
         let transaction = Transaction::from(pending.changes).with_selection(self.selection.clone());
         self.history.commit_revision(&transaction, &pending.before);
         true
+    }
+
+    fn reselect(&mut self, selection: Selection) -> HelixSelecting {
+        if selection == self.selection {
+            return HelixSelecting::Unchanged;
+        }
+        self.selection = selection;
+        HelixSelecting::Changed
     }
 
     fn hand_out(&mut self, text: String) -> HelixText {
@@ -274,6 +324,7 @@ pub unsafe extern "C" fn helix_document_open(text: *const u8, length: usize) -> 
         history: History::default(),
         pending: None,
         syntax: None,
+        expansions: Vec::new(),
         handed_out: String::new(),
         handed_out_spans: Vec::new(),
     }))
@@ -390,6 +441,67 @@ pub unsafe extern "C" fn helix_document_select_word(document: *mut HelixDocument
     }
     let word = textobject::textobject_word(slice, Range::point(position), TextObject::Inside, 1, false);
     document.selection = Selection::single(word.anchor, word.head);
+}
+
+/// Each range takes a step through the syntax tree, as helix's expand, shrink and sibling
+/// selections. A shrink goes back to the selection before the last expand while it still holds it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_syntax_step(document: *mut HelixDocument, step: HelixSyntaxStep) -> HelixSelecting {
+    let document = unsafe { self::document(document) };
+    let Some(syntax) = document.syntax.as_ref().map(|syntax| &syntax.syntax) else {
+        return HelixSelecting::NoSyntax;
+    };
+    let text = document.text.slice(..);
+    let before = document.selection.clone();
+    let selection = match step {
+        HelixSyntaxStep::Expand => object::expand_selection(syntax, text, before.clone()),
+        HelixSyntaxStep::Shrink => match document.expansions.pop() {
+            Some(expanded) if before.contains(&expanded) => expanded,
+            _ => {
+                document.expansions.clear();
+                object::shrink_selection(syntax, text, before.clone())
+            }
+        },
+        HelixSyntaxStep::NextSibling => object::select_next_sibling(syntax, text, before.clone()),
+        HelixSyntaxStep::PreviousSibling => object::select_prev_sibling(syntax, text, before.clone()),
+    };
+    let selecting = document.reselect(selection);
+    if matches!(step, HelixSyntaxStep::Expand) && selecting == HelixSelecting::Changed {
+        document.expansions.push(before);
+    }
+    selecting
+}
+
+/// Each range becomes the part of the object at its head, the smallest that holds it. Only Pair
+/// needs no syntax.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_select_object(document: *mut HelixDocument, object: HelixObject, part: HelixObjectPart) -> HelixSelecting {
+    let document = unsafe { self::document(document) };
+    let syntax = document.syntax.as_ref().map(|syntax| &syntax.syntax);
+    let text = document.text.slice(..);
+    let part = match part {
+        HelixObjectPart::Inside => TextObject::Inside,
+        HelixObjectPart::Around => TextObject::Around,
+    };
+    let capture = match object {
+        HelixObject::Function => "function",
+        HelixObject::Class => "class",
+        HelixObject::Parameter => "parameter",
+        HelixObject::Comment => "comment",
+        HelixObject::Test => "test",
+        HelixObject::Entry => "entry",
+        HelixObject::XmlElement => "xml-element",
+        HelixObject::Pair => {
+            let selection = document.selection.clone().transform(|range| textobject::textobject_pair_surround_closest(syntax, text, range, part, 1));
+            return document.reselect(selection);
+        }
+    };
+    let Some(syntax) = syntax else {
+        return HelixSelecting::NoSyntax;
+    };
+    let loader = crate::helix_language::loader();
+    let selection = document.selection.clone().transform(|range| textobject::textobject_treesitter(text, range, part, capture, syntax, &loader, 1));
+    document.reselect(selection)
 }
 
 /// Each range becomes a caret where motion takes its head.
@@ -577,6 +689,7 @@ pub unsafe extern "C" fn helix_document_replace_whole(document: *mut HelixDocume
     document.selection = Selection::point(0);
     document.history = History::default();
     document.pending = None;
+    document.expansions.clear();
     if let Some(language) = document.syntax.take().map(|syntax| syntax.language) {
         document.syntax_start(&language).ok();
     }

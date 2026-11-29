@@ -42,6 +42,74 @@ Target :: enum {
     Text_End,
 }
 
+// What an op's line names, for helix's syntax steps and objects.
+@(private = "file")
+SYNTAX_STEPS := [helix.Syntax_Step]string {
+    .Expand           = "expand",
+    .Shrink           = "shrink",
+    .Next_Sibling     = "next_sibling",
+    .Previous_Sibling = "previous_sibling",
+}
+
+@(private = "file")
+OBJECTS := [helix.Object]string {
+    .Function    = "function",
+    .Class       = "class",
+    .Parameter   = "parameter",
+    .Comment     = "comment",
+    .Test        = "test",
+    .Entry       = "entry",
+    .Xml_Element = "xml_element",
+    .Pair        = "pair",
+}
+
+@(private = "file")
+OBJECT_PARTS := [helix.Object_Part]string {
+    .Inside = "inside",
+    .Around = "around",
+}
+
+syntax_step_read :: proc(name: string) -> (step: helix.Syntax_Step, ok: bool) {
+    return name_read(SYNTAX_STEPS, name)
+}
+
+object_read :: proc(name: string) -> (object: helix.Object, ok: bool) {
+    return name_read(OBJECTS, name)
+}
+
+object_part_read :: proc(name: string) -> (part: helix.Object_Part, ok: bool) {
+    return name_read(OBJECT_PARTS, name)
+}
+
+// Joined by commas. Temp-allocated.
+syntax_step_names :: proc() -> string {
+    return names_join(SYNTAX_STEPS)
+}
+
+object_names :: proc() -> string {
+    return names_join(OBJECTS)
+}
+
+object_part_names :: proc() -> string {
+    return names_join(OBJECT_PARTS)
+}
+
+@(private = "file")
+names_join :: proc(names: [$Kind]string) -> string {
+    names := names
+    return strings.join(slice.enumerated_array(&names), ", ", context.temp_allocator)
+}
+
+@(private = "file")
+name_read :: proc(names: [$Kind]string, name: string) -> (kind: Kind, ok: bool) {
+    for each_name, each in names {
+        if each_name == name {
+            return each, true
+        }
+    }
+    return
+}
+
 @(private = "file")
 TARGETS := [Target]struct {
     name:    string,
@@ -264,6 +332,20 @@ selection_delete :: proc(text: ^Text) -> bool {
 // A line ending, then the caret's line's indent, in place of each range.
 new_line :: proc(text: ^Text) {
     edit(text, strings.concatenate({helix.line_ending(text.document), line_indent(helix.line(text.document, caret_line(text)))}, context.temp_allocator))
+}
+
+// Each range takes a step through the syntax tree.
+syntax_step :: proc(text: ^Text, step: helix.Syntax_Step) -> helix.Selecting {
+    helix.commit(text.document)
+    text.moved = true
+    return helix.syntax_step(text.document, step)
+}
+
+// Each range becomes the part of the object at its head.
+select_object :: proc(text: ^Text, object: helix.Object, part: helix.Object_Part) -> helix.Selecting {
+    helix.commit(text.document)
+    text.moved = true
+    return helix.select_object(text.document, object, part)
 }
 
 // One caret, on the primary range's head.

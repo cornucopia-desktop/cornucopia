@@ -23,6 +23,7 @@ Candidate_Kind :: enum {
     File,
     Folder,
     Name,  // an op's or a shorthand's
+    Program,  // on PATH
 }
 
 // Where the candidates came from, so they are made again only when it changes.
@@ -37,7 +38,7 @@ Completed_Folder :: struct {
 }
 
 Completed_Names :: enum {
-    Ops,
+    Ops_And_Programs,
     Shorthands,  // each with its %
 }
 
@@ -92,10 +93,11 @@ completion_fill_folder :: proc(completion: ^Completion, folder: string, hidden: 
     }
 }
 
-// The ops, or the shorthands, each with its description.
+// The ops and the programs on PATH, or the shorthands, each with its description: a program's is
+// its folder. A program named as an op, or after one of its name earlier on PATH, is left out:
+// the op or the earlier one runs.
 // (hole op-name-matches :tags pearuser :sev gap) no test types what people reach for (def, refs, rename, fmt) and checks fff ranks the op they mean first.
 // (hole op-name-ranking :tags pearuser :sev polish :needs (op-name-matches)) an op the test finds ranked low has neither its name nor fff's scoring changed to put it first.
-// (hole programs-completed :tags pearuser :sev gap) the first word completes ops only, never the programs on PATH; with them, (complete :ops-first true) puts ops before programs, sorted as :folders-first sorts folders.
 completion_fill_names :: proc(pearuser: ^Pearuser, completion: ^Completion, names: Completed_Names) {
     if held, filled := completion.source.(Completed_Names); filled && held == names {
         return
@@ -103,15 +105,45 @@ completion_fill_names :: proc(pearuser: ^Pearuser, completion: ^Completion, name
     completion_clear(completion)
     completion.source = names
     switch names {
-    case .Ops:
+    case .Ops_And_Programs:
+        named := make(map[string]bool, context.temp_allocator)
         for op in lua_ops(pearuser) {
             append(&completion.candidates, Candidate{strings.clone(op.name), strings.clone(op.description), .Name})
+            named[op.name] = true
+        }
+        for folder in strings.split(os.get_env("PATH", context.temp_allocator), ":", context.temp_allocator) {
+            for program in programs_in(folder) {
+                if !named[program] {
+                    append(&completion.candidates, Candidate{strings.clone(program), strings.clone(folder), .Program})
+                    named[program] = true
+                }
+            }
         }
     case .Shorthands:
         for shorthand in lua_shorthands(pearuser) {
             append(&completion.candidates, Candidate{strings.concatenate({"%", shorthand.name}), strings.clone(shorthand.description), .Name})
         }
     }
+}
+
+// The names of folder's files anyone may run, a link's by what it points to. Temp-allocated.
+@(private = "file")
+programs_in :: proc(folder: string) -> []string {
+    entries, problem := os.read_all_directory_by_path(folder, context.temp_allocator)
+    if problem != nil {
+        return nil
+    }
+    programs := make([dynamic]string, context.temp_allocator)
+    for entry in entries {
+        info := entry
+        if entry.type == .Symlink {
+            info = os.stat(entry.fullpath, context.temp_allocator) or_continue
+        }
+        if info.type == .Regular && .Execute_Other in info.mode {
+            append(&programs, entry.name)
+        }
+    }
+    return programs[:]
 }
 
 completion_clear :: proc(completion: ^Completion) {
@@ -177,7 +209,8 @@ completion_draw :: proc(pearuser: ^Pearuser, completion: ^Completion, field: ^Fi
 }
 
 // Best first by fff's matcher, then folders first if (complete :folders-first), unless the query
-// has a period (.): that names a file. An empty query keeps the candidates' own order.
+// has a period (.): that names a file; ops first if (complete :ops-first). An empty query keeps
+// the candidates' own order.
 @(private = "file")
 completion_match :: proc(pearuser: ^Pearuser, completion: ^Completion, kept, query: string) {
     clear(&completion.shown)
@@ -193,14 +226,10 @@ completion_match :: proc(pearuser: ^Pearuser, completion: ^Completion, kept, que
         append(&completion.shown, ..fff.fuzzy(query, texts, COMPLETION_MATCHES))
     }
     if pearuser.configuration.folders_first && !strings.contains(query, ".") {
-        folders := make([dynamic]int, context.temp_allocator)
-        files := make([dynamic]int, context.temp_allocator)
-        for index in completion.shown {
-            append(completion.candidates[index].kind == .Folder ? &folders : &files, index)
-        }
-        clear(&completion.shown)
-        append(&completion.shown, ..folders[:])
-        append(&completion.shown, ..files[:])
+        kind_first(completion, .Folder)
+    }
+    if pearuser.configuration.ops_first {
+        kind_first(completion, .Name)
     }
     completion_forget_match(completion)
     completion.phase = Matched{strings.clone(kept), strings.clone(query)}
@@ -211,12 +240,25 @@ completion_match :: proc(pearuser: ^Pearuser, completion: ^Completion, kept, que
     for index in completion.shown {
         candidate := completion.candidates[index]
         width := int(ui.text_width(nil, completion_label(completion, candidate)))
-        if candidate.kind != .Name {
+        if candidate.kind == .File || candidate.kind == .Folder {
             width += ui.ICON_COLUMNS + 1
         }
         completion.column_width = max(completion.column_width, width + 1)
     }
     completion.grid = {}
+}
+
+// The shown candidates of kind before the rest, each part kept in its order.
+@(private = "file")
+kind_first :: proc(completion: ^Completion, kind: Candidate_Kind) {
+    first := make([dynamic]int, context.temp_allocator)
+    rest := make([dynamic]int, context.temp_allocator)
+    for index in completion.shown {
+        append(completion.candidates[index].kind == kind ? &first : &rest, index)
+    }
+    clear(&completion.shown)
+    append(&completion.shown, ..first[:])
+    append(&completion.shown, ..rest[:])
 }
 
 // The candidate under the cursor, else the best, put in the field to type on from. The next tick
@@ -260,7 +302,7 @@ completion_item :: proc(app: ^ui.App, completion: ^Completion, index: int) -> ui
         return {ui.Icon_Name("folder"), candidate.text}
     case .File:
         return {ui.Icon_File_Name(candidate.text), candidate.text}
-    case .Name:
+    case .Name, .Program:
     }
     return {nil, completion_label(completion, candidate)}
 }
@@ -281,7 +323,7 @@ completion_text :: proc(candidate: Candidate) -> string {
     switch candidate.kind {
     case .Folder:
         return strings.concatenate({candidate.text, "/"}, context.temp_allocator)
-    case .Name:
+    case .Name, .Program:
         return strings.concatenate({candidate.text, " "}, context.temp_allocator)
     case .File:
     }

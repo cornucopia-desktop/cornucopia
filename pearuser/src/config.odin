@@ -74,6 +74,7 @@ Configuration :: struct {
     language:  Language,
     pick_warning: int,  // MB fff's index of a folder may take before a popup asks
     folders_first: bool,  // completions list folders before files
+    ops_first: bool,  // a step's first word lists ops before programs
     indent:    helix.Indent,  // for a text with no indent of its own yet
     editor:    Editor,
     caret_centered: bool,  // a new text tab keeps its caret's line centered
@@ -121,6 +122,7 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
     }
     configuration.pick_warning = int(warning)
     configuration.folders_first = setting_text(configuration, file, "complete", "folders-first") == "true"
+    configuration.ops_first = setting_text(configuration, file, "complete", "ops-first") == "true"
     configuration.indent.kind, _ = choice_read(setting_text(configuration, file, "text", "indent"), INDENT_NAMES)
     width: i64
     if !forms.integer(setting_value(configuration, file, "text", "indent-width"), 1, 8, &width) {

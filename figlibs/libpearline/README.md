@@ -181,8 +181,9 @@ function or shorthand the file defines again replaces the shipped one, and the h
 - **A `--IGNORE` line right after a function** in the user's file skips it: the shipped one
   stays. The user's text is kept, to use again.
 - **A `--DISABLED` line right after a shipped function** leaves it out: it does not run and is
-  not offered. The user's file enables it by having its own, as an edit in the overlay does; an
-  op kept out of the way of a shorter name to type goes so (user, 2026-11-29).
+  not offered. The user's file enables it by having its own, as toggling it in the overlay or
+  editing it there does, and saving keeps that copy though it is as shipped; an op kept out of
+  the way of a shorter name to type goes so (user, 2026-11-29).
 - **The overlay** is the shipped Lua with each of the user's functions in place of the shipped
   one of its name, then the user's own. A unit is a function assigned to `pearline.NAME`, with
   the `--` lines right above it. Lua's own parser finds them (`debug.getinfo`); no grammar is
@@ -200,7 +201,9 @@ function or shorthand the file defines again replaces the shipped one, and the h
 
 ## 10. Completion
 
-- The first word of a step completes op names.
+- The first word of a step completes op names, and the programs on PATH (user, 2026-11-29): a
+  program named as an op is left out, since the op runs. Ops come first unless the host's config
+  says otherwise (pearuser: `(complete :ops-first true)`).
 - A word starting with `%` completes shorthands.
 - Each candidate shows its description.
 

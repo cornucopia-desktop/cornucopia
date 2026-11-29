@@ -72,7 +72,7 @@ command_line_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     }
 }
 
-// What the last word, from word_start, can be: an op's name when it starts a step, a shorthand
+// What the last word, from word_start, can be: an op's or a program's name when it starts a step, a shorthand
 // when it starts with %, a path when it has a slash (/) or starts with a tilde (~), resolved as
 // line_path_resolve does.
 @(private = "file")
@@ -82,7 +82,7 @@ command_line_completion_fill :: proc(pearuser: ^Pearuser, text: string, word_sta
     before := strings.trim_right_space(text[:word_start])
     switch {
     case before == "" || strings.has_suffix(before, "|") || strings.has_suffix(before, "&&") || strings.has_suffix(before, ";"):
-        completion_fill_names(pearuser, completion, .Ops)
+        completion_fill_names(pearuser, completion, .Ops_And_Programs)
     case strings.has_prefix(word, "%"):
         completion_fill_names(pearuser, completion, .Shorthands)
     case strings.contains(word, "/") || strings.has_prefix(word, "~"):

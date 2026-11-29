@@ -45,8 +45,8 @@ typedef struct {
 	icons_image image;
 } CachedIcon;
 
-static CachedIcon *icons;
-static size_t iconcount;
+static CachedIcon **icons; /* each its own, so an image stays where it is until forgeticons */
+static size_t iconcount, iconcapacity;
 
 static int
 findicon(IconKind kind, const char *name, int32_t size, icons_image *image)
@@ -65,14 +65,28 @@ findicon(IconKind kind, const char *name, int32_t size, icons_image *image)
 static const icons_image *
 cachedicon(IconKind kind, const char *name, int32_t size)
 {
-	CachedIcon *icon;
-	for (icon = icons; icon < icons + iconcount; icon++) {
+	CachedIcon *icon, **grown;
+	size_t index, capacity;
+
+	for (index = 0; index < iconcount; index++) {
+		icon = icons[index];
 		if (icon->kind == kind && icon->size == size && !strcmp(icon->name, name))
 			return icon->found ? &icon->image : NULL;
 	}
-	icons = erealloc(icons, (iconcount + 1) * sizeof(*icons));
-	icon = &icons[iconcount++];
-	*icon = (CachedIcon){ .kind = kind, .name = strdup(name), .size = size };
+	if (iconcount == iconcapacity) {
+		capacity = iconcapacity ? 2 * iconcapacity : 64;
+		if (!(grown = realloc(icons, capacity * sizeof(*icons))))
+			return NULL;
+		icons = grown;
+		iconcapacity = capacity;
+	}
+	if (!(icon = calloc(1, sizeof(*icon))) || !(icon->name = strdup(name))) {
+		free(icon);
+		return NULL;
+	}
+	icon->kind = kind;
+	icon->size = size;
+	icons[iconcount++] = icon;
 	icon->found = findicon(kind, name, size, &icon->image);
 	return icon->found ? &icon->image : NULL;
 }
@@ -101,13 +115,14 @@ forgeticons(void)
 {
 	size_t index;
 	for (index = 0; index < iconcount; index++) {
-		free(icons[index].name);
-		if (icons[index].found)
-			icons_free(&icons[index].image);
+		free(icons[index]->name);
+		if (icons[index]->found)
+			icons_free(&icons[index]->image);
+		free(icons[index]);
 	}
 	free(icons);
 	icons = NULL;
-	iconcount = 0;
+	iconcount = iconcapacity = 0;
 }
 
 /* the monitor's font at its scale, for the tab row and the trays */

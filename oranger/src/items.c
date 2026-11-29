@@ -54,11 +54,13 @@ static char *
 percentdecode(const char *text)
 {
 	char *result = ecalloc(strlen(text) + 1, 1), *out = result;
-	unsigned int value;
+	char digits[3] = { 0 };
 
 	for (; *text; text++) {
-		if (*text == '%' && sscanf(text + 1, "%2x", &value) == 1) {
-			*out++ = (char)value;
+		if (text[0] == '%' && isxdigit((unsigned char)text[1]) && isxdigit((unsigned char)text[2])) {
+			digits[0] = text[1];
+			digits[1] = text[2];
+			*out++ = (char)strtoul(digits, NULL, 16);
 			text += 2;
 		} else {
 			*out++ = *text;

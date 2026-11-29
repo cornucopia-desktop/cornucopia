@@ -1,7 +1,9 @@
 //! A served document's text is its server's (ws.md Workstream H): through edits made before the
 //! server is initialized, typing not yet committed, undo, a whole replacement, and characters past
 //! UTF-16's first plane. Its diagnostics are placed in chars and go when the server clears them. A
-//! server that is not installed says so, once. One test in its own binary: helix-loader reads the config folder once.
+//! trigger character and a pause in a word bring a completion list, a space none; an accepted item
+//! lands where it was offered though typing went on, its import edit with it. A server that is
+//! not installed says so, once. One test in its own binary: helix-loader reads the config folder once.
 
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
@@ -49,6 +51,25 @@ fn diagnostics_are(servers: *mut HelixLanguageServers, document: *mut HelixDocum
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// The labels of the completion list asked for last, once it comes back; None when the wait runs out.
+fn completion_arrives(servers: *mut HelixLanguageServers, document: *mut HelixDocument, wait: Duration) -> Option<Vec<String>> {
+    let started = Instant::now();
+    while started.elapsed() < wait {
+        let mut completion = HelixCompletion { start: 0, pointer: std::ptr::null(), length: 0 };
+        if unsafe { helix_language_servers_completion_take(servers, document, &mut completion) } {
+            let offers = unsafe { std::slice::from_raw_parts(completion.pointer, completion.length) };
+            return Some(offers.iter().map(|offer| String::from_utf8(unsafe { std::slice::from_raw_parts(offer.label.pointer, offer.label.length) }.to_vec()).unwrap()).collect());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    None
+}
+
+fn typed(servers: *mut HelixLanguageServers, document: *mut HelixDocument, typed: &str) {
+    insert(document, typed);
+    unsafe { helix_language_servers_typed(servers, document, typed.chars().last().unwrap() as u32) };
 }
 
 /// Every message taken until the wait runs out.
@@ -136,6 +157,21 @@ fn the_server_has_the_document_text() {
     unsafe { helix_language_servers_sync(servers, document) };
     server_follows(&written, document);
     diagnostics_are(servers, document, &[]);
+
+    caret(document, 9);
+    typed(servers, document, ".");
+    assert_eq!(completion_arrives(servers, document, SERVER_WAIT), Some(vec!["lemon".to_string()]));
+    insert(document, "le");
+    assert!(unsafe { helix_language_servers_completion_accept(servers, document, 0) });
+    assert_eq!(text(document), "use fruit;\nall\nnew 😀.lemon\n");
+    assert_eq!(unsafe { helix_document_range(document, 0) }.head, 26);
+    assert!(!unsafe { helix_language_servers_completion_accept(servers, document, 0) }, "the list closed");
+
+    typed(servers, document, " ");
+    assert_eq!(completion_arrives(servers, document, Duration::from_secs(1)), None);
+    typed(servers, document, "ab");
+    assert_eq!(completion_arrives(servers, document, SERVER_WAIT), Some(vec!["lemon".to_string()]));
+    unsafe { helix_language_servers_completion_close(servers, document) };
 
     let missing: Vec<_> = ["first", "second"].iter().map(|name| unsafe { helix_document_open(name.as_ptr(), name.len()) }).collect();
     for (index, each) in missing.iter().enumerate() {

@@ -1,0 +1,12 @@
+diff --git a/helix-lsp/src/client.rs b/helix-lsp/src/client.rs
+index 6e1a24595..b60792e52 100644
+--- a/helix-lsp/src/client.rs
++++ b/helix-lsp/src/client.rs
+@@ -646,7 +646,6 @@ pub(crate) async fn initialize(&self, enable_snippets: bool) -> Result<lsp::Init
+                                 properties: vec![
+                                     String::from("documentation"),
+                                     String::from("detail"),
+-                                    String::from("additionalTextEdits"),
+                                 ],
+                             }),
+                             insert_replace_support: Some(true),

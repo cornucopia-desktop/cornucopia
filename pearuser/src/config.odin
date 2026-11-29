@@ -77,6 +77,7 @@ Configuration :: struct {
     indent:    helix.Indent,  // for a text with no indent of its own yet
     editor:    Editor,
     caret_centered: bool,  // a new text tab keeps its caret's line centered
+    completion: bool,  // typing in a new text tab opens its servers' completion list
 }
 
 VIEW_NAMES := [View_Kind]string {
@@ -128,6 +129,7 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
     configuration.indent.width = uint(width)
     configuration.editor = editor_read(setting_text(configuration, file, "text", "editor"))
     configuration.caret_centered = setting_text(configuration, file, "text", "caret-centered") == "true"
+    configuration.completion = setting_text(configuration, file, "text", "completion") == "true"
 }
 
 @(private = "file")

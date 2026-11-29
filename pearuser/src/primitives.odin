@@ -72,6 +72,7 @@ PRIMITIVES := [?]Primitive {
     {"text", "uncenter_caret", text_uncenter_caret},
     {"text", "diagnostic_next", text_diagnostic_next},
     {"text", "diagnostic_previous", text_diagnostic_previous},
+    {"text", "complete", text_complete},
     {"language_servers", "diagnostics", language_servers_diagnostics},
     // (hole lsp-definition :tags editor :sev gap) no op goes to a definition or lists references.
     // (hole lsp-format :tags editor :sev gap) no op formats a text through its server.
@@ -698,6 +699,14 @@ text_line :: proc "c" (state: ^lua.State) -> c.int {
 text_diagnostic_next :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     return give(state, text.diagnostic_next(text_tab_argument(state, pearuser_of(state), 1)))
+}
+
+// (tab): a completion list at the caret from its servers.
+@(private = "file")
+text_complete :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    text.complete(text_tab_argument(state, pearuser_of(state), 1))
+    return 0
 }
 
 // (tab): gives false when it has no diagnostic.

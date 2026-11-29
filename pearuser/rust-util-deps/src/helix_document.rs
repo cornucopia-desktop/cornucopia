@@ -319,6 +319,20 @@ impl HelixDocument {
         self.text.clone()
     }
 
+    /// The primary range's head.
+    pub(crate) fn caret(&self) -> usize {
+        self.selection.primary().head
+    }
+
+    /// edits, sorted and apart, as one undo step; one caret where main's text ends.
+    pub(crate) fn edits_apply(&mut self, edits: Vec<(usize, usize, Tendril)>, main_end: usize) {
+        self.commit();
+        let transaction = Transaction::change(&self.text, edits.into_iter().map(|(from, to, text)| (from, to, Some(text))));
+        let caret = transaction.changes().map_pos(main_end, helix_core::Assoc::After);
+        self.record(transaction.with_selection(Selection::point(caret)));
+        self.commit();
+    }
+
     fn syntax_start(&mut self, language: &str) -> Result<(), String> {
         let syntax = helix_syntax::start(self.text.slice(..), language)?;
         self.syntax = Some(DocumentSyntax { syntax, language: language.to_string() });

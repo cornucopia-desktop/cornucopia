@@ -1,7 +1,8 @@
 //! A language server for tests/helix_lsp.rs. It keeps the opened text through incremental changes,
 //! in UTF-16 positions (the protocol's default), and writes it to $PEARUSER_FAKE_SERVER_TEXT after
 //! each. Its initialize reply waits, so a client's first edits land before it is initialized. It
-//! publishes one error, "bang", at the text's first `!`, and none when it has none.
+//! publishes one error, "bang", at the text's first `!`, and none when it has none. A period (.)
+//! triggers completion; it offers "lemon" at the position asked, with an import at the top.
 
 use std::io::{BufRead, BufReader, Write};
 use std::time::Duration;
@@ -21,10 +22,21 @@ fn main() {
         match message["method"].as_str().unwrap_or_default() {
             "initialize" => {
                 std::thread::sleep(INITIALIZE_WAIT);
-                let capabilities = json!({"textDocumentSync": {"openClose": true, "change": 2, "save": true}});
+                let capabilities = json!({"textDocumentSync": {"openClose": true, "change": 2, "save": true}, "completionProvider": {"triggerCharacters": ["."]}});
                 write(&mut output, json!({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": capabilities}}));
             }
             "shutdown" => write(&mut output, json!({"jsonrpc": "2.0", "id": message["id"], "result": null})),
+            "textDocument/completion" => {
+                let position = &params["position"];
+                let top = json!({"line": 0, "character": 0});
+                let lemon = json!({
+                    "label": "lemon",
+                    "detail": "a fruit",
+                    "textEdit": {"range": {"start": position, "end": position}, "newText": "lemon"},
+                    "additionalTextEdits": [{"range": {"start": top, "end": top}, "newText": "use fruit;\n"}],
+                });
+                write(&mut output, json!({"jsonrpc": "2.0", "id": message["id"], "result": [lemon]}));
+            }
             "exit" => return,
             "textDocument/didOpen" => {
                 uri = params["textDocument"]["uri"].clone();

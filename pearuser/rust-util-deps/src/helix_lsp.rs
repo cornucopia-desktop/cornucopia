@@ -11,16 +11,22 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use futures_util::future::join_all;
-use helix_core::{ChangeSet, Rope};
-use helix_lsp::{Call, LanguageServerId, MethodCall, Notification, OffsetEncoding, Registry, jsonrpc, lsp, util::lsp_pos_to_pos};
+use helix_core::{ChangeSet, Rope, Tendril, chars::char_is_word};
+use helix_lsp::{
+    Call, LanguageServerId, MethodCall, Notification, OffsetEncoding, Registry, jsonrpc, lsp,
+    util::{lsp_pos_to_pos, lsp_range_to_range, pos_to_lsp_pos},
+};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::task::AbortHandle;
 
 use crate::ffi::require;
 use crate::helix_document::{self, HelixDocument, HelixText};
 use crate::helix_language::{handed_out, loader, loader_swap, path};
 
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(1); // for every server at quit, together
+const COMPLETION_PAUSE: Duration = Duration::from_millis(250); // helix's completion-timeout
+const COMPLETION_WORD: usize = 2; // chars of a word before a pause in it asks: helix's completion-trigger-len
 
 pub struct HelixLanguageServers {
     commands: UnboundedSender<Command>,
@@ -31,6 +37,51 @@ pub struct HelixLanguageServers {
     handed_out: Vec<HelixDiagnostic>, // the last diagnostics handed out, valid until the next hand out
     handed_out_files: Vec<HelixFileDiagnostic>, // likewise for every file's
     handed_out_texts: Vec<String>, // their messages and paths
+    offered: Arc<Mutex<HashMap<u64, Offered>>>, // by document: the list that last came back
+    asked: HashMap<u64, u64>, // by document: the completion asked for, by its request
+    requests_given: u64,
+    shown: HashMap<u64, Offered>, // by document: the list handed out, until it is taken or closed
+    handed_out_offers: Vec<HelixOffer>, // the shown list's, valid until the next completion call
+}
+
+/// A completion list its servers offered for the word before the caret, against the text it was
+/// asked of: start is where the word starts, caret and length the caret and the text's chars.
+struct Offered {
+    request: u64,
+    start: usize,
+    caret: usize,
+    length: usize,
+    offers: Vec<Offer>,
+}
+
+struct Offer {
+    label: String,
+    detail: String,
+    filter: String, // what typing is matched against
+    edit: Edit,
+    more: Vec<Edit>, // elsewhere in the text, as an import
+}
+
+/// text in place of from..to, in chars.
+struct Edit {
+    from: usize,
+    to: usize,
+    text: String,
+}
+
+#[repr(C)]
+pub struct HelixOffer {
+    pub label: HelixText,
+    pub detail: HelixText,
+    pub filter: HelixText,
+}
+
+/// In order of the servers' sort text; start is the char the completed word starts at.
+#[repr(C)]
+pub struct HelixCompletion {
+    pub start: usize,
+    pub pointer: *const HelixOffer,
+    pub length: usize,
 }
 
 /// What the servers published, by file.
@@ -88,6 +139,9 @@ enum Command {
     Change { identifier: u64, before: Rope, after: Rope, changes: ChangeSet },
     Save { identifier: u64 },
     Close { identifier: u64 },
+    Complete { identifier: u64, request: u64, caret: usize },
+    Typed { identifier: u64, request: u64, caret: usize, character: char },
+    CompletionCancel { identifier: u64 },
     Workspace { folder: PathBuf },
     Quit,
 }
@@ -109,6 +163,15 @@ struct Worker {
     diagnostics: Arc<Mutex<Diagnostics>>,
     wake: extern "C" fn(),
     said: HashSet<String>, // servers whose failure to start was said, once each
+    offered: Arc<Mutex<HashMap<u64, Offered>>>,
+    asking: HashMap<u64, AbortHandle>, // by document: the completion waiting on its pause or servers
+}
+
+/// Why a completion is asked for.
+#[derive(Clone, Copy)]
+enum Asking {
+    Invoked,
+    Typed(char),
 }
 
 enum Event {
@@ -165,7 +228,11 @@ impl Worker {
                     }
                 }
             }
+            Command::Complete { identifier, request, caret } => self.completion_ask(identifier, request, caret, Asking::Invoked),
+            Command::Typed { identifier, request, caret, character } => self.completion_ask(identifier, request, caret, Asking::Typed(character)),
+            Command::CompletionCancel { identifier } => self.completion_cancel(identifier),
             Command::Close { identifier } => {
+                self.completion_cancel(identifier);
                 let Some(served) = self.documents.remove(&identifier) else {
                     return;
                 };
@@ -296,6 +363,107 @@ impl Worker {
     }
 }
 
+impl Worker {
+    /// In place of any asked before: now from the servers a typed character triggers, else after
+    /// the pause from every server, for a word long enough. Nothing for another character.
+    fn completion_ask(&mut self, identifier: u64, request: u64, caret: usize, asking: Asking) {
+        self.completion_cancel(identifier);
+        let Some(served) = self.documents.get(&identifier) else {
+            return;
+        };
+        let text = served.text.clone();
+        let caret = caret.min(text.len_chars());
+        let start = word_start(&text, caret);
+        let completing: Vec<_> = served
+            .opened
+            .iter()
+            .filter_map(|server| self.registry.get_by_id(*server))
+            .filter(|client| client.capabilities().completion_provider.is_some())
+            .cloned()
+            .collect();
+        let invoked = lsp::CompletionContext { trigger_kind: lsp::CompletionTriggerKind::INVOKED, trigger_character: None };
+        let (pause, context, clients) = match asking {
+            Asking::Invoked => (Duration::ZERO, invoked, completing),
+            Asking::Typed(character) => {
+                let typed = character.to_string();
+                let triggered: Vec<_> = completing
+                    .iter()
+                    .filter(|client| client.capabilities().completion_provider.as_ref().and_then(|provider| provider.trigger_characters.as_ref()).is_some_and(|triggers| triggers.contains(&typed)))
+                    .cloned()
+                    .collect();
+                if !triggered.is_empty() {
+                    (Duration::ZERO, lsp::CompletionContext { trigger_kind: lsp::CompletionTriggerKind::TRIGGER_CHARACTER, trigger_character: Some(typed) }, triggered)
+                } else if char_is_word(character) && caret - start >= COMPLETION_WORD {
+                    (COMPLETION_PAUSE, invoked, completing)
+                } else {
+                    return;
+                }
+            }
+        };
+        if clients.is_empty() {
+            return;
+        }
+        let document = lsp::TextDocumentIdentifier { uri: served.uri.clone() };
+        let offered = self.offered.clone();
+        let wake = self.wake;
+        let task = tokio::spawn(async move {
+            tokio::time::sleep(pause).await;
+            let asks = clients.iter().filter_map(|client| {
+                let encoding = client.offset_encoding();
+                let reply = client.completion(document.clone(), pos_to_lsp_pos(&text, caret, encoding), None, context.clone())?;
+                Some(async move { (reply.await, encoding) })
+            });
+            let mut sorted: Vec<(String, Offer)> = Vec::new(); // by the server's sort text
+            for (reply, encoding) in join_all(asks).await {
+                let items = match reply {
+                    Ok(Some(lsp::CompletionResponse::Array(items))) => items,
+                    Ok(Some(lsp::CompletionResponse::List(list))) => list.items,
+                    _ => continue,
+                };
+                for item in items {
+                    let sort = item.sort_text.clone().unwrap_or_else(|| item.label.clone());
+                    sorted.extend(offer(item, &text, start, caret, encoding).map(|offer| (sort, offer)));
+                }
+            }
+            sorted.sort_by(|left, right| (&left.0, &left.1.label).cmp(&(&right.0, &right.1.label)));
+            let offers = sorted.into_iter().map(|(_, offer)| offer).collect();
+            offered.lock().unwrap().insert(identifier, Offered { request, start, caret, length: text.len_chars(), offers });
+            wake();
+        });
+        self.asking.insert(identifier, task.abort_handle());
+    }
+
+    fn completion_cancel(&mut self, identifier: u64) {
+        if let Some(asking) = self.asking.remove(&identifier) {
+            asking.abort();
+        }
+    }
+}
+
+/// Where the word that ends at caret starts.
+fn word_start(text: &Rope, caret: usize) -> usize {
+    let before = text.slice(..caret).chars_at(caret).reversed().take_while(|character| char_is_word(*character)).count();
+    caret - before
+}
+
+/// None for an item whose edit falls outside the text.
+fn offer(item: lsp::CompletionItem, text: &Rope, start: usize, caret: usize, encoding: OffsetEncoding) -> Option<Offer> {
+    let edit = match &item.text_edit {
+        Some(lsp::CompletionTextEdit::Edit(edit)) => edit_of(text, edit.range, &edit.new_text, encoding)?,
+        Some(lsp::CompletionTextEdit::InsertAndReplace(edit)) => edit_of(text, edit.insert, &edit.new_text, encoding)?,
+        None => Edit { from: start, to: caret, text: item.insert_text.clone().unwrap_or_else(|| item.label.clone()) },
+    };
+    let more = item.additional_text_edits.iter().flatten().map(|each| edit_of(text, each.range, &each.new_text, encoding)).collect::<Option<Vec<_>>>().unwrap_or_default();
+    let filter = item.filter_text.clone().unwrap_or_else(|| item.label.clone());
+    let detail = item.detail.unwrap_or_default();
+    Some(Offer { label: item.label, detail, filter, edit, more })
+}
+
+fn edit_of(text: &Rope, range: lsp::Range, new_text: &str, encoding: OffsetEncoding) -> Option<Edit> {
+    let range = lsp_range_to_range(text, range, encoding)?;
+    Some(Edit { from: range.from(), to: range.to(), text: new_text.to_string() })
+}
+
 fn severity(diagnostic: &lsp::Diagnostic) -> HelixSeverity {
     match diagnostic.severity {
         Some(lsp::DiagnosticSeverity::WARNING) => HelixSeverity::Warning,
@@ -330,6 +498,26 @@ impl HelixLanguageServers {
         self.commands.send(command).ok(); // a worker that never started drops it
     }
 
+    /// The document's changes go first, so the worker asks of the text as it is.
+    fn completion_ask(&mut self, document: &mut HelixDocument, command: impl FnOnce(u64, u64, usize) -> Command) {
+        self.sync(document);
+        let Some(identifier) = document.served().map(|served| served.identifier) else {
+            return;
+        };
+        self.completion_forget(identifier);
+        self.requests_given += 1;
+        self.asked.insert(identifier, self.requests_given);
+        self.send(command(identifier, self.requests_given, document.caret()));
+    }
+
+    fn completion_forget(&mut self, identifier: u64) {
+        self.shown.remove(&identifier);
+        self.offered.lock().unwrap().remove(&identifier);
+        if self.asked.remove(&identifier).is_some() {
+            self.send(Command::CompletionCancel { identifier });
+        }
+    }
+
     /// The document's changes since the last send.
     fn sync(&self, document: &mut HelixDocument) {
         let Some(identifier) = document.served().map(|served| served.identifier) else {
@@ -352,6 +540,8 @@ pub extern "C" fn helix_language_servers_start(wake: Option<extern "C" fn()>) ->
     let worker_messages = messages.clone();
     let diagnostics = Arc::new(Mutex::new(Diagnostics::new()));
     let worker_diagnostics = diagnostics.clone();
+    let offered = Arc::new(Mutex::new(HashMap::new()));
+    let worker_offered = offered.clone();
     let worker = std::thread::Builder::new().name("language-servers".into()).spawn(move || {
         let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
             Ok(runtime) => runtime,
@@ -362,7 +552,16 @@ pub extern "C" fn helix_language_servers_start(wake: Option<extern "C" fn()>) ->
             }
         };
         runtime.block_on(async {
-            let worker = Worker { registry: Registry::new(loader_swap()), documents: HashMap::new(), messages: worker_messages, diagnostics: worker_diagnostics, wake, said: HashSet::new() };
+            let worker = Worker {
+                registry: Registry::new(loader_swap()),
+                documents: HashMap::new(),
+                messages: worker_messages,
+                diagnostics: worker_diagnostics,
+                wake,
+                said: HashSet::new(),
+                offered: worker_offered,
+                asking: HashMap::new(),
+            };
             worker.run(received).await;
         });
     });
@@ -378,6 +577,11 @@ pub extern "C" fn helix_language_servers_start(wake: Option<extern "C" fn()>) ->
         handed_out: Vec::new(),
         handed_out_files: Vec::new(),
         handed_out_texts: Vec::new(),
+        offered,
+        asked: HashMap::new(),
+        requests_given: 0,
+        shown: HashMap::new(),
+        handed_out_offers: Vec::new(),
     }))
 }
 
@@ -443,8 +647,107 @@ pub unsafe extern "C" fn helix_language_servers_close(servers: *mut HelixLanguag
     let servers = unsafe { self::servers(servers) };
     let document = unsafe { helix_document::document(document) };
     if let Some(served) = document.unserve() {
+        servers.completion_forget(served.identifier);
         servers.send(Command::Close { identifier: served.identifier });
     }
+}
+
+/// A completion at the caret from every server of the document that completes, in place of any
+/// asked before; `helix_language_servers_completion_take` gives it. Nothing for one not followed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_complete(servers: *mut HelixLanguageServers, document: *mut HelixDocument) {
+    let servers = unsafe { self::servers(servers) };
+    servers.completion_ask(unsafe { helix_document::document(document) }, |identifier, request, caret| Command::Complete { identifier, request, caret });
+}
+
+/// character was just typed before the caret: a completion is asked for, in place of any before,
+/// now from the servers it triggers, else after a pause in a word. Nothing for another character.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_typed(servers: *mut HelixLanguageServers, document: *mut HelixDocument, character: u32) {
+    let servers = unsafe { self::servers(servers) };
+    let Some(character) = char::from_u32(character) else {
+        return;
+    };
+    servers.completion_ask(unsafe { helix_document::document(document) }, |identifier, request, caret| Command::Typed { identifier, request, caret, character });
+}
+
+/// The list asked for last, into completion, once it came back; its texts are valid until the
+/// next completion call. false while none came back.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_completion_take(servers: *mut HelixLanguageServers, document: *mut HelixDocument, completion: *mut HelixCompletion) -> bool {
+    require(!completion.is_null(), "a null completion");
+    let servers = unsafe { self::servers(servers) };
+    let Some(identifier) = unsafe { helix_document::document(document) }.served().map(|served| served.identifier) else {
+        return false;
+    };
+    let Some(request) = servers.asked.get(&identifier).copied() else {
+        return false;
+    };
+    let mut offered = servers.offered.lock().unwrap();
+    if offered.get(&identifier).is_none_or(|arrived| arrived.request != request) {
+        return false;
+    }
+    let arrived = offered.remove(&identifier).unwrap();
+    drop(offered);
+    servers.asked.remove(&identifier);
+    servers.handed_out_offers = arrived.offers.iter().map(|offer| HelixOffer { label: text_of(&offer.label), detail: text_of(&offer.detail), filter: text_of(&offer.filter) }).collect();
+    unsafe { *completion = HelixCompletion { start: arrived.start, pointer: servers.handed_out_offers.as_ptr(), length: servers.handed_out_offers.len() } };
+    servers.shown.insert(identifier, arrived);
+    true
+}
+
+/// The taken list's offer at index goes into the text, as one undo step, and the list closes.
+/// false, and nothing changes, with no list taken or an index past it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_completion_accept(servers: *mut HelixLanguageServers, document: *mut HelixDocument, index: usize) -> bool {
+    let servers = unsafe { self::servers(servers) };
+    let document = unsafe { helix_document::document(document) };
+    let Some(identifier) = document.served().map(|served| served.identifier) else {
+        return false;
+    };
+    let Some(shown) = servers.shown.remove(&identifier) else {
+        return false;
+    };
+    let Some(offer) = shown.offers.get(index) else {
+        return false;
+    };
+    let (edits, main_end) = accepted(&shown, offer, document.rope().len_chars());
+    document.edits_apply(edits, main_end);
+    true
+}
+
+/// Its list goes, and any completion asked for is not waited on.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_completion_close(servers: *mut HelixLanguageServers, document: *mut HelixDocument) {
+    let servers = unsafe { self::servers(servers) };
+    if let Some(served) = unsafe { helix_document::document(document) }.served() {
+        servers.completion_forget(served.identifier);
+    }
+}
+
+/// The offer's edits against the text now, sorted, and where its main edit ends. Only typing at
+/// the caret came since the list was asked for, so a position past the caret moves by the
+/// change in length. Edits that overlap leave only the main one.
+fn accepted(shown: &Offered, offer: &Offer, length: usize) -> (Vec<(usize, usize, Tendril)>, usize) {
+    let shift = length as isize - shown.length as isize;
+    let moved = |at: usize, typed_before: bool| {
+        let past = at > shown.caret || (typed_before && at == shown.caret);
+        let at = if past { (at as isize + shift).max(0) as usize } else { at };
+        at.min(length)
+    };
+    let placed = |edit: &Edit| {
+        let from = moved(edit.from, false);
+        (from, moved(edit.to, true).max(from), Tendril::from(edit.text.as_str()))
+    };
+    let main = placed(&offer.edit);
+    let main_end = main.1;
+    let mut edits: Vec<_> = offer.more.iter().map(placed).collect();
+    edits.push(main.clone());
+    edits.sort_by_key(|(from, to, _)| (*from, *to));
+    if !edits.windows(2).all(|pair| pair[0].1 <= pair[1].0) {
+        edits = vec![main];
+    }
+    (edits, main_end)
 }
 
 /// The oldest message waiting, into message, which `helix_string_free` frees. false with none.

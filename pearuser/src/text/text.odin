@@ -24,6 +24,9 @@ Text :: struct {
     fig_forms: bool,  // judged fig forms when it opened: it cannot be saved while a piece is broken
     caret_centered: bool,  // a caret moved by an op takes its line to the view's middle
     servers:   Maybe(^helix.Language_Servers),  // its language's servers follow it, once served
+    completing: bool,  // its servers' completions open as it is typed
+    completion: Maybe(^Completion),
+    typed_mark: Maybe(Typed_Mark),
 }
 
 // Where a text op takes the caret, by its name in an op's line.
@@ -304,6 +307,7 @@ sync :: proc(text: ^Text) {
 }
 
 close :: proc(text: ^Text) {
+    completion_close(text)
     if servers, served := text.servers.?; served {
         helix.language_servers_close(servers, text.document)
     }
@@ -376,7 +380,9 @@ draw :: proc(app: ^ui.App, text: ^Text) {
         center(text, int(body.h))
     }
     text.moved = false
+    completion_update(text)
     lines_draw(app, text, area, body, gutter)
+    completion_draw(app, text, body)
 }
 
 // Typing joins one undo step until whitespace or a text op.
@@ -386,11 +392,11 @@ typing_take :: proc(app: ^ui.App, text: ^Text) {
     if typed == "" {
         return
     }
-    // (hole lsp-completion :tags editor :sev gap) typing opens no completion list.
     helix.insert(text.document, typed)
     if strings.index_any(typed, " \t\n") >= 0 {
         helix.commit(text.document)
     }
+    completion_typed(text, typed)
     text.moved = true
 }
 

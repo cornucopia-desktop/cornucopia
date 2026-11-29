@@ -46,6 +46,28 @@ C_File_Diagnostic :: struct {
     message:  C_Text,
 }
 
+// What a completion list offers: filter is what typing is matched against.
+Offer :: struct {
+    label, detail, filter: string,
+}
+
+// In the servers' order; start is the char the completed word starts at.
+Completion :: struct {
+    start:  int,
+    offers: []Offer,
+}
+
+@(private)
+C_Offer :: struct {
+    label, detail, filter: C_Text,
+}
+
+@(private)
+C_Completion :: struct {
+    start:  uint,
+    offers: C_Slice(C_Offer),
+}
+
 // Valid until the next call that hands out diagnostics.
 @(private)
 C_Slice :: struct($Item: typeid) {
@@ -65,6 +87,11 @@ foreign rust_util_deps {
     helix_language_servers_message_take :: proc(servers: ^Language_Servers, message: ^cstring) -> bool ---
     helix_language_servers_diagnostics :: proc(servers: ^Language_Servers, document: ^Document) -> C_Slice(C_Diagnostic) ---
     helix_language_servers_file_diagnostics :: proc(servers: ^Language_Servers) -> C_Slice(C_File_Diagnostic) ---
+    helix_language_servers_complete :: proc(servers: ^Language_Servers, document: ^Document) ---
+    helix_language_servers_typed :: proc(servers: ^Language_Servers, document: ^Document, character: u32) ---
+    helix_language_servers_completion_take :: proc(servers: ^Language_Servers, document: ^Document, completion: ^C_Completion) -> bool ---
+    helix_language_servers_completion_accept :: proc(servers: ^Language_Servers, document: ^Document, index: uint) -> bool ---
+    helix_language_servers_completion_close :: proc(servers: ^Language_Servers, document: ^Document) ---
 }
 
 // wake is called from the worker whenever a message waits. language_servers_stop frees them.
@@ -128,4 +155,38 @@ language_servers_file_diagnostics :: proc(servers: ^Language_Servers) -> []File_
         diagnostics[index] = {taken(each.path, context.temp_allocator), int(each.line), each.severity, taken(each.message, context.temp_allocator)}
     }
     return diagnostics
+}
+
+// A completion at the caret from every server of document that completes, in place of any asked
+// before; language_servers_completion_take gives it.
+language_servers_complete :: proc(servers: ^Language_Servers, document: ^Document) {
+    helix_language_servers_complete(servers, document)
+}
+
+// character was just typed before the caret: a completion is asked for now from the servers it
+// triggers, else after a pause in a word. Nothing for another character.
+language_servers_typed :: proc(servers: ^Language_Servers, document: ^Document, character: rune) {
+    helix_language_servers_typed(servers, document, u32(character))
+}
+
+// The list asked for last, once it came back. Allocated with allocator.
+language_servers_completion_take :: proc(servers: ^Language_Servers, document: ^Document, allocator := context.allocator) -> (completion: Completion, ok: bool) {
+    given: C_Completion
+    helix_language_servers_completion_take(servers, document, &given) or_return
+    offers := make([]Offer, given.offers.length, allocator)
+    for each, index in given.offers.pointer[:given.offers.length] {
+        offers[index] = {taken(each.label, allocator), taken(each.detail, allocator), taken(each.filter, allocator)}
+    }
+    return {int(given.start), offers}, true
+}
+
+// The taken list's offer at index goes into the text as one undo step, and the list closes. false,
+// and nothing changes, with no list taken.
+language_servers_completion_accept :: proc(servers: ^Language_Servers, document: ^Document, index: int) -> bool {
+    return helix_language_servers_completion_accept(servers, document, uint(index))
+}
+
+// Its list goes, and any completion asked for is not waited on.
+language_servers_completion_close :: proc(servers: ^Language_Servers, document: ^Document) {
+    helix_language_servers_completion_close(servers, document)
 }

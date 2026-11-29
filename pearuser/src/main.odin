@@ -113,6 +113,7 @@ frame :: proc(app: ^ui.App) {
     language_servers_take(pearuser)
     question_draw(pearuser)
     picker_draw(pearuser)
+    completion_keys_take(pearuser)
     binds_take(pearuser)
     shells_ended_take(pearuser)
     workspace_follow(pearuser)

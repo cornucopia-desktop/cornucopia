@@ -68,6 +68,10 @@ static void problem_set(forms_file *file, const char *path, int32_t line, const 
         return;
     int written = line ? snprintf(file->problem, PROBLEM_CAPACITY, "%s:%d: ", path, line)
                        : snprintf(file->problem, PROBLEM_CAPACITY, "%s: ", path);
+    if (written >= PROBLEM_CAPACITY)
+        return;  // the path alone fills it
+    if (written < 0)
+        written = 0;
     va_list arguments;
     va_start(arguments, format);
     vsnprintf(file->problem + written, PROBLEM_CAPACITY - written, format, arguments);

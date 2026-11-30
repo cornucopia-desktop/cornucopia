@@ -52,3 +52,7 @@ kippsrv and kippbus are static builds and need nothing.
 | `docker/` | the Void build container; its glibc is cornucopia's floor |
 | `patches/` | our changes to foreign code, applied by `./download-deps.sh` |
 | `vendor/` | sc2, forms (libforms and formjecter), kippsrv, kipp, oket's packages, microui, base16 schemes, nanosvg, stb and wlroots, filled by `./download-deps.sh` at pinned commits |
+
+## License
+
+GPLv3, in `LICENSE`. oranger also carries the notices of dwl, sway and tinywl it comes from.

@@ -136,7 +136,7 @@ Popup :: struct {
     process:   posix.pid_t,
 }
 
-SUBSCRIPTIONS :: [?]string{"tag/*", "client/*", "focus", "notif/*", "tray/*", "weather/now"}
+SUBSCRIPTIONS :: [?]string{"tag/*", "client/*", "focus", "notif/*", "tray/*", "weather/now", "nightlight"}
 
 Tag :: struct {
     shown_here, shown_elsewhere, occupied, urgent: bool,  // here is the focused monitor

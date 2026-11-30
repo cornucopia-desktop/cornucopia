@@ -45,18 +45,19 @@ for file in "$config"/environment.d/*.conf; do
 	done <"$file"
 done
 
-# kippsrv's weather source, fresh each start so its code follows cornucopia's; formjecter then puts the
-# weather form's values into it.
-sources="${XDG_DATA_HOME:-$HOME/.local/share}/kippsrv/sources.d"
-mkdir -p "$sources"
-IFS=:
-for directory in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
-	[ -f "$directory/cornucopia/weather-cornucopia.lua" ] && cp "$directory/cornucopia/weather-cornucopia.lua" "$sources/" && break
-done
-unset IFS
-
-# (hole fontconfig-monospace :tags session :sev gap :needs font-family) fontconfig's monospace is the distro's, so apps outside cornucopia draw another font; the session should seed ~/.config/fontconfig/fonts.conf, which /etc/fonts/fonts.conf includes, with an alias for monospace, and formjecter put global.conf's font into it.
-# (hole font-family :tags session :sev gap) global.conf's :font is a file path; fontconfig's alias and foot.ini name a family, so global.conf should give the family, from which sc2.conf, foot.ini and fontconfig all take.
+# fresh NAME TARGET: share/cornucopia/NAME over TARGET each start, so it follows cornucopia's; formjecter
+# then puts global.conf's values into it.
+fresh() {
+	mkdir -p "${2%/*}"
+	IFS=:
+	for directory in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
+		[ -f "$directory/cornucopia/$1" ] && cp "$directory/cornucopia/$1" "$2" && break
+	done
+	unset IFS
+}
+fresh weather-cornucopia.lua "${XDG_DATA_HOME:-$HOME/.local/share}/kippsrv/sources.d/weather-cornucopia.lua"
+# conf.d, not fonts.conf: that one is the user's own.
+fresh fontconfig-cornucopia.conf "$config/fontconfig/conf.d/50-cornucopia.conf"
 formjecter >"$log" 2>&1
 
 if ! oranger -s cornucopia-startup >>"$log" 2>&1; then

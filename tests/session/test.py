@@ -46,7 +46,17 @@ service("share", "environment", f"printf '%s\\n%s\\n' \"$EDITOR\" \"$PATH\" > {m
 # as figer's :env writes it
 write(f"{scratch}/config/environment.d/figer.conf",
       '# Written whole by figer\'s :env.\nPATH="$HOME/bin:/opt/bin:$PATH"\nEDITOR="micro"\n')
-write(f"{scratch}/share/cornucopia/global.conf", "(look :cells 18)\n")
+
+# A monospace family that is not fontconfig's monospace without cornucopia's, so fc-match shows the alias took.
+plain = {key: value for key, value in os.environ.items()}
+plain.update(XDG_CONFIG_HOME=scratch + "/config")
+default_monospace = subprocess.run(["fc-match", "-f", "%{family[0]}", "monospace"], env=plain, capture_output=True, text=True).stdout
+monospaces = subprocess.run(["fc-list", ":spacing=100", "family"], capture_output=True, text=True).stdout.splitlines()
+family = next(name.split(",")[0] for name in sorted(monospaces) if name.split(",")[0] != default_monospace)
+global_look = f'(look :cells 18 :font-family "{family}")\n'
+write(f"{scratch}/share/cornucopia/global.conf", global_look)
+for shipped in ("fontconfig-cornucopia.conf", "formjecter.conf"):
+    shutil.copy(f"{repository}/session/{shipped}", f"{scratch}/share/cornucopia/{shipped}")
 write(f"{scratch}/share/cornucopia/actions.conf", "(action :name shipped)\n")
 write(f"{scratch}/config/cornucopia/actions.conf", "(action :name mine)\n")
 write(f"{scratch}/share/cornucopia/foot.ini", "[main]\n")
@@ -56,7 +66,8 @@ write(f"{scratch}/config/autostart/probe.desktop", f"[Desktop Entry]\nType=Appli
 
 environment = {key: value for key, value in os.environ.items()
                if key not in ("DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY", "DISPLAY")}
-environment.update(PATH=f"{repository}/session:{os.path.dirname(os.path.abspath(sys.argv[1]))}:{os.environ['PATH']}",
+environment.update(PATH=f"{repository}/session:{os.path.dirname(os.path.abspath(sys.argv[1]))}:"
+                        f"{repository}/vendor/forms/formjecter/build:{os.environ['PATH']}",
                    XDG_RUNTIME_DIR=scratch + "/runtime", XDG_CONFIG_HOME=scratch + "/config",
                    XDG_CONFIG_DIRS=scratch + "/none", XDG_DATA_DIRS=scratch + "/share",
                    XDG_STATE_HOME=scratch + "/state", XDG_DATA_HOME=scratch + "/data",
@@ -97,12 +108,14 @@ try:
     check(editor == "micro" and path.startswith(f"{os.environ['HOME']}/bin:/opt/bin:"),
           "the session's programs get the environment figer's :env writes, $HOME and $PATH expanded")
     with open(f"{scratch}/config/cornucopia/global.conf") as written, open(f"{scratch}/config/cornucopia/actions.conf") as kept:
-        check(written.read() == "(look :cells 18)\n" and kept.read() == "(action :name mine)\n",
+        check(written.read() == global_look and kept.read() == "(action :name mine)\n",
               "cornucopia's global.conf and actions.conf are written to the config home when missing, never over the user's")
     with open(f"{scratch}/config/foot/foot.ini") as written:
         check(written.read() == "[main]\n", "cornucopia's foot.ini is written to the config home when missing")
     with open(f"{scratch}/config/sc2/sc2.conf") as written:
         check(written.read() == "(look :cells 18)\n", "cornucopia's sc2.conf is written to the config home when missing")
+    monospace = subprocess.run(["fc-match", "-f", "%{family[0]}", "monospace"], env=environment, capture_output=True, text=True).stdout
+    check(monospace == family, f"every program's monospace is global.conf's :font-family ({family}, not {default_monospace})")
     check(stop(sessions[-1], signal.SIGTERM), "when oranger quits, the services stop and the session ends")
 
     sessions.append(start())

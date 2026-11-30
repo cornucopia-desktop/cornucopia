@@ -194,15 +194,13 @@ static int folder_for(int32_t size) {
     return index;
 }
 
-// From the shared cache: the folder at or above size first, then larger, then smaller; only a
-// thumbnail whose Thumb::MTime is the file's.
+// From the shared cache: the folder at or above size first, then larger, never smaller, which would
+// show blurred; only a thumbnail whose Thumb::MTime is the file's.
 static bool thumbnail_read(const char *uri, int64_t mtime, int32_t size, icons_image *image) {
     char cache[PATH_CAPACITY];
     if (!cache_home(cache))
         return false;
-    int first = folder_for(size);
-    for (int step = 0; step < FOLDER_COUNT; step++) {
-        int  index = first + step < FOLDER_COUNT ? first + step : FOLDER_COUNT - 1 - step;
+    for (int index = folder_for(size); index < FOLDER_COUNT; index++) {
         char thumbnail[PATH_CAPACITY * 2], text[32];
         thumbnail_path(cache, folders[index].folder, uri, thumbnail);
         size_t         length;

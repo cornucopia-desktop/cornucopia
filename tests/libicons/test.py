@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """libicons and the shared thumbnail cache, as the freedesktop thumbnail spec has it: thumbnails it
-makes are ones other programs take, and it takes theirs. Thumbnails are made from many threads at
+makes are ones other programs take, and it takes theirs, never one smaller than asked. Thumbnails are made from many threads at
 once, and a pipe named as an image is never opened. A tray application's own icon folder gives
 its icons, a file in it or a theme's folder under it of the size asked for. Usage: test.py. Needs odin."""
 import hashlib, os, shutil, struct, subprocess, sys, tempfile, urllib.parse, zlib
@@ -99,6 +99,12 @@ by_path(picture, 64)
 size, text, _ = stored_facts(stored)
 check(text.get("Thumb::MTime") == "1700000100", "a changed file gets a new thumbnail")
 check(size == (40, 30), "a small image is not scaled up in the cache")
+
+large = scratch + "/large.png"
+write(large, png(800, 600), 1700000150)
+thumbnail_of(large, 64)
+check(thumbnail_of(large, 512) == ["512", "384"] and os.path.exists(thumbnail(large, "x-large")[1]),
+      "a size past the cached thumbnail's makes a larger one, not the small one blurred up")
 
 # Not an image, so only the cache can give it a picture; no icon theme here to fall back on.
 document = scratch + "/notes.odt"

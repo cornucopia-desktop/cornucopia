@@ -16,7 +16,6 @@ case "${1:-}" in
 	--release)
 		version=${2:-}
 		[ -n "$version" ] || usage
-		# (hole piece-versions) the ISO has no two-digit version of its own, the d of de-version.
 		tarball=cornucopia-$version-linux-x86_64.tar.gz
 		# gh, not curl: it also reads a private repo's releases.
 		[ -f "$root/iso/out/$tarball" ] || gh release download "$version" -R cornucopia-desktop/cornucopia \
@@ -49,7 +48,7 @@ PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-li
 	wf-recorder grim slurp wl-clipboard ddcutil
 	pulseaudio-utils upower power-profiles-daemon bluez NetworkManager udisks2
 	micro swaylock dejavu-fonts-ttf Thunar firefox"
-iso=cornucopia-void-$(date +%Y%m%d)-x86_64.iso
+iso=cornucopia-void-d$(cat "$root/iso/VERSION")-$(date +%Y%m%d)-x86_64.iso
 
 # The container's /dev is fixed at start, so loop nodes are made up front. /cornucopia is read-only, so the
 # tree is copied to /tmp/cornucopia without the host's build folders, whose glibc may be newer than Void's.

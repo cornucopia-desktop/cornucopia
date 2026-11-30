@@ -544,6 +544,10 @@ main(int argumentcount, char *arguments[])
 		return install();
 	if (argumentcount == 2 && !strcmp(arguments[1], "--uninstall"))
 		return uninstall();
+	if (argumentcount == 2 && !strcmp(arguments[1], "--version")) {
+		puts("oranger " VERSION);
+		return 0;
+	}
 	while ((option = getopt(argumentcount, arguments, "s:hdv")) != -1) {
 		if (option == 's')
 			startup_command = optarg;

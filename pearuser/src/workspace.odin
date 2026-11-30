@@ -1,5 +1,6 @@
 package pearuser
 
+import "core:fmt"
 import "core:os"
 import "core:strings"
 import ui "libs:libsc2ui/src"
@@ -48,9 +49,8 @@ listings_refresh :: proc(pearuser: ^Pearuser) {
     listing.refresh(&pearuser.workspace_listing)
 }
 
-// The release, as vX.Y.Z.
-// (hole pearuser-version :tags (pearuser pre-release) :sev polish) nothing defines VERSION: pearuser has no two-digit version of its own (p02) for its title and --version.
-VERSION :: #config(VERSION, "unreleased")
+VERSION :: #config(VERSION, 0)  // VERSION's two digits, from build.sh
+#assert(VERSION > 0, "build with -define:VERSION=NN, as build.sh does")
 
 // Back, forward, home, grid and the version beside the path bar; the switch between its two tabs
 // beside the button row, half the width each; the shown one's body down the rest. A rule at its
@@ -76,7 +76,8 @@ sidebar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     ui.glyph_button(pearuser, '\U000f0570')
     title_left := rect.x + 12
     title_room := rect.x + rect.w - 1 - title_left
-    mu.draw_text(ctx, nil, VERSION, {title_left + (title_room - ui.text_width(nil, VERSION)) / 2, rect.y}, ctx.style.colors[.TEXT])
+    title := fmt.tprintf("p%02d", VERSION)
+    mu.draw_text(ctx, nil, title, {title_left + (title_room - ui.text_width(nil, title)) / 2, rect.y}, ctx.style.colors[.TEXT])
     half := (rect.w - 1) / 2
     mu.layout_set_next(ctx, {rect.x, rect.y + 1, half, 1}, false)
     if .SUBMIT in ui.text_button(pearuser, "places", lit = pearuser.sidebar == .Places, centered = true) {

@@ -12,5 +12,4 @@ wayland-scanner private-code "$protocol" build/wlr-output-management-unstable-v1
 clang -std=c23 -O2 -Wall -Wextra -I build -c src/display.c -o build/display.o
 clang -std=c23 -O2 -c build/wlr-output-management-unstable-v1-protocol.c -o build/display-protocol.o
 ar rcs build/libdisplay.a build/display.o build/display-protocol.o
-# (hole piece-versions) figer has no two-digit version of its own.
-odin build src -out:build/figer -o:speed -vet -strict-style -collection:libs=../libs
+odin build src -define:VERSION="$(cat VERSION)" -out:build/figer -o:speed -vet -strict-style -collection:libs=../libs

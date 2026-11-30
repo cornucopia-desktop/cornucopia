@@ -2,6 +2,7 @@
 // ws.md has the plan.
 package figer
 
+import "core:fmt"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -81,7 +82,14 @@ Figer :: struct {
     jump:         Jump,
 }
 
+VERSION :: #config(VERSION, 0)  // VERSION's two digits, from build.sh
+#assert(VERSION > 0, "build with -define:VERSION=NN, as build.sh does")
+
 main :: proc() {
+    if len(os.args) == 2 && os.args[1] == "--version" {
+        fmt.printfln("figer %02d", VERSION)
+        os.exit(0)
+    }
     root_shield()
     slice.sort_by(homes[:], proc(first, second: Home) -> bool { return first.name < second.name })
     surface := ui.Surface{kind = sc2.SURFACE_POPUP, position = sc2.POSITION_CENTER, columns = COLUMNS, rows = ROWS}

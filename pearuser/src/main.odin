@@ -72,6 +72,10 @@ Tab_Index :: distinct int  // into tabs
 Tab_Number :: distinct u64  // a tab's own, which no other tab is given
 
 main :: proc() {
+    if len(os.args) == 2 && os.args[1] == "--version" {
+        fmt.printfln("pearuser %02d", VERSION)
+        os.exit(0)
+    }
     pearuser := Pearuser{app = {app_id = "pearuser", config_path = "pearuser/pearuser.conf", frame = frame, config = config_read, config_built_in = BUILT_IN}}
     if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install(&pearuser))
     if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())

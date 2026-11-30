@@ -51,12 +51,13 @@ PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-li
 iso=cornucopia-void-d$(cat "$root/iso/VERSION")-$(date +%Y%m%d)-x86_64.iso
 
 # The container's /dev is fixed at start, so loop nodes are made up front. /cornucopia is read-only, so the
-# tree is copied to /tmp/cornucopia without the host's build folders, whose glibc may be newer than Void's.
+# tree is copied to /tmp/cornucopia without the host's build folders, whose glibc may be newer than Void's,
+# nor cargo's target/, whose build scripts carry the host's paths.
 inner='
 set -eu
 for i in 0 1 2 3 4 5 6 7; do [ -e /dev/loop$i ] || mknod /dev/loop$i b 7 $i; done
 mkdir /tmp/cornucopia
-tar -C /cornucopia --no-wildcards-match-slash --exclude=./.git --exclude=./iso/out --exclude="./*/build" --exclude="./vendor/*/build" \
+tar -C /cornucopia --no-wildcards-match-slash --exclude=./.git --exclude=./iso/out --exclude="./*/build" --exclude="./vendor/*/build" --exclude="./*/*/target" \
 	-cf - . | tar -C /tmp/cornucopia -xf -
 cd /tmp/cornucopia
 # dinit-void first, so the overlay rc.local replaces its own.

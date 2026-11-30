@@ -68,6 +68,7 @@ Completion :: struct {
     source:       Completion_Source,
     name_width:   int,  // the widest shown candidate's text, which its description follows
     column_width: int,  // the widest shown candidate, and a column of space
+    drawn_width:  int,  // a column's at the last draw: column_width held to the field's
     grid:         ui.Grid,
 }
 
@@ -183,6 +184,7 @@ completion_draw :: proc(pearuser: ^Pearuser, completion: ^Completion, field: ^Fi
         return
     }
     column_width := min(completion.column_width, int(rect.w))
+    completion.drawn_width = column_width
     columns := ui.grid_columns(int(rect.w), column_width)
     rows := min((count + columns - 1) / columns, COMPLETION_ROWS)
     box := mu.Rect{rect.x, rect.y + 1, rect.w, i32(rows)}
@@ -304,7 +306,7 @@ completion_item :: proc(app: ^ui.App, completion: ^Completion, index: int) -> ui
         return {ui.Icon_File_Name(candidate.text), candidate.text}
     case .Name, .Program:
     }
-    return {nil, completion_label(completion, candidate)}
+    return {nil, ui.label_around(completion_label(completion, candidate), 0, len(candidate.text), completion.drawn_width - 1)}  // the name kept, the description cut
 }
 
 // A name, then its description in a column of its own. Temp-allocated.

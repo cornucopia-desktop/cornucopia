@@ -59,7 +59,7 @@ environment = {key: value for key, value in os.environ.items()
 environment.update(PATH=f"{repository}/session:{os.path.dirname(os.path.abspath(sys.argv[1]))}:{os.environ['PATH']}",
                    XDG_RUNTIME_DIR=scratch + "/runtime", XDG_CONFIG_HOME=scratch + "/config",
                    XDG_CONFIG_DIRS=scratch + "/none", XDG_DATA_DIRS=scratch + "/share",
-                   XDG_STATE_HOME=scratch + "/state",
+                   XDG_STATE_HOME=scratch + "/state", XDG_DATA_HOME=scratch + "/data",
                    WLR_BACKENDS="headless", WLR_RENDERER="pixman")
 
 

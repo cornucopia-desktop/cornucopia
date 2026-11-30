@@ -1033,7 +1033,7 @@ takeconfig(void)
 	setcolor(urgentcolor, scheme[0x8]);
 	setcolor(focuscolor, scheme[0xD]);
 	borderpixels = (unsigned int)integer("look", "border", 0, INT_MAX);
-	/* (hole oranger-standalone-look :tags (oranger standalone pre-release) :sev gap) the baked :font and :theme name /usr/share paths only the DE tarball installs, so a standalone oranger's tab row has no text and it says each start that the scheme is missing; it should take sc2's font chain (sc2's font-fallback-chain: :font, fontconfig's monospace, built-in Go Mono), and a missing :theme file should fall back to the built-in gruvbox quietly, as sc2's. */
+	/* (hole oranger-standalone-look :tags (oranger standalone pre-release) :sev gap) the baked :font and :theme name /usr/share paths only the DE tarball installs, so a standalone oranger's tab row has no text and it says each start that the scheme is missing; it should take sc2's font chain (sc2's font-fallback-chain: :font, fontconfig's monospace, built-in Go Mono) and, on the built-in one, say at start "oranger: no font at PATH and none from fontconfig, so the built-in Go Mono; set :font in" its config's path, and a missing :theme file should fall back to the built-in gruvbox quietly, as sc2's. */
 	fontpath = text("look", "font");
 	cellheight = (uint32_t)integer("look", "cells", 6, 200);
 	icons_theme(text("look", "icons"));

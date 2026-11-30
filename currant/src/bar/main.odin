@@ -117,7 +117,7 @@ Settings :: struct {
 
 Bar :: struct {
     using app: ui.App,
-    source:    Source,
+    source:    kipp.Facts,
     built_in:  ^forms.File,
     settings:  Settings,
     arena:     virtual.Arena,     // the settings' strings, freed at each load
@@ -135,6 +135,8 @@ Popup :: struct {
     arguments: string,
     process:   posix.pid_t,
 }
+
+SUBSCRIPTIONS :: [?]string{"tag/*", "client/*", "focus", "notif/*", "tray/*", "weather/now"}
 
 Tag :: struct {
     shown_here, shown_elsewhere, occupied, urgent: bool,  // here is the focused monitor
@@ -161,7 +163,9 @@ main :: proc() {
         built_in = forms.read_text("the built-in currant.conf", strings.clone_to_cstring(BUILT_IN)),
         lit      = make(map[string]bool),
     }
-    source_open(&bar.source, path)
+    subscriptions := SUBSCRIPTIONS
+    kipp.facts_open(&bar.source, path, "currant", subscriptions[:])
+    ui.reader_start(&bar.source, kipp.facts_wait)
     ui.reader_start(&bar, second_wait)
     os.exit(ui.run(&bar))
 }
@@ -270,7 +274,7 @@ action_find :: proc(bar: ^Bar, file: ^forms.File, name: string) -> (action: Acti
 
 frame :: proc(app: ^ui.App) {
     bar := (^Bar)(app)
-    source_take(&bar.source)
+    kipp.facts_take(&bar.source)
     processes_check(bar)
     popup_reap(bar)
     bar.tags = tags_read(bar.source.facts)
@@ -407,7 +411,7 @@ piece_draw :: proc(bar: ^Bar, piece: Piece, column: i32) {
             mu.layout_set_next(bar.ctx, {column, 0, 2, 1}, false)
             lit := kipp.value(bar.source.facts["nightlight"] or_else "", "state") == "on"
             if .SUBMIT in ui.glyph_button(bar, '\U000f050e', lit = lit) {
-                source_publish(&bar.source, "oranger/nightlight", "action=toggle")
+                kipp.facts_publish(&bar.source, "oranger/nightlight", "action=toggle")
             }
         }
     case Action:
@@ -608,7 +612,7 @@ tags_draw :: proc(bar: ^Bar, column: i32) {
         }
         // (hole neutral-requests :tags (bar post-release-feature) :sev polish) the bar's requests are named after oranger (oranger/tag, oranger/nightlight, and brightness-cornucopia.lua's oranger/dim), so another WM's kippsrv adapter must take oranger/*; they become tag/request, nightlight/request and dim/request, which oranger's socket takes too, and a --topics flag prints every topic the bar reads and sends, for adapter writers.
         if .LEFT in clicked(bar, fmt.tprintf("tag %d", number), rect) {
-            source_publish(&bar.source, "oranger/tag", fmt.tprintf("tag=%d", number))
+            kipp.facts_publish(&bar.source, "oranger/tag", fmt.tprintf("tag=%d", number))
         }
         column += width
     }
@@ -652,9 +656,9 @@ tray_item_draw :: proc(bar: ^Bar, topic: string, column: i32) {
     switch {
     case menu && has_menu(bar, topic): popup_toggle(bar, ":tray", item)
     // the few applications that draw their own menu
-    case menu:               source_publish(&bar.source, "tray/request", "action=menu", fmt.tprintf("item=%s", item))
-    case .LEFT in pressed:   source_publish(&bar.source, "tray/request", "action=activate", fmt.tprintf("item=%s", item))
-    case .MIDDLE in pressed: source_publish(&bar.source, "tray/request", "action=secondary", fmt.tprintf("item=%s", item))
+    case menu:               kipp.facts_publish(&bar.source, "tray/request", "action=menu", fmt.tprintf("item=%s", item))
+    case .LEFT in pressed:   kipp.facts_publish(&bar.source, "tray/request", "action=activate", fmt.tprintf("item=%s", item))
+    case .MIDDLE in pressed: kipp.facts_publish(&bar.source, "tray/request", "action=secondary", fmt.tprintf("item=%s", item))
     }
 }
 

@@ -1,0 +1,4 @@
+(page
+  (show   :name body    :label "Body")
+  (button :name open    :label "Open")
+  (button :name dismiss :label "Dismiss"))

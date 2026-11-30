@@ -10,16 +10,25 @@ import mu "../../../vendor/microui"
 // while the list takes the keys or the mouse is on it. A list that selects: space selects at the
 // cursor, a click selects its row alone, ctrl+click adds or takes away one, a drag selects the
 // rows it crosses, escape clears. Selected rows are a flat shade, with a mark at the left in a
-// base16 accent; neighbours differ.
+// base16 accent; neighbours differ. Its fixed rows, the first, are never selected; a click on one
+// clears the selection. A double right click on a row is right_doubled's that frame.
 List :: struct {
-    cursor:       int,
-    scroll:       int,  // eighths of a row
-    selected:     [dynamic]bool,
-    selects:      bool,
-    keys:         List_Keys,
-    clicked:      time.Tick,  // the last click, for a double click on the same row
-    clicked_row:  int,
-    dragged_from: Maybe(int),  // the row a drag selects from, while the button is held
+    cursor:        int,
+    scroll:        int,  // eighths of a row
+    selected:      [dynamic]bool,
+    selects:       bool,
+    fixed_rows:    int,
+    keys:          List_Keys,
+    clicked:       Click,
+    right_clicked: Click,
+    right_doubled: Maybe(int),  // the row a double right click was on, this frame
+    dragged_from:  Maybe(int),  // the row a drag selects from, while the button is held
+}
+
+// The last click with a button, for a second on the same row.
+Click :: struct {
+    tick: time.Tick,
+    row:  int,
 }
 
 DOUBLE_CLICK :: 400 * time.Millisecond
@@ -76,7 +85,7 @@ list :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^App, 
     }
     list.cursor = clamp(list.cursor, 0, max(count - 1, 0))
     result += list_mouse_take(app, list, count, body, id)
-    if focused && list.selects && presses[.SPACE] > 0 && count > 0 {
+    if focused && list.selects && presses[.SPACE] > 0 && count > 0 && list.cursor >= list.fixed_rows {
         list.selected[list.cursor] = !list.selected[list.cursor]
         result += {.CHANGE}
     }
@@ -117,6 +126,7 @@ list :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^App, 
 @(private = "file")
 list_mouse_take :: proc(app: ^App, list: ^List, count: int, body: mu.Rect, id: mu.Id) -> (result: mu.Result_Set) {
     ctx := app.ctx
+    list.right_doubled = nil
     if .LEFT not_in ctx.mouse_down_bits {
         list.dragged_from = nil
     }
@@ -124,17 +134,25 @@ list_mouse_take :: proc(app: ^App, list: ^List, count: int, body: mu.Rect, id: m
     if !on_row {
         return
     }
+    if .RIGHT in ctx.mouse_pressed_bits && ctx.focus_id == id && click_again(&list.right_clicked, index) {
+        list.right_doubled = index
+    }
     if .LEFT in ctx.mouse_pressed_bits && ctx.focus_id == id {
-        if index == list.clicked_row && time.tick_since(list.clicked) < DOUBLE_CLICK {
+        if click_again(&list.clicked, index) {
             result += {.SUBMIT}
         }
-        list.cursor, list.clicked, list.clicked_row = index, time.tick_now(), index
+        list.cursor = index
         if !list.selects {
             return result + {.CHANGE}
         }
-        if .CTRL in ctx.key_down_bits {
+        switch {
+        case index < list.fixed_rows:
+            if .CTRL not_in ctx.key_down_bits {
+                slice.fill(list.selected[:], false)
+            }
+        case .CTRL in ctx.key_down_bits:
             list.selected[index] = !list.selected[index]
-        } else {
+        case:
             slice.fill(list.selected[:], false)
             list.selected[index] = true
             list.dragged_from = index
@@ -143,10 +161,18 @@ list_mouse_take :: proc(app: ^App, list: ^List, count: int, body: mu.Rect, id: m
     }
     if from, dragging := list.dragged_from.?; dragging && index != list.cursor {
         slice.fill(list.selected[:], false)
-        slice.fill(list.selected[min(from, index):min(max(from, index), count - 1) + 1], true)  // a read again may have shortened it
+        slice.fill(list.selected[max(min(from, index), list.fixed_rows):min(max(from, index), count - 1) + 1], true)  // a read again may have shortened it
         list.cursor = index
     }
     return
+}
+
+// Whether this click on row is the second within DOUBLE_CLICK; a third starts again.
+@(private = "file")
+click_again :: proc(click: ^Click, row: int) -> bool {
+    again := click.row == row && time.tick_since(click.tick) < DOUBLE_CLICK
+    click^ = again ? {} : {time.tick_now(), row}
+    return again
 }
 
 @(private = "file")

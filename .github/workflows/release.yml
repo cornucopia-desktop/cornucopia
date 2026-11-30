@@ -37,8 +37,9 @@ jobs:
       - name: Package
         run: sudo tar -C stage -czf "cornucopia-${{ inputs.version }}-linux-x86_64.tar.gz" usr
 
-      # (hole release-act :tags (build pre-release) :sev gap) no local run of this workflow: act (from mise) with --bind, so the docker -v path is the host's, and this step skipped with if: ${{ !env.ACT }}, so a local run never publishes.
+      # ./build.sh --act runs this workflow locally; it stops before publishing.
       - name: Create release
+        if: ${{ !env.ACT }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

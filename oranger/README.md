@@ -14,7 +14,13 @@ and libicons.
     ../build.sh     # once, for wlroots, sc2 and the libs
     ./build.sh      # builds build/oranger
 
-`../install.sh` installs it with the rest of cornucopia.
+## Install
+
+`../install.sh` installs it with the rest of cornucopia. The release's own oranger binary installs
+itself: `oranger --install` writes `~/.local/bin/oranger`, `wm-oranger.lua` into
+`~/.local/share/kippsrv/sources.d` and the man page, and `--uninstall` takes them out. A display
+manager lists only `/usr/share/wayland-sessions`, so this oranger starts from a tty. `--version`,
+`--license` and `--readme` print and exit.
 
 ## Config
 

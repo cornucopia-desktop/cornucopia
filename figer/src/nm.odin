@@ -59,7 +59,7 @@ nm_wifi_profile: Maybe(string)  // of the read shown
 @(init)
 nm_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"nm", paged(nm_page, &nm, nm_start, nm_fill, nm_act)})
+    append(&homes, Home{"nm", paged(nm_page, &nm, nm_start, nm_fill, nm_act), false})
 }
 
 nm_start :: proc(figer: ^Figer) {

@@ -27,6 +27,7 @@ Home :: struct {
         Paged,
         Drawn,
     },
+    jump: bool,  // the 1 to 9 gutter, for a home of long lists
 }
 
 // A home whose page is its NAME.page: start runs the first time it shows, fill puts the query and
@@ -147,14 +148,12 @@ frame :: proc(app: ^ui.App) {
     } else if root_asking() {
         root_draw(figer)
     } else {
-        // the jump picks a page's rows; a drawn home has none
         home, _ := route(string(figer.query[:figer.query_length]))
-        _, paged := home.body.(Paged)
-        if paged {
+        if home.jump {
             jump_take(figer, gutter)
         }
         home_draw(figer)
-        if paged {
+        if home.jump {
             figer.jump.stage = figer.jump.stage == .Taken ? .Spread : figer.jump.stage
             jump_draw(figer, gutter)
         }

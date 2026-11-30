@@ -50,7 +50,7 @@ defaults_picked: [Defaults_Category]Maybe(string)   // a row's last pick, shown 
 @(init)
 defaults_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"defaults", paged(defaults_page, &defaults, defaults_start, defaults_fill, defaults_act)})
+    append(&homes, Home{"defaults", paged(defaults_page, &defaults, defaults_start, defaults_fill, defaults_act), false})
 }
 
 defaults_start :: proc(figer: ^Figer) {

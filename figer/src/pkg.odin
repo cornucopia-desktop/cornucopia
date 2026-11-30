@@ -82,7 +82,7 @@ pkg_watch: ui.Watch
 @(init)
 pkg_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"pkg", paged(pkg_page, &pkg, pkg_start, pkg_fill, pkg_act)})
+    append(&homes, Home{"pkg", paged(pkg_page, &pkg, pkg_start, pkg_fill, pkg_act), false})
 }
 
 pkg_start :: proc(figer: ^Figer) {

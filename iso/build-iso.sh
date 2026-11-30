@@ -42,12 +42,12 @@ have=$(docker image inspect "$image" --format '{{index .Config.Labels "cornucopi
 # (hole iso-i2c-dev :tags (build post-release-feature) :sev gap) ddcutil ships, but nothing loads i2c-dev and its udev rule's uaccess is unchecked under elogind, so DDC/CI finds no monitor.
 PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-libudev libseat
 	libdisplay-info libliftoff libxcb xcb-util-wm xcb-util-renderutil xorg-server-xwayland
-	dinit dbus elogind pipewire wireplumber xdg-utils procps-ng util-linux
+	dinit dbus elogind pipewire wireplumber xdg-utils procps-ng util-linux curl
 	mesa-dri vulkan-loader mesa-vulkan-lavapipe mesa-vulkan-radeon mesa-vulkan-intel
 	foot adwaita-icon-theme
 	wf-recorder grim slurp wl-clipboard ddcutil
 	pulseaudio-utils upower power-profiles-daemon bluez NetworkManager udisks2
-	micro swaylock dejavu-fonts-ttf Thunar firefox"
+	micro swaylock dejavu-fonts-ttf Thunar firefox mise git btop"
 iso=cornucopia-void-d$(cat "$root/iso/VERSION")-$(date +%Y%m%d)-x86_64.iso
 
 # The container's /dev is fixed at start, so loop nodes are made up front. /cornucopia is read-only, so the

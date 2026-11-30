@@ -121,6 +121,7 @@ run :: proc(app: ^App) -> int {
         render(&state.picture, ctx, screen, &state.images)
         free_all(context.temp_allocator)
     }
+    thumbnails_close(&state.images.thumbnails)
     if state.ending == .CLOSING {
         sc2.close_window(screen)
     }

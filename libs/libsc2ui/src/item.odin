@@ -2,12 +2,15 @@ package ui
 
 import "core:fmt"
 import "core:hash"
+import "core:path/filepath"
 import "core:strings"
+import "core:sys/linux"
 import "core:unicode/utf8"
 import icons "libs:libicons/src"
 import shapes "libs:libshapes/src"
 import mu "../../../vendor/microui"
 import uni "../../../vendor/uni"
+import "sc2"
 
 // An icon from libicons (decision 13); nil for none.
 Icon :: union {
@@ -24,7 +27,7 @@ Icon_Name_In :: struct {
     folder, name: string,
 }
 Icon_App :: distinct string   // an app id, through its desktop entry
-Icon_Path :: distinct string  // a file: its thumbnail, else its type's icon
+Icon_Path :: distinct string  // a file: its thumbnail, else and until it is found its type's icon
 Icon_File_Name :: distinct string  // a file not on disk, as inside an archive: its type's icon
 
 Item :: struct {
@@ -159,11 +162,37 @@ icon_source :: proc(state: ^State, icon: Icon) -> string {
     case Icon_App:
         return fmt.tprintf("app %s", source)
     case Icon_Path:
-        return fmt.tprintf("path %s", source)
+        shown := path_icon(state, string(source))
+        if shown.thumbnail == .Found {
+            return fmt.tprintf("path %s", source)
+        }
+        return fmt.tprintf("type %s", shown.type)
     case Icon_File_Name:
         return fmt.tprintf("type %s", type_of_name(state, string(source)))
     }
     return ""
+}
+
+// What a file's icon is so far. Its thumbnail is asked for the first time it is drawn.
+@(private = "file")
+path_icon :: proc(state: ^State, path: string) -> Path_Icon {
+    paths := &state.images.paths
+    if shown, known := paths[path]; known {
+        return shown
+    }
+    shown := Path_Icon{type_of_name(state, filepath.base(path)), .None}
+    status: linux.Stat  // not os.stat, which opens the file and waits forever on a pipe
+    if linux.stat(strings.clone_to_cstring(path, context.temp_allocator), &status) == .NONE {
+        switch {
+        case linux.S_ISDIR(status.mode):
+            shown.type = "inode/directory"
+        case linux.S_ISREG(status.mode):
+            shown.thumbnail = .Asked
+            thumbnail_ask(&state.images.thumbnails, path, icon_size(state.app.screen))
+        }
+    }
+    paths[strings.clone(path)] = shown
+    return shown
 }
 
 // The name's mime type, kept by libicons; looked up once per name.
@@ -178,11 +207,16 @@ type_of_name :: proc(state: ^State, name: string) -> cstring {
     return type
 }
 
-// The icon at the size that fits ICON_COLUMNS by one cell, or nil when libicons finds nothing.
+// Pixels that fit ICON_COLUMNS by one cell.
+icon_size :: proc(screen: ^sc2.Screen) -> i32 {
+    return i32(min(ICON_COLUMNS * int(screen.cell_width), int(screen.cell_height)))
+}
+
+// The icon at icon_size, or nil when libicons finds nothing. A found thumbnail is put in the
+// sources when its answer is taken, so a path here is its type's.
 @(private = "file")
 icon_load :: proc(state: ^State, icon: Icon) -> Maybe(icons.Image) {
-    screen := state.app.screen
-    size := i32(min(ICON_COLUMNS * int(screen.cell_width), int(screen.cell_height)))
+    size := icon_size(state.app.screen)
     found: icons.Image
     ok: bool
     switch source in icon {
@@ -195,7 +229,7 @@ icon_load :: proc(state: ^State, icon: Icon) -> Maybe(icons.Image) {
     case Icon_App:
         ok = icons.by_app(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
     case Icon_Path:
-        ok = icons.by_path(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
+        ok = icons.by_type(path_icon(state, string(source)).type, size, &found)
     case Icon_File_Name:
         ok = icons.by_type(type_of_name(state, string(source)), size, &found)
     }

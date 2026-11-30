@@ -58,6 +58,8 @@ Images :: struct {
     icons:       map[string]Image,  // an icon over a background, by icon_draw's key; and pictures
     sources:     map[string]Maybe(libicons.Image),  // icons as libicons gives them, by icon_source; nil for none found
     types:       map[string]cstring,  // each file name's mime type, which libicons keeps
+    paths:       map[string]Path_Icon,
+    thumbnails:  Thumbnails,
     used:        int,
     sequence:    u32,
     cell:        [2]u16,          // the cell size the stored images were drawn for
@@ -65,7 +67,20 @@ Images :: struct {
     drawn:       [dynamic]Image,  // this frame's, by the id in each image command
 }
 
+// A file's icon: its type's until its thumbnail is found.
+Path_Icon :: struct {
+    type:      cstring,  // kept by libicons
+    thumbnail: Thumbnail_State,
+}
+
+Thumbnail_State :: enum u8 {
+    Asked,
+    Found,  // in the sources, under "path <path>"
+    None,   // the file has none, or is not a regular file
+}
+
 // Starts a frame; a new cell size, a new font or a full pixel area starts the cache over.
+// Thumbnails answered since the last frame are taken.
 images_begin :: proc(images: ^Images, app: ^App) {
     clear(&images.drawn)
     cell := [2]u16{app.screen.cell_width, app.screen.cell_height}
@@ -87,10 +102,34 @@ images_begin :: proc(images: ^Images, app: ^App) {
             delete(key)
         }
         clear(&images.types)
+        for key in images.paths {
+            delete(key)
+        }
+        clear(&images.paths)
+        thumbnail_requests_drop(&images.thumbnails)
         images.used = 0
         images.cell = cell
         delete(images.font.path)
         images.font = Host_Font{kind = font.kind, path = strings.clone(font.path)}
+    }
+    answers := thumbnail_answers_take(&images.thumbnails)
+    defer delete(answers)
+    for &answer in answers {
+        path := string(answer.request.path)
+        shown, known := &images.paths[path]
+        if !known || shown.thumbnail != .Asked || answer.request.size != icon_size(app.screen) {
+            thumbnail_answer_free(&answer)  // asked before the cache started over
+            continue
+        }
+        image, has_image := answer.image.?
+        if !has_image {
+            shown.thumbnail = .None
+            thumbnail_answer_free(&answer)
+            continue
+        }
+        shown.thumbnail = .Found
+        images.sources[strings.concatenate({"path ", path})] = image
+        delete(answer.request.path)
     }
 }
 

@@ -154,6 +154,23 @@ shortest :: proc(mounts: []string) -> string {
     return found
 }
 
+// Where udisks mounts for a user.
+is_user_mount :: proc(mount: string) -> bool {
+    return strings.has_prefix(mount, "/run/media/") || strings.has_prefix(mount, "/media/")
+}
+
+// Whether anything on the disk at index is mounted where the system mounts, as / or /boot are.
+is_system :: proc(devices: []Device, disk: int) -> bool {
+    for row in disk ..= disk + below(devices, disk) {
+        for mount in devices[row].mounts {
+            if !is_user_mount(mount) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
 has_filesystem :: proc(device: Device) -> bool {
     return device.fstype != "" && device.fstype != "swap" && device.fstype != "crypto_LUKS" && !strings.has_suffix(device.fstype, "_member")
 }
@@ -250,7 +267,7 @@ eject :: proc(devices: []Device, index: int) -> Eject {
     switch {
     case has_filesystem(device) && len(device.mounts) > 0:
         for mount in device.mounts {
-            if !strings.has_prefix(mount, "/run/media/") && !strings.has_prefix(mount, "/media/") {
+            if !is_user_mount(mount) {
                 return Refuse{fmt.tprint(mount, "is a system mount: not unmounting it")}
             }
         }

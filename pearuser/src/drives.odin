@@ -90,6 +90,7 @@ drives_read_take :: proc(pearuser: ^Pearuser, run: ^Step_Run) {
         return
     }
     drives.devices = devices
+    clear(&pearuser.places.selected)  // its rows may have moved
     path, opening := drives.opening.?
     if !opening {
         return
@@ -102,12 +103,14 @@ drives_read_take :: proc(pearuser: ^Pearuser, run: ^Step_Run) {
     }
 }
 
-// The devices places shows: filesystems and LUKS containers on real disks.
+// The devices places shows: filesystems and LUKS containers on real disks the system mounts
+// nothing from.
 drives_shown :: proc(drives: ^Drives) -> []int {
     shown := make([dynamic]int, context.temp_allocator)
     for device, index in drives.devices {
         disk := drives.devices[libdrives.disk_of(drives.devices, index)]
-        if !libdrives.is_virtual(disk) && (libdrives.has_filesystem(device) || device.fstype == "crypto_LUKS") {
+        system := libdrives.is_system(drives.devices, libdrives.disk_of(drives.devices, index))
+        if !libdrives.is_virtual(disk) && !system && (libdrives.has_filesystem(device) || device.fstype == "crypto_LUKS") {
             append(&shown, index)
         }
     }
@@ -118,6 +121,15 @@ drives_shown :: proc(drives: ^Drives) -> []int {
 drive_label :: proc(drives: ^Drives, index: int) -> string {
     _, mounted := libdrives.mounted(drives.devices, index)
     return fmt.tprintf("%s %s", mounted ? "●" : "○", libdrives.name_of(drives.devices[index]))
+}
+
+// Its path, what is on it and where it is mounted, or that it is not. Temp-allocated.
+drive_describe :: proc(drives: ^Drives, index: int) -> string {
+    described := libdrives.summary_full(drives.devices, index)
+    if _, mounted := libdrives.mounted(drives.devices, index); !mounted && libdrives.has_filesystem(drives.devices[index]) {
+        return fmt.tprintf("%s  not mounted", described)
+    }
+    return described
 }
 
 // A mount started opens the drive once a read shows it mounted.

@@ -108,8 +108,9 @@ history_step :: proc(pearuser: ^Pearuser, step: proc(listing: ^listing.Listing) 
     }
 }
 
-// Places: home, the bookmarks, then the drives; one entered takes the shown listing there, else
-// opens a tab, and a drive is mounted or unlocked first. Workspace: a listing of t0's cwd; a file
+// Places: home, the bookmarks, then the drives under a separator; one entered takes the shown
+// listing there, else opens a tab, and a drive is mounted or unlocked first. A click on a drive
+// says what it is; a double right click ejects it. Workspace: a listing of t0's cwd; a file
 // entered opens a tab. The shown one takes the keys while the sidebar is the pane that has them;
 // a click on it makes it so. Right, or escape with nothing selected, gives the keys to the area.
 sidebar_body_draw :: proc(pearuser: ^Pearuser) {
@@ -149,9 +150,12 @@ sidebar_leave :: proc(pearuser: ^Pearuser) {
 Place_Folder :: distinct string
 Place_Drive :: distinct int  // into drives.devices
 
+Place_Separator :: struct {}
+
 Place_Row :: union #no_nil {
     Place_Folder,
     Place_Drive,
+    Place_Separator,
 }
 
 // Temp-allocated.
@@ -161,7 +165,11 @@ places_rows :: proc(pearuser: ^Pearuser) -> []Place_Row {
     for bookmark in pearuser.configuration.bookmarks {
         append(&rows, Place_Folder(home_expand(bookmark)))
     }
-    for index in drives_shown(&pearuser.drives) {
+    drives := drives_shown(&pearuser.drives)
+    if len(drives) > 0 {
+        append(&rows, Place_Separator{})
+    }
+    for index in drives {
         append(&rows, Place_Drive(index))
     }
     return rows[:]
@@ -170,24 +178,43 @@ places_rows :: proc(pearuser: ^Pearuser) -> []Place_Row {
 @(private = "file")
 places_draw :: proc(pearuser: ^Pearuser) {
     rows := places_rows(pearuser)
-    pearuser.places.keys = .Focused
+    places := &pearuser.places
+    places.keys, places.selects = .Focused, true
+    places.fixed_rows = len(rows) - len(drives_shown(&pearuser.drives))  // only drives are selected
+    clicked := places.clicked
     result := ui.list(pearuser, &pearuser.places, len(rows), rows, proc(app: ^ui.App, rows: []Place_Row, index: int) -> ui.Item {
         switch row in rows[index] {
         case Place_Folder:
             return {icon = ui.Icon_Path(string(row)), label = home_shorten(string(row))}
         case Place_Drive:
             return {label = drive_label(&(^Pearuser)(app).drives, int(row))}
+        case Place_Separator:
+            return {label = "── drives"}
         }
         return {}
     })
-    if .SUBMIT not_in result {
+    if index, doubled := places.right_doubled.?; doubled {
+        if drive, is_drive := rows[index].(Place_Drive); is_drive {
+            if problem, ejected := drive_eject(pearuser, pearuser.drives.devices[drive].path); !ejected {
+                say(pearuser, problem)
+            }
+        }
+    }
+    if len(rows) == 0 {
         return
     }
-    switch row in rows[pearuser.places.cursor] {
+    switch row in rows[places.cursor] {
     case Place_Folder:
-        folder_open(pearuser, string(row))
+        if .SUBMIT in result {
+            folder_open(pearuser, string(row))
+        }
     case Place_Drive:
-        drive_enter(pearuser, int(row))
+        if .SUBMIT in result {
+            drive_enter(pearuser, int(row))
+        } else if places.clicked != clicked {
+            say(pearuser, drive_describe(&pearuser.drives, int(row)))
+        }
+    case Place_Separator:
     }
 }
 

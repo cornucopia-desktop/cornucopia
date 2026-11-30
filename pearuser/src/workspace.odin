@@ -49,7 +49,7 @@ listings_refresh :: proc(pearuser: ^Pearuser) {
 }
 
 // The release, as vX.Y.Z.
-// (hole pearuser-version :tags pearuser :sev polish) nothing defines VERSION: the --version of ../build.sh --public does not reach the binary.
+// (hole pearuser-version :tags (pearuser pre-release) :sev polish) nothing defines VERSION: pearuser has no two-digit version of its own (p02) for its title and --version.
 VERSION :: #config(VERSION, "unreleased")
 
 // Back, forward, home, grid and the version beside the path bar; the switch between its two tabs

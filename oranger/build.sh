@@ -10,6 +10,7 @@ libs=../libs
 export PKG_CONFIG_PATH="../vendor/wlroots/build/meson-uninstalled${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 packages="wlroots-0.20 wayland-server xkbcommon libinput xcb xcb-icccm"
 protocols=$(pkg-config --variable=pkgdatadir wayland-protocols)
+# (hole piece-versions :tags (build pre-release) :sev gap) oranger is 0.9.0, figer, currant and the ISO have no version; each should have its own two digits (o21), printed by its --version, which de-version composes.
 version=0.9.0
 mkdir -p build/wayland-gen
 

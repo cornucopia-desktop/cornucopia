@@ -16,6 +16,7 @@ case "${1:-}" in
 	--release)
 		version=${2:-}
 		[ -n "$version" ] || usage
+		# (hole piece-versions) the ISO has no two-digit version of its own, the d of de-version.
 		tarball=cornucopia-$version-linux-x86_64.tar.gz
 		# gh, not curl: it also reads a private repo's releases.
 		[ -f "$root/iso/out/$tarball" ] || gh release download "$version" -R cornucopia-desktop/cornucopia \

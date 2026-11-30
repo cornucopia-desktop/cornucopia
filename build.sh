@@ -56,6 +56,7 @@ fi
 # a release never carries a local change that was never pushed.
 workflow=release.yml
 
+# (hole de-version :tags (build pre-release) :sev gap :needs (piece-versions pearuser-version)) --version takes any tag; it should be composed as NN-fNN.pNN.oNN.cNN.dNN: the DE's own two digits (session/, configs, install.sh, the pins), then figer, pearuser, oranger, currant and the ISO.
 if [ -z "$version" ]; then
 	echo "error: --public needs --version <tag>" >&2
 	exit 1

@@ -4,6 +4,7 @@ package figer
 import "base:runtime"
 import "core:strings"
 import ui "figlibs:libsc2ui/src"
+import "exec_line"
 
 Apps :: struct {
     apps: Rows,
@@ -76,7 +77,10 @@ apps_act :: proc(figer: ^Figer, event: Event) {
             run(figer, target.exec)
             return
         }
-        // (hole figer-hand-off :tags (figer pre-release) :sev gap) an sc2 app starts detached under its own host; figer should sc2_hand_off to it, so it takes figer's window, and sc2_close_window on Escape; that needs a way to tell an sc2 desktop entry from any other.
+        // An sc2 app's Exec starts with sc2: it takes figer's window. Any other starts on its own.
+        if words, ok := exec_line.words(target.exec, context.temp_allocator); ok && len(words) > 1 && words[0] == "sc2" && ui.hand_off(figer, words[1:]) {
+            return
+        }
         ui.shell_detach(target.exec)
         ui.quit(figer)
     case Home:

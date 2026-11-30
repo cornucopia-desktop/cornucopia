@@ -2,6 +2,7 @@
 // Workstream U in ../ws.md has the plan.
 package ui
 
+import "core:strings"
 import fields "figlibs:libsc2fields/src"
 import forms "../../../vendor/forms/libforms/src"
 import mu "../../../vendor/microui"
@@ -36,7 +37,14 @@ State :: struct {
     images:    Images,
     theme:     Theme,
     clipboard: Clipboard,
-    quitting:  bool,
+    ending:    Ending,
+}
+
+// How run ends. Ended by the host, it goes back to sc2's prompt.
+Ending :: enum {
+    RUNNING,
+    CLOSING,     // quit: the window closes
+    HANDED_OFF,  // hand_off: sc2 runs the next program in the window
 }
 
 // A contract text field: text, cut to fit, ending in a 0.
@@ -45,9 +53,23 @@ text_put :: proc(field: []u8, text: string) {
     field[length] = 0
 }
 
-// Ends run after this tick, and the window with it. Any other end goes back to sc2's prompt.
+// Ends run after this tick, and the window with it.
 quit :: proc(app: ^App) {
-    container_of(app.ctx, State, "ctx").quitting = true
+    container_of(app.ctx, State, "ctx").ending = .CLOSING
+}
+
+// Ends run after this tick; sc2 then runs command, the program first, in the app's window. false
+// when command is empty or does not fit sc2's exit_command, and run goes on.
+hand_off :: proc(app: ^App, command: []string) -> bool {
+    words := make([]cstring, len(command) + 1, context.temp_allocator)
+    for word, index in command {
+        words[index] = strings.clone_to_cstring(word, context.temp_allocator)
+    }
+    if len(command) == 0 || sc2.hand_off(app.screen, raw_data(words)) == 0 {
+        return false
+    }
+    container_of(app.ctx, State, "ctx").ending = .HANDED_OFF
+    return true
 }
 
 // Returns the exit code.
@@ -83,7 +105,7 @@ run :: proc(app: ^App) -> int {
     theme_open(&state.theme, app)
     clipboard_open(state)
 
-    for !state.quitting && sc2.tick(screen) != 0 {
+    for state.ending == .RUNNING && sc2.tick(screen) != 0 {
         input_feed(&state.input, ctx, screen, &state.picture)
         clipboard_feed(state)
         theme_take(&state.theme)
@@ -100,7 +122,7 @@ run :: proc(app: ^App) -> int {
         render(&state.picture, ctx, screen, &state.images)
         free_all(context.temp_allocator)
     }
-    if state.quitting {
+    if state.ending == .CLOSING {
         sc2.close_window(screen)
     }
     wake_screen_set(nil)

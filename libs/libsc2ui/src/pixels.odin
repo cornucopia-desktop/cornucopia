@@ -59,6 +59,7 @@ Images :: struct {
 images_begin :: proc(images: ^Images, app: ^App) {
     clear(&images.drawn)
     cell := [2]u16{app.screen.cell_width, app.screen.cell_height}
+    // (hole sc2ui-built-in-font :tags (ui standalone) :sev gap) when sc2 draws in its built-in font there is no path; glyph images should take the same built-in font, by the kind sc2's header names (sc2's font-kind-to-guests).
     font := strings.truncate_to_byte(string(app.screen.host_font_path[:]), 0)
     if cell != images.cell || font != images.font || images.used > PIXEL_BUDGET / 2 {
         clear(&images.stored)

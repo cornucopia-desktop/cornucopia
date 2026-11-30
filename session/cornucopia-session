@@ -55,6 +55,8 @@ for directory in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
 done
 unset IFS
 
+# (hole fontconfig-monospace :tags session :sev gap :needs font-family) fontconfig's monospace is the distro's, so apps outside cornucopia draw another font; the session should seed ~/.config/fontconfig/fonts.conf, which /etc/fonts/fonts.conf includes, with an alias for monospace, and formjecter put global.conf's font into it.
+# (hole font-family :tags session :sev gap) global.conf's :font is a file path; fontconfig's alias and foot.ini name a family, so global.conf should give the family, from which sc2.conf, foot.ini and fontconfig all take.
 formjecter >"$log" 2>&1
 
 if ! oranger -s cornucopia-startup >>"$log" 2>&1; then

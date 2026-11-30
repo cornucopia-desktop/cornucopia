@@ -10,7 +10,8 @@ sc2 program on libsc2ui, one binary. It has no config of its own: it takes the l
 
 The homes: `:apps`, `:pw` (audio), `:nm` (network), `:bt` (bluetooth), `:power`, `:display`,
 `:drives`, `:defaults` (the app for each kind of file), `:env` (PATH, EDITOR, BROWSER), `:pkg`
-(xbps) and `:svc` (dinit). `:pkg` and `:svc` run as root through sudo, which asks its password
+(xbps), `:svc` (dinit), and the bar's: `:cal`, `:notif`, `:weather` and `:tray ITEM`, which read
+kippsrv. `figer :NAME [QUERY]` opens on that home. `:pkg` and `:svc` run as root through sudo, which asks its password
 in the area once.
 
 A home is one file in `src/`. Type `:nm` and the area is the nm home's. To add one, drop in a file that

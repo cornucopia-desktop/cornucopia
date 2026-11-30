@@ -390,18 +390,18 @@ piece_draw :: proc(bar: ^Bar, piece: Piece, column: i32) {
         case .TAGS: tags_draw(bar, column)
         case .DATE:
             if .LEFT in button(bar, "date", column, date_text(bar), colors[TEXT], colors[BAR]) {
-                popup_toggle(bar, "cur-calendar")
+                popup_toggle(bar, ":cal")
             }
         case .TRAY: tray_draw(bar, column)
         case .MARK:
             unread := unread_count(bar) > 0
             if .LEFT in button(bar, "mark", column, mark_text(bar), unread ? colors[ATTENTION] : colors[DIM], colors[BAR]) {
-                popup_toggle(bar, "cur-notifications")
+                popup_toggle(bar, ":notif")
             }
         case .WEATHER:
             _, known := bar.source.facts["weather/now"]
             if .LEFT in button(bar, "weather", column, weather_text(bar), known ? colors[TEXT] : colors[DIM], colors[BAR]) {
-                popup_toggle(bar, "cur-weather")
+                popup_toggle(bar, ":weather")
             }
         case .NIGHTLIGHT:
             mu.layout_set_next(bar.ctx, {column, 0, 2, 1}, false)
@@ -650,7 +650,7 @@ tray_item_draw :: proc(bar: ^Bar, topic: string, column: i32) {
     item := topic[len("tray/"):]
     menu := .RIGHT in pressed || (.LEFT in pressed && kipp.value(payload, "is_menu") == "1")
     switch {
-    case menu && has_menu(bar, topic): popup_toggle(bar, "cur-tray-menu", item)
+    case menu && has_menu(bar, topic): popup_toggle(bar, ":tray", item)
     // the few applications that draw their own menu
     case menu:               source_publish(&bar.source, "tray/request", "action=menu", fmt.tprintf("item=%s", item))
     case .LEFT in pressed:   source_publish(&bar.source, "tray/request", "action=activate", fmt.tprintf("item=%s", item))
@@ -670,13 +670,14 @@ has_menu :: proc(bar: ^Bar, topic: string) -> bool {
 
 // ---------------------------------------------------------------- popups
 
-// Opens the popup these arguments start, or closes it when it is the one open; another open one
-// closes first. Each cur-NAME takes kippsrv's socket, then its own argument.
-popup_toggle :: proc(bar: ^Bar, name: string, argument: ..string) {
+// Opens figer on the home these arguments name, or closes it when it is the one open; another open
+// one closes first.
+// (hole bar-figer-run :tags (bar pre-release) :sev polish :needs figer-one) the bar tracks the figer it started, to toggle it and close it on a press; once figer is one, a piece runs sc2 figer :NAME detached and Popup, popup_toggle, popup_close, popup_reap and toggled go.
+popup_toggle :: proc(bar: ^Bar, home: string, argument: ..string) {
     bar.toggled = true
     popup_reap(bar)
     arguments := make([dynamic]string, context.temp_allocator)
-    append(&arguments, "sc2", name, bar.source.client.path)
+    append(&arguments, "sc2", "figer", home)
     append(&arguments, ..argument)
     key := strings.join(arguments[:], " ", context.temp_allocator)
     open, is_open := bar.popup.?

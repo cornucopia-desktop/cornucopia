@@ -5,8 +5,7 @@ cd "$(dirname "$0")"
 root="${DESTDIR:-}/usr"
 
 install -Dm755 oranger/build/oranger vendor/sc2/build/sc2 \
-	currant/build/currant currant/build/cur-calendar currant/build/cur-notifications \
-	currant/build/cur-tray-menu currant/build/cur-weather figer/build/figer vendor/forms/formjecter/build/formjecter \
+	currant/build/currant figer/build/figer vendor/forms/formjecter/build/formjecter \
 	vendor/kippsrv/bin/kippsrv vendor/kippsrv/bin/kippbus \
 	session/cornucopia-session session/cornucopia-startup session/cornucopia-autostart session/cornucopia-weather session/cornucopia-brightness \
 	-t "$root/bin"

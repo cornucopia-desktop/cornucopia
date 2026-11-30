@@ -23,7 +23,7 @@ move :: proc(paths: []string, folder: string) -> (placed, problem: string, ok: b
 // Into the home trash as the freedesktop spec has it: the file under Trash/files, a .trashinfo
 // with its old path and the time under Trash/info. Where each went, one a line.
 trash :: proc(paths: []string) -> (placed, problem: string, ok: bool) {
-    files, info := fmt.tprintf("%s/Trash/files", ui.data_home()), fmt.tprintf("%s/Trash/info", ui.data_home())
+    files, info := ui.path_expand("~/.local/share/Trash/files"), ui.path_expand("~/.local/share/Trash/info")
     for folder in ([]string{files, info}) {
         if problem := os.make_directory_all(folder); problem != nil && problem != .Exist {
             return "", fmt.tprintf("cannot make %s: %s", folder, os.error_string(problem)), false

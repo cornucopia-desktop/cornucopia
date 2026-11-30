@@ -205,11 +205,7 @@ env_file_write :: proc(figer: ^Figer) {
 }
 
 env_file_path :: proc() -> string {
-    config := os.get_env("XDG_CONFIG_HOME", context.temp_allocator)
-    if config == "" {
-        config = strings.concatenate({os.get_env("HOME", context.temp_allocator), "/.config"}, context.temp_allocator)
-    }
-    return strings.concatenate({config, "/environment.d/figer.conf"}, context.temp_allocator)
+    return ui.path_expand("~/.config/environment.d/figer.conf")
 }
 
 // Text fig-session's eval keeps as it is inside double quotes.

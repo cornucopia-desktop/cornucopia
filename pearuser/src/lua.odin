@@ -67,7 +67,7 @@ user_lua_load :: proc(pearuser: ^Pearuser) -> []string {
 
 // Temp-allocated.
 user_lua_path :: proc() -> string {
-    return fmt.tprintf("%s/pearuser/pearline.lua", ui.config_home())
+    return ui.path_expand("~/.config/pearuser/pearline.lua")
 }
 
 // A text tab of the shipped Lua with the user's functions in place: libpearline's overlay. A save

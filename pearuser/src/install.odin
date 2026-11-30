@@ -28,11 +28,11 @@ install :: proc(pearuser: ^Pearuser) -> int {
         }
     }
     fmt.printfln("  %s", target)
-    ui.config_write(pearuser, fmt.tprintf("%s/%s", ui.config_home(), pearuser.config_path))
+    ui.config_write(pearuser, ui.path_expand(fmt.tprintf("~/.config/%s", pearuser.config_path)))
     if !on_path(binaries) {
         fmt.printfln("  %s is not on your PATH. Add it:\n    export PATH=\"%s:$PATH\"", binaries, binaries)
     }
-    fmt.println("installed. Run it as: sc2host pearuser")
+    fmt.println("installed. Run it as: sc2 pearuser")
     return 0
 }
 
@@ -40,7 +40,7 @@ install :: proc(pearuser: ^Pearuser) -> int {
 // are in helix's runtime, which an installed helix shares: they go only when the user says so.
 uninstall :: proc() -> int {
     paths := make([dynamic]string, context.temp_allocator)
-    append(&paths, fmt.tprintf("%s/pearuser", user_binaries()), fmt.tprintf("%s/pearuser", ui.config_home()), fmt.tprintf("%s/pearuser", ui.data_home()))
+    append(&paths, fmt.tprintf("%s/pearuser", user_binaries()), ui.path_expand("~/.config/pearuser"), ui.path_expand("~/.local/share/pearuser"))
     if grammars := helix.grammars_folder(); os.exists(grammars) && confirmed(fmt.tprintf("remove the grammars in %s too? helix uses them as well [y/N] ", grammars)) {
         append(&paths, grammars)
     }

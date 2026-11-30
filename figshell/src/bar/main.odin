@@ -16,7 +16,7 @@ import "core:sys/posix"
 import "core:time"
 import "core:unicode/utf8"
 import kipp "figlibs:libkipp/src"
-import forms "figlibs:libforms/src"
+import forms "../../../vendor/forms/libforms/src"
 import ui "figlibs:libsc2ui/src"
 import "figlibs:libsc2ui/src/sc2"
 import mu "../../../vendor/microui"
@@ -670,7 +670,7 @@ popup_toggle :: proc(bar: ^Bar, name: string, argument: ..string) {
     bar.toggled = true
     popup_reap(bar)
     arguments := make([dynamic]string, context.temp_allocator)
-    append(&arguments, "sc2host", name, bar.source.client.path)
+    append(&arguments, "sc2", name, bar.source.client.path)
     append(&arguments, ..argument)
     key := strings.join(arguments[:], " ", context.temp_allocator)
     open, is_open := bar.popup.?

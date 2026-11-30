@@ -29,7 +29,7 @@ flags="-g $size -Wpedantic -Wall -Wextra -Wdeclaration-after-statement -Wno-unus
 	-Wunused-macros -Werror=strict-prototypes -Werror=implicit -Werror=return-type
 	-Werror=incompatible-pointer-types -Wfloat-conversion
 	-DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L -DVERSION=\"$version\" -DXWAYLAND
-	-Isrc -Ibuild/wayland-gen -I../vendor/kipp -I$libs/libforms/src -I$libs/libbase16/src -I$libs/libshapes/src -I$libs/libicons/src
+	-Isrc -Ibuild/wayland-gen -I../vendor/kipp -I../vendor/forms/libforms/src -I$libs/libbase16/src -I$libs/libshapes/src -I$libs/libicons/src
 	-I$sc2/host -I$sc2/vendor/freetype/include $(pkg-config --cflags $packages)"
 
 objects="build/kipp.o"
@@ -50,5 +50,5 @@ for name in font ftsystem ftinit ftdebug ftbase ftbitmap ftsynth ftmm ftgzip sfn
 	pshinter autofit smooth; do
 	objects="$objects $sc2/build/objects/$name.o"
 done
-${CC:-cc} $objects $libs/libforms/build/libforms.a $libs/libbase16/build/libbase16.a $libs/libshapes/build/libshapes.a \
+${CC:-cc} $objects ../vendor/forms/libforms/build/libforms.a $libs/libbase16/build/libbase16.a $libs/libshapes/build/libshapes.a \
 	$libs/libicons/build/libicons.a -Wl,--gc-sections $(pkg-config --libs $packages) -lm -pthread -o build/oranger

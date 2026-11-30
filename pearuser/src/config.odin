@@ -3,7 +3,7 @@ package pearuser
 import "core:fmt"
 import "core:mem/virtual"
 import "core:strings"
-import forms "figlibs:libforms/src"
+import forms "../../vendor/forms/libforms/src"
 import ui "figlibs:libsc2ui/src"
 import "helix"
 

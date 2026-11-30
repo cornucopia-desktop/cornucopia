@@ -978,16 +978,14 @@ listmonitors(void)
 	free(old);
 }
 
-/* $XDG_CONFIG_HOME/oranger/oranger.conf, made from the built-in one when missing */
+/* ~/.config/oranger/oranger.conf, made from the built-in one when missing */
 static void
 locateconfig(void)
 {
-	const char *home = getenv("XDG_CONFIG_HOME");
-
-	if (home && home[0] == '/')
-		snprintf(configpath, sizeof(configpath), "%s/oranger/oranger.conf", home);
-	else
-		snprintf(configpath, sizeof(configpath), "%s/.config/oranger/oranger.conf", getenv("HOME"));
+	if (!forms_path("~/.config/oranger/oranger.conf", configpath, sizeof(configpath))) {
+		problem(NULL, "the config's path does not fit");
+		return;
+	}
 	if (access(configpath, F_OK) == 0)
 		return;
 	makeparents(configpath);

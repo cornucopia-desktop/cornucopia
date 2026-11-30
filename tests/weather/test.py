@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The weather: formjecter's built-in config puts global.conf's (weather :place :units) into the
+"""The weather: fig's formjecter.conf puts global.conf's (weather :place :units) into the
 session's copy of weather-fig.lua under $XDG_DATA_HOME, kippsrv runs fig-weather with them, and
 the source retains weather/now and the three days after today with the fields figshell-bar
 and figshell-weather read. fig-weather is a stand-in printing Open-Meteo's recorded answer.
-Usage: test.py formjecter/build/formjecter. Runs kippsrv's release from vendor/kippsrv in a scratch
+Usage: test.py vendor/forms/formjecter/build/formjecter. Runs kippsrv's release from vendor/kippsrv in a scratch
 home, never the machine's own."""
 import os, shutil, signal, subprocess, sys, tempfile, time
 
@@ -15,9 +15,10 @@ repository = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__f
 scratch = tempfile.mkdtemp()
 runtime, data, config, programs = scratch + "/runtime", scratch + "/data", scratch + "/config", scratch + "/programs"
 sources = data + "/kippsrv/sources.d"
-for folder in (runtime, sources, config + "/fig", programs):
+for folder in (runtime, sources, config + "/fig", config + "/formjecter", programs):
     os.makedirs(folder, 0o700)
 shutil.copy(f"{repository}/session/weather-fig.lua", sources)
+shutil.copy(f"{repository}/session/formjecter.conf", config + "/formjecter")  # as the session does
 with open(config + "/fig/global.conf", "w") as file:
     file.write('(look :cells 20)\n(weather :place "52.52,13.41" :units metric)\n')
 
@@ -49,7 +50,7 @@ environment.update(HOME=scratch, XDG_RUNTIME_DIR=runtime, XDG_CONFIG_HOME=config
 subprocess.run([sys.argv[1]], env=environment, capture_output=True, timeout=5)
 source = open(sources + "/weather-fig.lua").read()
 check('local place = "52.52,13.41"\nlocal units = "metric"\n' in source,
-      "formjecter's built-in config puts global.conf's weather place and units into the source under $XDG_DATA_HOME")
+      "fig's formjecter.conf puts global.conf's weather place and units into the source under $XDG_DATA_HOME")
 
 
 def values():

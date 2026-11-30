@@ -26,7 +26,7 @@ mkdir -p "$state"
 # The configs fig ships, each in share/fig/ by its file name, written when missing, like each app
 # writes its own. Before oranger, so it reads them from its start.
 config="${XDG_CONFIG_HOME:-$HOME/.config}"
-for name in fig/global.conf fig/actions.conf foot/foot.ini; do
+for name in fig/global.conf fig/actions.conf foot/foot.ini sc2/sc2.conf formjecter/formjecter.conf; do
 	mkdir -p "$config/${name%/*}"
 	IFS=:
 	for directory in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do

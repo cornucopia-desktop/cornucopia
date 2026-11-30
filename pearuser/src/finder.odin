@@ -4,7 +4,6 @@
 package pearuser
 
 import "core:fmt"
-import "core:path/filepath"
 import "core:strings"
 import ui "figlibs:libsc2ui/src"
 import "fff"
@@ -45,7 +44,7 @@ finder_place :: proc(pearuser: ^Pearuser, folder: string) -> (finder: ^Finder, o
         held.folder = strings.clone(folder)
         return held, true
     }
-    frecency := filepath.join({ui.data_home(), "pearuser", "frecency"}, context.temp_allocator) or_else ""
+    frecency := ui.path_expand("~/.local/share/pearuser/frecency")
     index, problem, opened := fff.open(folder, frecency)
     if !opened {
         say(pearuser, fmt.tprintf("fff cannot index %s: %s", folder, problem))

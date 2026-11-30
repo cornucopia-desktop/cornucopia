@@ -4,8 +4,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import base16 "figlibs:libbase16/src"
-import forms "figlibs:libforms/src"
+import forms "../../../vendor/forms/libforms/src"
 import icons "figlibs:libicons/src"
 import shapes "figlibs:libshapes/src"
 import mu "../../../vendor/microui"
@@ -15,22 +14,15 @@ import mu "../../../vendor/microui"
 LOOK_BUILT_IN :: #load("../../../global.conf", cstring)
 
 // The app's config, at its config_path. Each value is taken from the first form that has its key:
-//     :theme "/usr/share/fig/base16/nord.yaml"  a base16 scheme
-//     :cells 18                                 sc2's font size, which sizes cells and so buttons
 //     :font "/usr/share/fonts/..."              the font glyph images take; they fill their cells
 //     :icons Adwaita                            the icon theme items take their icons from
 // Found in the config home, else where the distro ships it. A key it lacks takes the built-in
-// global.conf's, and the app says which on stdout when it starts. sc2 takes the scheme too, for
-// the background past the last cell. When the scheme cannot be read the app follows the host's
-// palette. The folders of the config, the files it takes from and the
-// scheme are watched, and a change reloads.
+// global.conf's, and the app says which on stdout when it starts. The colors, the text font and
+// the cell size are the host's. The folders of the config and the files it takes from are
+// watched, and a change reloads.
 Theme :: struct {
     app:      ^App,
     app_id:   string,
-    palette:  [16]u32,  // RGBA, base00 to base0F
-    themed:   bool,
-    scheme:   string,   // the base16 file
-    size:     u16,
     font:     string,
     watch:    Watch,
     built_in: ^forms.File,
@@ -38,15 +30,11 @@ Theme :: struct {
 }
 
 Look_Key :: enum {
-    THEME,
-    CELLS,
     FONT,
     ICONS,
 }
 
 LOOK_NAMES := [Look_Key]cstring {
-    .THEME = "theme",
-    .CELLS = "cells",
     .FONT  = "font",
     .ICONS = "icons",
 }
@@ -56,7 +44,7 @@ theme_open :: proc(theme: ^Theme, app: ^App) {
     theme.app, theme.app_id = app, app_id
     theme.built_in = forms.read_text("the built-in global.conf", LOOK_BUILT_IN)
     watch_open(&theme.watch)
-    path := fmt.tprintf("%s/%s", config_home(), app.config_path)
+    path := path_expand(fmt.tprintf("~/.config/%s", app.config_path))
     config_write(app, path)
     watch_add(&theme.watch, filepath.dir(path))
     theme_load(theme)
@@ -78,28 +66,26 @@ config_write :: proc(app: ^App, path: string) {
     }
 }
 
-// $XDG_DATA_HOME, else ~/.local/share. Temp-allocated.
-data_home :: proc() -> string {
-    data := os.get_env("XDG_DATA_HOME", context.temp_allocator)
-    if data != "" {
-        return data
+// A ~/ path as forms takes one: ~/.config/, ~/.local/share/, ~/.local/state/ and ~/.cache/ follow
+// their XDG variables. Temp-allocated; ok is false with no HOME, or past PATH_EXPANDED_CAPACITY.
+path_expand :: proc(path: string) -> (expanded: string, ok: bool) #optional_ok {
+    buffer := make([]u8, PATH_EXPANDED_CAPACITY, context.temp_allocator)
+    if !forms.path(strings.clone_to_cstring(path, context.temp_allocator), raw_data(buffer), uint(len(buffer))) {
+        return "", false
     }
-    return strings.concatenate({os.get_env("HOME", context.temp_allocator), "/.local/share"}, context.temp_allocator)
+    return string(cstring(raw_data(buffer))), true
 }
 
-config_home :: proc() -> string {
-    config := os.get_env("XDG_CONFIG_HOME", context.temp_allocator)
-    if config != "" {
-        return config
-    }
-    return strings.concatenate({os.get_env("HOME", context.temp_allocator), "/.config"}, context.temp_allocator)
-}
+PATH_EXPANDED_CAPACITY :: 4096
 
-// $XDG_CONFIG_HOME/<config_path> first, then each of $XDG_DATA_DIRS, where a distro ships the
-// default. "" when there is none.
+// ~/.config/<config_path> first, then each of $XDG_DATA_DIRS, where a distro ships the default.
+// "" when there is none.
 config_find :: proc(config_path: string) -> string {
+    if path, ok := path_expand(fmt.tprintf("~/.config/%s", config_path)); ok && os.exists(path) {
+        return path
+    }
     data := os.get_env("XDG_DATA_DIRS", context.temp_allocator)
-    for directory in strings.split(strings.concatenate({config_home(), ":", data != "" ? data : "/usr/local/share:/usr/share"}, context.temp_allocator), ":", context.temp_allocator) {
+    for directory in strings.split(data != "" ? data : "/usr/local/share:/usr/share", ":", context.temp_allocator) {
         path := strings.concatenate({directory, "/", config_path}, context.temp_allocator)
         if directory != "" && os.exists(path) {
             return path
@@ -137,15 +123,6 @@ theme_load :: proc(theme: ^Theme) {
         value := look_value(theme, file, key)
         return value != nil && value.type != forms.LIST ? string(value.text) : ""
     }
-    delete(theme.scheme)
-    theme.scheme = strings.clone(look(theme, file, .THEME))
-    watch_add(&theme.watch, filepath.dir(theme.scheme))
-    theme.themed = base16.read(strings.clone_to_cstring(theme.scheme, context.temp_allocator), &theme.palette)
-    size: i64
-    if !forms.integer_clamped(look_value(theme, file, .CELLS), 6, 200, &size) {
-        forms.integer_clamped(forms.find(theme.built_in, LOOK_NAMES[.CELLS]), 6, 200, &size)
-    }
-    theme.size = u16(size)
     delete(theme.font)
     theme.font = strings.clone(look(theme, file, .FONT))
     icons.theme(strings.clone_to_cstring(look(theme, file, .ICONS), context.temp_allocator))
@@ -154,10 +131,9 @@ theme_load :: proc(theme: ^Theme) {
     }
 }
 
-// The colors the app draws in, RGBA in base16 order: the scheme's, else the host's.
+// The colors the app draws in, RGBA in base16 order: the host's.
 palette :: proc(app: ^App) -> [16]u32 {
-    theme := &container_of(app.ctx, State, "ctx").theme
-    return theme.themed ? theme.palette : app.screen.host_palette
+    return app.screen.host_palette
 }
 
 // A color along the scheme's accents, base08 red to base0E purple: numerator over denominator

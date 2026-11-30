@@ -40,14 +40,15 @@ if [ "$public" = 0 ]; then
 		-Ddefault_library=static -Dexamples=false -Dxwayland=enabled -Dxcb-errors=disabled \
 		-Dbackends=drm,libinput,x11 -Drenderers=gles2,vulkan -Dallocators=gbm,udmabuf
 	ninja -C vendor/wlroots/build
-	for library in libsc2ui libsc2fields libforms libbase16 libicons libshapes libterminal libpearline; do
+	vendor/forms/libforms/build.sh
+	vendor/forms/formjecter/build.sh
+	for library in libsc2ui libsc2fields libbase16 libicons libshapes libterminal libpearline; do
 		"figlibs/$library/build.sh"
 	done
 	oranger/build.sh
 	figshell/build.sh
 	figer/build.sh
 	pearuser/build.sh
-	formjecter/build.sh
 	exit 0
 fi
 

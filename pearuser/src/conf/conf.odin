@@ -2,7 +2,7 @@
 package conf
 
 import "core:strings"
-import forms "figlibs:libforms/src"
+import forms "../../../vendor/forms/libforms/src"
 import ui "figlibs:libsc2ui/src"
 
 Form :: struct {}

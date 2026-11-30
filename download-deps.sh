@@ -7,13 +7,14 @@ cd "$(dirname "$0")"
 
 # vendor/<name>  repo  commit  path in the repo
 pins='
-sc2      https://github.com/ItsNotPaths/sc2      1e2a3cc8a45f9ab94258f3bc378c7abc8413ddb9
+sc2      https://github.com/cornucopia-desktop/sc2    7802cd659b13ed94d675dc27c64d8698d50ed68f
+forms    https://github.com/cornucopia-desktop/forms  6ce92e4e86343a3a4ba8fe90c8ea2336992eb769
 uni      https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/uni
 toml     https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/toml
 kipp     https://github.com/ItsNotPaths/kipp     2c0e3f3be8e6d4dae18b4d63b1855d8e57c0dcf2
 microui  https://github.com/odin-lang/Odin       84bc3fc2100b0f7880a3af37f71bccdcda41c6f9  vendor/microui
 void-mklive  https://github.com/void-linux/void-mklive  3aa194bdea9c83de0b5d78fb889a88f000a44fab
-dinit-void   https://github.com/ItsNotPaths/dinit-void   7f4e2b4e032c01639acd11c6677d0473f7d2128c
+dinit-void   https://github.com/cornucopia-desktop/dinit-void   6f34ba913015f0de5e724b804834a6e0913fb892
 base16   https://github.com/tinted-theming/schemes  dc265204c014922f11e2cbea72b8fc40aba4f8ee  base16
 nanosvg  https://github.com/memononen/nanosvg       239e102ec2c691f2902e20ace2ed36ee4a35cfe6  src
 stb      https://github.com/nothings/stb            6b5799bae8a1fe3792691ef4b72ae26434c3e799

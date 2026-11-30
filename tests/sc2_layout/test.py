@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The Odin bindings match the C headers to the byte. Usage: test.py. Needs vendor/sc2,
-libsc2fields, libforms, libicons and libshapes built. Both printers are generated from the headers, so a field or constant the
+libsc2fields, vendor/forms' libforms, libicons and libshapes built. Both printers are generated from the headers, so a field or constant the
 header gains and the binding lacks fails to compile."""
 import os, re, subprocess, sys, tempfile
 
@@ -13,7 +13,7 @@ from headless import check
 BINDINGS = {
     "vendor/sc2/include/sc2.h": ("sc2", "figlibs:libsc2ui/src/sc2", "sc2_"),
     "figlibs/libsc2fields/src/sc2_fields.h": ("sc2_fields", "figlibs:libsc2fields/src", "sc2_"),
-    "figlibs/libforms/src/forms.h": ("forms", "figlibs:libforms/src", "forms_"),
+    "vendor/forms/libforms/src/forms.h": ("forms", "forms:libforms/src", "forms_"),
     "figlibs/libicons/src/icons.h": ("icons", "figlibs:libicons/src", "icons_"),
     "figlibs/libshapes/src/shapes.h": ("shapes", "figlibs:libshapes/src", "shapes_"),
 }
@@ -70,6 +70,7 @@ with open(os.path.join(odin_directory, "layout.odin"), "w") as file:
 
 subprocess.run(["cc", "-std=c99", c_source, "-o", os.path.join(build, "c_layout")], check=True)
 odin = subprocess.run(["odin", "build", odin_directory, "-collection:figlibs=" + os.path.join(ROOT, "figlibs"),
+                       "-collection:forms=" + os.path.join(ROOT, "vendor", "forms"),
                        "-out:" + os.path.join(build, "odin_layout")], capture_output=True, text=True)
 check(odin.returncode == 0, "the bindings name every constant, struct and field the headers have")
 if odin.returncode:

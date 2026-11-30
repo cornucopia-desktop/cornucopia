@@ -3,13 +3,13 @@
 package ui
 
 import fields "figlibs:libsc2fields/src"
-import forms "figlibs:libforms/src"
+import forms "../../../vendor/forms/libforms/src"
 import mu "../../../vendor/microui"
 import "sc2"
 
 App :: struct {
     app_id:   string,
-    surface:  Surface,              // where sc2host shows the app; the zero value is a window
+    surface:  Surface,              // where sc2 shows the app; the zero value is a window
     frame:    proc(app: ^App),  // the app's widgets, inside the full window; runs each tick
     config_path: string,        // the config it reads, under the config home: "figshell/figshell.conf", "fig/global.conf"
     config:   proc(app: ^App, file: ^forms.File),  // that file, at each load; nil to read only the look
@@ -36,13 +36,8 @@ State :: struct {
     images:    Images,
     theme:     Theme,
     clipboard: Clipboard,
-    zoom:      int,  // ZOOM_STEPs from the config's cell size
     quitting:  bool,
 }
-
-ZOOM_STEP :: 2  // pixels of cell height
-ZOOM_SMALLEST :: 6
-ZOOM_LARGEST :: 200
 
 // A contract text field: text, cut to fit, ending in a 0.
 text_put :: proc(field: []u8, text: string) {
@@ -50,25 +45,7 @@ text_put :: proc(field: []u8, text: string) {
     field[length] = 0
 }
 
-// Cells grow by steps, or shrink when steps is negative, inside ZOOM_SMALLEST and ZOOM_LARGEST.
-zoom :: proc(app: ^App, steps: int) {
-    state := container_of(app.ctx, State, "ctx")
-    base := zoom_base(state)
-    state.zoom = (clamp(base + (state.zoom + steps) * ZOOM_STEP, ZOOM_SMALLEST, ZOOM_LARGEST) - base) / ZOOM_STEP
-}
-
-// Back to the config's cell size.
-zoom_reset :: proc(app: ^App) {
-    container_of(app.ctx, State, "ctx").zoom = 0
-}
-
-// The config's cell size; the host's when the config gives none.
-@(private = "file")
-zoom_base :: proc(state: ^State) -> int {
-    return state.theme.size != 0 ? int(state.theme.size) : int(state.app.screen.host_font_size)
-}
-
-// Ends run after this tick.
+// Ends run after this tick, and the window with it. Any other end goes back to sc2's prompt.
 quit :: proc(app: ^App) {
     container_of(app.ctx, State, "ctx").quitting = true
 }
@@ -99,8 +76,9 @@ run :: proc(app: ^App) -> int {
     ctx.style.thumb_size = 1
     ctx.style.scroll_steps = 8  // eighths, which sc2 scrolls smoothly
     app.ctx, app.screen = ctx, screen
+    wake_screen_set(screen)
     if app.uses_fields {
-        app.fields = fields.fields_open()
+        app.fields = fields.fields_open(wake)
     }
     theme_open(&state.theme, app)
     clipboard_open(state)
@@ -109,9 +87,6 @@ run :: proc(app: ^App) -> int {
         input_feed(&state.input, ctx, screen, &state.picture)
         clipboard_feed(state)
         theme_take(&state.theme)
-        screen.font_size = state.zoom == 0 ? state.theme.size : u16(zoom_base(state) + state.zoom * ZOOM_STEP)
-        text_put(screen.font_path[:], state.theme.font)
-        text_put(screen.scheme_path[:], state.theme.scheme)
         images_begin(&state.images, app)
         colors_from_palette(ctx, palette(app))
         mu.begin(ctx)
@@ -125,6 +100,10 @@ run :: proc(app: ^App) -> int {
         render(&state.picture, ctx, screen, &state.images)
         free_all(context.temp_allocator)
     }
+    if state.quitting {
+        sc2.close_window(screen)
+    }
+    wake_screen_set(nil)
     sc2.close(screen)
     return 0
 }

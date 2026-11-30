@@ -250,18 +250,17 @@ changed(int descriptor, uint32_t mask, void *data)
 	return 0;
 }
 
-/* $XDG_STATE_HOME/oranger, made when missing, and watched */
+/* ~/.local/state/oranger, made when missing, and watched */
 void
 openitems(void)
 {
-	const char *home = getenv("XDG_STATE_HOME");
 	char folder[PATH_MAX];
 	int side;
 
-	if (home && home[0] == '/')
-		snprintf(folder, sizeof(folder), "%s/oranger", home);
-	else
-		snprintf(folder, sizeof(folder), "%s/.local/state/oranger", getenv("HOME"));
+	if (!forms_path("~/.local/state/oranger", folder, sizeof(folder))) {
+		fprintf(stderr, "oranger: the tray files' path does not fit, so there are no tray items\n");
+		return;
+	}
 	for (side = TrayLeft; side <= TrayRight; side++)
 		snprintf(itemlists[side].path, sizeof(itemlists[side].path), "%s/tray-%s.conf", folder, sidenames[side]);
 	makeparents(itemlists[TrayLeft].path);

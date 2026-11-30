@@ -8,7 +8,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import forms "figlibs:libforms/src"
+import forms "../../vendor/forms/libforms/src"
 import ui "figlibs:libsc2ui/src"
 import lua "vendor:lua/5.4"
 import "archive"
@@ -101,8 +101,6 @@ PRIMITIVES := [?]Primitive {
     {"bookmarks", "list", bookmarks_list},
     {"bookmarks", "add", bookmarks_add},
     {"bookmarks", "remove", bookmarks_remove},
-    {"look", "zoom", look_zoom},
-    {"look", "zoom_reset", look_zoom_reset},
     {"sidebar", "focused", sidebar_focused},
     {"sidebar", "focus", sidebar_focus},
     {"sidebar", "unfocus", sidebar_unfocus},
@@ -1140,22 +1138,7 @@ bookmark_form :: proc(folder: string) -> string {
 // Temp-allocated.
 @(private = "file")
 config_file :: proc(pearuser: ^Pearuser) -> string {
-    return fmt.tprintf("%s/%s", ui.config_home(), pearuser.config_path)
-}
-
-// (steps): cells grow, or shrink for a negative count.
-@(private = "file")
-look_zoom :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
-    ui.zoom(pearuser_of(state), int(lua.L_checkinteger(state, 1)))
-    return 0
-}
-
-@(private = "file")
-look_zoom_reset :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
-    ui.zoom_reset(pearuser_of(state))
-    return 0
+    return ui.path_expand(fmt.tprintf("~/.config/%s", pearuser.config_path))
 }
 
 // Whether the sidebar is the pane that has the keys.

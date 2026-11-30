@@ -7,9 +7,10 @@ The cornucopia desktop: oranger, kippsrv and figer. cornucopia system, the Void 
     ./build.sh                  # in the build container (docker/), not on the host
     sudo ./install.sh           # into /usr; DESTDIR=... to stage it
 
-A release, `cornucopia-X.Y.Z-linux-x86_64.tar.gz` on GitHub, is a `/usr` tree:
-`sudo tar -C / -xzf cornucopia-X.Y.Z-linux-x86_64.tar.gz`. `./build.sh --public --version X.Y.Z --notes
-"..."` makes one from the pushed commit.
+A release, `cornucopia-01-f01.p01.o01.c01.d01-linux-x86_64.tar.gz` on GitHub, is a `/usr` tree for
+`sudo tar -C / -xzf`. Its tag is the two digits in each `VERSION` file: the DE's own, then figer,
+pearuser, oranger, currant and the ISO. `./build.sh --public --notes "..."` makes one from the
+pushed commit.
 
 ## Run
 

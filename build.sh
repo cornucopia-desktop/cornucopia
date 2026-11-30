@@ -7,30 +7,31 @@ cd "$(dirname "$0")"
 usage() {
 	cat <<EOF
 usage: $(basename "$0") [oranger|currant|figer|pearuser]
-       $(basename "$0") --public --version X.Y.Z [--notes "text"] [--prerelease]
-       $(basename "$0") --act --version X.Y.Z
+       $(basename "$0") --public [--notes "text"] [--prerelease]
+       $(basename "$0") --act
 
   (no flag)        every piece into its folder's build/
   <piece>          that piece and only the libs it links
   --public         trigger release.yml through the gh CLI; it builds the pushed commit
   --act            run release.yml here through act, on a copy of the working tree; it publishes nothing
-  --version <tag>  the release tag
   --notes <text>   release notes
   --prerelease     mark the release as a pre-release
+
+The release tag is made of the VERSION files: the DE's own two digits (session/, the configs,
+install.sh, the pins), then figer, pearuser, oranger, currant and the ISO, as 01-f01.p01.o01.c01.d01.
+Bump the VERSION of each part that changed.
 EOF
 }
 
 piece=all
 public=0
 act=0
-version=""
 notes=""
 prerelease=false
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--public)     public=1; shift ;;
 		--act)        act=1; shift ;;
-		--version)    version="${2:-}"; shift 2 ;;
 		--notes)      notes="${2:-}"; shift 2 ;;
 		--prerelease) prerelease=true; shift ;;
 		-h|--help)    usage; exit 0 ;;
@@ -82,11 +83,13 @@ fi
 # a release never carries a local change that was never pushed.
 workflow=release.yml
 
-# (hole de-version :tags (build pre-release) :sev gap :needs (piece-versions pearuser-version)) --version takes any tag; it should be composed as NN-fNN.pNN.oNN.cNN.dNN: the DE's own two digits (session/, configs, install.sh, the pins), then figer, pearuser, oranger, currant and the ISO.
-if [ -z "$version" ]; then
-	echo "error: --public and --act need --version <tag>" >&2
-	exit 1
-fi
+for folder in . figer pearuser oranger currant iso; do
+	case "$(cat "$folder/VERSION")" in
+		[0-9][0-9]) ;;
+		*) echo "error: $folder/VERSION must hold two digits" >&2; exit 1 ;;
+	esac
+done
+version="$(cat VERSION)-f$(cat figer/VERSION).p$(cat pearuser/VERSION).o$(cat oranger/VERSION).c$(cat currant/VERSION).d$(cat iso/VERSION)"
 
 # A copy of the files git tracks or would track, as the workflow's container writes root-owned
 # files into the tree it is given. --bind keeps the copy's host path, which the workflow's
@@ -113,6 +116,11 @@ fi
 repo=$(gh repo view --json nameWithOwner -q '.nameWithOwner' 2>/dev/null || true)
 if [ -z "$repo" ]; then
 	echo "error: not a GitHub repository, or gh is not authenticated" >&2
+	exit 1
+fi
+
+if gh release view "$version" >/dev/null 2>&1; then
+	echo "error: $version is released already; bump the VERSION of each part that changed" >&2
 	exit 1
 fi
 

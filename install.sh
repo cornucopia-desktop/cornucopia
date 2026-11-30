@@ -5,12 +5,13 @@ cd "$(dirname "$0")"
 root="${DESTDIR:-}/usr"
 
 install -Dm755 oranger/build/oranger vendor/sc2/build/sc2 \
-	currant/build/currant figer/build/figer vendor/forms/formjecter/build/formjecter \
+	currant/build/currant figer/build/figer pearuser/build/pearuser vendor/forms/formjecter/build/formjecter \
 	vendor/kippsrv/bin/kippsrv vendor/kippsrv/bin/kippbus \
 	session/cornucopia-session session/cornucopia-startup session/cornucopia-autostart session/cornucopia-weather session/cornucopia-brightness \
 	-t "$root/bin"
 install -Dm644 oranger/src/oranger.1 -t "$root/share/man/man1"
 install -Dm644 session/cornucopia.desktop -t "$root/share/wayland-sessions"
+install -Dm644 pearuser/src/pearuser.desktop -t "$root/share/applications"
 install -Dm644 global.conf actions.conf oranger/src/oranger.conf session/foot.ini session/sc2.conf session/formjecter.conf session/weather-cornucopia.lua session/fontconfig-cornucopia.conf -t "$root/share/cornucopia"
 install -Dm644 vendor/base16/*.yaml -t "$root/share/cornucopia/base16"
 install -Dm644 vendor/fonts/*.ttf -t "$root/share/fonts/TTF"

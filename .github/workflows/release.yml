@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release tag (e.g. 0.1.0)'
+        description: 'Release tag, composed by build.sh from the VERSION files (e.g. 01-f01.p01.o01.c01.d01)'
         required: true
         type: string
       notes:
@@ -32,11 +32,15 @@ jobs:
           docker build -t cornucopia-build docker
           docker run --rm -v "$PWD:/cornucopia" -w /cornucopia cornucopia-build sh -c './download-deps.sh && ./build.sh && DESTDIR=/cornucopia/stage ./install.sh'
 
-      # A /usr tree: `sudo tar -C / -xzf` installs it.
+      # A /usr tree: `sudo tar -C / -xzf` installs it. Beside it, each standalone as one binary named by its
+      # own two digits; `--install` puts it in ~/.local.
       # (hole release-notices :tags (build pre-release) :sev gap) neither the tarball nor install.sh carries a license: oranger's dwl GPL (oranger/LICENSE*), and the FreeType and Go Mono (vendor/sc2/host/fonts/LICENSE) that oranger, figer and pearuser build in; each asset should go out with the notices of what it holds.
-      # (hole release-standalones :tags (build standalone pre-release) :sev gap) the release carries only the /usr tarball; the figer, pearuser and oranger binaries should go next to it as assets of the same release.
       - name: Package
-        run: sudo tar -C stage -czf "cornucopia-${{ inputs.version }}-linux-x86_64.tar.gz" usr
+        run: |
+          sudo tar -C stage -czf "cornucopia-${{ inputs.version }}-linux-x86_64.tar.gz" usr
+          for piece in figer pearuser oranger; do
+            cp "$piece/build/$piece" "$piece-$(cat "$piece/VERSION")-linux-x86_64"
+          done
 
       # ./build.sh --act runs this workflow locally; it stops before publishing.
       - name: Create release
@@ -51,6 +55,7 @@ jobs:
           fi
           gh release create "${{ inputs.version }}" \
               "cornucopia-${{ inputs.version }}-linux-x86_64.tar.gz" \
+              figer-*-linux-x86_64 pearuser-*-linux-x86_64 oranger-*-linux-x86_64 \
               --target "${{ github.sha }}" \
               --title "${{ inputs.version }}" \
               --notes "${{ inputs.notes }}" \

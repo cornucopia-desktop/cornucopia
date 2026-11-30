@@ -9,6 +9,7 @@ import ui "libs:libsc2ui/src"
 import "helix"
 
 // A config already there is the user's and stays.
+// (hole install-shared :tags (pearuser standalone pre-release) :sev gap) publish, on_path and the remove loop are pearuser's own; figer's --install needs the same, so they belong in libsc2ui.
 install :: proc(pearuser: ^Pearuser) -> int {
     if os.get_env("HOME", context.temp_allocator) == "" {
         fmt.eprintln("pearuser: no $HOME, so there is nowhere to install to.")

@@ -4,6 +4,7 @@ FROM ghcr.io/void-linux/void-glibc-full:latest
 
 # Lines: toolchain, oranger and its static wlroots (Xwayland and hwids for their pkg-config files), sc2, mklive,
 # dinit-void.
+# (hole docker-toolchain :tags (build pre-release) :sev blocker) no rust or cargo, so pearuser/build.sh's cargo build fails and release.yml cannot build.
 RUN xbps-install -Syu xbps && xbps-install -Syu && xbps-install -y \
         base-devel bash git curl tar xz pkg-config clang llvm meson ninja python3 \
         wlroots0.20-devel wayland-devel wayland-protocols libxkbcommon-devel libinput-devel \
@@ -14,6 +15,7 @@ RUN xbps-install -Syu xbps && xbps-install -Syu && xbps-install -y \
     && xbps-remove -Oy
 
 # Void has no odin. The same release as the host's.
+# (hole docker-toolchain) dev-2026-10, though the host builds with dev-2026-11a, so a host build does not prove the container's.
 ARG ODIN_VERSION=dev-2026-10
 RUN mkdir -p /opt/odin \
     && curl -fsSL "https://github.com/odin-lang/Odin/releases/download/$ODIN_VERSION/odin-linux-amd64-$ODIN_VERSION.tar.gz" \

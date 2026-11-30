@@ -540,6 +540,7 @@ main(int argumentcount, char *arguments[])
 	char *startup_command = NULL;
 	int option;
 
+	/* (hole oranger-install :tags (oranger standalone pre-release) :sev gap) --install and --uninstall end in usage; --install should write ~/.local/bin/oranger, wm-oranger.lua (embedded) into ~/.local/share/kippsrv/sources.d as the DE puts it under /usr/share, and oranger.1 into ~/.local/share/man/man1, and --uninstall remove exactly those. */
 	while ((option = getopt(argumentcount, arguments, "s:hdv")) != -1) {
 		if (option == 's')
 			startup_command = optarg;

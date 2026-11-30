@@ -17,6 +17,7 @@ foreign glyph_library {
     sc2ui_glyph :: proc(path: cstring, codepoint: u32, width, height, line: i32, coverage: [^]u8) -> bool ---
 }
 
+// (hole sc2ui-glyph-font :tags (ui standalone pre-release) :sev gap) glyph images take this fixed path when the theme and app name no font; contract 7 moved the font to the host, which tells no guest its font, and off a cornucopia install this file is missing.
 FONT :: "/usr/share/fonts/TTF/IosevkaTermNerdFontMono-Regular.ttf"  // cornucopia installs it there on every distro; when the app names none
 
 PIXEL_BUDGET :: 256 * 1024 * 1024  // bytes of sc2's pixel area handed out before the cache starts over

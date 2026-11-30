@@ -14,6 +14,7 @@
 
 /* a file built into the binary, \0 ended; the path is from the Makefile's folder */
 /* written out when the user has none, and the value of every key the user leaves out */
+/* (hole oranger-baked-config :tags (oranger standalone pre-release) :sev gap) the built-in oranger.conf takes its look from cornucopia's global.conf and its actions from /usr/share/cornucopia/actions.conf; a standalone oranger should have the look baked in and the actions its binds name defined in it, and only the DE tarball's copy keep the froms. */
 EMBED(defaultconfig, "src/oranger.conf");
 /* for when the configured scheme cannot be read */
 EMBED(defaultscheme, "../vendor/base16/gruvbox-dark.yaml");

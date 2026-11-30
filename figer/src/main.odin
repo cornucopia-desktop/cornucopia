@@ -85,7 +85,9 @@ main :: proc() {
     root_shield()
     slice.sort_by(homes[:], proc(first, second: Home) -> bool { return first.name < second.name })
     surface := ui.Surface{kind = sc2.SURFACE_POPUP, position = sc2.POSITION_CENTER, columns = COLUMNS, rows = ROWS}
+    // (hole figer-own-config :tags (figer standalone pre-release) :sev gap) figer reads cornucopia's global.conf as its config and has no figer.conf built in; it should have ~/.config/figer/figer.conf with its values baked into the built-in one, as pearuser has, and only the DE tarball's copy take froms.
     figer := Figer{app = {app_id = "figer", config_path = "cornucopia/global.conf", surface = surface, frame = frame}}
+    // (hole figer-install :tags (figer standalone pre-release) :sev gap :needs figer-own-config) --install and --uninstall are not read and figer starts; --install should write ~/.local/bin/figer and its config, --uninstall remove both.
     code := ui.run(&figer)
     watches_stop()
     os.exit(code)

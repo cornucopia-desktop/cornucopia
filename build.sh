@@ -17,6 +17,7 @@ usage: $(basename "$0")
 EOF
 }
 
+# (hole build-one-piece :tags (build standalone pre-release) :sev gap) ./build.sh figer is refused as an unknown flag: one piece cannot be built without building all of cornucopia first, which each <piece>/build.sh assumes.
 public=0
 version=""
 notes=""

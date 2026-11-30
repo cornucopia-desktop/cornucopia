@@ -7,6 +7,7 @@ import forms "../../vendor/forms/libforms/src"
 import ui "libs:libsc2ui/src"
 import "helix"
 
+// (hole pearuser-baked-config :tags (pearuser standalone pre-release) :sev gap) the built-in pearuser.conf takes :font and :icons from cornucopia's global.conf; a standalone pearuser should have them baked in, and only the DE tarball's copy keep the froms.
 BUILT_IN :: #load("pearuser.conf", string)
 
 // Which view a file opens in, by extension.

@@ -1,4 +1,7 @@
-<img src="assets/ram.svg" width="120" alt="the cornucopia ram">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/ram-dark.png">
+  <img src="assets/ram.png" width="120" alt="the cornucopia ram">
+</picture>
 
 # cornucopia
 

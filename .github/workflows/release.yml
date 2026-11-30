@@ -33,7 +33,7 @@ jobs:
           docker run --rm -v "$PWD:/cornucopia" -w /cornucopia cornucopia-build sh -c './download-deps.sh && ./build.sh && DESTDIR=/cornucopia/stage ./install.sh'
 
       # A /usr tree: `sudo tar -C / -xzf` installs it.
-      # (hole release-standalones :tags (build standalone pre-release) :sev gap :needs (figer-install oranger-install oranger-baked-config pearuser-baked-config install-desktop-entry install-shared sc2ui-glyph-font)) the release carries only the /usr tarball; the figer, pearuser and oranger binaries should go next to it as assets of the same release.
+      # (hole release-standalones :tags (build standalone pre-release) :sev gap :needs (oranger-baked-config pearuser-baked-config sc2ui-glyph-font)) the release carries only the /usr tarball; the figer, pearuser and oranger binaries should go next to it as assets of the same release.
       - name: Package
         run: sudo tar -C stage -czf "cornucopia-${{ inputs.version }}-linux-x86_64.tar.gz" usr
 

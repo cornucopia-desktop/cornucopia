@@ -65,24 +65,34 @@ fd_set_nonblock(int descriptor) {
 }
 
 /* the whole file, \0 ended, or NULL */
+/* path's bytes and a 0 byte after them, length set to their count; NULL when unreadable */
 char *
-readwhole(const char *path)
+readbytes(const char *path, size_t *length)
 {
 	FILE *stream = fopen(path, "r");
-	char *text = NULL;
+	char *bytes = NULL;
 	long size;
 
 	if (!stream)
 		return NULL;
 	if (fseek(stream, 0, SEEK_END) == 0 && (size = ftell(stream)) >= 0 && fseek(stream, 0, SEEK_SET) == 0) {
-		text = ecalloc((size_t)size + 1, 1);
-		if (fread(text, 1, (size_t)size, stream) != (size_t)size) {
-			free(text);
-			text = NULL;
+		bytes = ecalloc((size_t)size + 1, 1);
+		if (fread(bytes, 1, (size_t)size, stream) != (size_t)size) {
+			free(bytes);
+			bytes = NULL;
+		} else {
+			*length = (size_t)size;
 		}
 	}
 	fclose(stream);
-	return text;
+	return bytes;
+}
+
+char *
+readwhole(const char *path)
+{
+	size_t length;
+	return readbytes(path, &length);
 }
 
 /* each folder above path, made when missing */
@@ -102,17 +112,26 @@ makeparents(char *path)
 int
 replacefile(const char *path, const char *text)
 {
-	char target[PATH_MAX], folder[PATH_MAX], name[PATH_MAX], temporary[2 * PATH_MAX + 16];
+	char target[PATH_MAX];
 	struct stat status;
 	mode_t mode = 0644;
-	size_t length = strlen(text), written = 0;
-	ssize_t count;
-	int descriptor, filled;
 
 	if (!realpath(path, target))
 		snprintf(target, sizeof(target), "%s", path); /* a new file */
 	else if (!stat(target, &status))
 		mode = status.st_mode & 07777;
+	return writeover(target, text, strlen(text), mode);
+}
+
+/* bytes into a new file beside target, synced and renamed over it; a link at target is replaced */
+int
+writeover(const char *target, const char *bytes, size_t length, mode_t mode)
+{
+	char folder[PATH_MAX], name[PATH_MAX], temporary[2 * PATH_MAX + 16];
+	size_t written = 0;
+	ssize_t count;
+	int descriptor, filled;
+
 	snprintf(folder, sizeof(folder), "%s", target);
 	snprintf(name, sizeof(name), "%s", target);
 	snprintf(temporary, sizeof(temporary), "%s/.%s.XXXXXX", dirname(folder), basename(name));
@@ -120,7 +139,7 @@ replacefile(const char *path, const char *text)
 		return 0;
 	fcntl(descriptor, F_SETFD, FD_CLOEXEC);
 	while (written < length) {
-		count = write(descriptor, text + written, length - written);
+		count = write(descriptor, bytes + written, length - written);
 		if (count > 0)
 			written += (size_t)count;
 		else if (count == 0 || errno != EINTR)

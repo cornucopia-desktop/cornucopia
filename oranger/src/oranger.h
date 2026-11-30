@@ -428,6 +428,10 @@ void shifttab(const Arg *argument);
 void showtab(const Arg *argument);
 void togglefullscreen(const Arg *argument);
 
+/* install.c */
+int install(void);
+int uninstall(void);
+
 /* lock.c */
 void destroylocksurface(struct wl_listener *listener, void *data);
 void locksession(struct wl_listener *listener, void *data);

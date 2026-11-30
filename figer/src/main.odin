@@ -100,7 +100,8 @@ main :: proc() {
         query := strings.join({os.args[1], strings.join(os.args[2:], " ", context.temp_allocator)}, " ", context.temp_allocator)
         figer.query_length = copy(figer.query[:], query)
     }
-    // (hole figer-one :tags (figer pre-release) :sev gap :needs figer-facts) a second figer opens a second window; it should find kippsrv's figer fact (retained, deleted by its will), publish figer/request with its query and close before its first commit, and the running one opens that home. With no kippsrv it opens as now.
+    // (hole figer-one :tags (figer pre-release) :sev gap) a second figer opens a second window; it should find kippsrv's figer fact (retained, deleted by its will), publish figer/request with its query and close before its first commit, and the running one opens that home. With no kippsrv it opens as now.
+    kippsrv_start()
     code := ui.run(&figer)
     watches_stop()
     os.exit(code)
@@ -129,6 +130,7 @@ route :: proc(query: string) -> (home: Home, rest: string) {
 frame :: proc(app: ^ui.App) {
     figer := (^Figer)(app)
     ctx := figer.ctx
+    kippsrv_take()
     jump_leave(figer)
     root_end(figer)
     presses := ui.navigation_presses(figer)

@@ -1,8 +1,27 @@
-// kippsrv's facts, for the homes that show the desktop's state: cal, notif, tray and weather.
+// kippsrv's facts, for the homes that show the desktop's state: notif, tray and weather.
 package figer
 
-facts: map[string]string  // topic -> payload, as kippsrv retains them
+import "core:fmt"
+import "core:os"
+import kipp "libs:libkipp/src"
+import ui "libs:libsc2ui/src"
 
-// (hole figer-facts :tags (figer pre-release) :sev gap) figer reads no kippsrv, so facts stays empty and requests go nowhere; currant/src/bar/source.odin moves into libkipp, and the bar and figer both take it, on $XDG_RUNTIME_DIR/kippsrv.sock.
-facts_request :: proc(topic: string, fields: ..string) {
+KIPPSRV_PATTERNS :: [?]string{"notif/*", "tray/*", "weather/*"}
+
+kippsrv: kipp.Facts
+
+kippsrv_start :: proc() {
+    path := fmt.tprintf("%s/kippsrv.sock", os.get_env("XDG_RUNTIME_DIR", context.temp_allocator))
+    patterns := KIPPSRV_PATTERNS
+    kipp.facts_open(&kippsrv, path, "figer", patterns[:])
+    ui.reader_start(&kippsrv, kipp.facts_wait)
+}
+
+// From the tick: what came since the last.
+kippsrv_take :: proc() {
+    kipp.facts_take(&kippsrv)
+}
+
+kippsrv_publish :: proc(topic: string, fields: ..string) -> bool {
+    return kipp.facts_publish(&kippsrv, topic, ..fields)
 }

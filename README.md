@@ -32,7 +32,7 @@ What cornucopia takes from the distro, by upstream name. `iso/build-iso.sh` list
   wlroots is built in.
 - **sc2:** wayland, libxkbcommon, the Vulkan loader and a Vulkan driver.
 - **The session:** dbus, PipeWire and WirePlumber (stepped over when the login already runs
-  them), xdg-utils (tray clicks), procps (`pgrep`), util-linux (`setsid`).
+  them), xdg-utils (tray clicks), procps (`pgrep`), util-linux (`setsid`), curl (the weather).
 - **cornucopia's defaults:** foot (mod+Return and terminal autostart entries), the Adwaita icon theme.
 - **`actions.conf`:** wf-recorder, grim, slurp, wl-clipboard.
 - **Brightness:** dbus-send, from dbus, and elogind or systemd-logind (a laptop's backlight);

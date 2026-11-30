@@ -112,6 +112,7 @@ PRIMITIVES := [?]Primitive {
     {"clipboard", "paste", clipboard_paste},
     {"command_line", "stage", command_line_stage},
     {"command_line", "clear", command_line_clear},
+    {"path_bar", "type", path_bar_type_primitive},
     {"overlay", "open", overlay_open},
     {"overlay", "toggle", overlay_toggle},
     {"paths", "resolve", paths_resolve},
@@ -1227,6 +1228,13 @@ command_line_clear :: proc "c" (state: ^lua.State) -> c.int {
     pearuser := pearuser_of(state)
     field_set(pearuser, &pearuser.command_line, "")
     pearuser.command_line.typing = false
+    return 0
+}
+
+@(private = "file")
+path_bar_type_primitive :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    path_bar_type(pearuser_of(state))
     return 0
 }
 

@@ -511,6 +511,11 @@ function pearline.stage(...)
     pearuser.command_line.stage(table.concat({ ... }, " "))
 end
 
+-- Type a path into the path bar; enter goes there.
+function pearline.type_path()
+    pearuser.path_bar.type()
+end
+
 -- Say WORDS, or the input, in the status line.
 function pearline.say(...)
     pearuser.say(select("#", ...) > 0 and table.concat({ ... }, " ") or line_input())

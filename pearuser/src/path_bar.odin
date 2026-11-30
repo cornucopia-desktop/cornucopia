@@ -69,8 +69,13 @@ path_bar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     mu.pop_clip_rect(ctx)
     used := min(total, room)
     if .LEFT in ctx.mouse_pressed_bits && mu.mouse_over(ctx, {rect.x + used, rect.y, rect.w - used, 1}) {
-        field_open(pearuser, &bar.field, path)
+        path_bar_type(pearuser)
     }
+}
+
+// The shown path, typed in from its end.
+path_bar_type :: proc(pearuser: ^Pearuser) {
+    field_open(pearuser, &pearuser.path_bar.field, shown_path(pearuser))
 }
 
 // Enter goes there: ~ is home, a relative path is under the shown folder. Below it, the entries

@@ -32,6 +32,7 @@ install :: proc(pearuser: ^Pearuser) -> int {
     if !on_path(binaries) {
         fmt.printfln("  %s is not on your PATH. Add it:\n    export PATH=\"%s:$PATH\"", binaries, binaries)
     }
+    // (hole install-desktop-entry :tags (pearuser pre-release) :sev gap) writes no ~/.local/share/applications/pearuser.desktop with Exec=sc2 pearuser %F, so neither figer (which hands an Exec starting with sc2 into its window) nor any other launcher lists it; --uninstall should remove it. Any other app that gains --install writes its own.
     fmt.println("installed. Run it as: sc2 pearuser")
     return 0
 }

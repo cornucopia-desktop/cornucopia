@@ -1,5 +1,6 @@
 // :tray ITEM, a tray item's menu, from kippsrv's tray/<item>/menu/<id> facts: the level open, and
 // a Back row in a submenu. Enter on a submenu opens it; on an entry it clicks it and closes figer.
+// :tray alone lists the tray's applications, and enter opens one's menu.
 package figer
 
 import "base:runtime"
@@ -23,9 +24,14 @@ Tray_Entry :: struct {
     selectable: bool,  // not a separator, and enabled
 }
 
+Tray_Application :: struct {
+    item: string,
+}
+
 Tray_Row :: union {
     Tray_Back,
     Tray_Entry,
+    Tray_Application,
 }
 
 tray: Tray
@@ -41,6 +47,7 @@ tray_register :: proc "contextless" () {
 }
 
 tray_start :: proc(figer: ^Figer) {
+    append(&tray_levels, strings.clone("0"))
 }
 
 tray_fill :: proc(figer: ^Figer, query: string) {
@@ -51,6 +58,11 @@ tray_fill :: proc(figer: ^Figer, query: string) {
         tray_levels_clear()
         append(&tray_levels, strings.clone("0"))
         tray.entries.list.cursor = 0
+    }
+    if tray_item == "" {
+        tray.title = "Applications"
+        tray_applications_make()
+        return
     }
     // some applications fill a level only when told it opens
     for tray_told < len(tray_levels) && tray_request("open", tray_levels[tray_told]) {
@@ -68,6 +80,36 @@ tray_levels_clear :: proc() {
     }
     clear(&tray_levels)
     tray_told = 0
+}
+
+// Each registered item, by its title, with its icon as the bar draws it.
+tray_applications_make :: proc() {
+    clear(&tray.entries.items)
+    clear(&tray_rows)
+    topics := make([dynamic]string, context.temp_allocator)
+    for topic, payload in kippsrv.facts {
+        if strings.has_prefix(topic, "tray/") && kipp.value(payload, "state") == "registered" {
+            append(&topics, topic)
+        }
+    }
+    slice.sort(topics[:])
+    for topic in topics {
+        payload := kippsrv.facts[topic]
+        item := topic[len("tray/"):]
+        title := kipp.value(payload, "title")
+        append(&tray_rows, Tray_Application{item})
+        append(&tray.entries.items, ui.Item{tray_icon(payload), title != "" ? title : item})
+    }
+}
+
+tray_icon :: proc(payload: string) -> ui.Icon {
+    pixmap, name, folder := kipp.value(payload, "pixmap"), kipp.value(payload, "icon"), kipp.value(payload, "icon_path")
+    switch {
+    case pixmap != "":               return ui.Icon_Path(pixmap)
+    case name != "" && folder != "": return ui.Icon_Name_In{folder, name}
+    case name != "":                 return ui.Icon_Name(name)
+    }
+    return nil
 }
 
 // The open level's entries, by position, under a Back row in a submenu.
@@ -118,6 +160,9 @@ tray_act :: proc(figer: ^Figer, event: Event) {
         return
     }
     switch row in tray_rows[pick.row] {
+    case Tray_Application:
+        open(figer, "tray")
+        figer.query_length += copy(figer.query[figer.query_length:], row.item)
     case Tray_Back:
         delete(pop(&tray_levels))
         tray_told = min(tray_told, len(tray_levels))

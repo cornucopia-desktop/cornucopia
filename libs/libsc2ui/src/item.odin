@@ -115,48 +115,74 @@ icon :: proc(app: ^App, shown: Icon, rect: mu.Rect, background: u32) {
     icon_draw(container_of(app.ctx, State, "ctx"), shown, rect, background)
 }
 
+// Looked up once per source and kept as libicons gives it; painted over each background it is
+// drawn on.
 icon_draw :: proc(state: ^State, icon: Icon, rect: mu.Rect, background: u32) {
     images := &state.images
     if state.app.screen.cell_width == 0 {
         return
     }
-    key: string
-    switch source in icon {
-    case Icon_Name:
-        key = fmt.tprintf("name %x %s", background, source)
-    case Icon_Name_In:
-        key = fmt.tprintf("name in %x %s %s", background, source.folder, source.name)
-    case Icon_App:
-        key = fmt.tprintf("app %x %s", background, source)
-    case Icon_Path:
-        key = fmt.tprintf("path %x %s", background, source)
-    case Icon_File_Name:
-        key = fmt.tprintf("file name %x %s", background, source)
-    }
-    image, known := images.icons[key]
+    source := icon_source(state, icon)
+    found, known := images.sources[source]
     if !known {
-        image = icon_paint(state, icon, background)
+        found = icon_load(state, icon)
+        images.sources[strings.clone(source)] = found
+    }
+    pixels, has_pixels := found.?
+    if !has_pixels {
+        if app_id, is_app := icon.(Icon_App); is_app {
+            icon_unknown_draw(state, string(app_id), rect)
+        }
+        return
+    }
+    key := fmt.tprintf("icon %x %s", background, source)
+    image, painted := images.icons[key]
+    if !painted {
+        if image, painted = icon_paint(state, pixels, background); !painted {
+            return
+        }
         images.icons[strings.clone(key)] = image
     }
-    if image.width > 0 {
-        append(&images.drawn, image)
-        mu.draw_image(&state.ctx, rect, u32(len(images.drawn) - 1))
-    } else if app_id, is_app := icon.(Icon_App); is_app {
-        icon_unknown_draw(state, string(app_id), rect)
+    append(&images.drawn, image)
+    mu.draw_image(&state.ctx, rect, u32(len(images.drawn) - 1))
+}
+
+// What its pixels are kept under: a file name's type, so files of one type share them.
+// Temp-allocated.
+@(private = "file")
+icon_source :: proc(state: ^State, icon: Icon) -> string {
+    switch source in icon {
+    case Icon_Name:
+        return fmt.tprintf("name %s", source)
+    case Icon_Name_In:
+        return fmt.tprintf("name in %s %s", source.folder, source.name)
+    case Icon_App:
+        return fmt.tprintf("app %s", source)
+    case Icon_Path:
+        return fmt.tprintf("path %s", source)
+    case Icon_File_Name:
+        return fmt.tprintf("type %s", type_of_name(state, string(source)))
     }
+    return ""
 }
 
-// An app with no icon gets a ? in an accent its id picks, the same each time.
-icon_unknown_draw :: proc(state: ^State, app_id: string, rect: mu.Rect) {
-    choice := int(hash.fnv32a(transmute([]u8)app_id) % 7)
-    box(state, rect, shapes.colored(accent(state.app, choice, 6)), '?', color_word(state.ctx.style.colors[.TEXT]))
+// The name's mime type, kept by libicons; looked up once per name.
+@(private = "file")
+type_of_name :: proc(state: ^State, name: string) -> cstring {
+    types := &state.images.types
+    type, known := types[name]
+    if !known {
+        type = icons.type_of_name(strings.clone_to_cstring(name, context.temp_allocator))
+        types[strings.clone(name)] = type
+    }
+    return type
 }
 
-// The icon centered on the two cells, over background; no width when libicons finds nothing.
-icon_paint :: proc(state: ^State, icon: Icon, background: u32) -> Image {
+// The icon at the size that fits ICON_COLUMNS by one cell, or nil when libicons finds nothing.
+@(private = "file")
+icon_load :: proc(state: ^State, icon: Icon) -> Maybe(icons.Image) {
     screen := state.app.screen
-    width, height := ICON_COLUMNS * int(screen.cell_width), int(screen.cell_height)
-    size := i32(min(width, height))
+    size := i32(min(ICON_COLUMNS * int(screen.cell_width), int(screen.cell_height)))
     found: icons.Image
     ok: bool
     switch source in icon {
@@ -171,16 +197,27 @@ icon_paint :: proc(state: ^State, icon: Icon, background: u32) -> Image {
     case Icon_Path:
         ok = icons.by_path(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
     case Icon_File_Name:
-        ok = icons.by_type(icons.type_of_name(strings.clone_to_cstring(string(source), context.temp_allocator)), size, &found)
+        ok = icons.by_type(type_of_name(state, string(source)), size, &found)
     }
     if !ok {
-        return {}
+        return nil
     }
-    defer icons.free(&found)
-    image, pixels, stored := image_store(&state.images, screen, width, height)
-    if !stored {
-        return {}
-    }
+    return found
+}
+
+// An app with no icon gets a ? in an accent its id picks, the same each time.
+icon_unknown_draw :: proc(state: ^State, app_id: string, rect: mu.Rect) {
+    choice := int(hash.fnv32a(transmute([]u8)app_id) % 7)
+    box(state, rect, shapes.colored(accent(state.app, choice, 6)), '?', color_word(state.ctx.style.colors[.TEXT]))
+}
+
+// found centered on the two cells, over background; false when the pixel budget is spent.
+@(private = "file")
+icon_paint :: proc(state: ^State, found: icons.Image, background: u32) -> (image: Image, ok: bool) {
+    screen := state.app.screen
+    width, height := ICON_COLUMNS * int(screen.cell_width), int(screen.cell_height)
+    pixels: []u32
+    image, pixels = image_store(&state.images, screen, width, height) or_return
     for &target in pixels {
         target = pixel(background)
     }
@@ -195,5 +232,5 @@ icon_paint :: proc(state: ^State, icon: Icon, background: u32) -> Image {
             target^ = pixel(color)
         }
     }
-    return image
+    return image, true
 }

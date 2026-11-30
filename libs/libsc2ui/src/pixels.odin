@@ -3,6 +3,7 @@ package ui
 import "core:math/bits"
 import "core:slice"
 import "core:strings"
+import libicons "libs:libicons/src"
 import shapes "libs:libshapes/src"
 import mu "../../../vendor/microui"
 import "sc2"
@@ -54,7 +55,9 @@ Image :: struct {
 
 Images :: struct {
     stored:      map[Image_Key]Image,
-    icons:       map[string]Image,  // by icon_key; an Image with no width when nothing was found
+    icons:       map[string]Image,  // an icon over a background, by icon_draw's key; and pictures
+    sources:     map[string]Maybe(libicons.Image),  // icons as libicons gives them, by icon_source; nil for none found
+    types:       map[string]cstring,  // each file name's mime type, which libicons keeps
     used:        int,
     sequence:    u32,
     cell:        [2]u16,          // the cell size the stored images were drawn for
@@ -73,6 +76,17 @@ images_begin :: proc(images: ^Images, app: ^App) {
             delete(key)
         }
         clear(&images.icons)
+        for key, &found in images.sources {
+            delete(key)
+            if pixels, has_pixels := &found.?; has_pixels {
+                libicons.free(pixels)
+            }
+        }
+        clear(&images.sources)
+        for key in images.types {
+            delete(key)
+        }
+        clear(&images.types)
         images.used = 0
         images.cell = cell
         delete(images.font.path)

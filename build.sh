@@ -93,16 +93,22 @@ version="$(cat VERSION)-f$(cat figer/VERSION).p$(cat pearuser/VERSION).o$(cat or
 
 # A copy of the files git tracks or would track, as the workflow's container writes root-owned
 # files into the tree it is given. --bind keeps the copy's host path, which the workflow's
-# docker -v hands the host daemon.
+# docker -v hands the host daemon. One copy, on disk: a build is gigabytes, and /tmp may be RAM. The
+# last run's copy goes first, through act's own image, as its files are root's.
 if [ "$act" = 1 ]; then
 	act_program=$(mise which act)  # mise.toml's pin, found before the copy, which mise does not trust
-	copy=$(mktemp -d -t cornucopia-act.XXXXXX)
+	act_image=catthehacker/ubuntu:act-latest
+	copy="${XDG_CACHE_HOME:-$HOME/.cache}/cornucopia/act"
+	if [ -d "$copy" ]; then
+		docker run --rm -v "$copy:/copy" "$act_image" sh -c 'rm -rf /copy/* /copy/.[!.]*'
+	fi
+	mkdir -p "$copy"
 	git ls-files -z --cached --others --exclude-standard |
 		tar --null --ignore-failed-read -T - -cf - | tar -xf - -C "$copy"
 	git init -q "$copy"  # actions/checkout under act takes the local tree, but only from a repository
 	cd "$copy"
 	"$act_program" workflow_dispatch -W ".github/workflows/$workflow" --bind \
-		-P ubuntu-latest=catthehacker/ubuntu:act-latest \
+		-P ubuntu-latest="$act_image" \
 		--input version="$version" --input notes="" --input prerelease=false
 	printf '==> release assets in %s\n' "$copy"
 	exit 0

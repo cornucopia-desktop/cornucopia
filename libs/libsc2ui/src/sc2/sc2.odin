@@ -89,6 +89,7 @@ Screen :: struct {
 
     text:                    [TEXT_CAPACITY]u32,
     key_transitions:         [512]u8,
+    host_font_path:          [256]u8,
     composition:             [32]u32,
     host_palette:            [16]u32,
     mouse_transitions:       [8]u8,
@@ -134,7 +135,7 @@ Screen :: struct {
 }
 
 MAGIC :: 0x322a6373
-VERSION :: 7
+VERSION :: 8
 
 Header :: struct {
     magic, version:  u32,

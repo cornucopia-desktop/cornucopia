@@ -14,28 +14,24 @@ import mu "../../../vendor/microui"
 LOOK_BUILT_IN :: #load("../../../global.conf", cstring)
 
 // The app's config, at its config_path. Each value is taken from the first form that has its key:
-//     :font "/usr/share/fonts/..."              the font glyph images take; they fill their cells
 //     :icons Adwaita                            the icon theme items take their icons from
 // Found in the config home, else where the distro ships it. A key it lacks takes the built-in
-// global.conf's, and the app says which on stdout when it starts. The colors, the text font and
-// the cell size are the host's. The folders of the config and the files it takes from are
+// global.conf's, and the app says which on stdout when it starts. The colors, the font and the
+// cell size are the host's. The folders of the config and the files it takes from are
 // watched, and a change reloads.
 Theme :: struct {
     app:      ^App,
     app_id:   string,
-    font:     string,
     watch:    Watch,
     built_in: ^forms.File,
     missing:  bit_set[Look_Key],  // the keys the last load took built in
 }
 
 Look_Key :: enum {
-    FONT,
     ICONS,
 }
 
 LOOK_NAMES := [Look_Key]cstring {
-    .FONT  = "font",
     .ICONS = "icons",
 }
 
@@ -123,8 +119,6 @@ theme_load :: proc(theme: ^Theme) {
         value := look_value(theme, file, key)
         return value != nil && value.type != forms.LIST ? string(value.text) : ""
     }
-    delete(theme.font)
-    theme.font = strings.clone(look(theme, file, .FONT))
     icons.theme(strings.clone_to_cstring(look(theme, file, .ICONS), context.temp_allocator))
     if theme.app.config != nil {
         theme.app.config(theme.app, file)

@@ -17,9 +17,6 @@ foreign glyph_library {
     sc2ui_glyph :: proc(path: cstring, codepoint: u32, width, height, line: i32, coverage: [^]u8) -> bool ---
 }
 
-// (hole sc2ui-glyph-font :tags (ui standalone pre-release) :sev gap) glyph images take the app config's :font, else this fixed path, missing off a cornucopia install; the font is sc2's (contract 7), so they should take the path sc2 writes in its header, and :font leave the look.
-FONT :: "/usr/share/fonts/TTF/IosevkaTermNerdFontMono-Regular.ttf"  // cornucopia installs it there on every distro; when the app names none
-
 PIXEL_BUDGET :: 256 * 1024 * 1024  // bytes of sc2's pixel area handed out before the cache starts over
 
 // A box: a vertical gradient from top to bottom, a border, and its corners cut.
@@ -54,7 +51,7 @@ Images :: struct {
     used:        int,
     sequence:    u32,
     cell:        [2]u16,          // the cell size the stored images were drawn for
-    font:        string,          // and the glyph font
+    font:        string,          // and sc2's font, which glyphs take
     drawn:       [dynamic]Image,  // this frame's, by the id in each image command
 }
 
@@ -62,8 +59,7 @@ Images :: struct {
 images_begin :: proc(images: ^Images, app: ^App) {
     clear(&images.drawn)
     cell := [2]u16{app.screen.cell_width, app.screen.cell_height}
-    theme_font := container_of(app.ctx, State, "ctx").theme.font
-    font := theme_font != "" ? theme_font : app.font != "" ? app.font : FONT
+    font := strings.truncate_to_byte(string(app.screen.host_font_path[:]), 0)
     if cell != images.cell || font != images.font || images.used > PIXEL_BUDGET / 2 {
         clear(&images.stored)
         for key in images.icons {

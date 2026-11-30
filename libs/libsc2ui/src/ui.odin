@@ -15,7 +15,6 @@ App :: struct {
     config_path: string,        // the config it reads, under the config home: "currant/currant.conf", "cornucopia/global.conf"
     config:   proc(app: ^App, file: ^forms.File),  // that file, at each load; nil to read only the look
     config_built_in: string,                      // that file as shipped, written to the config home when it is missing
-    font:     string,           // the font file glyph images use; empty for sc2's default
     uses_fields: bool,          // opens the fields memfd
     ctx:      ^mu.Context,
     screen:   ^sc2.Screen,

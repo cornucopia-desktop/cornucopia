@@ -4,7 +4,6 @@ FROM ghcr.io/void-linux/void-glibc-full:latest
 
 # Lines: toolchain, oranger and its static wlroots (Xwayland and hwids for their pkg-config files), sc2, mklive,
 # dinit-void.
-# (hole docker-toolchain :tags (build pre-release) :sev blocker) no rust or cargo, so pearuser/build.sh's cargo build fails and release.yml cannot build.
 RUN xbps-install -Syu xbps && xbps-install -Syu && xbps-install -y \
         base-devel bash git curl tar xz pkg-config clang llvm meson ninja python3 \
         wlroots0.20-devel wayland-devel wayland-protocols libxkbcommon-devel libinput-devel \
@@ -15,8 +14,7 @@ RUN xbps-install -Syu xbps && xbps-install -Syu && xbps-install -y \
     && xbps-remove -Oy
 
 # Void has no odin. The same release as the host's.
-# (hole docker-toolchain) dev-2026-10, though the host builds with dev-2026-11a, so a host build does not prove the container's.
-ARG ODIN_VERSION=dev-2026-10
+ARG ODIN_VERSION=dev-2026-11a
 RUN mkdir -p /opt/odin \
     && curl -fsSL "https://github.com/odin-lang/Odin/releases/download/$ODIN_VERSION/odin-linux-amd64-$ODIN_VERSION.tar.gz" \
         | tar -xz -C /opt/odin --strip-components=1 \
@@ -30,5 +28,14 @@ RUN mkdir -p /opt/zig \
         | tar -xJ -C /opt/zig --strip-components=1 \
     && ln -s /opt/zig/zig /usr/local/bin/zig \
     && zig version
+
+# pearuser's hatchzip, fff and helix, at the host's rustup toolchain.
+ARG RUST_VERSION=1.100.0
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+RUN curl -fsSL -o /tmp/rustup-init https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init \
+    && chmod +x /tmp/rustup-init \
+    && /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "$RUST_VERSION" \
+    && rm /tmp/rustup-init \
+    && cargo --version
 
 WORKDIR /work

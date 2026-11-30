@@ -326,7 +326,7 @@ extern int followsmouse;
 extern int idlewhenhidden;
 extern unsigned int borderpixels;
 extern uint32_t scheme[16]; /* RGBA, base00 to base0F */
-extern const char *fontpath;
+extern FontSource fontsource; /* :font, else sc2's built-in Go Mono */
 extern uint32_t cellheight; /* logical pixels; sc2's font size */
 extern double traywidths[2]; /* fractions of the monitor's width */
 extern int traytoggle;

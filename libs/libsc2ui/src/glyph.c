@@ -6,21 +6,41 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
+// sc2's built-in Go Mono, for when sc2 draws its cells in it.
+static const unsigned char built_in_font[] = {
+#embed "go-mono.ttf"
+};
+
 static FT_Library library;
 static FT_Face face;
-static char face_path[512];
+static bool face_built_in;
+static char face_path[512];  // the file's, when face is not the built-in one
 
-static bool face_load(const char *path) {
-    if (face && strcmp(path, face_path) == 0)
-        return true;
+static bool face_replace(void) {
     if (!library && FT_Init_FreeType(&library))
         return false;
     if (face)
         FT_Done_Face(face);
     face = nullptr;
-    if (strlen(path) >= sizeof face_path || FT_New_Face(library, path, 0, &face))
+    return true;
+}
+
+static bool face_load(const char *path) {
+    if (face && !face_built_in && strcmp(path, face_path) == 0)
+        return true;
+    if (!face_replace() || strlen(path) >= sizeof face_path || FT_New_Face(library, path, 0, &face))
         return false;
+    face_built_in = false;
     strcpy(face_path, path);
+    return true;
+}
+
+static bool face_load_built_in(void) {
+    if (face && face_built_in)
+        return true;
+    if (!face_replace() || FT_New_Memory_Face(library, built_in_font, sizeof built_in_font, 0, &face))
+        return false;
+    face_built_in = true;
     return true;
 }
 
@@ -58,8 +78,8 @@ static bool fits(const FT_Bitmap *bitmap, int width, int height) {
 // fits inside the border and a padding of one to three border widths, the more the solider, and
 // centred. One coverage byte per pixel of the box, written over coverage. False when the font or
 // the glyph is missing.
-bool sc2ui_glyph(const char *path, uint32_t codepoint, int width, int height, int line, uint8_t *coverage) {
-    if (!face_load(path) || !FT_Get_Char_Index(face, codepoint))
+static bool glyph_draw(uint32_t codepoint, int width, int height, int line, uint8_t *coverage) {
+    if (!FT_Get_Char_Index(face, codepoint))
         return false;
     FT_Bitmap *bitmap = rendered(codepoint, (FT_UInt)height);
     if (!bitmap || !bitmap->width || !bitmap->rows)
@@ -83,4 +103,12 @@ bool sc2ui_glyph(const char *path, uint32_t codepoint, int width, int height, in
         for (int column = 0; column < (int)bitmap->width; column++)
             coverage[(top + row) * width + left + column] = bitmap->buffer[row * bitmap->pitch + column];
     return true;
+}
+
+bool sc2ui_glyph(const char *path, uint32_t codepoint, int width, int height, int line, uint8_t *coverage) {
+    return face_load(path) && glyph_draw(codepoint, width, height, line, coverage);
+}
+
+bool sc2ui_glyph_built_in(uint32_t codepoint, int width, int height, int line, uint8_t *coverage) {
+    return face_load_built_in() && glyph_draw(codepoint, width, height, line, coverage);
 }

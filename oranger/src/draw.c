@@ -130,13 +130,13 @@ void
 loadfont(Monitor *monitor)
 {
 	uint32_t scale = (uint32_t)(monitor->wlr_output->scale * 120 + 0.5f);
-	if (monitor->fontloaded && font_matches(&monitor->font, fontpath, cellheight, scale))
+	if (monitor->fontloaded && font_matches(&monitor->font, &fontsource, cellheight, scale))
 		return;
 	if (monitor->fontloaded)
 		font_close(&monitor->font);
 	monitor->font = (Font){0};
-	if (!(monitor->fontloaded = font_load(&monitor->font, fontpath, cellheight, scale)))
-		fprintf(stderr, "oranger: %s: %s, so the tab row and the trays have no text\n", fontpath, monitor->font.problem);
+	if (!(monitor->fontloaded = font_load(&monitor->font, &fontsource, cellheight, scale)))
+		fprintf(stderr, "oranger: the tab row's font: %s, so the tab row and the trays have no text\n", monitor->font.problem);
 }
 
 static uint32_t

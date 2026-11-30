@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 
 # vendor/<name>  repo  commit  path in the repo
 pins='
-sc2      https://github.com/cornucopia-desktop/sc2    54dcd7de8a7e3a0d22fe9ce313e966544a805f42
+sc2      https://github.com/cornucopia-desktop/sc2    be78303d02d42e479593bef92e8624963fb4c8e2
 forms    https://github.com/cornucopia-desktop/forms  6ce92e4e86343a3a4ba8fe90c8ea2336992eb769
 uni      https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/uni
 toml     https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/toml

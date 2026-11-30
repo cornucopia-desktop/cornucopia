@@ -53,6 +53,9 @@ SURFACE_WINDOW :: 0
 SURFACE_PANEL :: 1
 SURFACE_POPUP :: 2
 
+FONT_FILE :: 0
+FONT_BUILT_IN :: 1
+
 POSITION_CENTER :: 0
 POSITION_TOP :: 1
 POSITION_BOTTOM :: 2
@@ -108,6 +111,7 @@ Screen :: struct {
     paste_source:            u8,
     paste_data:              u8,
     closed:                  u8,
+    host_font_kind:          u8,
 
     styles:                  [STYLE_CAPACITY]Style,
     nodes:                   [255]Node,
@@ -135,7 +139,7 @@ Screen :: struct {
 }
 
 MAGIC :: 0x322a6373
-VERSION :: 8
+VERSION :: 9
 
 Header :: struct {
     magic, version:  u32,

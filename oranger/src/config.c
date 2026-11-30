@@ -122,7 +122,7 @@ int followsmouse;
 int idlewhenhidden;
 unsigned int borderpixels;
 uint32_t scheme[16];
-const char *fontpath;
+FontSource fontsource;
 uint32_t cellheight;
 double traywidths[2];
 int traytoggle;
@@ -1016,6 +1016,31 @@ readfile(const char *path)
 	return NULL;
 }
 
+/* :font when it loads, else sc2's built-in Go Mono, as sc2 takes its font; said when it becomes the built-in one */
+static void
+takefont(void)
+{
+	static int taken;
+	const char *path = text("look", "font");
+	FontSource chosen = {.kind = FONT_BUILT_IN}, file = {.kind = FONT_FILE};
+	Font font = {0};
+
+	if (path && strlen(path) < sizeof(file.path)) {
+		strcpy(file.path, path);
+		if (font_load(&font, &file, 20, 120))
+			chosen = file;
+		font_close(&font);
+	}
+	if (chosen.kind == FONT_BUILT_IN && (!taken || fontsource.kind != FONT_BUILT_IN)) {
+		if (path)
+			fprintf(stderr, "oranger: no usable font at %s, so the built-in Go Mono; set :font in %s\n", path, configpath);
+		else
+			fprintf(stderr, "oranger: no :font, so the built-in Go Mono; set :font in %s\n", configpath);
+	}
+	fontsource = chosen;
+	taken = 1;
+}
+
 static void
 takeconfig(void)
 {
@@ -1024,8 +1049,11 @@ takeconfig(void)
 	const MonitorForm *monitor;
 	uint32_t index;
 
-	if (!base16_read(schemepath, scheme)) {
-		problem(NULL, "cannot read the scheme %s, so gruvbox-dark, built in, is used", schemepath);
+	int schemefound = schemepath && access(schemepath, F_OK) == 0;
+
+	if (!schemefound || !base16_read(schemepath, scheme)) {
+		if (schemefound)
+			problem(NULL, "cannot read the scheme %s, so gruvbox-dark, built in, is used", schemepath);
 		base16_read_text(defaultscheme, scheme);
 	}
 	setcolor(rootcolor, scheme[0x0]);
@@ -1033,8 +1061,7 @@ takeconfig(void)
 	setcolor(urgentcolor, scheme[0x8]);
 	setcolor(focuscolor, scheme[0xD]);
 	borderpixels = (unsigned int)integer("look", "border", 0, INT_MAX);
-	/* (hole oranger-standalone-look :tags (oranger standalone pre-release) :sev gap) the baked :font and :theme name /usr/share paths only the DE tarball installs, so a standalone oranger's tab row has no text and it says each start that the scheme is missing; it should take sc2's fallback (sc2's font-fallback-chain: :font, else the built-in Go Mono) and, on the built-in one, say at start "oranger: no font at PATH, so the built-in Go Mono; set :font in" its config's path, and a missing :theme file should fall back to the built-in gruvbox quietly, as sc2's. */
-	fontpath = text("look", "font");
+	takefont();
 	cellheight = (uint32_t)integer("look", "cells", 6, 200);
 	icons_theme(text("look", "icons"));
 

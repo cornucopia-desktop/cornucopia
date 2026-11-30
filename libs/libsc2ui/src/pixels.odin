@@ -15,6 +15,13 @@ foreign import glyph_library "../build/libsc2ui.a"
 @(default_calling_convention = "c")
 foreign glyph_library {
     sc2ui_glyph :: proc(path: cstring, codepoint: u32, width, height, line: i32, coverage: [^]u8) -> bool ---
+    sc2ui_glyph_built_in :: proc(codepoint: u32, width, height, line: i32, coverage: [^]u8) -> bool ---
+}
+
+// The font sc2 draws its cells in, which glyph images take.
+Host_Font :: struct {
+    kind: u8,      // sc2.FONT_FILE or sc2.FONT_BUILT_IN
+    path: string,  // FONT_FILE's
 }
 
 PIXEL_BUDGET :: 256 * 1024 * 1024  // bytes of sc2's pixel area handed out before the cache starts over
@@ -51,7 +58,7 @@ Images :: struct {
     used:        int,
     sequence:    u32,
     cell:        [2]u16,          // the cell size the stored images were drawn for
-    font:        string,          // and sc2's font, which glyphs take
+    font:        Host_Font,       // and sc2's font, which glyphs take
     drawn:       [dynamic]Image,  // this frame's, by the id in each image command
 }
 
@@ -59,8 +66,7 @@ Images :: struct {
 images_begin :: proc(images: ^Images, app: ^App) {
     clear(&images.drawn)
     cell := [2]u16{app.screen.cell_width, app.screen.cell_height}
-    // (hole sc2ui-built-in-font :tags (ui standalone) :sev gap) when sc2 draws in its built-in font there is no path; glyph images should take the same built-in font, by the kind sc2's header names (sc2's font-kind-to-guests).
-    font := strings.truncate_to_byte(string(app.screen.host_font_path[:]), 0)
+    font := Host_Font{kind = app.screen.host_font_kind, path = strings.truncate_to_byte(string(app.screen.host_font_path[:]), 0)}
     if cell != images.cell || font != images.font || images.used > PIXEL_BUDGET / 2 {
         clear(&images.stored)
         for key in images.icons {
@@ -69,8 +75,8 @@ images_begin :: proc(images: ^Images, app: ^App) {
         clear(&images.icons)
         images.used = 0
         images.cell = cell
-        delete(images.font)
-        images.font = strings.clone(font)
+        delete(images.font.path)
+        images.font = Host_Font{kind = font.kind, path = strings.clone(font.path)}
     }
 }
 
@@ -83,7 +89,7 @@ box :: proc(state: ^State, rect: mu.Rect, look: Box, glyph: rune = 0, ink: u32 =
         height = int(rect.h) * int(screen.cell_height),
         line = int(shapes.line(i32(screen.cell_height))),
     }
-    image_draw(state, rect, key, proc(pixels: []u32, key: Image_Key, font: string) {
+    image_draw(state, rect, key, proc(pixels: []u32, key: Image_Key, font: Host_Font) {
         box_paint(pixels, key)
         if key.glyph != 0 {
             glyph_paint(pixels, key, font)
@@ -95,7 +101,7 @@ box :: proc(state: ^State, rect: mu.Rect, look: Box, glyph: rune = 0, ink: u32 =
 shadow :: proc(state: ^State, rect: mu.Rect, kind: Image_Kind) {
     screen := state.app.screen
     key := Image_Key{kind = kind, width = int(rect.w) * int(screen.cell_width), height = int(rect.h) * int(screen.cell_height)}
-    image_draw(state, rect, key, proc(pixels: []u32, key: Image_Key, _: string) {
+    image_draw(state, rect, key, proc(pixels: []u32, key: Image_Key, _: Host_Font) {
         width, height := i32(key.width), i32(key.height)
         for row in 0 ..< height {
             color: u32
@@ -116,7 +122,7 @@ rule :: proc(app: ^App, rect: mu.Rect, ink: u32) {
         height = int(rect.h) * int(screen.cell_height),
         line = int(shapes.line(i32(screen.cell_height))),
     }
-    image_draw(container_of(app.ctx, State, "ctx"), rect, key, proc(pixels: []u32, key: Image_Key, _: string) {
+    image_draw(container_of(app.ctx, State, "ctx"), rect, key, proc(pixels: []u32, key: Image_Key, _: Host_Font) {
         for &target, index in pixels {
             target = index < key.width * key.line ? pixel(key.ink) : 0
         }
@@ -125,7 +131,7 @@ rule :: proc(app: ^App, rect: mu.Rect, ink: u32) {
 
 // key's image over rect's cells this frame; paint fills its pixels the first time.
 @(private = "file")
-image_draw :: proc(state: ^State, rect: mu.Rect, key: Image_Key, paint: proc(pixels: []u32, key: Image_Key, font: string)) {
+image_draw :: proc(state: ^State, rect: mu.Rect, key: Image_Key, paint: proc(pixels: []u32, key: Image_Key, font: Host_Font)) {
     screen, images := state.app.screen, &state.images
     if screen.cell_width == 0 || rect.w <= 0 || rect.h <= 0 {
         return
@@ -195,10 +201,16 @@ box_paint :: proc(pixels: []u32, key: Image_Key) {
 }
 
 // The glyph over the box, blended in by coverage; glyph.c places it inside the border.
-glyph_paint :: proc(pixels: []u32, key: Image_Key, font: string) {
+glyph_paint :: proc(pixels: []u32, key: Image_Key, font: Host_Font) {
     coverage := make([]u8, key.width * key.height, context.temp_allocator)
-    path := strings.clone_to_cstring(font, context.temp_allocator)
-    if !sc2ui_glyph(path, u32(key.glyph), i32(key.width), i32(key.height), i32(key.line), raw_data(coverage)) {
+    drawn: bool
+    if font.kind == sc2.FONT_BUILT_IN {
+        drawn = sc2ui_glyph_built_in(u32(key.glyph), i32(key.width), i32(key.height), i32(key.line), raw_data(coverage))
+    } else {
+        path := strings.clone_to_cstring(font.path, context.temp_allocator)
+        drawn = sc2ui_glyph(path, u32(key.glyph), i32(key.width), i32(key.height), i32(key.line), raw_data(coverage))
+    }
+    if !drawn {
         return
     }
     for &target, index in pixels {

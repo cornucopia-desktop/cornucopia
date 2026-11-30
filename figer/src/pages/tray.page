@@ -1,0 +1,3 @@
+(page
+  (show :name title   :label "Menu")
+  (list :name entries))

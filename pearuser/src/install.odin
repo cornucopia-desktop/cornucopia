@@ -31,15 +31,7 @@ uninstall :: proc() -> int {
 }
 
 // Launchers list it; figer hands an Exec starting with sc2 into its own window.
-DESKTOP_ENTRY :: `[Desktop Entry]
-Type=Application
-Name=pearuser
-Comment=Files, text and images
-Exec=sc2 pearuser %F
-Icon=system-file-manager
-Terminal=false
-Categories=Utility;FileManager;TextEditor;
-`
+DESKTOP_ENTRY :: #load("pearuser.desktop", string)
 
 @(private = "file")
 desktop_entry_path :: proc() -> string {

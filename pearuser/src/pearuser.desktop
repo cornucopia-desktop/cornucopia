@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=pearuser
+Comment=Files, text and images
+Exec=sc2 pearuser %F
+Icon=system-file-manager
+Terminal=false
+Categories=Utility;FileManager;TextEditor;

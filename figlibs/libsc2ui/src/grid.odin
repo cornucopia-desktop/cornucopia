@@ -6,6 +6,7 @@ import mu "../../../vendor/microui"
 // there the arrows are the field's. The arrow away from the field moves onto the first item; then
 // the arrows move between items, and the arrow back from the first row returns to the field. A
 // click puts the cursor on an item and is taken, so nothing under or after the grid sees it.
+// Under the mouse an item shows as a button.
 Grid :: struct {
     cursor: Maybe(int),  // nil on the field
     scroll: int,  // rows
@@ -32,13 +33,7 @@ grid :: proc(app: ^App, grid: ^Grid, count, column_width: int, data: $T, item: p
     }
     if .LEFT in ctx.mouse_pressed_bits && mu.mouse_over(ctx, rect) {
         ctx.mouse_pressed_bits = {}
-        offset := int(ctx.mouse_pos.y - rect.y)
-        if grid.side == .Above {
-            offset = rows - 1 - offset
-        }
-        across := int(ctx.mouse_pos.x - rect.x)
-        index := (grid.scroll + offset) * columns + across / column_width
-        if index < count && across < columns * column_width {
+        if index, over := item_under_mouse(ctx, grid, rect, count, column_width).?; over {
             grid.cursor = index
         }
     }
@@ -52,6 +47,7 @@ grid :: proc(app: ^App, grid: ^Grid, count, column_width: int, data: $T, item: p
 
     state := container_of(ctx, State, "ctx")
     colors := ctx.style.colors
+    hovered, hovering := item_under_mouse(ctx, grid, rect, count, column_width).?
     mu.push_clip_rect(ctx, rect)
     for offset in 0 ..< rows {
         y := grid.side == .Above ? rect.y + rect.h - 1 - i32(offset) : rect.y + i32(offset)
@@ -65,12 +61,34 @@ grid :: proc(app: ^App, grid: ^Grid, count, column_width: int, data: $T, item: p
             if cursor, placed := grid.cursor.?; placed && cursor == index {
                 shade = colors[.SELECTION_BG]
                 mu.draw_rect(ctx, cell, shade)
+            } else if hovering && hovered == index {
+                shade = colors[.BUTTON_HOVER]
+                button_draw(app, cell, color_word(shade), color_word(colors[.TEXT]))
             }
             item_draw(state, item(app, data, index), cell, colors[.TEXT], color_word(shade))
         }
     }
     mu.pop_clip_rect(ctx)
     return
+}
+
+// The item the mouse is on, if any.
+@(private = "file")
+item_under_mouse :: proc(ctx: ^mu.Context, grid: ^Grid, rect: mu.Rect, count, column_width: int) -> Maybe(int) {
+    if !mu.mouse_over(ctx, rect) {
+        return nil
+    }
+    columns := grid_columns(int(rect.w), column_width)
+    offset := int(ctx.mouse_pos.y - rect.y)
+    if grid.side == .Above {
+        offset = int(rect.h) - 1 - offset
+    }
+    across := int(ctx.mouse_pos.x - rect.x)
+    index := (grid.scroll + offset) * columns + across / column_width
+    if index >= count || across >= columns * column_width {
+        return nil
+    }
+    return index
 }
 
 @(private = "file")

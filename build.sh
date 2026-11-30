@@ -52,16 +52,17 @@ step() {
 				-Dbackends=drm,libinput,x11 -Drenderers=gles2,vulkan -Dallocators=gbm,udmabuf
 			ninja -C vendor/wlroots/build ;;
 		libforms | formjecter) "vendor/forms/$1/build.sh" ;;
+		bake) tools/bake/build.sh ;;  # each standalone's config, cornucopia's froms resolved
 		lib*) "libs/$1/build.sh" ;;
 		*) "$1/build.sh" ;;
 	esac
 }
 
 sc2_app="sc2 libforms libsc2fields libicons libshapes libsc2ui"
-oranger_steps="sc2 wlroots libforms libbase16 libshapes libicons oranger"
+oranger_steps="sc2 wlroots libforms libbase16 libshapes libicons bake oranger"
 currant_steps="$sc2_app currant"
 figer_steps="$sc2_app libterminal figer"
-pearuser_steps="$sc2_app libterminal libpearline pearuser"
+pearuser_steps="$sc2_app libterminal libpearline bake pearuser"
 
 if [ "$public" = 0 ] && [ "$act" = 0 ]; then
 	case "$piece" in

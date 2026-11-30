@@ -13,6 +13,7 @@ protocols=$(pkg-config --variable=pkgdatadir wayland-protocols)
 # (hole piece-versions :tags (build pre-release) :sev gap) oranger is 0.9.0, figer, currant and the ISO have no version; each should have its own two digits (o21), printed by its --version, which de-version composes.
 version=0.9.0
 mkdir -p build/wayland-gen
+../tools/bake/build/bake .. src/oranger.conf build/oranger.conf
 
 # scan KIND XML: one protocol header into build/wayland-gen.
 scan() {

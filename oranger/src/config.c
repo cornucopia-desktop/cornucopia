@@ -13,13 +13,11 @@
 #include "icons.h"
 
 /* a file built into the binary, \0 ended; the path is from the Makefile's folder */
-/* written out when the user has none, and the value of every key the user leaves out */
-/* (hole oranger-baked-config :tags (oranger standalone pre-release) :sev gap) the built-in oranger.conf takes its look from cornucopia's global.conf and its actions from /usr/share/cornucopia/actions.conf; a standalone oranger should have the look baked in and the actions its binds name defined in it, and only the DE tarball's copy keep the froms. */
-EMBED(defaultconfig, "src/oranger.conf");
+/* written out when the user has none, and the value of every key the user leaves out: src/oranger.conf
+ * with cornucopia's froms resolved by tools/bake, as the DE tarball ships the froms */
+EMBED(defaultconfig, "build/oranger.conf");
 /* for when the configured scheme cannot be read */
 EMBED(defaultscheme, "../vendor/base16/gruvbox-dark.yaml");
-/* cornucopia's global.conf: the look when neither file gives one, as when ~/.config/cornucopia/global.conf is missing */
-EMBED(defaultlook, "../global.conf");
 
 enum { ArgumentNone, ArgumentProgram, ArgumentAction, ArgumentTag, ArgumentPlace, ArgumentPercent, ArgumentSide, ArgumentTray, ArgumentNightlight, ArgumentConsole, ArgumentDrag };
 
@@ -176,8 +174,6 @@ static size_t opacitycount;
 static WallpaperForm *wallpaperforms;
 static size_t wallpaperformcount;
 static forms_file *defaults;   /* the built-in oranger.conf */
-static forms_file *look;       /* the built-in global.conf */
-static int starting;           /* readconfig is running, so a built-in look is said */
 static forms_file *userconfig; /* its text backs xkb_rules, rules and run's programs */
 static char configpath[PATH_MAX];
 static char *configwritten;    /* what listmonitors last wrote, so that write is no reload */
@@ -220,20 +216,6 @@ field(forms_file *file, const char *kind, const char *key)
 			return value;
 	}
 	return NULL;
-}
-
-/* The built-in oranger.conf's value, else cornucopia's global.conf's, which oranger.conf's look takes
- * from; that one is said on stdout when oranger starts. */
-static const forms_value *
-builtin(const char *kind, const char *key)
-{
-	const forms_value *value = field(defaults, kind, key);
-	if (value)
-		return value;
-	value = field(look, kind, key);
-	if (value && starting)
-		printf("oranger: no :%s, so %s, from the built-in global.conf\n", key, value->text);
-	return value;
 }
 
 const Choice *
@@ -280,7 +262,7 @@ number(const char *kind, const char *key)
 		return result;
 	if (value)
 		problem(NULL, "(%s :%s ...) is not a number", kind, key);
-	forms_decimal(builtin(kind, key), &result);
+	forms_decimal(field(defaults, kind, key), &result);
 	return result;
 }
 
@@ -294,7 +276,7 @@ integer(const char *kind, const char *key, int low, int high)
 		return (int)result;
 	if (value)
 		problem(NULL, "(%s :%s ...) is not a whole number", kind, key);
-	forms_integer_clamped(builtin(kind, key), low, high, &result);
+	forms_integer_clamped(field(defaults, kind, key), low, high, &result);
 	return (int)result;
 }
 
@@ -316,7 +298,7 @@ text(const char *kind, const char *key)
 {
 	const forms_value *value = field(userconfig, kind, key);
 	if (!value || value->type == FORMS_LIST)
-		value = builtin(kind, key);
+		value = field(defaults, kind, key);
 	return value && value->type != FORMS_LIST ? value->text : NULL;
 }
 
@@ -1051,6 +1033,7 @@ takeconfig(void)
 	setcolor(urgentcolor, scheme[0x8]);
 	setcolor(focuscolor, scheme[0xD]);
 	borderpixels = (unsigned int)integer("look", "border", 0, INT_MAX);
+	/* (hole oranger-standalone-look :tags (oranger standalone pre-release) :sev gap) the baked :font and :theme name /usr/share paths only the DE tarball installs, so a standalone oranger's tab row has no text and it says each start that the scheme is missing; it should carry a font and take its built-in scheme without a problem. */
 	fontpath = text("look", "font");
 	cellheight = (uint32_t)integer("look", "cells", 6, 200);
 	icons_theme(text("look", "icons"));
@@ -1115,13 +1098,10 @@ void
 readconfig(void)
 {
 	defaults = forms_read_text("the built-in oranger.conf", defaultconfig);
-	look = forms_read_text("the built-in global.conf", defaultlook);
 	locateconfig();
 	if (!(userconfig = readfile(configpath)))
 		userconfig = forms_read_text("the built-in oranger.conf", defaultconfig);
-	starting = 1;
 	takeconfig();
-	starting = 0;
 	fflush(stdout);
 }
 

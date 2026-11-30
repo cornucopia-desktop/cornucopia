@@ -7,8 +7,7 @@ import forms "../../vendor/forms/libforms/src"
 import ui "libs:libsc2ui/src"
 import "helix"
 
-// (hole pearuser-baked-config :tags (pearuser standalone pre-release) :sev gap) the built-in pearuser.conf takes :icons from cornucopia's global.conf; a standalone pearuser should have it baked in, and only the DE tarball's copy keep the from.
-BUILT_IN :: #load("pearuser.conf", string)
+BUILT_IN :: #load("../build/pearuser.conf", string)
 
 // Which view a file opens in, by extension.
 View_Rule :: struct {

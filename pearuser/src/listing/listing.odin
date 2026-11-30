@@ -6,6 +6,9 @@ import "core:os"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
+import "core:sys/linux"
+import "core:unicode"
+import "core:unicode/utf8"
 import ui "libs:libsc2ui/src"
 import mu "../../../vendor/microui"
 import "../hz"
@@ -265,7 +268,23 @@ entry_less :: proc(first, second: Entry) -> bool {
     if first.is_directory != second.is_directory {
         return first.is_directory
     }
-    return strings.to_lower(first.name, context.temp_allocator) < strings.to_lower(second.name, context.temp_allocator)
+    return name_less(first.name, second.name)
+}
+
+// Character by character, each lowered; a name that starts the other comes first.
+@(private = "file")
+name_less :: proc(first, second: string) -> bool {
+    first_rest, second_rest := first, second
+    for len(first_rest) > 0 && len(second_rest) > 0 {
+        first_character, first_size := utf8.decode_rune_in_string(first_rest)
+        second_character, second_size := utf8.decode_rune_in_string(second_rest)
+        first_lower, second_lower := unicode.to_lower(first_character), unicode.to_lower(second_character)
+        if first_lower != second_lower {
+            return first_lower < second_lower
+        }
+        first_rest, second_rest = first_rest[first_size:], second_rest[second_size:]
+    }
+    return len(first_rest) == 0 && len(second_rest) > 0
 }
 
 @(private = "file")
@@ -309,18 +328,48 @@ entries_read :: proc(listing: ^Listing, directory: string) {
     slice.sort_by(listing.entries[:], entry_less)
 }
 
+// Each entry's kind as the folder gives it, so only a symlink, or an entry of a file system that
+// gives none, is looked at itself. os.read_all_directory opens and stats each one.
 @(private = "file")
 folder_read :: proc(listing: ^Listing) {
-    infos, problem := os.read_all_directory_by_path(listing.directory, context.temp_allocator)
-    listing.problem = problem
-    for info in infos {
-        is_directory := info.type == .Directory
-        if info.type == .Symlink {
-            target, stat_problem := os.stat(info.fullpath, context.temp_allocator)
-            is_directory = stat_problem == nil && target.type == .Directory
-        }
-        append(&listing.entries, Entry{strings.clone(info.name), is_directory})
+    folder, problem := linux.open(strings.clone_to_cstring(listing.directory, context.temp_allocator), {.DIRECTORY, .CLOEXEC})
+    if problem != .NONE {
+        listing.problem = problem
+        return
     }
+    defer linux.close(folder)
+    listing.problem = nil
+    buffer := make([]u8, 64 * 1024, context.temp_allocator)
+    for {
+        length, read_problem := linux.getdents(folder, buffer)
+        if read_problem != .NONE {
+            listing.problem = read_problem
+            return
+        }
+        if length == 0 {
+            return
+        }
+        offset := 0
+        for entry in linux.dirent_iterate_buf(buffer[:length], &offset) {
+            name := linux.dirent_name(entry)
+            if name != "." && name != ".." {
+                append(&listing.entries, Entry{strings.clone(name), entry_is_directory(folder, name, entry.type)})
+            }
+        }
+    }
+}
+
+// A symlink is a folder when its target is. Not os.stat, which opens it and waits forever on a pipe.
+@(private = "file")
+entry_is_directory :: proc(folder: linux.Fd, name: string, type: linux.Dirent_Type) -> bool {
+    #partial switch type {
+    case .DIR:
+        return true
+    case .LNK, .UNKNOWN:
+        status: linux.Stat
+        return linux.fstatat(folder, cstring(raw_data(name)), &status, {}) == .NONE && linux.S_ISDIR(status.mode)  // name ends in a 0 in the buffer
+    }
+    return false
 }
 
 // The items right under the shown folder. A folder the archive only implies, by a deeper path,

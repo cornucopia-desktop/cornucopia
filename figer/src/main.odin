@@ -86,7 +86,8 @@ main :: proc() {
     slice.sort_by(homes[:], proc(first, second: Home) -> bool { return first.name < second.name })
     surface := ui.Surface{kind = sc2.SURFACE_POPUP, position = sc2.POSITION_CENTER, columns = COLUMNS, rows = ROWS}
     figer := Figer{app = {app_id = "figer", config_path = "cornucopia/global.conf", surface = surface, frame = frame}}
-    // (hole figer-install :tags (figer standalone pre-release) :sev gap) --install and --uninstall are not read and figer starts; --install should write ~/.local/bin/figer, --uninstall remove it. figer has no config: it reads global.conf when there is one, else libsc2ui's built-in look.
+    if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install())
+    if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())
     code := ui.run(&figer)
     watches_stop()
     os.exit(code)

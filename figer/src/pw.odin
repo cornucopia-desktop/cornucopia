@@ -64,7 +64,7 @@ pw_report: Pw_Report
 @(init)
 pw_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"pw", paged(pw_page, &pw, pw_start, pw_fill, pw_act)})
+    append(&homes, Home{"pw", paged(pw_page, &pw, pw_start, pw_fill, pw_act), false})
 }
 
 pw_start :: proc(figer: ^Figer) {

@@ -19,7 +19,7 @@ cal_months_away: int  // the month shown, counted from this one
 @(init)
 cal_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"cal", Drawn{cal_frame}})
+    append(&homes, Home{"cal", Drawn{cal_frame}, false})
 }
 
 cal_frame :: proc(figer: ^Figer, query: string) {

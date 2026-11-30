@@ -65,7 +65,7 @@ bt_listed_found: [dynamic]Bt_Device  // in the order of the list's rows
 @(init)
 bt_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"bt", paged(bt_page, &bt, bt_start, bt_fill, bt_act)})
+    append(&homes, Home{"bt", paged(bt_page, &bt, bt_start, bt_fill, bt_act), false})
 }
 
 bt_start :: proc(figer: ^Figer) {

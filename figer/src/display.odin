@@ -89,7 +89,7 @@ display_query: string
 @(init)
 display_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"display", paged(display_page, &display, display_start, display_fill, display_act)})
+    append(&homes, Home{"display", paged(display_page, &display, display_start, display_fill, display_act), false})
 }
 
 display_start :: proc(figer: ^Figer) {

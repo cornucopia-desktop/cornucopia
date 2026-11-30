@@ -69,7 +69,7 @@ svc_query: string
 @(init)
 svc_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"svc", paged(svc_page, &svc, svc_start, svc_fill, svc_act)})
+    append(&homes, Home{"svc", paged(svc_page, &svc, svc_start, svc_fill, svc_act), true})
 }
 
 svc_start :: proc(figer: ^Figer) {

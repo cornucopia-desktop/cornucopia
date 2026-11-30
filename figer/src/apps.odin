@@ -23,7 +23,7 @@ apps_query: string
 @(init)
 apps_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"apps", paged(apps_page, &apps, apps_start, apps_fill, apps_act)})
+    append(&homes, Home{"apps", paged(apps_page, &apps, apps_start, apps_fill, apps_act), true})
 }
 
 apps_start :: proc(figer: ^Figer) {

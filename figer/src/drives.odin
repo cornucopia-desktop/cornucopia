@@ -33,7 +33,7 @@ drives_watch: Watch
 @(init)
 drives_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"drives", paged(drives_page, &drives, drives_start, drives_fill, drives_act)})
+    append(&homes, Home{"drives", paged(drives_page, &drives, drives_start, drives_fill, drives_act), false})
 }
 
 drives_start :: proc(figer: ^Figer) {

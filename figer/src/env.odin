@@ -49,7 +49,7 @@ env_said: bool
 @(init)
 env_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"env", paged(env_page, &env, env_start, env_fill, env_act)})
+    append(&homes, Home{"env", paged(env_page, &env, env_start, env_fill, env_act), false})
 }
 
 env_start :: proc(figer: ^Figer) {

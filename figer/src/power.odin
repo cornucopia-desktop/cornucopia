@@ -30,7 +30,7 @@ power_armed: Maybe(string)  // the button whose next press does it
 @(init)
 power_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"power", paged(power_page, &power, power_start, power_fill, power_act)})
+    append(&homes, Home{"power", paged(power_page, &power, power_start, power_fill, power_act), false})
 }
 
 power_start :: proc(figer: ^Figer) {

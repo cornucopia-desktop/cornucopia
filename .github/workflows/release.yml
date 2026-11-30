@@ -33,7 +33,8 @@ jobs:
           docker run --rm -v "$PWD:/cornucopia" -w /cornucopia cornucopia-build sh -c './download-deps.sh && ./build.sh && DESTDIR=/cornucopia/stage ./install.sh'
 
       # A /usr tree: `sudo tar -C / -xzf` installs it.
-      # (hole release-standalones :tags (build standalone pre-release) :sev gap :needs (oranger-standalone-look)) the release carries only the /usr tarball; the figer, pearuser and oranger binaries should go next to it as assets of the same release.
+      # (hole release-notices :tags (build pre-release) :sev gap) neither the tarball nor install.sh carries a license: oranger's dwl GPL (oranger/LICENSE*), and the FreeType and Go Mono (vendor/sc2/host/fonts/LICENSE) that oranger, figer and pearuser build in; each asset should go out with the notices of what it holds.
+      # (hole release-standalones :tags (build standalone pre-release) :sev gap) the release carries only the /usr tarball; the figer, pearuser and oranger binaries should go next to it as assets of the same release.
       - name: Package
         run: sudo tar -C stage -czf "cornucopia-${{ inputs.version }}-linux-x86_64.tar.gz" usr
 

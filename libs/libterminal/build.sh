@@ -9,17 +9,16 @@ mkdir -p build
 
 # build/notices.txt: the licenses of libghostty-vt and of the packages it links, for the notices of each
 # piece that bundles it. Of a dual license, the shorter.
-cache=$(zig env | sed -n 's/^ *\.global_cache_dir = "\(.*\)",$/\1/p')
+ghostty=vendor/ghostty
 zon_hash() {  # ZON NAME: the hash of dependency NAME in ZON
 	sed -n "/^ *\.$2 = \.{/,/}/s/.*\.hash = \"\([^\"]*\)\".*/\1/p" "$1"
 }
-package_file() {  # HASH FILE: FILE in zig's copy of package HASH
-	if [ -d "$cache/p/$1" ]; then cat "$cache/p/$1/$2"; else tar -xzOf "$cache/p/$1.tar.gz" "$1/$2"; fi
+package_file() {  # HASH FILE: FILE in package HASH, which download-deps.sh put in ghostty's zig-pkg/
+	cat "$ghostty/zig-pkg/$1/$2"
 }
 entry() {  # TITLE
 	printf '\n== %s ==\n\n' "$1"
 }
-ghostty=vendor/ghostty
 uucode=$(zon_hash $ghostty/build.zig.zon uucode)
 wuffs=$(zon_hash $ghostty/pkg/wuffs/build.zig.zon wuffs)
 highway=$(zon_hash $ghostty/pkg/highway/build.zig.zon highway)

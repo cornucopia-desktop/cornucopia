@@ -88,9 +88,7 @@ path_typing_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     text := string(bar.field.text[:bar.field.length])
     slash := strings.last_index_byte(text, '/')
     folder_part, last := text[:slash + 1], text[slash + 1:]
-    if !completion_stepping(&bar.completion, text) {
-        completion_fill_folder(&bar.completion, path_resolve(folder_part, base), strings.has_prefix(last, "."))
-    }
+    completion_fill_folder(&bar.completion, path_resolve(folder_part, base), strings.has_prefix(last, "."))
     completion_draw(pearuser, &bar.completion, &bar.field, rect, .Below, folder_part, last)
     typed, entered := field_draw(pearuser, &bar.field, rect)
     if !bar.field.typing {

@@ -168,9 +168,7 @@ completion_draw :: proc(app: ^ui.App, text: ^Text, body: mu.Rect) {
     for index, row in in_view {
         offer := listed.offers[index]
         y := box.y + i32(row)
-        if listed.top + row == listed.cursor {
-            mu.draw_rect(ctx, {box.x, y, box.w, 1}, colors[.SELECTION_BG])
-        }
+        ui.row_shade(ctx, {box.x, y, box.w, 1}, false, listed.top + row == listed.cursor)
         mu.draw_text(ctx, nil, ui.label_cut(offer.label, width), {box.x, y}, colors[.TEXT])
         if detail_x := label_width + 2; detail_x < width {
             first_line, _, _ := strings.partition(offer.detail, "\n")

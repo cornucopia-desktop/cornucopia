@@ -2,11 +2,13 @@ package ui
 
 import mu "../../../vendor/microui"
 
-// Items in rows read left to right, beside a field: the first row next to it, on side. The field's own text comes before the first item: the cursor starts there, and
-// there the arrows are the field's. The arrow away from the field moves onto the first item; then
-// the arrows move between items, and the arrow back from the first row returns to the field. A
-// click puts the cursor on an item and is taken, so nothing under or after the grid sees it.
-// Under the mouse an item shows as a button.
+// Items in rows read left to right, beside a field: the first row next to it, on side. The
+// field's own text comes before the first item: the cursor starts there, and there the arrows are
+// the field's. The arrow away from the field moves onto the first item; then the arrows move
+// between items, and the arrow back from the first row, or escape, returns to the field. A mouse
+// move puts the cursor on the item under it, or on the field when it is on none. The cursor shows
+// as a button. Enter or a click takes its item; a click is taken, so nothing under or after the
+// grid sees it.
 Grid :: struct {
     cursor: Maybe(int),  // nil on the field
     scroll: int,  // rows
@@ -18,23 +20,30 @@ grid_columns :: proc(width, column_width: int) -> int {
     return max(width / max(column_width, 1), 1)
 }
 
-// CHANGE when the cursor moved. column_width holds an item and a column of space after it. item
-// gives one item from data.
+// CHANGE when the cursor moved, SUBMIT when its item is taken. column_width holds an item and a
+// column of space after it. item gives one item from data.
 grid :: proc(app: ^App, grid: ^Grid, count, column_width: int, data: $T, item: proc(app: ^App, data: T, index: int) -> Item) -> (result: mu.Result_Set) {
     ctx := app.ctx
     rect := mu.layout_next(ctx)
     columns := grid_columns(int(rect.w), column_width)
     rows := int(rect.h)
     before := grid.cursor
-    grid_keys(app, grid, count, columns)
+    if grid_keys(app, grid, count, columns) {
+        result += {.SUBMIT}
+    }
     if mu.mouse_over(ctx, rect) {
         grid.scroll += int(ctx.scroll_delta.y) / 8 * (grid.side == .Above ? -1 : 1)
         ctx.scroll_delta.y = 0
     }
+    under_mouse := item_under_mouse(ctx, grid, rect, count, column_width)
+    if mouse_moved(app) {
+        grid.cursor = under_mouse  // off the items: back on the field
+    }
     if .LEFT in ctx.mouse_pressed_bits && mu.mouse_over(ctx, rect) {
         ctx.mouse_pressed_bits = {}
-        if index, over := item_under_mouse(ctx, grid, rect, count, column_width).?; over {
+        if index, over := under_mouse.?; over {
             grid.cursor = index
+            result += {.SUBMIT}
         }
     }
     if grid.cursor != before {
@@ -46,8 +55,6 @@ grid :: proc(app: ^App, grid: ^Grid, count, column_width: int, data: $T, item: p
     grid.scroll = clamp(grid.scroll, 0, max((count + columns - 1) / columns - rows, 0))
 
     state := container_of(ctx, State, "ctx")
-    colors := ctx.style.colors
-    hovered, hovering := item_under_mouse(ctx, grid, rect, count, column_width).?
     mu.push_clip_rect(ctx, rect)
     for offset in 0 ..< rows {
         y := grid.side == .Above ? rect.y + rect.h - 1 - i32(offset) : rect.y + i32(offset)
@@ -57,15 +64,9 @@ grid :: proc(app: ^App, grid: ^Grid, count, column_width: int, data: $T, item: p
                 break
             }
             cell := mu.Rect{rect.x + i32(column * column_width), y, i32(column_width - 1), 1}
-            shade: mu.Color  // none for a plain item
-            if cursor, placed := grid.cursor.?; placed && cursor == index {
-                shade = colors[.SELECTION_BG]
-                mu.draw_rect(ctx, cell, shade)
-            } else if hovering && hovered == index {
-                shade = colors[.BUTTON_HOVER]
-                button_draw(app, cell, color_word(shade), color_word(colors[.TEXT]))
-            }
-            item_draw(state, item(app, data, index), cell, colors[.TEXT], color_word(shade))
+            cursor, placed := grid.cursor.?
+            shade := row_shade(ctx, cell, false, placed && cursor == index)
+            item_draw(state, item(app, data, index), cell, ctx.style.colors[.TEXT], shade)
         }
     }
     mu.pop_clip_rect(ctx)
@@ -91,8 +92,9 @@ item_under_mouse :: proc(ctx: ^mu.Context, grid: ^Grid, rect: mu.Rect, count, co
     return index
 }
 
+// Whether enter took the cursor's item.
 @(private = "file")
-grid_keys :: proc(app: ^App, grid: ^Grid, count, columns: int) {
+grid_keys :: proc(app: ^App, grid: ^Grid, count, columns: int) -> (taken: bool) {
     presses := navigation_presses(app)
     away, back := Navigation.DOWN, Navigation.UP
     if grid.side == .Above {
@@ -106,6 +108,15 @@ grid_keys :: proc(app: ^App, grid: ^Grid, count, columns: int) {
         }
         return
     }
+    if presses[.ESCAPE] > 0 {
+        navigation_take(app, .ESCAPE)
+        grid.cursor = nil
+        return
+    }
+    if presses[.ENTER] > 0 {
+        navigation_take(app, .ENTER)
+        return true
+    }
     rows := presses[away] - presses[back]
     sideways := presses[.RIGHT] - presses[.LEFT]
     for key in ([]Navigation{away, back, .LEFT, .RIGHT}) {
@@ -116,4 +127,5 @@ grid_keys :: proc(app: ^App, grid: ^Grid, count, columns: int) {
         return
     }
     grid.cursor = clamp(cursor + rows * columns + sideways, 0, count - 1)
+    return
 }

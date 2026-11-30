@@ -158,6 +158,7 @@ picker_draw :: proc(pearuser: ^Pearuser) {
     edit, reviewing := picker.source.(Edit_Review)
     footer: i32 = reviewing ? 2 : 0
     rows := clamp(i32(pearuser.screen.rows) - 6 - footer, 1, PICKER_ROWS)
+    picker.list.keys = .Never
     picker.list.cursor = clamp(picker.list.cursor + presses[.DOWN] - presses[.UP], 0, max(len(picker.found) - 1, 0))
     ui.list_follow(&picker.list, int(rows))
     ui.popup_begin(pearuser, "picker", picker_columns(pearuser), rows + 1 + footer)

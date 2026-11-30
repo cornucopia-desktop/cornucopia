@@ -67,14 +67,11 @@ function helpers.paths_and_folder(name, ...)
     return words, pearuser.paths.resolve(folder)
 end
 
--- A text tab's selected text; a listing's selected paths, or, while the keys drive, the cursor's
--- entry when none are.
+-- A text tab's selected text; a listing's selected paths.
 function pearline.selection()
     local shown = pearuser.tabs.shown()
     if pearuser.tabs.view(shown) == "text" then return pearuser.text.selection(shown) end
-    local paths = pearuser.listing.selection(shown)
-    if #paths == 0 and pearuser.input.mode() == "keyboard" then return { pearuser.listing.cursor(shown) } end
-    return paths
+    return pearuser.listing.selection(shown)
 end
 
 -- The workspace: t0's folder.

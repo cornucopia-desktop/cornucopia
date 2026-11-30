@@ -111,7 +111,7 @@ history_step :: proc(pearuser: ^Pearuser, step: proc(listing: ^listing.Listing) 
 // Places: home, the bookmarks, then the drives; one entered takes the shown listing there, else
 // opens a tab, and a drive is mounted or unlocked first. Workspace: a listing of t0's cwd; a file
 // entered opens a tab. The shown one takes the keys while the sidebar is the pane that has them;
-// a click on it makes it so. Right or escape gives the keys to the area.
+// a click on it makes it so. Right, or escape with nothing selected, gives the keys to the area.
 sidebar_body_draw :: proc(pearuser: ^Pearuser) {
     ctx := pearuser.ctx
     mu.layout_row(ctx, {-1}, -1)
@@ -120,10 +120,8 @@ sidebar_body_draw :: proc(pearuser: ^Pearuser) {
     if pearuser.pane == .Sidebar && ctx.focus_id == 0 {
         mu.set_focus(ctx, id)
     }
-    presses := ui.navigation_presses(pearuser)
-    if ctx.focus_id == id && (presses[.RIGHT] > 0 || presses[.ESCAPE] > 0) {
-        ui.input_take(pearuser)  // the area's own list would move on them too
-        area_focus(pearuser)
+    if ctx.focus_id == id && ui.navigation_presses(pearuser)[.RIGHT] > 0 {
+        sidebar_leave(pearuser)
     }
     defer if ctx.focus_id == id {
         pearuser.pane = .Sidebar
@@ -132,11 +130,20 @@ sidebar_body_draw :: proc(pearuser: ^Pearuser) {
     case .Places:
         places_draw(pearuser)
     case .Workspace:
-        pearuser.workspace_listing.list.focus_only = true
+        pearuser.workspace_listing.list.keys = .Focused
         if file, opened := listing.draw(pearuser, &pearuser.workspace_listing); opened {
             tab_open(pearuser, file)
         }
     }
+    if ctx.focus_id == id && ui.navigation_presses(pearuser)[.ESCAPE] > 0 {  // after a selection it cleared
+        sidebar_leave(pearuser)
+    }
+}
+
+@(private = "file")
+sidebar_leave :: proc(pearuser: ^Pearuser) {
+    ui.input_take(pearuser)  // the area's own list would move on them too
+    area_focus(pearuser)
 }
 
 Place_Folder :: distinct string
@@ -163,7 +170,7 @@ places_rows :: proc(pearuser: ^Pearuser) -> []Place_Row {
 @(private = "file")
 places_draw :: proc(pearuser: ^Pearuser) {
     rows := places_rows(pearuser)
-    pearuser.places.focus_only = true
+    pearuser.places.keys = .Focused
     result := ui.list(pearuser, &pearuser.places, len(rows), rows, proc(app: ^ui.App, rows: []Place_Row, index: int) -> ui.Item {
         switch row in rows[index] {
         case Place_Folder:

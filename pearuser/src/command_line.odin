@@ -57,7 +57,7 @@ command_line_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
         text := string(field.text[:field.length])
         word_start := strings.last_index_byte(text, ' ') + 1
         completion := &pearuser.command_line_completion
-        if completion_stepping(completion, text) || command_line_completion_fill(pearuser, text, word_start) {
+        if command_line_completion_fill(pearuser, text, word_start) {
             word := text[word_start:]
             last := word[strings.last_index_byte(word, '/') + 1:]
             completion_draw(pearuser, completion, field, rect, .Above, text[:len(text) - len(last)], last)

@@ -1,7 +1,7 @@
 // Candidates for a field as it is typed, in a grid: a dropdown below it or a dropup above it, the
-// best match nearest the field. The arrows move from the typed text into the grid and back, as
-// ui.Grid says; the candidate under the cursor is put in the field, and the candidates stay until
-// something else is typed. Tab puts the candidate in to type on from. Enter submits the field.
+// best match nearest the field. The arrows and the mouse move its cursor, as ui.Grid says. Enter
+// or a click puts the cursor's candidate in the field to type on from; tab does too, or puts the
+// best one in while the cursor is on the field. Enter on the field submits it.
 package pearuser
 
 import "core:os"
@@ -42,29 +42,15 @@ Completed_Names :: enum {
     Shorthands,  // each with its %
 }
 
-// Stepping while the field holds what the grid's cursor wrote.
-Completion_Phase :: union #no_nil {
-    Unmatched,
-    Matched,
-    Stepping,
-}
-
-Unmatched :: struct {}
-
-// The field's text as shown was matched: kept + query.
+// The field's text, kept + query, that the shown candidates match.
 Matched :: struct {
     kept, query: string,
-}
-
-Stepping :: struct {
-    matched:  Matched,
-    inserted: string,
 }
 
 Completion :: struct {
     candidates:   [dynamic]Candidate,
     shown:        [dynamic]int,  // into candidates, best first
-    phase:        Completion_Phase,
+    matched:      Maybe(Matched),
     source:       Completion_Source,
     name_width:   int,  // the widest shown candidate's text, which its description follows
     column_width: int,  // the widest shown candidate, and a column of space
@@ -161,18 +147,10 @@ completion_clear :: proc(completion: ^Completion) {
     completion.source = nil
 }
 
-// Whether the field still holds what the grid's cursor wrote: then the candidates stay as they were.
-completion_stepping :: proc(completion: ^Completion, text: string) -> bool {
-    stepping, is_stepping := completion.phase.(Stepping)
-    return is_stepping && stepping.inserted == text
-}
-
 // The grid beside field while any candidate matches query; text is the field's, kept + query.
 completion_draw :: proc(pearuser: ^Pearuser, completion: ^Completion, field: ^Field, rect: mu.Rect, side: ui.Side, kept, query: string) {
-    if !completion_stepping(completion, string(field.text[:field.length])) {
-        if matched, is_matched := completion.phase.(Matched); !is_matched || matched != {kept, query} {
-            completion_match(pearuser, completion, kept, query)
-        }
+    if matched, is_matched := completion.matched.?; !is_matched || matched != {kept, query} {
+        completion_match(pearuser, completion, kept, query)
     }
     count := len(completion.shown)
     if count == 0 {
@@ -194,20 +172,11 @@ completion_draw :: proc(pearuser: ^Pearuser, completion: ^Completion, field: ^Fi
     completion.grid.side = side
     ui.overlay_begin(pearuser, "completion", box, side)
     mu.layout_row(pearuser.ctx, {-1}, i32(rows))
-    moved := .CHANGE in ui.grid(pearuser, &completion.grid, count, column_width, completion, completion_item)
+    taken := .SUBMIT in ui.grid(pearuser, &completion.grid, count, column_width, completion, completion_item)
     ui.overlay_end(pearuser)
-    if !moved {
-        return
+    if taken {
+        completion_accept(pearuser, completion, field)
     }
-    matched := completion_unstep(completion)
-    cursor, placed := completion.grid.cursor.?
-    if !placed {
-        field_set(pearuser, field, strings.concatenate({matched.kept, matched.query}, context.temp_allocator))
-        return
-    }
-    text := strings.concatenate({matched.kept, completion_text(completion.candidates[completion.shown[cursor]])}, context.temp_allocator)
-    field_set(pearuser, field, text)
-    completion.phase = Stepping{matched, strings.clone(text)}
 }
 
 // Best first by fff's matcher, then folders first if (complete :folders-first), unless the query
@@ -234,7 +203,7 @@ completion_match :: proc(pearuser: ^Pearuser, completion: ^Completion, kept, que
         kind_first(completion, .Name)
     }
     completion_forget_match(completion)
-    completion.phase = Matched{strings.clone(kept), strings.clone(query)}
+    completion.matched = Matched{strings.clone(kept), strings.clone(query)}
     completion.name_width, completion.column_width = 0, 0
     for index in completion.shown {
         completion.name_width = max(completion.name_width, int(ui.text_width(nil, completion.candidates[index].text)))
@@ -267,7 +236,7 @@ kind_first :: proc(completion: ^Completion, kind: Candidate_Kind) {
 // matches again, so a folder's own entries come next.
 @(private = "file")
 completion_accept :: proc(pearuser: ^Pearuser, completion: ^Completion, field: ^Field) {
-    matched := completion_unstep(completion)
+    matched := completion.matched.?
     cursor := completion.grid.cursor.? or_else 0
     candidate := completion.candidates[completion.shown[cursor]]
     field_set(pearuser, field, strings.concatenate({matched.kept, completion_text(candidate)}, context.temp_allocator))
@@ -277,23 +246,11 @@ completion_accept :: proc(pearuser: ^Pearuser, completion: ^Completion, field: ^
 
 @(private = "file")
 completion_forget_match :: proc(completion: ^Completion) {
-    completion_unstep(completion)
-    if matched, is_matched := completion.phase.(Matched); is_matched {
+    if matched, is_matched := completion.matched.?; is_matched {
         delete(matched.kept)
         delete(matched.query)
     }
-    completion.phase = Unmatched{}
-}
-
-// Stepping back to Matched; the match it was on is given back.
-@(private = "file")
-completion_unstep :: proc(completion: ^Completion) -> Matched {
-    if stepping, is_stepping := completion.phase.(Stepping); is_stepping {
-        delete(stepping.inserted)
-        completion.phase = stepping.matched
-    }
-    matched, _ := completion.phase.(Matched)
-    return matched
+    completion.matched = nil
 }
 
 @(private = "file")

@@ -141,12 +141,9 @@ function pearline.pick_line()
     return pearuser.pick.line(lines)
 end
 
--- The listing's selected paths, or the cursor's entry when none are.
+-- The listing's selected paths.
 function pearline.selection()
-    local shown = pearuser.tabs.shown()
-    local paths = pearuser.listing.selection(shown)
-    if #paths == 0 then return { pearuser.listing.cursor(shown) } end
-    return paths
+    return pearuser.listing.selection(pearuser.tabs.shown())
 end
 ```
 

@@ -40,7 +40,6 @@ PRIMITIVES := [?]Primitive {
     {"tabs", "grammars", tabs_grammars},
     {"tabs", "save", tabs_save},
     {"listing", "go", listing_go},
-    {"listing", "cursor", listing_cursor},
     {"listing", "selection", listing_selection},
     {"listing", "select", listing_select},
     {"listing", "back", listing_back},
@@ -102,7 +101,6 @@ PRIMITIVES := [?]Primitive {
     {"bookmarks", "list", bookmarks_list},
     {"bookmarks", "add", bookmarks_add},
     {"bookmarks", "remove", bookmarks_remove},
-    {"input", "mode", input_mode},
     {"look", "zoom", look_zoom},
     {"look", "zoom_reset", look_zoom_reset},
     {"sidebar", "focused", sidebar_focused},
@@ -464,15 +462,6 @@ listing_go :: proc "c" (state: ^lua.State) -> c.int {
     }
     listing.go(shown, folder_argument(state, 2))
     return 0
-}
-
-@(private = "file")
-listing_cursor :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
-    if path, on_entry := listing.cursor_path(listing_argument(state, pearuser_of(state), 1)); on_entry {
-        return give(state, path)
-    }
-    return fail(state, "the folder is empty")
 }
 
 @(private = "file")
@@ -1151,13 +1140,6 @@ bookmark_form :: proc(folder: string) -> string {
 @(private = "file")
 config_file :: proc(pearuser: ^Pearuser) -> string {
     return fmt.tprintf("%s/%s", ui.config_home(), pearuser.config_path)
-}
-
-// What last moved through the lists: "keyboard" or "mouse".
-@(private = "file")
-input_mode :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
-    return give(state, ui.input_mode(pearuser_of(state)) == .Keyboard ? "keyboard" : "mouse")
 }
 
 // (steps): cells grow, or shrink for a negative count.

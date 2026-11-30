@@ -154,6 +154,7 @@ draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
         mu.label(ctx, os.error_string(listing.problem))
         return
     }
+    listing.list.selects = true
     focused := ui.list_focused(app, &listing.list)
     presses := ui.navigation_presses(app)
     result := ui.list(app, &listing.list, len(listing.entries), listing, proc(app: ^ui.App, listing: ^Listing, index: int) -> ui.Item {
@@ -207,14 +208,6 @@ status :: proc(listing: ^Listing) -> string {
         return fmt.tprintf("%s, %d selected", shown, selected)
     }
     return shown
-}
-
-// The entry under the cursor; none in an empty folder. Temp-allocated.
-cursor_path :: proc(listing: ^Listing) -> (path: string, ok: bool) {
-    if len(listing.entries) == 0 {
-        return
-    }
-    return path_of(listing, listing.entries[listing.list.cursor].name), true
 }
 
 // Temp-allocated.

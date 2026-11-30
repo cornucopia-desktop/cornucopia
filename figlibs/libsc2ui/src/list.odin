@@ -4,26 +4,47 @@ import "core:slice"
 import "core:time"
 import mu "../../../vendor/microui"
 
-// A list the keyboard drives: a cursor, a selection, only the rows in view built, scrolled by
-// eighths in its own layer. It takes the keys when it has focus, or when nothing else has.
-// Up, down and the pages move; home and end jump; space selects; return opens. A click selects
-// its row alone, ctrl+click adds or takes away one, a drag selects the rows it crosses. The cursor
-// shows while the keys drive (input_mode); the row under the mouse while the mouse does.
+// A list the keyboard and the mouse drive: one cursor, only the rows in view built, scrolled by
+// eighths in its own layer. The cursor goes to the row the mouse moves onto; up, down and the
+// pages move it, home and end jump. Return or a double click opens its row. It shows as a button
+// while the list takes the keys or the mouse is on it. A list that selects: space selects at the
+// cursor, a click selects its row alone, ctrl+click adds or takes away one, a drag selects the
+// rows it crosses, escape clears. Selected rows are a flat shade, with a mark at the left in a
+// base16 accent; neighbours differ.
 List :: struct {
     cursor:       int,
     scroll:       int,  // eighths of a row
     selected:     [dynamic]bool,
-    clicked:      time.Tick,  // the last click, for a double click on the cursor row
-    focus_only:   bool,  // it takes the keys only while it has focus, not when nothing has
+    selects:      bool,
+    keys:         List_Keys,
+    clicked:      time.Tick,  // the last click, for a double click on the same row
+    clicked_row:  int,
     dragged_from: Maybe(int),  // the row a drag selects from, while the button is held
 }
 
 DOUBLE_CLICK :: 400 * time.Millisecond
 
+// base08 to base0E, 3 apart around the color wheel each row: as far as 7 hues allow.
+MARK_ACCENTS :: [7]int{0x8, 0xB, 0xE, 0xA, 0xD, 0x9, 0xC}
+
+// When a list takes the keys.
+List_Keys :: enum {
+    Unfocused_Too,  // while it has focus, or nothing has
+    Focused,
+    Never,  // its owner moves the cursor, which always shows: a popup's list under its query
+}
+
 // Whether it takes the keys this frame.
 list_focused :: proc(app: ^App, list: ^List) -> bool {
     focus := app.ctx.focus_id
-    return focus == mu.get_id(app.ctx, uintptr(list)) || (focus == 0 && !list.focus_only)
+    switch list.keys {
+    case .Unfocused_Too:
+        return focus == 0 || focus == mu.get_id(app.ctx, uintptr(list))
+    case .Focused:
+        return focus == mu.get_id(app.ctx, uintptr(list))
+    case .Never:
+    }
+    return false
 }
 
 // SUBMIT on return or a double click on the cursor row; CHANGE when the cursor or the selection
@@ -55,8 +76,13 @@ list :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^App, 
     }
     list.cursor = clamp(list.cursor, 0, max(count - 1, 0))
     result += list_mouse_take(app, list, count, body, id)
-    if focused && presses[.SPACE] > 0 && count > 0 {
+    if focused && list.selects && presses[.SPACE] > 0 && count > 0 {
         list.selected[list.cursor] = !list.selected[list.cursor]
+        result += {.CHANGE}
+    }
+    if focused && list.selects && presses[.ESCAPE] > 0 && slice.contains(list.selected[:], true) {
+        slice.fill(list.selected[:], false)
+        navigation_take(app, .ESCAPE)
         result += {.CHANGE}
     }
     if focused && presses[.ENTER] > 0 && count > 0 {
@@ -71,8 +97,12 @@ list :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^App, 
         ctx.scroll_delta.y = 0  // taken here, so the window around does not scroll too
     }
     list.scroll = clamp(list.scroll, 0, max(count - rows, 0) * 8)
+    if index, on_row := row_under_mouse(app, list, count, body); on_row && mouse_moved(app) && index != list.cursor {
+        list.cursor = index
+        result += {.CHANGE}
+    }
 
-    list_draw(app, list, count, data, row, body, focused)
+    list_draw(app, list, count, data, row, body, focused || list.keys == .Never || mu.mouse_over(ctx, body))
     if count > rows {
         bar := mu.Rect{rect.x + rect.w - 1, rect.y, 1, rect.h}
         ctx.draw_frame(ctx, bar, .SCROLL_BASE)
@@ -95,10 +125,13 @@ list_mouse_take :: proc(app: ^App, list: ^List, count: int, body: mu.Rect, id: m
         return
     }
     if .LEFT in ctx.mouse_pressed_bits && ctx.focus_id == id {
-        if index == list.cursor && time.tick_since(list.clicked) < DOUBLE_CLICK {
+        if index == list.clicked_row && time.tick_since(list.clicked) < DOUBLE_CLICK {
             result += {.SUBMIT}
         }
-        list.cursor, list.clicked = index, time.tick_now()
+        list.cursor, list.clicked, list.clicked_row = index, time.tick_now(), index
+        if !list.selects {
+            return result + {.CHANGE}
+        }
         if .CTRL in ctx.key_down_bits {
             list.selected[index] = !list.selected[index]
         } else {
@@ -135,7 +168,7 @@ list_follow :: proc(list: ^List, rows: int) {
     }
 }
 
-list_draw :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^App, data: T, index: int) -> Item, body: mu.Rect, focused: bool) {
+list_draw :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^App, data: T, index: int) -> Item, body: mu.Rect, cursor_shown: bool) {
     ctx := app.ctx
     colors := ctx.style.colors
     eighths := list.scroll % 8
@@ -146,32 +179,34 @@ list_draw :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^
         clip.h += 1  // the row that shows in part
     }
     mu.push_clip_rect(ctx, clip)
-    keyboard := input_mode(app) == .Keyboard
-    hovered, hovering := row_under_mouse(app, list, count, body)
     palette := palette(app)
+    accents := MARK_ACCENTS
     for offset in 0 ..< int(clip.h) {
         index := list.scroll / 8 + offset
         if index >= count {
             break
         }
         line := mu.Rect{body.x, body.y + i32(offset), body.w, 1}
-        shade: mu.Color  // none for a plain row
-        switch {
-        case keyboard && index == list.cursor:
-            shade = colors[focused ? .SELECTION_BG : .BASE_HOVER]
-        case !keyboard && hovering && index == hovered:
-            shade = colors[.BASE_HOVER]
-        case list.selected[index]:
-            shade = colors[.BUTTON]
-        }
-        if shade.a != 0 {
-            mu.draw_rect(ctx, line, shade)
-        }
+        shade := row_shade(ctx, line, list.selected[index], cursor_shown && index == list.cursor)
         if list.selected[index] {
-            mu.draw_rect(ctx, {line.x, line.y, 1, 1}, color(palette[0x8 + index % 7]))  // neighbours differ
+            mu.draw_rect(ctx, {line.x, line.y, 1, 1}, color(palette[accents[index % len(accents)]]))
         }
-        item_draw(container_of(ctx, State, "ctx"), row(app, data, index), {line.x + 1, line.y, line.w - 1, 1}, colors[.TEXT], color_word(shade))
+        item_draw(container_of(ctx, State, "ctx"), row(app, data, index), {line.x + 1, line.y, line.w - 1, 1}, colors[.TEXT], shade)
     }
     mu.pop_clip_rect(ctx)
     mu.push_command(ctx, mu.Command_Layer_End)
+}
+
+// A row or an item's shade under rect, given back for its icon: a selected one flat, the cursor's
+// a button over that. 0 for a plain one.
+row_shade :: proc(ctx: ^mu.Context, rect: mu.Rect, selected, at_cursor: bool) -> (shade: u32) {
+    if selected {
+        ctx.draw_frame(ctx, rect, .SELECTION_BG)
+        shade = color_word(ctx.style.colors[.SELECTION_BG])
+    }
+    if at_cursor {
+        ctx.draw_frame(ctx, rect, .BUTTON_HOVER)
+        shade = color_word(ctx.style.colors[.BUTTON_HOVER])
+    }
+    return
 }

@@ -15,6 +15,10 @@ install -Dm644 session/cornucopia.desktop -t "$root/share/wayland-sessions"
 install -Dm644 global.conf actions.conf oranger/src/oranger.conf session/foot.ini session/sc2.conf session/formjecter.conf session/weather-cornucopia.lua session/fontconfig-cornucopia.conf -t "$root/share/cornucopia"
 install -Dm644 vendor/base16/*.yaml -t "$root/share/cornucopia/base16"
 install -Dm644 vendor/fonts/*.ttf -t "$root/share/fonts/TTF"
+# What is no binary carries its license here; each binary prints its own with --license.
+install -Dm644 LICENSE "$root/share/licenses/cornucopia/LICENSE"
+install -Dm644 vendor/fonts/LICENSE.md "$root/share/licenses/cornucopia/IosevkaTerm-Nerd-Font.md"
+install -Dm644 vendor/base16/LICENSE "$root/share/licenses/cornucopia/base16-schemes"
 cp -R session/service "$root/share/cornucopia/"
 # Only the kippsrv sources cornucopia reads; its other shipped ones poll tools cornucopia does not need.
 install -Dm644 vendor/kippsrv/share/kippsrv/sources.d/tray-snw.lua oranger/src/wm-oranger.lua session/brightness-cornucopia.lua \

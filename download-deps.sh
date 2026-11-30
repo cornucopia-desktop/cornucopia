@@ -7,8 +7,8 @@ cd "$(dirname "$0")"
 
 # vendor/<name>  repo  commit  path in the repo
 pins='
-sc2      https://github.com/cornucopia-desktop/sc2    be78303d02d42e479593bef92e8624963fb4c8e2
-forms    https://github.com/cornucopia-desktop/forms  5c9a44c654e055093c6ebd500aa1e51c044a4cff
+sc2      https://github.com/cornucopia-desktop/sc2    ed1cfa0e2ff75e55f0fac1ec7684ab1f4a3f3f9f
+forms    https://github.com/cornucopia-desktop/forms  f5b64d0eb9646b388e97d7a7fd496acdf7e887fc
 uni      https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/uni
 toml     https://github.com/ItsNotPaths/oket     f1bf40b798108af16040432e2a6fab1472620827  src/toml
 kipp     https://github.com/ItsNotPaths/kipp     2c0e3f3be8e6d4dae18b4d63b1855d8e57c0dcf2
@@ -31,6 +31,15 @@ echo "$pins" | while read -r name repo commit path; do
 	rm -rf "vendor/$name"
 	mkdir -p "vendor/$name"
 	tar -x -f "$clones/$name.tar" -C "vendor/$name"
+	# A sub-path with no license of its own goes under the repo's.
+	if [ -n "${path:-}" ] && [ ! -e "vendor/$name/LICENSE" ]; then
+		for license in LICENSE LICENSE.md LICENSE.txt COPYING; do
+			if git -C "$clones/$name" cat-file -e "$commit:$license" 2>/dev/null; then
+				git -C "$clones/$name" show "$commit:$license" >"vendor/$name/LICENSE"
+				break
+			fi
+		done
+	fi
 	for change in patches/"$name"/*.patch; do
 		if [ -e "$change" ]; then patch -s -p1 -d "vendor/$name" < "$change"; fi
 	done
@@ -40,6 +49,7 @@ echo "$pins" | while read -r name repo commit path; do
 done
 
 # Built programs, from a GitHub release. `vendor/kippsrv/bin/kippsrv --install` installs it.
+# (hole kippsrv-release :tags (build pre-release) :sev gap) 2.2.0 predates kippsrv's GPLv3, --license and --readme (kippsrv af3f894); a release of it should be cut and pinned here.
 kippsrv=2.2.0
 rm -rf vendor/kippsrv
 mkdir -p vendor/kippsrv
@@ -54,7 +64,7 @@ rm -rf vendor/fonts
 mkdir -p vendor/fonts
 curl -fsSL -o "$clones/iosevka.tar.xz" "https://github.com/ryanoasis/nerd-fonts/releases/download/$nerd/IosevkaTerm.tar.xz"
 tar -xJf "$clones/iosevka.tar.xz" -C vendor/fonts IosevkaTermNerdFontMono-Regular.ttf IosevkaTermNerdFontMono-Bold.ttf \
-	IosevkaTermNerdFontMono-Italic.ttf IosevkaTermNerdFontMono-BoldItalic.ttf
+	IosevkaTermNerdFontMono-Italic.ttf IosevkaTermNerdFontMono-BoldItalic.ttf LICENSE.md
 echo "vendor/fonts  IosevkaTerm $nerd"
 
 # A piece with foreign deps of its own fills its own vendor/.

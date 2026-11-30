@@ -21,13 +21,24 @@ status :: proc(image: ^Image) -> string {
 // false when stb_image cannot read it.
 open :: proc(image: ^Image, path: string) -> (ok: bool) {
     decoded: icons.Image
-    if !icons.by_file(strings.clone_to_cstring(path, context.temp_allocator), &decoded) {
-        return false
-    }
+    icons.by_file(strings.clone_to_cstring(path, context.temp_allocator), &decoded) or_return
+    adopt(image, path, decoded)
+    return true
+}
+
+// Its thumbnail at about size pixels, from the shared cache or made. false when it has none.
+open_thumbnail :: proc(image: ^Image, path: string, size: i32) -> (ok: bool) {
+    decoded: icons.Image
+    icons.thumbnail(strings.clone_to_cstring(path, context.temp_allocator), size, &decoded) or_return
+    adopt(image, path, decoded)
+    return true
+}
+
+@(private = "file")
+adopt :: proc(image: ^Image, path: string, decoded: icons.Image) {
     image.path = strings.clone(path)
     image.width, image.height = int(decoded.width), int(decoded.height)
     image.pixels = ([^]u8)(decoded.pixels)[:image.width * image.height * 4]
-    return true
 }
 
 close :: proc(image: ^Image) {
@@ -47,7 +58,7 @@ draw :: proc(app: ^ui.App, image: ^Image) {
         return
     }
     room_width, room_height := int(area.w) * cell_width, int(area.h) * cell_height
-    key := fmt.tprintf("%s %dx%d", image.path, room_width, room_height)
+    key := fmt.tprintf("%s %dx%d %dx%d", image.path, image.width, image.height, room_width, room_height)  // a thumbnail is not the whole image
     stored, found := ui.picture_find(app, key)
     if !found {
         pixels: []u8

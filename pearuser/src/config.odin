@@ -80,6 +80,8 @@ Configuration :: struct {
     caret_centered: bool,  // a new text tab keeps its caret's line centered
     completion: bool,  // typing in a new text tab opens its servers' completion list
     hover: bool,  // a new text tab shows what its servers say of the name the mouse rests on
+    preview_starts_shown: bool,
+    preview_percent: int,  // of the area's width
 }
 
 VIEW_NAMES := [View_Kind]string {
@@ -103,8 +105,10 @@ LANGUAGE_NAMES := [Language]string {
 }
 
 config_read :: proc(app: ^ui.App, file: ^forms.File) {
-    configuration := &(^Pearuser)(app).configuration
-    if configuration.built_in == nil {
+    pearuser := (^Pearuser)(app)
+    configuration := &pearuser.configuration
+    first := configuration.built_in == nil
+    if first {
         configuration.built_in = forms.read_text("the built-in pearuser.conf", strings.clone_to_cstring(BUILT_IN))
     }
     free_all(virtual.arena_allocator(&configuration.arena))
@@ -134,6 +138,16 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
     configuration.caret_centered = setting_text(configuration, file, "text", "caret-centered") == "true"
     configuration.completion = setting_text(configuration, file, "text", "completion") == "true"
     configuration.hover = setting_text(configuration, file, "text", "hover") == "true"
+    configuration.preview_starts_shown = setting_text(configuration, file, "preview", "shown") == "true"
+    percent: i64
+    if !forms.integer(setting_value(configuration, file, "preview", "percent"), 10, 90, &percent) {
+        fmt.eprintln("pearuser: :percent in (preview) is not a whole number from 10 to 90, so the built-in one")
+        forms.integer(setting_value(configuration, configuration.built_in, "preview", "percent"), 10, 90, &percent)
+    }
+    configuration.preview_percent = int(percent)
+    if first {
+        pearuser.preview_shown = configuration.preview_starts_shown  // later reads leave the toggle be
+    }
 }
 
 @(private = "file")

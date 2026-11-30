@@ -104,6 +104,9 @@ PRIMITIVES := [?]Primitive {
     {"sidebar", "focused", sidebar_focused},
     {"sidebar", "focus", sidebar_focus},
     {"sidebar", "unfocus", sidebar_unfocus},
+    {"preview", "shown", preview_shown},
+    {"preview", "show", preview_show},
+    {"preview", "hide", preview_hide},
     {"clipboard", "set", clipboard_set},
     {"clipboard", "paste", clipboard_paste},
     {"command_line", "stage", command_line_stage},
@@ -1159,6 +1162,27 @@ sidebar_focus :: proc "c" (state: ^lua.State) -> c.int {
 sidebar_unfocus :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     area_focus(pearuser_of(state))
+    return 0
+}
+
+// Whether the panel right of the area is up.
+@(private = "file")
+preview_shown :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return give(state, pearuser_of(state).preview_shown)
+}
+
+@(private = "file")
+preview_show :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser_of(state).preview_shown = true
+    return 0
+}
+
+@(private = "file")
+preview_hide :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser_of(state).preview_shown = false
     return 0
 }
 

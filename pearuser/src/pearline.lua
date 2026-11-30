@@ -128,6 +128,11 @@ function pearline.toggle_sidebar()
     if pearuser.sidebar.focused() then pearuser.sidebar.unfocus() else pearuser.sidebar.focus() end
 end
 
+-- Show the panel right of the area, or hide it.
+function pearline.toggle_preview()
+    if pearuser.preview.shown() then pearuser.preview.hide() else pearuser.preview.show() end
+end
+
 -- Make the shown tab a shell in its folder.
 function pearline.make_terminal()
     local shown = pearuser.tabs.shown()

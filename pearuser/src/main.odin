@@ -15,6 +15,7 @@ import "grammar"
 import "helix"
 import "image"
 import "listing"
+import "preview"
 import "terminal"
 import "text"
 
@@ -33,6 +34,8 @@ Pearuser :: struct {
     places:            ui.List,  // the sidebar's places
     workspace_listing: listing.Listing,  // the sidebar's
     path_bar:          Path_Bar,
+    preview:           preview.Preview,
+    preview_shown:     bool,  // the panel right of the area
     opening:           [dynamic]string,  // paths the next frame opens, once the config is read
     message:           Maybe(string),  // the bottom strip until the next key or click, over the shown tab's status
     command_line:      Field,  // the bottom strip, while typed in
@@ -94,6 +97,7 @@ main :: proc() {
     code := ui.run(&pearuser)
     helix.language_servers_stop(pearuser.language_servers)
     finder_close(&pearuser)
+    preview.close(&pearuser.preview)
     if folder, made := pearuser.extract_folder.?; made {
         os.remove_all(folder)
     }
@@ -101,8 +105,8 @@ main :: proc() {
 }
 
 // The sidebar down the left, its title row beside the path bar. Right of it from the top: path
-// bar, button row, tab row, the area. The bottom strip under both. Neighbouring bands differ in
-// shade.
+// bar, button row, tab row, the area, and the preview right of the area while shown. The bottom
+// strip under all. Neighbouring bands differ in shade.
 frame :: proc(app: ^ui.App) {
     pearuser := (^Pearuser)(app)
     ctx := pearuser.ctx
@@ -134,6 +138,10 @@ frame :: proc(app: ^ui.App) {
     buttons := mu.Rect{left, 1, width, 1}
     tabs := mu.Rect{left, 2, width, 1}
     area := mu.Rect{left, 3, width, max(rows - 4, 1)}
+    preview_rect: mu.Rect
+    if pearuser.preview_shown {
+        area, preview_rect = preview_split(pearuser, area)
+    }
     strip := mu.Rect{0, rows - 1, columns, 1}
     if .LEFT in ctx.mouse_pressed_bits && ctx.mouse_pos.x >= left {
         pearuser.pane = .Area  // a click right of the sidebar
@@ -154,6 +162,9 @@ frame :: proc(app: ^ui.App) {
     column_begin(ctx, area)
     area_draw(pearuser)
     mu.layout_end_column(ctx)
+    if pearuser.preview_shown {
+        preview_draw(pearuser, preview_rect)  // after the area, which moves the cursor it shows
+    }
     bottom_strip_draw(pearuser, strip)
 }
 

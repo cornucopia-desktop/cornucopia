@@ -160,10 +160,7 @@ draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
     listing.list.selects = true
     focused := ui.list_focused(app, &listing.list)
     presses := ui.navigation_presses(app)
-    result := ui.list(app, &listing.list, len(listing.entries), listing, proc(app: ^ui.App, listing: ^Listing, index: int) -> ui.Item {
-        entry := listing.entries[index]
-        return {icon = icon(listing, entry), label = entry.name}
-    })
+    result := ui.list(app, &listing.list, len(listing.entries), listing, row)
     if !focused || len(listing.entries) == 0 {
         return
     }
@@ -183,6 +180,31 @@ draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
         }
     }
     return
+}
+
+// Its entries alone in rect, taking no keys or clicks: a preview's.
+draw_still :: proc(app: ^ui.App, listing: ^Listing, rect: mu.Rect) {
+    if listing.problem != nil {
+        mu.draw_text(app.ctx, nil, ui.label_cut(os.error_string(listing.problem), int(rect.w)), {rect.x, rect.y}, app.ctx.style.colors[.TEXT])
+        return
+    }
+    resize(&listing.list.selected, len(listing.entries))  // ui.list sizes it only when drawn
+    ui.list_draw(app, &listing.list, len(listing.entries), listing, row, rect, false)
+}
+
+// The entry at the cursor; none in an empty folder or inside an archive, where it is not on disk.
+// Temp-allocated.
+cursor_path :: proc(listing: ^Listing) -> (path: string, found: bool) {
+    if _, inside := in_archive(listing); inside || len(listing.entries) == 0 {
+        return
+    }
+    return path_of(listing, listing.entries[listing.list.cursor].name), true
+}
+
+@(private = "file")
+row :: proc(app: ^ui.App, listing: ^Listing, index: int) -> ui.Item {
+    entry := listing.entries[index]
+    return {icon = icon(listing, entry), label = entry.name}
 }
 
 // Inside an archive there is no file on disk to look at.

@@ -6,9 +6,9 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:unicode/utf8"
-import shapes "figlibs:libshapes/src"
-import ui "figlibs:libsc2ui/src"
-import "figlibs:libsc2ui/src/sc2"
+import shapes "libs:libshapes/src"
+import ui "libs:libsc2ui/src"
+import "libs:libsc2ui/src/sc2"
 import mu "../../vendor/microui"
 
 DEFAULT_HOME :: "apps"
@@ -85,7 +85,7 @@ main :: proc() {
     root_shield()
     slice.sort_by(homes[:], proc(first, second: Home) -> bool { return first.name < second.name })
     surface := ui.Surface{kind = sc2.SURFACE_POPUP, position = sc2.POSITION_CENTER, columns = COLUMNS, rows = ROWS}
-    figer := Figer{app = {app_id = "figer", config_path = "fig/global.conf", surface = surface, frame = frame}}
+    figer := Figer{app = {app_id = "figer", config_path = "cornucopia/global.conf", surface = surface, frame = frame}}
     code := ui.run(&figer)
     watches_stop()
     os.exit(code)

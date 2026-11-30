@@ -8,9 +8,9 @@ import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:thread"
-import libdrives "figlibs:libdrives/src"
-import libterminal "figlibs:libterminal/src"
-import ui "figlibs:libsc2ui/src"
+import libdrives "libs:libdrives/src"
+import libterminal "libs:libterminal/src"
+import ui "libs:libsc2ui/src"
 import "terminal"
 
 Drives :: struct {
@@ -117,7 +117,7 @@ drives_shown :: proc(drives: ^Drives) -> []int {
     return shown[:]
 }
 
-// "● FIGBOOT": mounted or not, and its name. Temp-allocated.
+// "● BACKUP": mounted or not, and its name. Temp-allocated.
 drive_label :: proc(drives: ^Drives, index: int) -> string {
     _, mounted := libdrives.mounted(drives.devices, index)
     return fmt.tprintf("%s %s", mounted ? "●" : "○", libdrives.name_of(drives.devices[index]))

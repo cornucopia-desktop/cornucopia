@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Brightness and night light across oranger, kippsrv and fig's brightness source (decision 26): a
+"""Brightness and night light across oranger, kippsrv and cornucopia's brightness source (decision 26): a
 monitor with no backlight is dimmed by oranger, whether the request comes to kippsrv or from
 oranger's own key. Usage: test.py oranger/build/oranger. Needs wtype. Runs kippsrv's release from
 vendor/kippsrv in oranger's scratch home, never the machine's own."""
@@ -16,7 +16,7 @@ runtime = oranger.environment["XDG_RUNTIME_DIR"]
 sources = oranger.scratch + "/share/kippsrv/sources.d"
 os.makedirs(sources)
 shutil.copy(f"{repository}/oranger/src/wm-oranger.lua", sources)
-shutil.copy(f"{repository}/session/brightness-fig.lua", sources)
+shutil.copy(f"{repository}/session/brightness-cornucopia.lua", sources)
 oranger.environment.update(XDG_DATA_DIRS=oranger.scratch + "/share", XDG_DATA_HOME=oranger.scratch + "/data",
                            PATH=f"{repository}/session:{os.environ['PATH']}")
 
@@ -44,7 +44,7 @@ try:
         if online():
             break
         time.sleep(0.1)
-    check(online(), "kippsrv runs fig's brightness source beside oranger's")
+    check(online(), "kippsrv runs cornucopia's brightness source beside oranger's")
     check(oranger.wait_for({"dim/HEADLESS-1": "percent=100", "nightlight": "state=off"}),
           "a monitor starts undimmed, night light off")
 

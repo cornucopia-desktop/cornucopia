@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""fig's global look (decision 11): oranger's shipped config takes its look from
-~/.config/fig/global.conf. Without that file each value is the built-in global.conf's, said on
+"""cornucopia's global look (decision 11): oranger's shipped config takes its look from
+~/.config/cornucopia/global.conf. Without that file each value is the built-in global.conf's, said on
 stdout, and the missing file is no problem; with it, nothing is said.
 Usage: test.py oranger/build/oranger."""
 import os, subprocess, sys, tempfile
@@ -32,9 +32,9 @@ check(all(f"oranger: no :{key}," in said for key in LOOK),
       "with no global.conf, oranger says on stdout that each look value is built in")
 check("global.conf" not in problems, "a from whose file is missing is no problem")
 
-os.makedirs(home + "/.config/fig")
-with open(home + "/.config/fig/global.conf", "w") as file:
-    file.write('(look :theme "/usr/share/fig/base16/nord.yaml" :font "/x.ttf" :cells 18 :icons hicolor)\n')
+os.makedirs(home + "/.config/cornucopia")
+with open(home + "/.config/cornucopia/global.conf", "w") as file:
+    file.write('(look :theme "/usr/share/cornucopia/base16/nord.yaml" :font "/x.ttf" :cells 18 :icons hicolor)\n')
 said, problems = run(sys.argv[1], home)
 check(not any(f"oranger: no :{key}," in said for key in LOOK),
       "with a global.conf, oranger takes its look from it and says nothing")

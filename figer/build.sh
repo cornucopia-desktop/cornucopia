@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")"
 mkdir -p build
-odin build tools/pages -out:build/pages -vet -strict-style -collection:figlibs=../figlibs
+odin build tools/pages -out:build/pages -vet -strict-style -collection:libs=../libs
 build/pages src
 protocol=../vendor/wlroots/protocol/wlr-output-management-unstable-v1.xml
 wayland-scanner client-header "$protocol" build/wlr-output-management-unstable-v1-client-protocol.h
@@ -12,4 +12,4 @@ wayland-scanner private-code "$protocol" build/wlr-output-management-unstable-v1
 clang -std=c23 -O2 -Wall -Wextra -I build -c src/display.c -o build/display.o
 clang -std=c23 -O2 -c build/wlr-output-management-unstable-v1-protocol.c -o build/display-protocol.o
 ar rcs build/libdisplay.a build/display.o build/display-protocol.o
-odin build src -out:build/figer -o:speed -vet -strict-style -collection:figlibs=../figlibs
+odin build src -out:build/figer -o:speed -vet -strict-style -collection:libs=../libs

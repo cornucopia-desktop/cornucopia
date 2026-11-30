@@ -5,7 +5,7 @@ package main
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import libterminal "figlibs:libterminal/src"
+import libterminal "libs:libterminal/src"
 
 main :: proc() {
     handle := libterminal.open(80, 24, "/")

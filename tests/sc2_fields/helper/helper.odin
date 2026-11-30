@@ -10,7 +10,7 @@ import "core:strings"
 import "core:sys/linux"
 import "core:sys/posix"
 import "core:time"
-import fields "figlibs:libsc2fields/src"
+import fields "libs:libsc2fields/src"
 
 main :: proc() {
     if len(os.args) < 2 {

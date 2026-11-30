@@ -3,7 +3,7 @@ package grammar
 import "core:strings"
 import "core:sync"
 import "core:thread"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 import "../helix"
 
 // A grammar fetched and built by helix-loader on a thread of its own. Until done is set, only its

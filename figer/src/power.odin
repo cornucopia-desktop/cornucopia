@@ -6,7 +6,7 @@ import "base:runtime"
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 
 POWER_DISPLAY_DEVICE :: "/org/freedesktop/UPower/devices/DisplayDevice"
 

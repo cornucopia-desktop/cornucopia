@@ -3,7 +3,7 @@ package conf
 
 import "core:strings"
 import forms "../../../vendor/forms/libforms/src"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 
 Form :: struct {}
 
@@ -60,7 +60,7 @@ cut :: proc(path, bytes: string, allocator := context.allocator) -> (pieces: [dy
     return
 }
 
-// fig forms when some piece is a form and forms are at least as many as broken pieces.
+// forms when some piece is a form and forms are at least as many as broken pieces.
 is_forms :: proc(pieces: []Piece) -> bool {
     form_count, broken_count := 0, 0
     for piece in pieces {

@@ -10,7 +10,7 @@ import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:thread"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 import "../hz"
 
 // Until done is set, only its thread touches items and problem.

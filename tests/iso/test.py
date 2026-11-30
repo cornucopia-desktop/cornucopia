@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""fig system's ISO boots into the session: tty1 starts it, and kippsrv relays oranger's facts.
-Usage: test.py iso/out/fig-void-DATE-x86_64.iso. rc.local finds the "check" share, writes its
+"""cornucopia system's ISO boots into the session: tty1 starts it, and kippsrv relays oranger's facts.
+Usage: test.py iso/out/cornucopia-void-DATE-x86_64.iso. rc.local finds the "check" share, writes its
 verdict there and powers the machine off."""
 import os, subprocess, sys, tempfile
 

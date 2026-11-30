@@ -5,7 +5,7 @@
 set -eu
 cd "$(dirname "$0")"
 sc2=../vendor/sc2
-libs=../figlibs
+libs=../libs
 # The static wlroots, by its uninstalled pkg-config file: a distro's own changes ABI each minor version.
 export PKG_CONFIG_PATH="../vendor/wlroots/build/meson-uninstalled${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 packages="wlroots-0.20 wayland-server xkbcommon libinput xcb xcb-icccm"
@@ -45,7 +45,7 @@ for compile in $compiles; do
 	wait "$compile"
 done
 
-# FreeType's modules in sc2's host/freetype_modules.h, as figlibs/libsc2ui/build.sh takes them.
+# FreeType's modules in sc2's host/freetype_modules.h, as libs/libsc2ui/build.sh takes them.
 for name in font ftsystem ftinit ftdebug ftbase ftbitmap ftsynth ftmm ftgzip sfnt truetype cff psaux psnames \
 	pshinter autofit smooth; do
 	objects="$objects $sc2/build/objects/$name.o"

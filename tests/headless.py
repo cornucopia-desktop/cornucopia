@@ -9,8 +9,8 @@ def fields_helper():
     """Builds libsc2fields and tests/sc2_fields/helper; returns the helper's path."""
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     helper = os.path.join(tempfile.mkdtemp(), "helper")
-    subprocess.run([os.path.join(root, "figlibs", "libsc2fields", "build.sh")], check=True)
-    subprocess.run(["odin", "build", os.path.join(root, "tests", "sc2_fields", "helper"), "-collection:figlibs=" + os.path.join(root, "figlibs"), "-out:" + helper], check=True)
+    subprocess.run([os.path.join(root, "libs", "libsc2fields", "build.sh")], check=True)
+    subprocess.run(["odin", "build", os.path.join(root, "tests", "sc2_fields", "helper"), "-collection:libs=" + os.path.join(root, "libs"), "-out:" + helper], check=True)
     return helper
 
 

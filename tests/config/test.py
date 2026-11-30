@@ -73,16 +73,16 @@ def appears(path):
     return False
 
 
-# fig's actions come in by (from PATH :action), the user's file first, so its action of a name wins
-oranger = headless.Oranger(sys.argv[1], outputs=1, config='(from "~/.config/fig/actions.conf" :action)\n'
+# cornucopia's actions come in by (from PATH :action), the user's file first, so its action of a name wins
+oranger = headless.Oranger(sys.argv[1], outputs=1, config='(from "~/.config/cornucopia/actions.conf" :action)\n'
                                                          '(from "~/shipped.conf" :action)\n'
                                                          '(bind :keys "ctrl+r" (:reload))\n'
                                                          '(bind :keys "mod+a" (:action mark))\n'
                                                          '(bind :keys "mod+b" (:action other))\n')
 try:
     oranger.read(1)
-    os.makedirs(oranger.scratch + "/config/fig")
-    with open(oranger.scratch + "/config/fig/actions.conf", "w") as file:
+    os.makedirs(oranger.scratch + "/config/cornucopia")
+    with open(oranger.scratch + "/config/cornucopia/actions.conf", "w") as file:
         file.write('(action :name mark :run "touch ~/mine")\n')
     with open(oranger.scratch + "/shipped.conf", "w") as file:
         file.write('(action :name mark :run "touch ~/shipped")\n(action :name other :run "touch ~/other")\n')

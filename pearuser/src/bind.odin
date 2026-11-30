@@ -1,6 +1,6 @@
 package pearuser
 
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 import "grammar"
 
 // The first bind whose chord was pressed this tick, where it counts, runs its line once a press,

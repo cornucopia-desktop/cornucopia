@@ -1,6 +1,5 @@
 #!/bin/sh
-# (hole cornucopia-rename :tags (build pre-release) :sev gap) the desktop is named fig everywhere (this repo, ~/.config/fig, /usr/share/fig, fig-session, figer, figshell, figlibs, the ISO, every from path); all of it becomes cornucopia, ws.md decision 30.
-# Builds all of fig, each piece into its folder's build/, or starts the release workflow.
+# Builds all of cornucopia, each piece into its folder's build/, or starts the release workflow.
 # Builds run in the build container (docker/), never on the host. Run download-deps.sh first.
 set -eu
 cd "$(dirname "$0")"
@@ -43,10 +42,10 @@ if [ "$public" = 0 ]; then
 	vendor/forms/libforms/build.sh
 	vendor/forms/formjecter/build.sh
 	for library in libsc2ui libsc2fields libbase16 libicons libshapes libterminal libpearline; do
-		"figlibs/$library/build.sh"
+		"libs/$library/build.sh"
 	done
 	oranger/build.sh
-	figshell/build.sh
+	currant/build.sh
 	figer/build.sh
 	pearuser/build.sh
 	exit 0

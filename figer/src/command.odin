@@ -10,7 +10,7 @@ import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:thread"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 
 // A command run off the frame loop, for one that can block. Its end runs a tick, and the home
 // takes it with job_end.

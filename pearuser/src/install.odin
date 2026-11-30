@@ -5,7 +5,7 @@ package pearuser
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 import "helix"
 
 // A config already there is the user's and stays.

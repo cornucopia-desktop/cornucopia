@@ -5,7 +5,7 @@ package pearuser
 
 import "core:fmt"
 import "core:strings"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 import "fff"
 
 FINDER_FFF_COMMIT :: "95fd777c2529fc7b4d7572dabff64cc07268f2c5"

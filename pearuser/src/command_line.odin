@@ -3,7 +3,7 @@ package pearuser
 import "core:fmt"
 import "core:strings"
 import "core:time"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 import "terminal"
 

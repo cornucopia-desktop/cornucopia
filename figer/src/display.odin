@@ -9,7 +9,7 @@ import "core:fmt"
 import "core:mem/virtual"
 import "core:slice"
 import "core:strings"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 
 foreign import display_library {"../build/libdisplay.a", "system:wayland-client", "system:m"}
 

@@ -1,6 +1,6 @@
 # oranger
 
-The window manager of the fig desktop. A hard fork of [dwl] (9b11a49) on wlroots 0.20, with
+The window manager of the cornucopia desktop. A hard fork of [dwl] (9b11a49) on wlroots 0.20, with
 `dwl.c` split by job into `src/`. A window with no parent is a tab and fills the area under
 oranger's tab row; a window with a parent floats in its root's tab. Tags 1 to 9 are shared by all
 monitors, with sway's rules. Left and right trays hold files and links.
@@ -8,13 +8,13 @@ monitors, with sway's rules. Left and right trays hold files and links.
 ## Build
 
 wlroots 0.20, built static from `../vendor/wlroots`; wayland, xkbcommon, libinput, and xcb for
-XWayland; from the fig tree, sc2's font and FreeType objects and libforms, libbase16, libshapes
+XWayland; from the cornucopia tree, sc2's font and FreeType objects and libforms, libbase16, libshapes
 and libicons.
 
     ../build.sh     # once, for wlroots, sc2 and the libs
     ./build.sh      # builds build/oranger
 
-`../install.sh` installs it with the rest of fig.
+`../install.sh` installs it with the rest of cornucopia.
 
 ## Config
 
@@ -31,7 +31,7 @@ oranger prints dwl's status lines to its `-s` child, and serves kipp on
 `tag/<output>/<n>`, `title/<output>`, `app/<output>`, `client/<id>`, `dim/<output>`,
 `nightlight`), then each change as a `retain` or a `delete`; a click on a tray item as
 `publish tray/open uri= side=`, and a brightness key as `publish brightness/request monitor=
-action=set percent=|action=step by=`, for fig's brightness source in kippsrv. Requests come in
+action=set percent=|action=step by=`, for cornucopia's brightness source in kippsrv. Requests come in
 on the same connection: `publish oranger/tag tag=N`, `oranger/tab tab=N|+1|-1`,
 `oranger/move tab=N`, `oranger/tray side=left|right`, `oranger/nightlight action=on|off|toggle`,
 `oranger/dim monitor=NAME action=set percent=N|action=step by=N`, `oranger/close`,

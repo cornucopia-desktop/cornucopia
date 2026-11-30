@@ -1,0 +1,64 @@
+#!/bin/sh
+# The session root: runs oranger with cornucopia-startup as its -s child.
+# POSIX sh, so the tty escape hatch needs nothing we compile.
+
+fall_back() {
+	[ -t 0 ] && exec sh
+	exit "$1"
+}
+
+if [ -z "$XDG_RUNTIME_DIR" ]; then
+	echo "cornucopia-session: XDG_RUNTIME_DIR is not set" >&2
+	fall_back 1
+fi
+
+# Services, autostart and launches share the bus, so the whole session runs inside it.
+[ -n "$DBUS_SESSION_BUS_ADDRESS" ] || exec dbus-run-session -- "$0" "$@"
+
+export XDG_CURRENT_DESKTOP=cornucopia:wlroots XDG_SESSION_TYPE=wayland
+export XDG_SESSION_DESKTOP="${XDG_SESSION_DESKTOP:-cornucopia}"
+
+state="${XDG_STATE_HOME:-$HOME/.local/state}/cornucopia"
+log="$state/session.log"
+mkdir -p "$state"
+[ -f "$log" ] && mv "$log" "$log.old"
+
+# The configs cornucopia ships, each in share/cornucopia/ by its file name, written when missing, like each app
+# writes its own. Before oranger, so it reads them from its start.
+config="${XDG_CONFIG_HOME:-$HOME/.config}"
+for name in cornucopia/global.conf cornucopia/actions.conf foot/foot.ini sc2/sc2.conf formjecter/formjecter.conf; do
+	mkdir -p "$config/${name%/*}"
+	IFS=:
+	for directory in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
+		[ -e "$config/$name" ] || [ ! -f "$directory/cornucopia/${name#*/}" ] || cp "$directory/cornucopia/${name#*/}" "$config/$name"
+	done
+	unset IFS
+done
+# environment.d's KEY=VALUE lines, as systemd user sessions read them; the user's folder only.
+# :env writes figer.conf here.
+for file in "$config"/environment.d/*.conf; do
+	[ -f "$file" ] || continue
+	while IFS= read -r line || [ -n "$line" ]; do
+		case $line in *=*) ;; *) continue ;; esac
+		case ${line%%=*} in '' | [0-9]* | *[!A-Za-z0-9_]*) continue ;; esac
+		eval "export $line"
+	done <"$file"
+done
+
+# kippsrv's weather source, fresh each start so its code follows cornucopia's; formjecter then puts the
+# weather form's values into it.
+sources="${XDG_DATA_HOME:-$HOME/.local/share}/kippsrv/sources.d"
+mkdir -p "$sources"
+IFS=:
+for directory in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
+	[ -f "$directory/cornucopia/weather-cornucopia.lua" ] && cp "$directory/cornucopia/weather-cornucopia.lua" "$sources/" && break
+done
+unset IFS
+
+formjecter >"$log" 2>&1
+
+if ! oranger -s cornucopia-startup >>"$log" 2>&1; then
+	echo "cornucopia-session: oranger failed; see $log" >&2
+	fall_back 1
+fi
+fall_back 0

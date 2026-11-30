@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pearuser's lines, as figlibs/libpearline/README.md says: bash with ops run in pearuser, pipes
+"""pearuser's lines, as libs/libpearline/README.md says: bash with ops run in pearuser, pipes
 between them, the last output for t0, %shorthands, waits that resume the line, the user's Lua replacing shipped ops unless
 --IGNORE follows, and the time limit. Usage: test.py. Needs odin, cargo, and ../build.sh run once for the libs."""
 import os, shutil, subprocess, sys, tempfile
@@ -12,7 +12,7 @@ repository = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__f
 scratch = os.path.realpath(tempfile.mkdtemp())
 helper = scratch + "/helper"
 subprocess.run(["cargo", "build", "-q", "--release", "--manifest-path", f"{repository}/pearuser/rust-util-deps/Cargo.toml"], check=True)
-subprocess.run(["odin", "build", f"{repository}/tests/pearuser_lines/helper", f"-collection:figlibs={repository}/figlibs", "-out:" + helper], check=True)
+subprocess.run(["odin", "build", f"{repository}/tests/pearuser_lines/helper", f"-collection:libs={repository}/libs", "-out:" + helper], check=True)
 
 workspace = scratch + "/work space"
 os.makedirs(workspace + "/into")

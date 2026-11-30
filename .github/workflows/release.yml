@@ -25,16 +25,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The Void container's glibc is fig's floor, so everything is built in it. vendor/ is filled
+      # The Void container's glibc is cornucopia's floor, so everything is built in it. vendor/ is filled
       # in it too, as figer's fetch needs its zig.
       - name: Build
         run: |
-          docker build -t fig-build docker
-          docker run --rm -v "$PWD:/fig" -w /fig fig-build sh -c './download-deps.sh && ./build.sh && DESTDIR=/fig/stage ./install.sh'
+          docker build -t cornucopia-build docker
+          docker run --rm -v "$PWD:/cornucopia" -w /cornucopia cornucopia-build sh -c './download-deps.sh && ./build.sh && DESTDIR=/cornucopia/stage ./install.sh'
 
       # A /usr tree: `sudo tar -C / -xzf` installs it.
       - name: Package
-        run: sudo tar -C stage -czf "fig-${{ inputs.version }}-linux-x86_64.tar.gz" usr
+        run: sudo tar -C stage -czf "cornucopia-${{ inputs.version }}-linux-x86_64.tar.gz" usr
 
       - name: Create release
         env:
@@ -46,7 +46,7 @@ jobs:
             PRERELEASE_FLAG="--prerelease"
           fi
           gh release create "${{ inputs.version }}" \
-              "fig-${{ inputs.version }}-linux-x86_64.tar.gz" \
+              "cornucopia-${{ inputs.version }}-linux-x86_64.tar.gz" \
               --target "${{ github.sha }}" \
               --title "${{ inputs.version }}" \
               --notes "${{ inputs.notes }}" \

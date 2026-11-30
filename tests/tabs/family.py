@@ -16,6 +16,6 @@ def activate(application):
     GLib.timeout_add(500, open_child)
 
 
-application = Gtk.Application(application_id="fig.test.family", flags=Gio.ApplicationFlags.NON_UNIQUE)
+application = Gtk.Application(application_id="cornucopia.test.family", flags=Gio.ApplicationFlags.NON_UNIQUE)
 application.connect("activate", activate)
 application.run([])

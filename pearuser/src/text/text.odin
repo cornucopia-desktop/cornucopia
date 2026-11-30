@@ -6,7 +6,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:time"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 import mu "../../../vendor/microui"
 import "../conf"
 import "../grammar"
@@ -21,7 +21,7 @@ Text :: struct {
     clicked:   time.Tick,
     dragging:  bool,
     moved:     bool,  // the caret moved since the last draw, which scrolls to it
-    fig_forms: bool,  // judged fig forms when it opened: it cannot be saved while a piece is broken
+    is_forms: bool,  // judged forms when it opened: it cannot be saved while a piece is broken
     caret_centered: bool,  // a caret moved by an op takes its line to the view's middle
     servers:   Maybe(^helix.Language_Servers),  // its language's servers follow it, once served
     completing: bool,  // its servers' completions open as it is typed
@@ -331,7 +331,7 @@ colored :: proc(text: ^Text) -> bool {
 // What it says goes to the status line.
 save :: proc(text: ^Text) -> (said: string, ok: bool) {
     bytes := contents(text, context.temp_allocator)
-    if text.fig_forms {
+    if text.is_forms {
         for piece in conf.cut(text.path, bytes, context.temp_allocator) {
             if broken, is_broken := piece.kind.(conf.Broken); is_broken {
                 return fmt.tprintf("not saved: %s", broken.problem), false

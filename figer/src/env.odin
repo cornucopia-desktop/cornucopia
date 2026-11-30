@@ -1,5 +1,5 @@
 // :env, the session's environment: PATH dirs, EDITOR and BROWSER, in
-// ~/.config/environment.d/figer.conf, which figer writes whole and fig-session reads at login
+// ~/.config/environment.d/figer.conf, which figer writes whole and cornucopia-session reads at login
 // (ws.md decision 18). Enter in "Add to PATH" adds the dir first; an open dir moves or goes.
 package figer
 
@@ -8,7 +8,7 @@ import "core:mem/virtual"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 
 Env :: struct {
     editor, browser: Cycle,
@@ -208,7 +208,7 @@ env_file_path :: proc() -> string {
     return ui.path_expand("~/.config/environment.d/figer.conf")
 }
 
-// Text fig-session's eval keeps as it is inside double quotes.
+// Text cornucopia-session's eval keeps as it is inside double quotes.
 env_writable :: proc(text: string) -> bool {
     return !strings.contains_any(text, "\"\\`$\n")
 }

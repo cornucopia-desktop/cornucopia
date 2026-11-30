@@ -6,7 +6,7 @@ import "core:fmt"
 import "core:os"
 import "core:strconv"
 import "core:strings"
-import icons "figlibs:libicons/src"
+import icons "libs:libicons/src"
 
 main :: proc() {
     image: icons.Image

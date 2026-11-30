@@ -38,7 +38,7 @@ if shared check; then
 			sleep 1
 		done
 		cp "$state" /mnt/check/kippsrv.state 2>/dev/null
-		cp "/home/$USERNAME/.local/state/fig/session.log" /mnt/check/ 2>/dev/null
+		cp "/home/$USERNAME/.local/state/cornucopia/session.log" /mnt/check/ 2>/dev/null
 		echo "$verdict" > /mnt/check/verdict
 		umount /mnt/check
 		poweroff

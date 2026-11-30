@@ -1,0 +1,56 @@
+#!/bin/sh
+# oranger's -s child. WAYLAND_DISPLAY is set and oranger's status lines arrive on stdin;
+# oranger serves kipp on its own socket, which kippsrv reads through wm-oranger.lua, so they
+# are only read to see oranger go.
+# Starts the services and the autostart entries, and stops the services when oranger goes.
+
+logs="${XDG_STATE_HOME:-$HOME/.local/state}/cornucopia/log"
+mkdir -p "$logs"
+
+# Runs a service again after a failure, never after a clean exit.
+supervise() {
+	log="$logs/$(basename "$1").log"
+	[ -f "$log" ] && mv "$log" "$log.old"
+	while ! (cd "$1" && exec ./run) </dev/null >>"$log" 2>&1; do
+		sleep 1
+	done
+}
+
+# kippsrv ships its notify source off; cornucopia has no other notification daemon.
+sources="${XDG_DATA_HOME:-$HOME/.local/share}/kippsrv/sources.d"
+mkdir -p "$sources"
+echo 'source { name = "notify", exec = "kippbus notify", retains = "notif/*", takes = "notif/request" }' \
+	>"$sources/notify-cornucopia.lua"
+
+if [ -d /run/systemd/system ]; then
+	dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+else
+	dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+fi
+
+# A user's service replaces a shipped one of the same name; a down file keeps it off.
+seen=" "
+IFS=:
+for directory in "${XDG_CONFIG_HOME:-$HOME/.config}" ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
+	for service in "$directory"/cornucopia/service/*/; do
+		[ -d "$service" ] || continue
+		service=${service%/}
+		name=${service##*/}
+		case $seen in *" $name "*) continue ;; esac
+		seen="$seen$name "
+		[ -e "$service/down" ] || supervise "$service" &
+	done
+done
+unset IFS
+cornucopia-autostart </dev/null &
+
+# oranger sends TERM when it quits; stdin closes when it crashes. oranger starts this in a
+# process group of its own, so the group is the services and their supervisors.
+stop() {
+	trap '' TERM
+	kill -TERM 0
+	exit 0
+}
+trap stop TERM
+cat >/dev/null
+stop

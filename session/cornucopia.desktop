@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=cornucopia
+Comment=The cornucopia desktop environment
+Exec=cornucopia-session
+Type=Application
+DesktopNames=cornucopia;wlroots

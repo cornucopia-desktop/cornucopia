@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The weather: fig's formjecter.conf puts global.conf's (weather :place :units) into the
-session's copy of weather-fig.lua under $XDG_DATA_HOME, kippsrv runs fig-weather with them, and
-the source retains weather/now and the three days after today with the fields figshell-bar
-and figshell-weather read. fig-weather is a stand-in printing Open-Meteo's recorded answer.
+"""The weather: cornucopia's formjecter.conf puts global.conf's (weather :place :units) into the
+session's copy of weather-cornucopia.lua under $XDG_DATA_HOME, kippsrv runs cornucopia-weather with them, and
+the source retains weather/now and the three days after today with the fields currant
+and cur-weather read. cornucopia-weather is a stand-in printing Open-Meteo's recorded answer.
 Usage: test.py vendor/forms/formjecter/build/formjecter. Runs kippsrv's release from vendor/kippsrv in a scratch
 home, never the machine's own."""
 import os, shutil, signal, subprocess, sys, tempfile, time
@@ -15,11 +15,11 @@ repository = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__f
 scratch = tempfile.mkdtemp()
 runtime, data, config, programs = scratch + "/runtime", scratch + "/data", scratch + "/config", scratch + "/programs"
 sources = data + "/kippsrv/sources.d"
-for folder in (runtime, sources, config + "/fig", config + "/formjecter", programs):
+for folder in (runtime, sources, config + "/cornucopia", config + "/formjecter", programs):
     os.makedirs(folder, 0o700)
-shutil.copy(f"{repository}/session/weather-fig.lua", sources)
+shutil.copy(f"{repository}/session/weather-cornucopia.lua", sources)
 shutil.copy(f"{repository}/session/formjecter.conf", config + "/formjecter")  # as the session does
-with open(config + "/fig/global.conf", "w") as file:
+with open(config + "/cornucopia/global.conf", "w") as file:
     file.write('(look :cells 20)\n(weather :place "52.52,13.41" :units metric)\n')
 
 ANSWER = """place\t52.52,13.41\tC\tkm/h
@@ -39,18 +39,18 @@ time,weather_code (wmo code),temperature_2m_max (°C),temperature_2m_min (°C)
 """
 with open(scratch + "/answer", "w") as file:
     file.write(ANSWER)
-with open(programs + "/fig-weather", "w") as file:
+with open(programs + "/cornucopia-weather", "w") as file:
     file.write(f'#!/bin/sh\nprintf "%s\\n" "$*" >"{scratch}/asked"\ncat "{scratch}/answer"\n')
-os.chmod(programs + "/fig-weather", 0o755)
+os.chmod(programs + "/cornucopia-weather", 0o755)
 
 environment = {key: value for key, value in os.environ.items() if key != "DBUS_SESSION_BUS_ADDRESS"}
 environment.update(HOME=scratch, XDG_RUNTIME_DIR=runtime, XDG_CONFIG_HOME=config, XDG_DATA_HOME=data,
                    XDG_DATA_DIRS=scratch + "/share", PATH=programs + ":" + environment["PATH"])
 
 subprocess.run([sys.argv[1]], env=environment, capture_output=True, timeout=5)
-source = open(sources + "/weather-fig.lua").read()
+source = open(sources + "/weather-cornucopia.lua").read()
 check('local place = "52.52,13.41"\nlocal units = "metric"\n' in source,
-      "fig's formjecter.conf puts global.conf's weather place and units into the source under $XDG_DATA_HOME")
+      "cornucopia's formjecter.conf puts global.conf's weather place and units into the source under $XDG_DATA_HOME")
 
 
 def values():
@@ -70,7 +70,7 @@ try:
         time.sleep(0.1)
     facts = values()
     asked = open(scratch + "/asked").read().strip() if os.path.exists(scratch + "/asked") else None
-    check(asked == "52.52,13.41 metric", "kippsrv runs fig-weather with the place and units formjecter put in")
+    check(asked == "52.52,13.41 metric", "kippsrv runs cornucopia-weather with the place and units formjecter put in")
     now = facts.get("weather/now", {})
     check(now.get("place") == "52.52,13.41" and now.get("temp") == "-2" and now.get("feels") == "-6"
           and now.get("degrees") == "C" and now.get("wind") == "8" and now.get("speed") == "km/h"

@@ -5,7 +5,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import lua "vendor:lua/5.4"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 import "helix"
 import "text"
 

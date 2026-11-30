@@ -1,4 +1,4 @@
--- pearline's shipped ops and shorthands, as ../../figlibs/libpearline/README.md says. They make
+-- pearline's shipped ops and shorthands, as ../../libs/libpearline/README.md says. They make
 -- the choices; the pearuser table's primitives only do. Yours, in ~/.config/pearuser/pearline.lua,
 -- replace these by name, unless a --IGNORE line follows yours:
 --   function pearline.upper() return line_input():upper() end

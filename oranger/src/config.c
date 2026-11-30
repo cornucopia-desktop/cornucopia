@@ -17,7 +17,7 @@
 EMBED(defaultconfig, "src/oranger.conf");
 /* for when the configured scheme cannot be read */
 EMBED(defaultscheme, "../vendor/base16/gruvbox-dark.yaml");
-/* fig's global.conf: the look when neither file gives one, as when ~/.config/fig/global.conf is missing */
+/* cornucopia's global.conf: the look when neither file gives one, as when ~/.config/cornucopia/global.conf is missing */
 EMBED(defaultlook, "../global.conf");
 
 enum { ArgumentNone, ArgumentProgram, ArgumentAction, ArgumentTag, ArgumentPlace, ArgumentPercent, ArgumentSide, ArgumentTray, ArgumentNightlight, ArgumentConsole, ArgumentDrag };
@@ -221,7 +221,7 @@ field(forms_file *file, const char *kind, const char *key)
 	return NULL;
 }
 
-/* The built-in oranger.conf's value, else fig's global.conf's, which oranger.conf's look takes
+/* The built-in oranger.conf's value, else cornucopia's global.conf's, which oranger.conf's look takes
  * from; that one is said on stdout when oranger starts. */
 static const forms_value *
 builtin(const char *kind, const char *key)

@@ -1,8 +1,8 @@
 # figer
 
 Launcher and configurer: a query row, an area that a home or the terminal fills, and a CL. One
-sc2 program on libsc2ui, one binary. It has no config of its own: it takes the look from fig's
-`global.conf`, in `~/.config/fig/` or else `/usr/share/fig/`.
+sc2 program on libsc2ui, one binary. It has no config of its own: it takes the look from cornucopia's
+`global.conf`, in `~/.config/cornucopia/` or else `/usr/share/cornucopia/`.
 
     ../build.sh                                  # once, for sc2, the libs and libterminal
     ./build.sh                                   # src/pages.odin from the src/pages/*.page files, then build/figer

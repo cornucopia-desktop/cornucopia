@@ -5,7 +5,7 @@ package text
 
 import "core:strings"
 import "core:unicode/utf8"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 import mu "../../../vendor/microui"
 import "../helix"
 

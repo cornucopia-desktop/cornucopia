@@ -1,4 +1,4 @@
-# The Void build host. Everything fig compiles is built in here, never on the
+# The Void build host. Everything cornucopia compiles is built in here, never on the
 # host: Void's glibc can be older than the host's.
 FROM ghcr.io/void-linux/void-glibc-full:latest
 

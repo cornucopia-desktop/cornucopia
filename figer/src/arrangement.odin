@@ -1,7 +1,7 @@
 package figer
 
 import "core:math"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 
 ARRANGEMENT_FILL :: 2.0 / 3  // of the rect, the most the boxes fill; the rest is room to drag into

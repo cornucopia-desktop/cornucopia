@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fig-session as the desktop relies on it. Usage: test.py oranger/build/oranger."""
+"""cornucopia-session as the desktop relies on it. Usage: test.py oranger/build/oranger."""
 import os, signal, subprocess, sys, tempfile, time, shutil
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -20,7 +20,7 @@ def write(path, text, executable=False):
 
 
 def service(directory, name, body):
-    write(f"{scratch}/{directory}/fig/service/{name}/run", f"#!/bin/sh\n{body}\n", executable=True)
+    write(f"{scratch}/{directory}/cornucopia/service/{name}/run", f"#!/bin/sh\n{body}\n", executable=True)
 
 
 def read(name, timeout=5):
@@ -39,18 +39,18 @@ service("share", "probe", f'echo "$WAYLAND_DISPLAY $DBUS_SESSION_BUS_ADDRESS" > 
 service("share", "replaced", f"echo shipped > {marks}/replaced\nexec sleep 1000")
 service("config", "replaced", f"echo user > {marks}/replaced\nexec sleep 1000")
 service("share", "kept", f"echo started > {marks}/kept\nexec sleep 1000")
-write(f"{scratch}/share/fig/service/kept/down", "")
+write(f"{scratch}/share/cornucopia/service/kept/down", "")
 service("share", "failing", f'echo run >> {marks}/failing\n[ "$(wc -l < {marks}/failing)" -ge 2 ] && exec sleep 1000\nexit 1')
 service("share", "finished", f"echo run >> {marks}/finished")
 service("share", "environment", f"printf '%s\\n%s\\n' \"$EDITOR\" \"$PATH\" > {marks}/environment\nexec sleep 1000")
 # as figer's :env writes it
 write(f"{scratch}/config/environment.d/figer.conf",
       '# Written whole by figer\'s :env.\nPATH="$HOME/bin:/opt/bin:$PATH"\nEDITOR="micro"\n')
-write(f"{scratch}/share/fig/global.conf", "(look :cells 18)\n")
-write(f"{scratch}/share/fig/actions.conf", "(action :name shipped)\n")
-write(f"{scratch}/config/fig/actions.conf", "(action :name mine)\n")
-write(f"{scratch}/share/fig/foot.ini", "[main]\n")
-write(f"{scratch}/share/fig/sc2.conf", "(look :cells 18)\n")
+write(f"{scratch}/share/cornucopia/global.conf", "(look :cells 18)\n")
+write(f"{scratch}/share/cornucopia/actions.conf", "(action :name shipped)\n")
+write(f"{scratch}/config/cornucopia/actions.conf", "(action :name mine)\n")
+write(f"{scratch}/share/cornucopia/foot.ini", "[main]\n")
+write(f"{scratch}/share/cornucopia/sc2.conf", "(look :cells 18)\n")
 write(f"{scratch}/autostart.sh", f'#!/bin/sh\necho "$WAYLAND_DISPLAY" >> {marks}/autostart\n', executable=True)
 write(f"{scratch}/config/autostart/probe.desktop", f"[Desktop Entry]\nType=Application\nExec={scratch}/autostart.sh\n")
 
@@ -66,7 +66,7 @@ environment.update(PATH=f"{repository}/session:{os.path.dirname(os.path.abspath(
 def start():
     for mark in os.listdir(marks):
         os.remove(f"{marks}/{mark}")
-    return subprocess.Popen([f"{repository}/session/fig-session"], env=environment, stdin=subprocess.DEVNULL,
+    return subprocess.Popen([f"{repository}/session/cornucopia-session"], env=environment, stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
@@ -96,13 +96,13 @@ try:
     editor, _, path = (read("environment") or "\n").partition("\n")
     check(editor == "micro" and path.startswith(f"{os.environ['HOME']}/bin:/opt/bin:"),
           "the session's programs get the environment figer's :env writes, $HOME and $PATH expanded")
-    with open(f"{scratch}/config/fig/global.conf") as written, open(f"{scratch}/config/fig/actions.conf") as kept:
+    with open(f"{scratch}/config/cornucopia/global.conf") as written, open(f"{scratch}/config/cornucopia/actions.conf") as kept:
         check(written.read() == "(look :cells 18)\n" and kept.read() == "(action :name mine)\n",
-              "fig's global.conf and actions.conf are written to the config home when missing, never over the user's")
+              "cornucopia's global.conf and actions.conf are written to the config home when missing, never over the user's")
     with open(f"{scratch}/config/foot/foot.ini") as written:
-        check(written.read() == "[main]\n", "fig's foot.ini is written to the config home when missing")
+        check(written.read() == "[main]\n", "cornucopia's foot.ini is written to the config home when missing")
     with open(f"{scratch}/config/sc2/sc2.conf") as written:
-        check(written.read() == "(look :cells 18)\n", "fig's sc2.conf is written to the config home when missing")
+        check(written.read() == "(look :cells 18)\n", "cornucopia's sc2.conf is written to the config home when missing")
     check(stop(sessions[-1], signal.SIGTERM), "when oranger quits, the services stop and the session ends")
 
     sessions.append(start())

@@ -27,6 +27,6 @@ def activate(application):
     window.present()
 
 
-application = Gtk.Application(application_id="fig.test.dragsource", flags=Gio.ApplicationFlags.NON_UNIQUE)
+application = Gtk.Application(application_id="cornucopia.test.dragsource", flags=Gio.ApplicationFlags.NON_UNIQUE)
 application.connect("activate", activate)
 application.run([])

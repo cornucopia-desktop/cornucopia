@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pearuser's .conf cut (pearuser/ws.md decision 16): a broken fig config still opens as forms with the
+"""pearuser's .conf cut (pearuser/ws.md decision 16): a broken cornucopia config still opens as forms with the
 damage kept to one piece, a foreign .conf does not, and a save gives back every byte not edited.
 Usage: test.py. Needs odin, and ../build.sh run once for libforms."""
 import os, subprocess, sys, tempfile, shutil
@@ -11,7 +11,7 @@ from headless import check
 repository = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 scratch = tempfile.mkdtemp()
 helper = scratch + "/helper"
-subprocess.run(["odin", "build", f"{repository}/tests/pearuser_conf/helper", f"-collection:figlibs={repository}/figlibs", "-out:" + helper], check=True)
+subprocess.run(["odin", "build", f"{repository}/tests/pearuser_conf/helper", f"-collection:libs={repository}/libs", "-out:" + helper], check=True)
 
 
 def cut(text):
@@ -23,11 +23,11 @@ def cut(text):
     return output.replace(scratch + "/", "").splitlines()
 
 
-lines = cut('; fig\n(bar :height 1)\n(tabs :rows 2\n(theme "a ( b")\n\n(font :size 12) ; tail\n')
+lines = cut('; cornucopia\n(bar :height 1)\n(tabs :rows 2\n(theme "a ( b")\n\n(font :size 12) ; tail\n')
 check(lines[:2] == ["Form 2 ", "Broken 3 probe.conf:3: this ( is never closed"],
       "a missing ) breaks its own form, named at its file line")
 check(lines[2:4] == ["Form 4 ", "Form 6 "], "the forms after a missing ) still read")
-check(lines[-2:] == ["whole", "forms"], "a broken fig config keeps every byte and opens as forms")
+check(lines[-2:] == ["whole", "forms"], "a broken cornucopia config keeps every byte and opens as forms")
 
 lines = cut('(list\n  "text that runs\n(on" here)\n')
 check(lines == ["Form 1 ", "whole", "forms"], "a ( in column 0 inside text does not cut the form")

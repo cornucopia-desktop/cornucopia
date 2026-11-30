@@ -9,7 +9,7 @@ import "core:fmt"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 
 BT_TIMEOUT :: "15"  // bluetoothctl waits forever with no bluetoothd
 BT_SCAN_SECONDS :: "10"

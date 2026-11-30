@@ -1,7 +1,7 @@
 package figer
 
 import "core:strings"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 
 OUTLINE_INDENT :: 4  // an open item's form, under it

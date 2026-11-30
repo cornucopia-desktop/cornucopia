@@ -3,7 +3,7 @@ package pearuser
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 
 TYPING_COLUMNS :: 4  // always empty at the right end; a click there types the path

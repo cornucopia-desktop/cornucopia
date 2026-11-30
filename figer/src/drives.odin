@@ -7,9 +7,9 @@ package figer
 import "base:runtime"
 import "core:fmt"
 import "core:strings"
-import libdrives "figlibs:libdrives/src"
-import terminal "figlibs:libterminal/src"
-import ui "figlibs:libsc2ui/src"
+import libdrives "libs:libdrives/src"
+import terminal "libs:libterminal/src"
+import ui "libs:libsc2ui/src"
 
 Drives :: struct {
     drives: Rows,

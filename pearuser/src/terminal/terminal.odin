@@ -3,8 +3,8 @@ package terminal
 
 import "core:fmt"
 import "core:strings"
-import libterminal "figlibs:libterminal/src"
-import ui "figlibs:libsc2ui/src"
+import libterminal "libs:libterminal/src"
+import ui "libs:libsc2ui/src"
 import mu "../../../vendor/microui"
 
 Terminal :: struct {

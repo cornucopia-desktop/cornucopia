@@ -1,0 +1,302 @@
+package ui
+
+import "core:math/bits"
+import "core:slice"
+import "core:strings"
+import shapes "libs:libshapes/src"
+import mu "../../../vendor/microui"
+import "sc2"
+
+// Images drawn by the lib at one image pixel per screen pixel, using sc2's cell_width and
+// cell_height. Each takes one node, under its layer's cells.
+
+foreign import glyph_library "../build/libsc2ui.a"
+
+@(default_calling_convention = "c")
+foreign glyph_library {
+    sc2ui_glyph :: proc(path: cstring, codepoint: u32, width, height, line: i32, coverage: [^]u8) -> bool ---
+}
+
+FONT :: "/usr/share/fonts/TTF/IosevkaTermNerdFontMono-Regular.ttf"  // cornucopia installs it there on every distro; when the app names none
+
+PIXEL_BUDGET :: 256 * 1024 * 1024  // bytes of sc2's pixel area handed out before the cache starts over
+
+// A box: a vertical gradient from top to bottom, a border, and its corners cut.
+Box :: shapes.Box
+
+// What an image shows, at its size in pixels; equal keys share one image.
+Image_Key :: struct {
+    kind:          Image_Kind,
+    box:           Box,
+    glyph:         rune,  // 0 for none; its ink as large as fits inside the border
+    ink:           u32,   // the glyph's or the rule's RGBA
+    width, height: int,
+    line:          int,   // border width in pixels
+}
+
+Image_Kind :: enum u8 {
+    Box,
+    Shadow_Below,  // under a panel: dark over its top half
+    Shadow_Above,  // over a panel: dark over its bottom half
+    Rule_Top,      // a line along its top
+}
+
+Image :: struct {
+    offset:        int,  // bytes into sc2's pixels
+    width, height: int,
+    sequence:      u32,  // new each time the pixels are written
+}
+
+Images :: struct {
+    stored:      map[Image_Key]Image,
+    icons:       map[string]Image,  // by icon_key; an Image with no width when nothing was found
+    used:        int,
+    sequence:    u32,
+    cell:        [2]u16,          // the cell size the stored images were drawn for
+    font:        string,          // and the glyph font
+    drawn:       [dynamic]Image,  // this frame's, by the id in each image command
+}
+
+// Starts a frame; a new cell size, a new font or a full pixel area starts the cache over.
+images_begin :: proc(images: ^Images, app: ^App) {
+    clear(&images.drawn)
+    cell := [2]u16{app.screen.cell_width, app.screen.cell_height}
+    theme_font := container_of(app.ctx, State, "ctx").theme.font
+    font := theme_font != "" ? theme_font : app.font != "" ? app.font : FONT
+    if cell != images.cell || font != images.font || images.used > PIXEL_BUDGET / 2 {
+        clear(&images.stored)
+        for key in images.icons {
+            delete(key)
+        }
+        clear(&images.icons)
+        images.used = 0
+        images.cell = cell
+        delete(images.font)
+        images.font = strings.clone(font)
+    }
+}
+
+// Draws box over rect's cells this frame, with glyph on it in ink.
+box :: proc(state: ^State, rect: mu.Rect, look: Box, glyph: rune = 0, ink: u32 = 0) {
+    screen := state.app.screen
+    key := Image_Key {
+        box = look, glyph = glyph, ink = ink,
+        width = int(rect.w) * int(screen.cell_width),
+        height = int(rect.h) * int(screen.cell_height),
+        line = int(shapes.line(i32(screen.cell_height))),
+    }
+    image_draw(state, rect, key, proc(pixels: []u32, key: Image_Key, font: string) {
+        box_paint(pixels, key)
+        if key.glyph != 0 {
+            glyph_paint(pixels, key, font)
+        }
+    })
+}
+
+// A shadow over rect's cells this frame, cast by a panel beside them.
+shadow :: proc(state: ^State, rect: mu.Rect, kind: Image_Kind) {
+    screen := state.app.screen
+    key := Image_Key{kind = kind, width = int(rect.w) * int(screen.cell_width), height = int(rect.h) * int(screen.cell_height)}
+    image_draw(state, rect, key, proc(pixels: []u32, key: Image_Key, _: string) {
+        width, height := i32(key.width), i32(key.height)
+        for row in 0 ..< height {
+            color: u32
+            shown := shapes.shadow_pixel(height, row, key.kind == .Shadow_Below, &color)
+            for column in 0 ..< width {
+                pixels[row * width + column] = shown ? pixel(color) : 0
+            }
+        }
+    })
+}
+
+// A line a border wide along the top of rect's cells this frame, in ink; under it, what is there.
+rule :: proc(app: ^App, rect: mu.Rect, ink: u32) {
+    screen := app.screen
+    key := Image_Key {
+        kind = .Rule_Top, ink = ink,
+        width = int(rect.w) * int(screen.cell_width),
+        height = int(rect.h) * int(screen.cell_height),
+        line = int(shapes.line(i32(screen.cell_height))),
+    }
+    image_draw(container_of(app.ctx, State, "ctx"), rect, key, proc(pixels: []u32, key: Image_Key, _: string) {
+        for &target, index in pixels {
+            target = index < key.width * key.line ? pixel(key.ink) : 0
+        }
+    })
+}
+
+// key's image over rect's cells this frame; paint fills its pixels the first time.
+@(private = "file")
+image_draw :: proc(state: ^State, rect: mu.Rect, key: Image_Key, paint: proc(pixels: []u32, key: Image_Key, font: string)) {
+    screen, images := state.app.screen, &state.images
+    if screen.cell_width == 0 || rect.w <= 0 || rect.h <= 0 {
+        return
+    }
+    image, known := images.stored[key]
+    if !known {
+        pixels: []u32
+        stored: bool
+        if image, pixels, stored = image_store(images, screen, key.width, key.height); !stored {
+            return
+        }
+        paint(pixels, key, images.font)
+        images.stored[key] = image
+    }
+    append(&images.drawn, image)
+    mu.draw_image(&state.ctx, rect, u32(len(images.drawn) - 1))
+}
+
+// An image the app paints itself, stored under key until the cache starts over.
+picture_find :: proc(app: ^App, key: string) -> (image: Image, found: bool) {
+    images := &container_of(app.ctx, State, "ctx").images
+    return images.icons[strings.concatenate({"picture ", key}, context.temp_allocator)]
+}
+
+// Room for a new one under key, width × height; its pixels, RGBA bytes row by row, are the app's
+// to fill. False when the budget is spent.
+picture_store :: proc(app: ^App, key: string, width, height: int) -> (image: Image, pixels: []u8, ok: bool) {
+    images := &container_of(app.ctx, State, "ctx").images
+    words: []u32
+    image, words, ok = image_store(images, app.screen, width, height)
+    if !ok {
+        return
+    }
+    images.icons[strings.concatenate({"picture ", key})] = image
+    return image, slice.to_bytes(words), true
+}
+
+// Draws it over rect this frame, scaled by the host to fit.
+picture_draw :: proc(app: ^App, rect: mu.Rect, image: Image) {
+    images := &container_of(app.ctx, State, "ctx").images
+    append(&images.drawn, image)
+    mu.draw_image(app.ctx, rect, u32(len(images.drawn) - 1))
+}
+
+// Room for a new image in sc2's pixel area; false when the budget is spent.
+image_store :: proc(images: ^Images, screen: ^sc2.Screen, width, height: int) -> (image: Image, pixels: []u32, ok: bool) {
+    size := width * height * 4
+    if images.used + size > PIXEL_BUDGET {
+        return
+    }
+    images.sequence += 1
+    image = {offset = images.used, width = width, height = height, sequence = images.sequence}
+    images.used += size
+    return image, ([^]u32)(&screen.pixels[image.offset])[:width * height], true
+}
+
+// A cut corner is see-through.
+box_paint :: proc(pixels: []u32, key: Image_Key) {
+    width, height := i32(key.width), i32(key.height)
+    for row in 0 ..< height {
+        for column in 0 ..< width {
+            color: u32
+            shown := shapes.box_pixel(key.box, width, height, i32(key.line), column, row, &color)
+            pixels[row * width + column] = shown ? pixel(color) : 0
+        }
+    }
+}
+
+// The glyph over the box, blended in by coverage; glyph.c places it inside the border.
+glyph_paint :: proc(pixels: []u32, key: Image_Key, font: string) {
+    coverage := make([]u8, key.width * key.height, context.temp_allocator)
+    path := strings.clone_to_cstring(font, context.temp_allocator)
+    if !sc2ui_glyph(path, u32(key.glyph), i32(key.width), i32(key.height), i32(key.line), raw_data(coverage)) {
+        return
+    }
+    for &target, index in pixels {
+        target = pixel(shapes.mix(pixel(target), key.ink, i32(coverage[index]), 255))
+    }
+}
+
+// A button's box over rect in color, its border leaning toward text, with nothing on it; what the app
+// draws after lies on it.
+button_draw :: proc(app: ^App, rect: mu.Rect, color, text: u32) {
+    box(container_of(app.ctx, State, "ctx"), rect, shapes.button(color, text))
+}
+
+// look over rect with glyph on it in ink, as glyph_button draws it, without the click.
+glyph_box :: proc(app: ^App, rect: mu.Rect, look: Box, glyph: rune, ink: u32) {
+    box(container_of(app.ctx, State, "ctx"), rect, look, glyph, ink)
+}
+
+// A square button, 2 cells wide and 1 tall in a row laid out for it, its label one glyph drawn
+// larger than text. Clicks and shades follow microui's own button.
+// lit for a toggle that is on; selected for the one the keyboard is on.
+glyph_button :: proc(app: ^App, glyph: rune, lit := false, selected := false) -> (result: mu.Result_Set) {
+    id := mu.get_id(app.ctx, uintptr(glyph))
+    rect: mu.Rect
+    look: Box
+    ink: mu.Color
+    result, rect, look, ink = button_control(app.ctx, id, lit, selected)
+    box(container_of(app.ctx, State, "ctx"), rect, look, glyph, color_word(ink))
+    return
+}
+
+// A button as wide as its layout gives it, its text in cells over the box from the left, or in
+// its middle when centered.
+text_button :: proc(app: ^App, text: string, lit := false, selected := false, centered := false) -> (result: mu.Result_Set) {
+    id := mu.get_id(app.ctx, text)
+    rect: mu.Rect
+    look: Box
+    ink: mu.Color
+    result, rect, look, ink = button_control(app.ctx, id, lit, selected)
+    box(container_of(app.ctx, State, "ctx"), rect, look)
+    left := centered ? rect.x + (rect.w - text_width(nil, text)) / 2 : rect.x + 1
+    mu.draw_text(app.ctx, nil, text, {left, rect.y}, ink)
+    return
+}
+
+// Text as text, as wide as its layout gives it; under the mouse it shows as a button.
+plain_button :: proc(app: ^App, text: string) -> (result: mu.Result_Set) {
+    ctx := app.ctx
+    id := mu.get_id(ctx, text)
+    rect: mu.Rect
+    look: Box
+    ink: mu.Color
+    result, rect, look, ink = button_control(ctx, id, false, false)
+    if ctx.hover_id == id || ctx.focus_id == id {
+        box(container_of(ctx, State, "ctx"), rect, look)
+    }
+    mu.draw_text(ctx, nil, text, {rect.x, rect.y}, ink)
+    return
+}
+
+// What the buttons share: the click, and the shade. Lit is inverted: the text color fills it and
+// the label takes the window's.
+@(private = "file")
+button_control :: proc(ctx: ^mu.Context, id: mu.Id, lit, selected: bool) -> (result: mu.Result_Set, rect: mu.Rect, look: Box, ink: mu.Color) {
+    rect = mu.layout_next(ctx)
+    mu.update_control(ctx, id, rect)
+    if ctx.mouse_pressed_bits == {.LEFT} && ctx.focus_id == id {
+        result += {.SUBMIT}
+    }
+    colorid := ctx.focus_id == id ? mu.Color_Type.BUTTON_FOCUS : ctx.hover_id == id || selected ? .BUTTON_HOVER : .BUTTON
+    color, text := color_word(ctx.style.colors[colorid]), color_word(ctx.style.colors[.TEXT])
+    look, ink = shapes.button(color, text), ctx.style.colors[.TEXT]
+    if lit {
+        look = shapes.lit(color, text)
+        ink = ctx.style.colors[.WINDOW_BG]
+    }
+    return
+}
+
+// microui draws every control's background here: buttons and inputs become boxes.
+draw_frame :: proc(ctx: ^mu.Context, rect: mu.Rect, colorid: mu.Color_Type) {
+    state := container_of(ctx, State, "ctx")
+    color := color_word(ctx.style.colors[colorid])
+    text := color_word(ctx.style.colors[.TEXT])
+    window := color_word(ctx.style.colors[.WINDOW_BG])
+    #partial switch colorid {
+    case .BUTTON, .BUTTON_HOVER, .BUTTON_FOCUS:
+        box(state, rect, shapes.button(color, text))
+    case .BASE, .BASE_HOVER, .BASE_FOCUS:
+        box(state, rect, shapes.field(color, text, window))
+    case:
+        mu.draw_rect(ctx, rect, ctx.style.colors[colorid])
+    }
+}
+
+// 0xRRGGBBAA to sc2's pixel: R, G, B, A in memory.
+pixel :: proc(color: u32) -> u32 {
+    return bits.byte_swap(color)
+}

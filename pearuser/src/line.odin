@@ -1,4 +1,4 @@
-// Lines are libpearline's (../../figlibs/libpearline/README.md): each runs as a Lua coroutine on
+// Lines are libpearline's (../../libs/libpearline/README.md): each runs as a Lua coroutine on
 // the frame. A primitive that waits yields it; whatever holds the line then resumes it once the
 // wait ends: a run off the frame, the picker, a password popup.
 package pearuser
@@ -9,7 +9,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:time"
-import pearline "figlibs:libpearline/src"
+import pearline "libs:libpearline/src"
 import "terminal"
 import lua "vendor:lua/5.4"
 

@@ -3,8 +3,8 @@ package image
 
 import "core:fmt"
 import "core:strings"
-import icons "figlibs:libicons/src"
-import ui "figlibs:libsc2ui/src"
+import icons "libs:libicons/src"
+import ui "libs:libsc2ui/src"
 import mu "../../../vendor/microui"
 
 Image :: struct {

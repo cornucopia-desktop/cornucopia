@@ -25,7 +25,7 @@ def open_dialog(application, handle):
     dialog.present()
 
 
-application = Gtk.Application(application_id="fig.test.foreign", flags=Gio.ApplicationFlags.NON_UNIQUE)
+application = Gtk.Application(application_id="cornucopia.test.foreign", flags=Gio.ApplicationFlags.NON_UNIQUE)
 if len(sys.argv) > 1:
     application.connect("activate", open_dialog, sys.argv[1])
 else:

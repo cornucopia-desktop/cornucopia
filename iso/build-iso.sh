@@ -1,7 +1,7 @@
 #!/bin/sh
-# Builds a Void live ISO with void-mklive in the fig-void-glibc container, into iso/out/.
-# The image boots dinit-void in place of Void's runit. fig goes into the overlay from a release
-# tarball, or from this tree built the same way; tty1 starts fig-session.
+# Builds a Void live ISO with void-mklive in the cornucopia-void-glibc container, into iso/out/.
+# The image boots dinit-void in place of Void's runit. cornucopia goes into the overlay from a release
+# tarball, or from this tree built the same way; tty1 starts cornucopia-session.
 #     build-iso.sh --release X.Y.Z    the release's tarball, from GitHub
 #     build-iso.sh --tree             this tree, built and installed in the container
 set -eu
@@ -16,9 +16,9 @@ case "${1:-}" in
 	--release)
 		version=${2:-}
 		[ -n "$version" ] || usage
-		tarball=fig-$version-linux-x86_64.tar.gz
+		tarball=cornucopia-$version-linux-x86_64.tar.gz
 		# gh, not curl: it also reads a private repo's releases.
-		[ -f "$root/iso/out/$tarball" ] || gh release download "$version" -R ItsNotPaths/fig \
+		[ -f "$root/iso/out/$tarball" ] || gh release download "$version" -R cornucopia-desktop/cornucopia \
 			-p "$tarball" -D "$root/iso/out"
 		# The release's own oranger.conf, for the QEMU copy below.
 		git -C "$root" fetch -q origin tag "$version"
@@ -31,13 +31,13 @@ esac
 [ -f "$root/vendor/void-mklive/mklive.sh" ] || {
 	echo "build-iso.sh: no vendor/void-mklive. Run ./download-deps.sh." >&2; exit 1; }
 
-image=fig-void-glibc
+image=cornucopia-void-glibc
 want=$(sha256sum "$root/docker/Dockerfile" | cut -c1-16)
-have=$(docker image inspect "$image" --format '{{index .Config.Labels "fig.dockerfile"}}' 2>/dev/null || true)
-[ "$have" = "$want" ] || docker build -t "$image" --label "fig.dockerfile=$want" "$root/docker"
+have=$(docker image inspect "$image" --format '{{index .Config.Labels "cornucopia.dockerfile"}}' 2>/dev/null || true)
+[ "$have" = "$want" ] || docker build -t "$image" --label "cornucopia.dockerfile=$want" "$root/docker"
 
 # Lines, as the README's run list: oranger's libraries, the session, GL and Vulkan (lavapipe for
-# QEMU), fig's defaults, actions.conf's tools and ddcutil, figer's homes' tools, then the ISO's
+# QEMU), cornucopia's defaults, actions.conf's tools and ddcutil, figer's homes' tools, then the ISO's
 # own apps.
 # (hole iso-i2c-dev :tags (build post-release-feature) :sev gap) ddcutil ships, but nothing loads i2c-dev and its udev rule's uaccess is unchecked under elogind, so DDC/CI finds no monitor.
 PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-libudev libseat
@@ -48,17 +48,17 @@ PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-li
 	wf-recorder grim slurp wl-clipboard ddcutil
 	pulseaudio-utils upower power-profiles-daemon bluez NetworkManager udisks2
 	micro swaylock dejavu-fonts-ttf Thunar firefox"
-iso=fig-void-$(date +%Y%m%d)-x86_64.iso
+iso=cornucopia-void-$(date +%Y%m%d)-x86_64.iso
 
-# The container's /dev is fixed at start, so loop nodes are made up front. /fig is read-only, so the
-# tree is copied to /tmp/fig without the host's build folders, whose glibc may be newer than Void's.
+# The container's /dev is fixed at start, so loop nodes are made up front. /cornucopia is read-only, so the
+# tree is copied to /tmp/cornucopia without the host's build folders, whose glibc may be newer than Void's.
 inner='
 set -eu
 for i in 0 1 2 3 4 5 6 7; do [ -e /dev/loop$i ] || mknod /dev/loop$i b 7 $i; done
-mkdir /tmp/fig
-tar -C /fig --no-wildcards-match-slash --exclude=./.git --exclude=./iso/out --exclude="./*/build" --exclude="./vendor/*/build" \
-	-cf - . | tar -C /tmp/fig -xf -
-cd /tmp/fig
+mkdir /tmp/cornucopia
+tar -C /cornucopia --no-wildcards-match-slash --exclude=./.git --exclude=./iso/out --exclude="./*/build" --exclude="./vendor/*/build" \
+	-cf - . | tar -C /tmp/cornucopia -xf -
+cd /tmp/cornucopia
 # dinit-void first, so the overlay rc.local replaces its own.
 DESTDIR=/tmp/overlay vendor/dinit-void/build.sh
 cp -a iso/overlay/. /tmp/overlay/
@@ -80,15 +80,15 @@ cd /tmp/mklive
 # adds the services the figer homes need, in usr/lib/dinit.d, and enables them in etc/dinit.d/boot.d,
 # where dinitctl disable can turn them off.
 ./mklive.sh -a x86_64 -c /cache -p "$PKGS" -g runit-void -I /tmp/overlay \
-	-T fig -C "live.user=fig live.autologin console=tty0 console=ttyS0,115200" \
+	-T cornucopia -C "live.user=cornucopia live.autologin console=tty0 console=ttyS0,115200" \
 	-o /out/$ISO
 chown "$HOST_UID:$HOST_GID" /out/$ISO
 '
 
 docker run --rm --privileged \
-	-v "$root:/fig:ro" \
+	-v "$root:/cornucopia:ro" \
 	-v "$root/iso/out:/out" \
-	-v fig-void-cache:/cache \
+	-v cornucopia-void-cache:/cache \
 	-e PKGS="$PKGS" -e ISO="$iso" \
 	-e SOURCE="$source" -e TARBALL="${tarball:-}" -e VERSION="${version:-}" \
 	-e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \

@@ -4,7 +4,7 @@ import "core:fmt"
 import "core:mem/virtual"
 import "core:strings"
 import forms "../../vendor/forms/libforms/src"
-import ui "figlibs:libsc2ui/src"
+import ui "libs:libsc2ui/src"
 import "helix"
 
 BUILT_IN :: #load("pearuser.conf", string)

@@ -11,6 +11,7 @@ import kipp "libs:libkipp/src"
 import ui "libs:libsc2ui/src"
 
 Notif :: struct {
+    waiting:       string,
     notifications: Outline,
 }
 
@@ -42,14 +43,21 @@ notif_fill :: proc(figer: ^Figer, query: string) {
     clear(&notif_items)
     clear(&notif_topics)
     wanted := strings.to_lower(query, context.temp_allocator)
+    total := 0
     for topic, payload in kippsrv.facts {
         if !strings.has_prefix(topic, "notif/") {
             continue
         }
+        total += 1
         haystack := strings.to_lower(strings.concatenate({kipp.value(payload, "summary"), "\n", kipp.value(payload, "app")}, context.temp_allocator), context.temp_allocator)
         if strings.contains(haystack, wanted) {
             append(&notif_topics, topic)
         }
+    }
+    switch {
+    case total == 0:                     notif.waiting = "nothing"
+    case len(notif_topics) == total:     notif.waiting = fmt.tprintf("%d", total)
+    case:                                notif.waiting = fmt.tprintf("%d of %d match", len(notif_topics), total)
     }
     slice.sort_by(notif_topics[:], proc(first, second: string) -> bool { return notif_id(first) < notif_id(second) })
     for topic in notif_topics {

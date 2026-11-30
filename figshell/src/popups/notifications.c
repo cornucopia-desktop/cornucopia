@@ -1,7 +1,7 @@
 // What has arrived: kippbus's notif/<id> facts, newest last, the selected one's body under the
 // list. Opening it marks all read. Typing filters on the summary and the app, Up and Down move,
 // Return runs the notification's exec= and dismisses it, Delete dismisses, Escape closes.
-//     sc2host figshell-notifications SOCKET
+//     sc2 figshell-notifications SOCKET
 #include <stdlib.h>
 #include <string.h>
 
@@ -103,12 +103,15 @@ int main(int argc, char **argv) {
         selected = count == 0 ? 0 : selected < 0 ? 0 : selected >= count ? count - 1 : selected;
         const struct kipp_message *chosen = count > 0 ? shown[selected] : NULL;
         for (uint32_t codepoint; popup_typed(&popup, &codepoint);) {
-            if (codepoint == CODEPOINT_ESCAPE)
+            if (codepoint == CODEPOINT_ESCAPE) {
+                popup_close(&popup);
                 return 0;
+            }
             if (codepoint == CODEPOINT_RETURN && chosen) {
                 if (*popup_field(chosen, "exec"))
                     popup_run(popup_field(chosen, "exec"));
                 popup_publish(&popup, "notif/request", "action", "close", "id", chosen->topic + strlen("notif/"), NULL);
+                popup_close(&popup);
                 return 0;
             }
             if (codepoint == CODEPOINT_DELETE && chosen)

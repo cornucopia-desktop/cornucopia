@@ -1,6 +1,6 @@
-// What figshell's popups share: an sc2 popup in the bar's look (figshell.conf's), closed when it loses the
+// What figshell's popups share: an sc2 popup in the host's look, closed when it loses the
 // keyboard, inside a round border; kippsrv's facts; keys and clicks. the bar starts each one as
-//     sc2host figshell-NAME SOCKET [ARGUMENT]
+//     sc2 figshell-NAME SOCKET [ARGUMENT]
 #ifndef POPUP_H
 #define POPUP_H
 
@@ -29,13 +29,15 @@ typedef struct popup {
     uint8_t             clicks_seen;
 } popup;
 
-// Opens the screen in the bar's look, and reads the facts each pattern matches from kippsrv at argv[1]
+// Opens the screen, and reads the facts each pattern matches from kippsrv at argv[1]
 // until it has sent them all. 0 when no host runs it, or kippsrv cannot be reached.
 int  popup_open(popup *popup, int argc, char **argv, const char *const *patterns, int pattern_count);
 // Where it shows and its size inside the border; before the first tick.
 void popup_place(popup *popup, uint8_t position, int columns, int rows);
 // Commits, then takes kippsrv's changes and clears the cells; 0 once the host closed it.
 int  popup_tick(popup *popup);
+// The window closes with the popup; any other end goes back to sc2's prompt.
+void popup_close(popup *popup);
 
 const struct kipp_message *popup_fact(const popup *popup, const char *topic);
 const char *popup_field(const struct kipp_message *fact, const char *key);  // "" when it has none

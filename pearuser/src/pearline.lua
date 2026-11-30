@@ -473,21 +473,6 @@ function pearline.bookmark(folder)
     pearuser.bookmarks.add(folder and pearuser.paths.resolve(folder) or pearuser.tabs.folder(pearuser.tabs.shown()))
 end
 
--- Make everything larger.
-function pearline.zoom_in()
-    pearuser.look.zoom(1)
-end
-
--- Make everything smaller.
-function pearline.zoom_out()
-    pearuser.look.zoom(-1)
-end
-
--- Back to the size the config gives.
-function pearline.zoom_reset()
-    pearuser.look.zoom_reset()
-end
-
 -- Save the shown tab, formatted first when its language's auto-format in languages.toml says so;
 -- saved anyway when formatting fails, as helix does.
 function pearline.save()

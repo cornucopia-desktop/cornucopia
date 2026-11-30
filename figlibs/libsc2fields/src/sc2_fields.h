@@ -29,7 +29,8 @@ typedef struct {
 } sc2_fields;
 
 // The app's side. Open once and keep it until exit.
-sc2_fields *sc2_fields_open(void);                                         // 0 on failure
+// wake runs one tick of the app, from the inbox watcher thread when a line arrives.
+sc2_fields *sc2_fields_open(void (*wake)(void));                           // 0 on failure
 int         sc2_fields_set(sc2_fields *fields, const char *name, const char *value);  // value 0 removes; 0 when too big
 const char *sc2_inbox_take(sc2_fields *fields, uint32_t *length);         // line\0feed until the next take; 0 when empty
 

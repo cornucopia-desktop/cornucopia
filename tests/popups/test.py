@@ -12,7 +12,7 @@ import headless
 from headless import check
 
 sc2 = os.path.join(here, "..", "..", "vendor", "sc2")
-sc2host = os.path.join(sc2, "build", "sc2host")
+host = os.path.join(sc2, "build", "sc2")
 popup = os.path.join(tempfile.mkdtemp(), "popup")
 subprocess.run(["cc", "-std=c99", "-Wall", "-Wextra", "-I", os.path.join(sc2, "include"), os.path.join(here, "popup.c"),
                 os.path.join(sc2, "build", "libsc2.a"), "-o", popup], check=True)
@@ -44,7 +44,7 @@ try:
     oranger.start(["foot", "--title=one", "sleep", "1000"])
     check(oranger.wait_for({"title/HEADLESS-1": "text=one"}), "a window opens with the focus")
     typed = popup + ".typed"
-    oranger.start([sc2host, popup, typed])
+    oranger.start([host, popup, typed])
     oranger.read(2)
 
     oranger.type("a")
@@ -64,14 +64,14 @@ try:
     oranger.processes[-1].kill()
 
     typed = popup + ".closing"
-    oranger.start([sc2host, popup, typed, "close-on-leave"])
+    oranger.start([host, popup, typed, "close-on-leave"])
     oranger.read(2)
     oranger.type("e")
     check(popup_has(typed, ["e"]), "a popup that closes on losing the keyboard takes it when it opens")
     oranger.point(point, 960, 540, "click")
     check(closes(oranger.processes[-1]), "a click on a window closes a popup that asked to close on losing the keyboard")
 
-    oranger.start([sc2host, popup, popup + ".tray", "close-on-leave"])
+    oranger.start([host, popup, popup + ".tray", "close-on-leave"])
     oranger.read(2)
     oranger.point(point, 1800, 600, "click")
     check(closes(oranger.processes[-1]), "a click on the tray, where no surface is, closes it too")

@@ -1,6 +1,6 @@
 // An sc2 popup, top right, that writes each character it is typed, and "click" for each left press, to a
 // file, one a line. close-on-leave asks the host to close it when it loses the keyboard.
-// Usage: sc2host popup FILE [close-on-leave]
+// Usage: sc2 popup FILE [close-on-leave]
 #include <stdio.h>
 #include <string.h>
 

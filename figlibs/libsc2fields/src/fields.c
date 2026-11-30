@@ -25,7 +25,7 @@ typedef struct {
     int32_t pid, parent;
 } Process;
 
-static int  input_event = -1;  // the app's SC2_INPUT_FD
+static void (*wake)(void);  // runs one tick of the app
 static char fields_copy[SC2_FIELDS_CAPACITY + 1];
 static char inbox_copy[SC2_INBOX_CAPACITY + 1];
 
@@ -63,16 +63,16 @@ static void *inbox_watch(void *argument) {
     sc2_fields *fields = argument;
     for (;;) {
         uint32_t length = atomic_load(atomic_word(&fields->inbox_length));
-        if (length) {
-            uint64_t one = 1;
-            write(input_event, &one, sizeof one);
-        }
+        if (length)
+            wake();
         futex_wait(&fields->inbox_length, length);
     }
     return nullptr;
 }
 
-sc2_fields *sc2_fields_open(void) {
+sc2_fields *sc2_fields_open(void (*app_wake)(void)) {
+    if (!app_wake)
+        return nullptr;
     int memory_file = memfd_create("sc2-fields", MFD_CLOEXEC);  // kept open: plumer finds it in /proc
     if (memory_file < 0)
         return nullptr;
@@ -85,17 +85,14 @@ sc2_fields *sc2_fields_open(void) {
     }
     fields->magic = SC2_FIELDS_MAGIC;
     fields->version = SC2_FIELDS_VERSION;
-    const char *text = getenv("SC2_INPUT_FD");
-    input_event = text ? atoi(text) : -1;
-    if (input_event >= 0) {
-        sigset_t all, kept;
-        sigfillset(&all);
-        pthread_sigmask(SIG_SETMASK, &all, &kept);  // the app's signals never land on the watcher
-        pthread_t watcher;
-        if (pthread_create(&watcher, nullptr, inbox_watch, fields) == 0)
-            pthread_detach(watcher);
-        pthread_sigmask(SIG_SETMASK, &kept, nullptr);
-    }
+    wake = app_wake;
+    sigset_t all, kept;
+    sigfillset(&all);
+    pthread_sigmask(SIG_SETMASK, &all, &kept);  // the app's signals never land on the watcher
+    pthread_t watcher;
+    if (pthread_create(&watcher, nullptr, inbox_watch, fields) == 0)
+        pthread_detach(watcher);
+    pthread_sigmask(SIG_SETMASK, &kept, nullptr);
     return fields;
 }
 

@@ -1,5 +1,5 @@
 // Both sides of the fields, for the tests. app [name]: an app idle on its own input eventfd, as
-// under a host, with dir /tmp/<name>.
+// under a host, with dir /tmp/<name>; the inbox watcher wakes it there.
 // get, put, watch: plumer's reads and writes against a pid.
 package helper
 
@@ -29,11 +29,18 @@ main :: proc() {
     os.exit(2)
 }
 
+// The app's own input eventfd, as a host would write it.
+input_event: posix.FD
+
+wake :: proc "c" () {
+    one := u64(1)
+    posix.write(input_event, ([^]u8)(&one), size_of(one))
+}
+
 app :: proc() {
     descriptor, _ := linux.eventfd(0, {})
-    input_event := posix.FD(descriptor)
-    os.set_env("SC2_INPUT_FD", fmt.tprint(input_event))
-    shared := fields.fields_open()
+    input_event = posix.FD(descriptor)
+    shared := fields.fields_open(wake)
     name := len(os.args) > 2 ? os.args[2] : "somewhere"
     fields.fields_set(shared, "sel", "one\ntwo words")
     fields.fields_set(shared, "dir", strings.clone_to_cstring(fmt.tprintf("/tmp/%s", name)))

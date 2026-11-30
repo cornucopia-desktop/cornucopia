@@ -6,7 +6,7 @@ sc2 program on libsc2ui, one binary. It has no config of its own: it takes the l
 
     ../build.sh                                  # once, for sc2, the libs and libterminal
     ./build.sh                                   # src/pages.odin from the src/pages/*.page files, then build/figer
-    ../vendor/sc2/build/sc2host build/figer
+    ../vendor/sc2/build/sc2 build/figer
 
 A home is one file in `src/`. Type `:nm` and the area is the nm home's. To add one, drop in a file that
 appends itself to `homes` from an `@(init)` proc, as `src/apps.odin` does, and build again. A home is

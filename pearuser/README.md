@@ -6,6 +6,6 @@ program on libsc2ui.
     ../build.sh                       # once, for sc2 and the libs
     ./download-deps.sh                # once, for hatchzip, fff and helix
     ./build.sh
-    ../vendor/sc2/build/sc2host build/pearuser
+    ../vendor/sc2/build/sc2 build/pearuser
 
 The plan is `ws.md`.

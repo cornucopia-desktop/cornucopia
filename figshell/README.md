@@ -13,4 +13,4 @@ the bar's look. Escape, or a click anywhere else, closes it.
 
     ../build.sh                                  # once, for sc2 and the libs
     ./build.sh                                   # build/figshell-bar and build/figshell-*
-    PATH=$PWD/build:$PATH ../vendor/sc2/build/sc2host build/figshell-bar [SOCKET]
+    PATH=$PWD/build:$PATH ../vendor/sc2/build/sc2 build/figshell-bar [SOCKET]

@@ -1,7 +1,7 @@
 // A tray item's menu, from kippbus's tray/<item>/menu/<id> facts: the top level, and a level for each
 // submenu opened. Up and Down move, Return, Right or a click opens a submenu or runs an entry, Left or
 // Escape goes back a level, and Escape at the top closes.
-//     sc2host figshell-tray-menu SOCKET ITEM
+//     sc2 figshell-tray-menu SOCKET ITEM
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -148,14 +148,17 @@ int main(int argc, char **argv) {
         }
         for (uint32_t codepoint; popup_typed(popup, &codepoint);) {
             chosen |= codepoint == CODEPOINT_RETURN;
-            if (codepoint == CODEPOINT_ESCAPE && menu.depth == 1)
+            if (codepoint == CODEPOINT_ESCAPE && menu.depth == 1) {
+                popup_close(&menu.popup);
                 return 0;
+            }
             back |= codepoint == CODEPOINT_ESCAPE;
         }
         if (chosen && selected >= 0 && selected < count) {
             const struct kipp_message *entry = entries[selected];
             if (strcmp(popup_field(entry, "submenu"), "1") != 0) {
                 request(&menu, "click", entry_id(&menu, entry));
+                popup_close(&menu.popup);
                 return 0;
             }
             if (menu.depth < DEPTH_CAPACITY) {

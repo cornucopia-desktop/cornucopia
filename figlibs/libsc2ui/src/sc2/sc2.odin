@@ -63,6 +63,13 @@ POSITION_TOP_RIGHT :: 6
 POSITION_BOTTOM_LEFT :: 7
 POSITION_BOTTOM_RIGHT :: 8
 
+EXIT_RETURN :: 0
+EXIT_HAND_OFF :: 1
+EXIT_CLOSE :: 2
+
+EXIT_COMMAND_CAPACITY :: 4096
+EXIT_WORD_CAPACITY :: 64
+
 Node :: struct {
     storage_offset:                u32,
     sequence:                      u32,
@@ -88,10 +95,10 @@ Screen :: struct {
     text_write_index:        u32,
     paste_sequence:          u32,
     paste_length:            u32,
+    end_sequence:            u32,
     wheel_total:             i32,
     columns, rows:           u16,
     cell_width, cell_height: u16,
-    host_font_size:          u16,
     mouse_column, mouse_row: i16,
     drop_column, drop_row:   i16,
     mouse_node:              u8,
@@ -106,9 +113,6 @@ Screen :: struct {
 
     title:                   [256]u8,
     app_id:                  [64]u8,
-    font_path:               [256]u8,
-    scheme_path:             [256]u8,
-    font_size:               u16,
     surface_columns:         u16,
     surface_rows:            u16,
     surface_kind:            u8,
@@ -121,12 +125,16 @@ Screen :: struct {
     paste_request_data:      u8,
     copy_data:               u8,
 
+    exit_command:            [EXIT_COMMAND_CAPACITY]u8,
+    exit_command_length:     u16,
+    exit_kind:               u8,
+
     tick_rate:               u16,
     idle_tick_rate:          u16,
 }
 
 MAGIC :: 0x322a6373
-VERSION :: 6
+VERSION :: 7
 
 Header :: struct {
     magic, version:  u32,
@@ -146,6 +154,9 @@ Shared :: struct {
 foreign library {
     open :: proc() -> ^Screen ---
     tick :: proc(screen: ^Screen) -> i32 ---
+    wake :: proc(screen: ^Screen) ---
+    hand_off :: proc(screen: ^Screen, command: [^]cstring) -> i32 ---
+    close_window :: proc(screen: ^Screen) ---
     close :: proc(screen: ^Screen) ---
 }
 

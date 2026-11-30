@@ -37,7 +37,7 @@ class Oranger:
 
     def __init__(self, binary, outputs, config=None, renderer="pixman"):
         """config: the text of oranger.conf to start with; None starts with none, so oranger writes its own.
-        renderer: wlroots' renderer; sc2host needs gles2, as its Vulkan swapchain takes dmabufs."""
+        renderer: wlroots' renderer; sc2 needs gles2, as its Vulkan swapchain takes dmabufs."""
         self.scratch = tempfile.mkdtemp()
         runtime = self.scratch + "/runtime"
         os.mkdir(runtime, 0o700)

@@ -1,6 +1,6 @@
 // The weather, under its bar piece: kippsrv's weather/now over the three days of weather/day/*.
 // Escape or Return closes it; there is nothing to press.
-//     sc2host figshell-weather SOCKET
+//     sc2 figshell-weather SOCKET
 #include <stdio.h>
 #include <time.h>
 
@@ -56,8 +56,10 @@ int main(int argc, char **argv) {
     popup_place(&popup, SC2_POSITION_TOP, COLUMNS, ROWS);
     while (popup_tick(&popup)) {
         for (uint32_t codepoint; popup_typed(&popup, &codepoint);) {
-            if (codepoint == CODEPOINT_ESCAPE || codepoint == CODEPOINT_RETURN)
+            if (codepoint == CODEPOINT_ESCAPE || codepoint == CODEPOINT_RETURN) {
+                popup_close(&popup);
                 return 0;
+            }
         }
         const struct kipp_message *now = popup_fact(&popup, "weather/now");
         if (!now) {

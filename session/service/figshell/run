@@ -1,2 +1,2 @@
 #!/bin/sh
-exec sc2host figshell-bar
+exec sc2 figshell-bar

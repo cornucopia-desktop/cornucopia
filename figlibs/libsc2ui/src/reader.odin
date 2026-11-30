@@ -1,21 +1,16 @@
 package ui
 
-import "base:runtime"
-import "core:strconv"
-import "core:sys/linux"
-import "core:sys/posix"
+import "core:sync"
 import "core:thread"
+import "sc2"
 
-// SC2_INPUT_FD: any write runs one tick of an idle app. -1 outside sc2host.
+// The screen wake ticks, from any thread; nil outside run.
 @(private = "file")
-input_event: linux.Fd = -1
+wake_screen: ^sc2.Screen
 
-@(init, private = "file")
-input_event_find :: proc "contextless" () {
-    context = runtime.default_context()
-    if value, ok := strconv.parse_int(string(posix.getenv("SC2_INPUT_FD"))); ok {
-        input_event = linux.Fd(value)
-    }
+@(private)
+wake_screen_set :: proc(screen: ^sc2.Screen) {
+    sync.atomic_store(&wake_screen, screen)
 }
 
 // The one way to wait outside sc2: a thread runs wait over and over, each true runs a tick,
@@ -34,9 +29,8 @@ reader_loop :: proc(data: ^$T, wait: proc(data: ^T) -> bool) {
 }
 
 // Runs one tick; any thread may call it.
-wake :: proc() {
-    if input_event >= 0 {
-        one := u64(1)
-        linux.write(input_event, ([^]u8)(&one)[:8])
+wake :: proc "c" () {
+    if screen := sync.atomic_load(&wake_screen); screen != nil {
+        sc2.wake(screen)
     }
 }

@@ -1,6 +1,6 @@
 // The calendar, under the date: a month grid, today lit, and a bar for how much of the year has
 // gone. Left and right (or h and l) walk the months, t comes back to today, Escape or Return closes.
-//     sc2host figshell-calendar SOCKET
+//     sc2 figshell-calendar SOCKET
 #include <stdio.h>
 #include <time.h>
 
@@ -62,8 +62,10 @@ int main(int argc, char **argv) {
     while (popup_tick(&popup)) {
         int step = popup_pressed(&popup, SCANCODE_RIGHT) - popup_pressed(&popup, SCANCODE_LEFT);
         for (uint32_t codepoint; popup_typed(&popup, &codepoint);) {
-            if (codepoint == CODEPOINT_ESCAPE || codepoint == CODEPOINT_RETURN)
+            if (codepoint == CODEPOINT_ESCAPE || codepoint == CODEPOINT_RETURN) {
+                popup_close(&popup);
                 return 0;
+            }
             step += (codepoint == 'l') - (codepoint == 'h');
             if (codepoint == 't') {
                 year = today.tm_year + 1900;

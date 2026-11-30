@@ -2,46 +2,14 @@
 
 #include <poll.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
-#include "forms.h"
-
 enum { SYNC_WAIT_MILLISECONDS = 1000, IDLE_TICK_RATE = 30 };
-
-static void text_copy(char *field, size_t size, const char *text) {
-    strncpy(field, text, size - 1);
-    field[size - 1] = 0;
-}
-
-// figshell.conf's (look :theme :font :cells), which take global.conf's by from; the shipped global.conf's
-// for a key it lacks, as the bar does. A file that will not read has no keys.
-static const char *look_text(forms_file *config, forms_file *global, const char *key) {
-    const char *text = forms_find_text(config, key);
-    return *text ? text : forms_find_text(global, key);
-}
-
-// :cells as look_text finds it, moved into 6 to 200; 0, sc2's "the host's size", when neither file has a whole number.
-static uint16_t look_cells(forms_file *config, forms_file *global) {
-    int64_t cells = 0;
-    if (!forms_integer_clamped(forms_find(config, "cells"), 6, 200, &cells))
-        forms_integer_clamped(forms_find(global, "cells"), 6, 200, &cells);
-    return (uint16_t)cells;
-}
-
-static void look_read(sc2_screen *screen) {
-    char path[4096] = "";
-    forms_path("~/.config/figshell/figshell.conf", path, sizeof path);
-    forms_file *config = forms_read(path), *global = forms_read("/usr/share/fig/global.conf");
-    text_copy(screen->scheme_path, sizeof screen->scheme_path, look_text(config, global, "theme"));
-    text_copy(screen->font_path, sizeof screen->font_path, look_text(config, global, "font"));
-    screen->font_size = look_cells(config, global);
-    forms_close(config);
-    forms_close(global);
-}
 
 static int64_t milliseconds(void) {
     struct timespec now;
@@ -82,11 +50,14 @@ static void fact_take(popup *popup, const struct kipp_message *message) {
     }
 }
 
+void popup_close(popup *popup) {
+    sc2_close_window(popup->screen);
+}
+
 int popup_open(popup *popup, int argc, char **argv, const char *const *patterns, int pattern_count) {
     memset(popup, 0, sizeof *popup);
     if (argc < 2 || !(popup->screen = sc2_open()))
         return 0;
-    look_read(popup->screen);
     popup->screen->idle_tick_rate = IDLE_TICK_RATE;  // so kippsrv's changes show without input
     if (pattern_count == 0)
         return 1;

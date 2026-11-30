@@ -1,4 +1,4 @@
-// Every widget the lib draws, to look at under sc2host: sc2host figlibs/libsc2ui/build/demo.
+// Every widget the lib draws, to look at under sc2: sc2 figlibs/libsc2ui/build/demo.
 package demo
 
 import "core:fmt"

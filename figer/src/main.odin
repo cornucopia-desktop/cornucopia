@@ -147,10 +147,17 @@ frame :: proc(app: ^ui.App) {
     } else if root_asking() {
         root_draw(figer)
     } else {
-        jump_take(figer, gutter)
+        // the jump picks a page's rows; a drawn home has none
+        home, _ := route(string(figer.query[:figer.query_length]))
+        _, paged := home.body.(Paged)
+        if paged {
+            jump_take(figer, gutter)
+        }
         home_draw(figer)
-        figer.jump.stage = figer.jump.stage == .Taken ? .Spread : figer.jump.stage
-        jump_draw(figer, gutter)
+        if paged {
+            figer.jump.stage = figer.jump.stage == .Taken ? .Spread : figer.jump.stage
+            jump_draw(figer, gutter)
+        }
     }
     mu.layout_end_column(ctx)
     rule_draw(figer)

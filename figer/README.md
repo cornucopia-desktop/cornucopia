@@ -8,6 +8,11 @@ sc2 program on libsc2ui, one binary. It has no config of its own: it takes the l
     ./build.sh                                   # src/pages.odin from the src/pages/*.page files, then build/figer
     ../vendor/sc2/build/sc2 build/figer
 
+The homes: `:apps`, `:pw` (audio), `:nm` (network), `:bt` (bluetooth), `:power`, `:display`,
+`:drives`, `:defaults` (the app for each kind of file), `:env` (PATH, EDITOR, BROWSER), `:pkg`
+(xbps) and `:svc` (dinit). `:pkg` and `:svc` run as root through sudo, which asks its password
+in the area once.
+
 A home is one file in `src/`. Type `:nm` and the area is the nm home's. To add one, drop in a file that
 appends itself to `homes` from an `@(init)` proc, as `src/apps.odin` does, and build again. A home is
 paged or drawn. A paged home's page is `src/pages/NAME.page`, forms bound by `:name` to the fields of its
@@ -18,4 +23,4 @@ Escape closes figer, tab swaps the area for the terminal, and enter or escape le
 Ctrl+1 to 9 jumps: the first picks a key down the gutter, 1 to 9 then sit on the rows around it,
 and the second picks one of those rows, as a click would. Escape between the two goes back.
 
-The plan is `ws.md`.
+`figer --install` puts the binary in `~/.local/bin`, and `--uninstall` takes it out.

@@ -14,7 +14,9 @@ foreign library {
     by_name :: proc(name: cstring, size: i32, image: ^Image) -> bool ---
     by_app :: proc(app_id: cstring, size: i32, image: ^Image) -> bool ---
     by_path :: proc(path: cstring, size: i32, image: ^Image) -> bool ---
-    by_file_name :: proc(name: cstring, size: i32, image: ^Image) -> bool ---
+    thumbnail :: proc(path: cstring, size: i32, image: ^Image) -> bool ---
+    by_type :: proc(type: cstring, size: i32, image: ^Image) -> bool ---
+    type_of_name :: proc(name: cstring) -> cstring ---
     by_name_in :: proc(folder, name: cstring, size: i32, image: ^Image) -> bool ---
     by_file :: proc(path: cstring, image: ^Image) -> bool ---
     by_memory :: proc(bytes: [^]u8, length: uint, image: ^Image) -> bool ---

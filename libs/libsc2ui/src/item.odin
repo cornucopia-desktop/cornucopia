@@ -171,7 +171,7 @@ icon_paint :: proc(state: ^State, icon: Icon, background: u32) -> Image {
     case Icon_Path:
         ok = icons.by_path(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
     case Icon_File_Name:
-        ok = icons.by_file_name(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
+        ok = icons.by_type(icons.type_of_name(strings.clone_to_cstring(string(source), context.temp_allocator)), size, &found)
     }
     if !ok {
         return {}

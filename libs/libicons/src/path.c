@@ -1,6 +1,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <fnmatch.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,7 +14,7 @@
 
 #include "common.h"
 
-enum { GLOB_CAPACITY = 512 };
+enum { GLOB_CAPACITY = 512, THUMBNAIL_SOURCE_PIXELS_MAXIMUM = 1 << 26 };  // 256 MiB decoded
 
 static const struct {
     const char *folder;
@@ -27,9 +28,9 @@ typedef struct {
     char   *type, *pattern;
 } Glob;
 
-static Glob *globs;
-static int   glob_count;
-static bool  globs_read;
+static Glob          *globs;
+static int            glob_count;
+static pthread_once_t globs_once = PTHREAD_ONCE_INIT;  // read once, then only looked at, from any thread
 
 // MD5 (RFC 1321) of text, as 32 hex digits; the thumbnail spec names files by it.
 static void md5_hex(const char *text, char hex[33]) {
@@ -252,12 +253,17 @@ static void thumbnail_write(const char *path, const char *uri, const char *folde
 }
 
 // From the image, at its folder's size or its own when smaller (never scaled up), and stored in
-// the shared cache with Thumb::URI and Thumb::MTime so other programs take it too.
+// the shared cache with Thumb::URI and Thumb::MTime so other programs take it too. None for an
+// image too large to decode.
 static bool thumbnail_make(const char *path, const char *uri, int64_t mtime, int32_t size, icons_image *image) {
     int     folder = folder_for(size), width, height, channels;
     int32_t made_size = folders[folder].size;
-    if (stbi_info(path, &width, &height, &channels) && (width > height ? width : height) < made_size)
-        made_size = width > height ? width : height;
+    if (stbi_info(path, &width, &height, &channels)) {
+        if ((int64_t)width * height > THUMBNAIL_SOURCE_PIXELS_MAXIMUM)
+            return false;
+        if ((width > height ? width : height) < made_size)
+            made_size = width > height ? width : height;
+    }
     icons_image made;
     if (!image_load(path, made_size, &made))
         return false;
@@ -276,7 +282,6 @@ static bool thumbnail_make(const char *path, const char *uri, int64_t mtime, int
 }
 
 static void globs_load(void) {
-    globs_read = true;
     char data[DIRECTORIES_MAXIMUM][PATH_CAPACITY], path[PATH_CAPACITY + 16], line[GLOB_CAPACITY];
     int  count = data_directories(data);
     for (int index = 0; index < count; index++) {
@@ -306,8 +311,7 @@ static void globs_load(void) {
 
 // shared-mime-info by name only: the heaviest glob that matches, the longest on a tie.
 static const char *mime_type(const char *path) {
-    if (!globs_read)
-        globs_load();
+    pthread_once(&globs_once, globs_load);
     const char *name = strrchr(path, '/') ? strrchr(path, '/') + 1 : path, *type = "application/octet-stream";
     int32_t     weight = -1;
     size_t      length = 0;
@@ -344,7 +348,7 @@ static bool mime_pair(const char *file_name, const char *key, char *value, size_
 
 // The mime database's icon for the type, then the type's own name, its generic icon, then
 // <media>-x-generic.
-static bool mime_icon(const char *type, int32_t size, icons_image *image) {
+bool icons_by_type(const char *type, int32_t size, icons_image *image) {
     char name[GLOB_CAPACITY];
     if (mime_pair("icons", type, name, sizeof name) && icons_by_name(name, size, image))
         return true;
@@ -359,22 +363,30 @@ static bool mime_icon(const char *type, int32_t size, icons_image *image) {
     return icons_by_name(name, size, image);
 }
 
+const char *icons_type_of_name(const char *name) {
+    return mime_type(name);
+}
+
+// A thumbnail for a regular file whose stat is status.
+static bool thumbnail_of(const char *path, const struct stat *status, int32_t size, icons_image *image) {
+    if (size <= 0 || !S_ISREG(status->st_mode))
+        return false;
+    char uri[PATH_CAPACITY * 3];
+    path_uri(path, uri, sizeof uri);
+    return thumbnail_read(uri, status->st_mtime, size, image) ||
+           (strncmp(mime_type(path), "image/", 6) == 0 && thumbnail_make(path, uri, status->st_mtime, size, image));
+}
+
+bool icons_thumbnail(const char *path, int32_t size, icons_image *image) {
+    struct stat status;
+    return stat(path, &status) == 0 && thumbnail_of(path, &status, size, image);
+}
+
 bool icons_by_path(const char *path, int32_t size, icons_image *image) {
     struct stat status;
     if (size <= 0 || stat(path, &status) != 0)
         return false;
     if (S_ISDIR(status.st_mode))
-        return mime_icon("inode/directory", size, image);
-    const char *type = mime_type(path);
-    char        uri[PATH_CAPACITY * 3];
-    path_uri(path, uri, sizeof uri);
-    if (thumbnail_read(uri, status.st_mtime, size, image))
-        return true;
-    if (strncmp(type, "image/", 6) == 0 && thumbnail_make(path, uri, status.st_mtime, size, image))
-        return true;
-    return mime_icon(type, size, image);
-}
-
-bool icons_by_file_name(const char *name, int32_t size, icons_image *image) {
-    return size > 0 && mime_icon(mime_type(name), size, image);
+        return icons_by_type("inode/directory", size, image);
+    return thumbnail_of(path, &status, size, image) || icons_by_type(mime_type(path), size, image);
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """libicons and the shared thumbnail cache, as the freedesktop thumbnail spec has it: thumbnails it
-makes are ones other programs take, and it takes theirs. A tray application's own icon folder gives
+makes are ones other programs take, and it takes theirs. Thumbnails are made from many threads at
+once, and a pipe named as an image is never opened. A tray application's own icon folder gives
 its icons, a file in it or a theme's folder under it of the size asked for. Usage: test.py. Needs odin."""
 import hashlib, os, shutil, struct, subprocess, sys, tempfile, urllib.parse, zlib
 
@@ -64,6 +65,10 @@ def by_path(path, size):
     return found("path", path, str(size))
 
 
+def thumbnail_of(path, size):
+    return found("thumbnail", path, str(size))
+
+
 def write(path, bytes, mtime):
     with open(path, "wb") as file:
         file.write(bytes)
@@ -104,6 +109,32 @@ write(stored, png(128, 64, [("Thumb::URI", uri), ("Thumb::MTime", "1700000200")]
 check(by_path(document, 32) == ["32", "16"], "a thumbnail another program stored is taken")
 write(stored, png(128, 64, [("Thumb::URI", uri), ("Thumb::MTime", "1600000000")]), 0)
 check(by_path(document, 32) is None, "a thumbnail whose Thumb::MTime is not the file's is not taken")
+
+check(thumbnail_of(document, 32) is None, "a thumbnail call gives no type icon for a file with no thumbnail")
+check(found("type", "shot.PNG") == ["image/png"] and found("type", "notes") == ["application/octet-stream"],
+      "a name's type comes from the globs, case ignored, else application/octet-stream")
+
+# Many threads at once, on the same files too, as a thumbnail worker pool would.
+pictures = []
+for index in range(12):
+    pictures.append(f"{scratch}/many {index % 4}.png")
+    write(pictures[-1], png(200 + index % 4, 100), 1700000300)
+answers = subprocess.run([helper, "threads", "32", *pictures], env=environment, capture_output=True, text=True,
+                         timeout=60).stdout.splitlines()
+check(len(answers) == 12 and all(answer.split()[0] == "32" for answer in answers),
+      "thumbnails made from many threads at once each come back")
+check(all(stored_facts(thumbnail(picture)[1])[2] for picture in pictures),
+      "each thumbnail stored while other threads write the same one is whole")
+
+# A reader on a pipe would wait forever for a writer.
+pipe = scratch + "/pipe.png"
+os.mkfifo(pipe)
+try:
+    blocked = subprocess.run([helper, "thumbnail", pipe, "32"], env=environment, capture_output=True,
+                             timeout=10).returncode == 0
+except subprocess.TimeoutExpired:
+    blocked = True
+check(not blocked, "a pipe named as an image gets no thumbnail and is never read")
 
 # A tray icon's IconThemePath: Electron's hold the files themselves; others a theme's folders.
 os.makedirs(scratch + "/data/icons/hicolor")

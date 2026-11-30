@@ -49,8 +49,7 @@ echo "$pins" | while read -r name repo commit path; do
 done
 
 # Built programs, from a GitHub release. `vendor/kippsrv/bin/kippsrv --install` installs it.
-# (hole kippsrv-release :tags (build pre-release) :sev gap) 2.2.0 predates kippsrv's GPLv3, --license and --readme (kippsrv af3f894); a release of it should be cut and pinned here.
-kippsrv=2.2.0
+kippsrv=2.3.0
 rm -rf vendor/kippsrv
 mkdir -p vendor/kippsrv
 curl -fsSL "https://github.com/ItsNotPaths/kippsrv/releases/download/$kippsrv/kippsrv-$kippsrv-linux-x86_64.tar.gz" |

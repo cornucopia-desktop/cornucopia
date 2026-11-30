@@ -51,7 +51,7 @@ kippsrv and kippbus are static builds and need nothing.
 |---|---|
 | `oranger/` | the WM, a dwl fork that speaks kipp |
 | `session/` | `cornucopia-session`, the session root, and the services it runs |
-| `currant/` | the status bar and its popups |
+| `currant/` | the status bar |
 | `figer/` | launcher and configurer |
 | `pearuser/` | files, text and images in tabs |
 | `libs/libsc2ui/` | UI library on sc2, and the theme reader |

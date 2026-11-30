@@ -94,6 +94,12 @@ main :: proc() {
     figer := Figer{app = {app_id = "figer", config_path = "cornucopia/global.conf", surface = surface, frame = frame}}
     if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install())
     if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())
+    // figer :NAME [QUERY] opens on that home
+    if len(os.args) >= 2 && strings.has_prefix(os.args[1], ":") {
+        query := strings.join({os.args[1], strings.join(os.args[2:], " ", context.temp_allocator)}, " ", context.temp_allocator)
+        figer.query_length = copy(figer.query[:], query)
+    }
+    // (hole figer-one :tags (figer pre-release) :sev gap :needs figer-facts) a second figer opens a second window; it should find kippsrv's figer fact (retained, deleted by its will), publish figer/request with its query and close before its first commit, and the running one opens that home. With no kippsrv it opens as now.
     code := ui.run(&figer)
     watches_stop()
     os.exit(code)

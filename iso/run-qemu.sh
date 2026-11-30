@@ -18,6 +18,6 @@ if [ "$save" = yes ]; then
 fi
 
 exec qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m 4G \
-	-vga std -display gtk \
+	-vga std -display gtk -nic user,model=virtio-net-pci \
 	-serial mon:stdio \
 	-cdrom "$iso" -boot d "$@"

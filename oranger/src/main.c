@@ -534,6 +534,9 @@ setup(void)
 #endif
 }
 
+EMBED(notices, "build/NOTICES"); /* tools/notices.sh writes it */
+EMBED(readme, "README.md");
+
 int
 main(int argumentcount, char *arguments[])
 {
@@ -546,6 +549,14 @@ main(int argumentcount, char *arguments[])
 		return uninstall();
 	if (argumentcount == 2 && !strcmp(arguments[1], "--version")) {
 		puts("oranger " VERSION);
+		return 0;
+	}
+	if (argumentcount == 2 && !strcmp(arguments[1], "--license")) {
+		fputs(notices, stdout);
+		return 0;
+	}
+	if (argumentcount == 2 && !strcmp(arguments[1], "--readme")) {
+		fputs(readme, stdout);
 		return 0;
 	}
 	while ((option = getopt(argumentcount, arguments, "s:hdv")) != -1) {

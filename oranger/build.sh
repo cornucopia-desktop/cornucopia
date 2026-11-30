@@ -13,6 +13,7 @@ protocols=$(pkg-config --variable=pkgdatadir wayland-protocols)
 version=$(cat VERSION)
 mkdir -p build/wayland-gen
 ../tools/bake/build/bake .. src/oranger.conf build/oranger.conf
+../tools/notices.sh build/NOTICES oranger dwl wlroots freetype go-mono stb kipp wallpaper
 
 # scan KIND XML: one protocol header into build/wayland-gen.
 scan() {

@@ -3,6 +3,7 @@
 #include <poll.h>
 #include <stdarg.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -54,7 +55,31 @@ void popup_close(popup *popup) {
     sc2_close_window(popup->screen);
 }
 
+static const char notices[] = {  // currant's build writes it with tools/notices.sh
+#embed "../../build/NOTICES-popups"
+    , 0};
+static const char readme[] = {
+#embed "../../README.md"
+    , 0};
+
+// --version, --license or --readme printed; false for any other arguments.
+static bool information_flag(int argc, char **argv) {
+    if (argc != 2)
+        return false;
+    if (strcmp(argv[1], "--version") == 0)
+        printf("currant %s\n", VERSION);
+    else if (strcmp(argv[1], "--license") == 0)
+        fputs(notices, stdout);
+    else if (strcmp(argv[1], "--readme") == 0)
+        fputs(readme, stdout);
+    else
+        return false;
+    return true;
+}
+
 int popup_open(popup *popup, int argc, char **argv, const char *const *patterns, int pattern_count) {
+    if (information_flag(argc, argv))
+        exit(0);
     memset(popup, 0, sizeof *popup);
     if (argc < 2 || !(popup->screen = sc2_open()))
         return 0;

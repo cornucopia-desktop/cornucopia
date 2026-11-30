@@ -34,7 +34,6 @@ jobs:
 
       # A /usr tree: `sudo tar -C / -xzf` installs it. Beside it, each standalone as one binary named by its
       # own two digits; `--install` puts it in ~/.local.
-      # (hole release-notices :tags (build pre-release) :sev gap) neither the tarball nor install.sh carries a license: oranger's dwl GPL (oranger/LICENSE*), and the FreeType and Go Mono (vendor/sc2/host/fonts/LICENSE) that oranger, figer and pearuser build in; each asset should go out with the notices of what it holds.
       - name: Package
         run: |
           sudo tar -C stage -czf "cornucopia-${{ inputs.version }}-linux-x86_64.tar.gz" usr

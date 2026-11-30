@@ -76,6 +76,7 @@ apps_act :: proc(figer: ^Figer, event: Event) {
             run(figer, target.exec)
             return
         }
+        // (hole figer-hand-off :tags (figer pre-release) :sev gap) an sc2 app starts detached under its own host; figer should sc2_hand_off to it, so it takes figer's window, and sc2_close_window on Escape; that needs a way to tell an sc2 desktop entry from any other.
         ui.shell_detach(target.exec)
         ui.quit(figer)
     case Home:

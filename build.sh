@@ -1,4 +1,5 @@
 #!/bin/sh
+# (hole cornucopia-rename :tags (build pre-release) :sev gap) the desktop is named fig everywhere (this repo, ~/.config/fig, /usr/share/fig, fig-session, figer, figshell, figlibs, the ISO, every from path); all of it becomes cornucopia, ws.md decision 30.
 # Builds all of fig, each piece into its folder's build/, or starts the release workflow.
 # Builds run in the build container (docker/), never on the host. Run download-deps.sh first.
 set -eu

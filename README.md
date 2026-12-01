@@ -72,6 +72,7 @@ kippsrv and kippbus are static builds and need nothing.
 | `iso/` | cornucopia system's live ISO and a QEMU runner |
 | `docker/` | the Void build container; its glibc is cornucopia's floor |
 | `assets/` | the ram |
+| `website/` | the project page, static; `build-fonts.sh` makes its fonts from `vendor/fonts` |
 | `patches/` | our changes to foreign code, applied by `./download-deps.sh` |
 | `vendor/` | sc2, forms (libforms and formjecter), kippsrv, kipp, microui, base16 schemes, nanosvg, stb, wlroots, void-mklive, dinit-void and the IosevkaTerm Nerd Font, filled by `./download-deps.sh` at pinned commits |
 

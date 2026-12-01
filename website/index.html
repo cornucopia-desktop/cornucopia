@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cornucopia</title>
+<meta name="description" content="cornucopia, a desktop for Linux on Wayland">
+<link rel="icon" href="ram.svg">
+<link rel="preload" href="fonts/iosevka-cell-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="pages.js" defer></script>
+</head>
+<body>
+<div class="screen page" id="top">
+  <header class="box title band">
+    <img class="ram" src="ram.svg" alt="the cornucopia ram">
+    <div>
+      <h1>cornucopia</h1>
+      <p class="dim">a desktop for Linux on Wayland</p>
+    </div>
+  </header>
+
+  <nav>
+    <div class="tabs" role="tablist" aria-label="pages">
+      <button class="box button" role="tab" id="tab-home" aria-controls="home" aria-selected="true" data-page="home">Home</button>
+      <button class="box button" role="tab" id="tab-workflow" aria-controls="workflow" aria-selected="false" data-page="workflow">Workflow</button>
+      <button class="box button" role="tab" id="tab-applications" aria-controls="applications" aria-selected="false" data-page="applications">Applications</button>
+      <button class="box button" role="tab" id="tab-download" aria-controls="download" aria-selected="false" data-page="download">Download</button>
+    </div>
+    <a class="box button" href="https://github.com/cornucopia-desktop/cornucopia">Source</a>
+  </nav>
+
+  <div class="columns">
+    <aside>
+      <div class="box panel">
+        <h2 class="box title">Download</h2>
+        <p>Release 01, a /usr tree for x86_64.</p>
+        <p><button class="box button colored" style="--paint: var(--b0B)" data-page="download">Get 01</button></p>
+        <p class="dim">or one piece alone: figer, oranger, pearuser</p>
+      </div>
+      <div class="box panel">
+        <h2 class="box title">Recent changes</h2>
+        <ul>
+          <li><span class="dim">2026-12-01</span><br>pre-release holes: root password, lsp, non-utf8</li>
+          <li><span class="dim">2026-12-01</span><br>layer borders by namespace, shared border rects</li>
+          <li><span class="dim">2026-12-01</span><br>core:unicode cell widths, oket deps out</li>
+          <li><span class="dim">2026-12-01</span><br>iso apps: helix/yazi, mpv, zathura, emoji</li>
+        </ul>
+      </div>
+      <div class="box panel">
+        <h2 class="box title">Elsewhere</h2>
+        <ul>
+          <li><a href="https://github.com/cornucopia-desktop/cornucopia">Source on GitHub</a></li>
+          <li><a href="https://github.com/cornucopia-desktop/cornucopia/issues">Report a bug</a></li>
+          <li><a href="https://github.com/cornucopia-desktop/cornucopia/commits/main">All changes</a></li>
+        </ul>
+      </div>
+      <div class="box panel">
+        <h2 class="box title">Friends of cornucopia</h2>
+        <p class="dim">Nobody yet.</p>
+      </div>
+    </aside>
+
+    <main>
+      <section id="home" role="tabpanel" aria-labelledby="tab-home">
+        <h2>What it is</h2>
+        <p>cornucopia is a desktop for Linux on Wayland. It is four programs and the bus between them. oranger puts windows on the screen, currant is the bar along the top, figer starts apps and changes settings, and pearuser opens files. kippsrv carries what each one knows to the others.</p>
+        <div class="box field shot wide">screenshot: the desktop in QEMU, currant on top, three tabs in oranger</div>
+        <p>Every piece draws in one monospace font and one base16 color scheme, both set in one file, ~/.config/cornucopia/global.conf. Change the scheme there and all of them change.</p>
+        <p>cornucopia system is a Void Linux live ISO with the desktop on it.</p>
+      </section>
+
+      <section id="workflow" role="tabpanel" aria-labelledby="tab-workflow">
+        <h2>How you use it</h2>
+        <ol class="steps entries">
+          <li class="entry"><p><b>Log in.</b> Pick cornucopia at the login screen, or run cornucopia-session from a text console. oranger starts, with currant on the top edge.</p><div class="box field shot">screenshot: the first frame after login</div></li>
+          <li class="entry"><p><b>Open windows.</b> mod+Return opens a terminal. Each window is a tab in the row under the bar and fills the screen below it. A dialog floats over its own tab. mod+h and mod+l go to the next tab, mod+1 to mod+9 show a tag.</p><div class="box field shot">screenshot: three tabs and a dialog</div></li>
+          <li class="entry"><p><b>Start things.</b> mod+d opens figer. Type part of a name to find an app. Type a colon and a home to change a setting: :nm for the network, :pw for audio, :bt, :power, :display, :drives, :pkg for packages, :svc for services.</p><div class="box field shot">screenshot: figer on :nm</div></li>
+          <li class="entry"><p><b>Use the bar.</b> Click the date, the weather, the notification mark or a tray icon. figer opens on that home: :cal, :weather, :notif or :tray.</p><div class="box field shot">screenshot: figer on :cal, opened from the bar</div></li>
+          <li class="entry"><p><b>Work with files.</b> pearuser opens a folder as a listing, a text file on helix's core with its language servers, an image in the image view, and an archive as a listing. Its command line is bash plus Lua ops: pick | open_tab.</p><div class="box field shot">screenshot: pearuser, a listing and its preview</div></li>
+          <li class="entry"><p><b>Change the look.</b> Set :theme in global.conf to another base16 scheme. oranger, currant, figer and pearuser read the file again and redraw.</p><div class="box field shot">screenshot: the same desktop in nord</div></li>
+        </ol>
+      </section>
+
+      <section id="applications" role="tabpanel" aria-labelledby="tab-applications">
+        <h2>The applications</h2>
+        <div class="entries">
+          <article class="entry"><div><h3>oranger <span>window manager</span></h3><p>A hard fork of dwl on wlroots 0.20. Windows are tabs, tags 1 to 9 are shared by all monitors, and the left and right trays hold files and links.</p><p class="dim">~/.config/oranger/oranger.conf</p></div><div class="box field shot">screenshot: tabs, a floating dialog, a tray</div></article>
+          <article class="entry"><div><h3>currant <span>status bar</span></h3><p>Tags, the date, the tray, the notification mark, the weather and your own actions, laid out in seven slots.</p><p class="dim">~/.config/currant/currant.conf</p></div><div class="box field shot">screenshot: the bar, close up</div></article>
+          <article class="entry"><div><h3>figer <span>launcher, settings</span></h3><p>A query row, an area that a home or a terminal fills, and a command line. Homes for apps, audio, network, bluetooth, power, display, drives, default apps, environment, packages and services.</p><p class="dim">~/.config/cornucopia/global.conf</p></div><div class="box field shot">screenshot: figer on :apps</div></article>
+          <article class="entry"><div><h3>pearuser <span>files, text, images</span></h3><p>Folders, text, images and archives in tabs, with a terminal tab and a preview panel. alt+p finds a file with fff.</p><p class="dim">~/.config/pearuser/pearuser.conf</p></div><div class="box field shot">screenshot: a folder, a text tab, an image</div></article>
+          <article class="entry"><div><h3>kippsrv <span>the bus</span></h3><p>Each piece publishes what it knows and reads what the others know, over one socket.</p><p class="dim">~/.local/share/kippsrv/sources.d</p></div><div class="box field shot">screenshot: kipp facts in a terminal</div></article>
+          <article class="entry"><div><h3>cornucopia system <span>live ISO</span></h3><p>Void Linux with cornucopia on it, built by iso/build-iso.sh. iso/run-qemu.sh runs it in QEMU.</p><p class="dim">iso/</p></div><div class="box field shot">screenshot: the live ISO booting</div></article>
+        </div>
+      </section>
+
+      <section id="download" role="tabpanel" aria-labelledby="tab-download">
+        <h2>Install</h2>
+        <p>The release is a /usr tree. figer, oranger and pearuser also come as one binary each, which installs itself into ~/.local.</p>
+        <pre class="box field shell">sudo tar -C / -xzf cornucopia-01-f01.p01.o01.c01.d01-linux-x86_64.tar.gz
+figer --install
+oranger --install
+pearuser --install</pre>
+        <h2>Build</h2>
+        <pre class="box field shell">git clone https://github.com/cornucopia-desktop/cornucopia
+cd cornucopia
+./download-deps.sh
+./build.sh          <span class="dim"># in the build container, docker/</span>
+sudo ./install.sh</pre>
+      </section>
+    </main>
+  </div>
+
+  <footer><span>cornucopia is free software under the GPLv3.</span><span>Last changed 2026-12-01</span></footer>
+</div>
+</body>
+</html>

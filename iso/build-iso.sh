@@ -81,6 +81,8 @@ fi
 mkdir -p /tmp/overlay/etc/skel/.config/oranger /tmp/overlay/etc/skel/Projects
 sed "s/^  :mod super$/  :mod alt/" "$conf" > /tmp/overlay/etc/skel/.config/oranger/oranger.conf
 grep -q "^  :mod alt$" /tmp/overlay/etc/skel/.config/oranger/oranger.conf
+# website shots: mod+g saves the whole screen to ~/Pictures, which run-qemu.sh --save shares
+echo "(bind :keys \"mod+g\" (:action screenshot-screen))" >> /tmp/overlay/etc/skel/.config/oranger/oranger.conf
 cp -a vendor/void-mklive /tmp/mklive
 cd /tmp/mklive
 # dinit-void enables dbus, elogind and the gettys, the serial one from console=; the overlay adds

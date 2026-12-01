@@ -48,7 +48,7 @@ PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-li
 	foot adwaita-icon-theme
 	wf-recorder grim slurp wl-clipboard ddcutil
 	pulseaudio-utils upower power-profiles-daemon bluez NetworkManager udisks2
-	micro swaylock dejavu-fonts-ttf Thunar firefox mise git btop"
+	micro swaylock dejavu-fonts-ttf Thunar firefox mise git github-cli btop"
 iso=cornucopia-void-d$(cat "$root/iso/VERSION")-$(date +%Y%m%d)-x86_64.iso
 
 # The container's /dev is fixed at start, so loop nodes are made up front. /cornucopia is read-only, so the

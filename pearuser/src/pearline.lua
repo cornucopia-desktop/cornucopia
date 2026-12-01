@@ -128,6 +128,13 @@ function pearline.toggle_sidebar()
     if pearuser.sidebar.focused() then pearuser.sidebar.unfocus() else pearuser.sidebar.focus() end
 end
 
+-- Lay the shown tab's folder out as a grid, or as lines when it is one; the folders under it with
+-- no shape of their own follow it.
+function pearline.toggle_grid()
+    local folder = pearuser.tabs.folder(pearuser.tabs.shown())
+    pearuser.listing.set_shape(folder, pearuser.listing.shape(folder) == "grid" and "lines" or "grid")
+end
+
 -- Show the panel right of the area, or hide it.
 function pearline.toggle_preview()
     if pearuser.preview.shown() then pearuser.preview.hide() else pearuser.preview.show() end

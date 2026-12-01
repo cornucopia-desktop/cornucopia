@@ -52,7 +52,7 @@ open_at :: proc(listing: ^Listing, directory, name: string) {
     entries_read(listing, directory)
     for entry, index in listing.entries {
         if entry.name == name {
-            listing.list.cursor, listing.list.scroll = index, index * 8
+            ui.list_cursor_put(&listing.list, index)
             break
         }
     }
@@ -222,8 +222,8 @@ forward :: proc(listing: ^Listing) -> bool {
     return history_step(listing, &listing.forward, &listing.back)
 }
 
-// Enter or right goes into a folder, left or backspace to the parent. A file entered is handed
-// back, for a tab. While it renames, typed text goes into every name, and the keys are binds.
+// Enter, or right in lines, goes into a folder; backspace, or left in lines, to the parent: in a
+// grid the arrows move the cursor. A file entered is handed back, for a tab. While it renames, typed text goes into every name, and the keys are binds.
 draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
     ctx := app.ctx
     mu.layout_row(ctx, {-1}, -1)
@@ -245,8 +245,8 @@ draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
     }
     listing.list.keys = .Unfocused_Too
     focused := ui.list_focused(app, &listing.list)
-    presses := ui.navigation_presses(app)
     result := ui.list(app, &listing.list, len(listing.entries), listing, row)
+    presses := ui.navigation_presses(app)  // after a grid takes its arrows
     if _, inside := in_archive(listing); listing.list.held && !inside {
         ui.drag_paths_offer(app, selected_paths(listing))  // a left drag carries the selection
     }

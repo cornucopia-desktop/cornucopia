@@ -103,6 +103,8 @@ PRIMITIVES := [?]Primitive {
     {"programs", "test", programs_test},
     {"drives", "selection", drives_selection},
     {"drives", "eject", drives_eject},
+    {"listing", "shape", listing_shape},
+    {"listing", "set_shape", listing_set_shape},
     {"bookmarks", "list", bookmarks_list},
     {"bookmarks", "add", bookmarks_add},
     {"bookmarks", "remove", bookmarks_remove},
@@ -1163,6 +1165,62 @@ drives_eject :: proc "c" (state: ^lua.State) -> c.int {
     return 0
 }
 
+// (folder): how the config lays out the folder's listing: lines or grid.
+@(private = "file")
+listing_shape :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    folder, _ := filepath.clean(home_expand(text_argument(state, 1)), context.temp_allocator)
+    return give(state, SHAPE_NAMES[folder_shape(&pearuser_of(state).configuration, folder)])
+}
+
+// (folder, shape): each (listing ...) form of the folder takes shape, in its place in the config;
+// with none, one is added at the end. The folders under it with no form of their own follow it.
+@(private = "file")
+listing_set_shape :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    folder, _ := filepath.clean(home_expand(text_argument(state, 1)), context.temp_allocator)
+    word := text_argument(state, 2)
+    shape, known := ui.List_Shape.Lines, false
+    for name, candidate in SHAPE_NAMES {
+        if name == word {
+            shape, known = candidate, true
+        }
+    }
+    if !known {
+        return fail(state, fmt.tprintf("no such shape %q: lines or grid", word))
+    }
+    config := config_file(pearuser)
+    read: []u8
+    if os.exists(config) {
+        read_problem: os.Error
+        if read, read_problem = os.read_entire_file(config, context.temp_allocator); read_problem != nil {
+            return fail(state, fmt.tprintf("cannot read %s: %s", config, os.error_string(read_problem)))
+        }
+    }
+    form := fmt.tprintf("(listing :folder %s :shape %s)", conf_quote(home_shorten(folder)), SHAPE_NAMES[shape])
+    written := strings.builder_make(context.temp_allocator)
+    replaced := false
+    for piece in conf.cut(config, string(read), context.temp_allocator) {
+        if found, is_listing := piece_field(config, piece, "listing", "folder"); is_listing && clean_home_expand(found) == folder {
+            strings.write_string(&written, form)
+            replaced = true
+            continue
+        }
+        strings.write_string(&written, piece.bytes)
+    }
+    if !replaced {
+        if strings.builder_len(written) > 0 && !strings.has_suffix(strings.to_string(written), "\n") {
+            strings.write_byte(&written, '\n')
+        }
+        strings.write_string(&written, strings.concatenate({form, "\n"}, context.temp_allocator))
+    }
+    if write_problem := ui.file_replace_with_string(config, strings.to_string(written)); write_problem != nil {
+        return fail(state, fmt.tprintf("cannot write %s: %s", config, os.error_string(write_problem)))
+    }
+    return 0
+}
+
 // The folders, ~ expanded.
 @(private = "file")
 bookmarks_list :: proc "c" (state: ^lua.State) -> c.int {
@@ -1281,15 +1339,21 @@ is_bookmark_of :: proc(config: string, piece: conf.Piece, folder: string) -> boo
 // The folder a (bookmark ...) piece names, ~ expanded and cleaned. Temp-allocated.
 @(private = "file")
 bookmark_folder :: proc(config: string, piece: conf.Piece) -> (folder: string, is_bookmark: bool) {
+    path := piece_field(config, piece, "bookmark", "path") or_return
+    return clean_home_expand(path), true
+}
+
+// :key's text in a piece that is a form of kind. Temp-allocated.
+@(private = "file")
+piece_field :: proc(config: string, piece: conf.Piece, kind, key: cstring) -> (text: string, of_kind: bool) {
     if _, is_form := piece.kind.(conf.Form); !is_form {
         return
     }
     file := forms.read_text_at(strings.clone_to_cstring(config, context.temp_allocator), strings.clone_to_cstring(piece.bytes, context.temp_allocator), i32(piece.line))
     defer forms.close(file)
     for &form in forms.items(forms.all(file)) {
-        if forms.kind(&form) == "bookmark" {
-            folder, _ = filepath.clean(home_expand(string(forms.field_text(file, &form, "path"))), context.temp_allocator)
-            return folder, true
+        if forms.kind(&form) == kind {
+            return strings.clone(string(forms.field_text(file, &form, key)), context.temp_allocator), true
         }
     }
     return
@@ -1297,10 +1361,23 @@ bookmark_folder :: proc(config: string, piece: conf.Piece) -> (folder: string, i
 
 // Temp-allocated.
 @(private = "file")
+clean_home_expand :: proc(path: string) -> string {
+    cleaned, _ := filepath.clean(home_expand(path), context.temp_allocator)
+    return cleaned
+}
+
+// Temp-allocated.
+@(private = "file")
 bookmark_form :: proc(folder: string) -> string {
-    quoted, _ := strings.replace_all(home_shorten(folder), "\\", "\\\\", context.temp_allocator)
+    return fmt.tprintf("(bookmark :path %s)", conf_quote(home_shorten(folder)))
+}
+
+// text as a "quoted" form value. Temp-allocated.
+@(private = "file")
+conf_quote :: proc(text: string) -> string {
+    quoted, _ := strings.replace_all(text, "\\", "\\\\", context.temp_allocator)
     quoted, _ = strings.replace_all(quoted, "\"", "\\\"", context.temp_allocator)
-    return fmt.tprintf("(bookmark :path \"%s\")", quoted)
+    return strings.concatenate({"\"", quoted, "\""}, context.temp_allocator)
 }
 
 // Temp-allocated.

@@ -46,6 +46,8 @@ missing oranger.conf "$config/oranger/oranger.conf"
 missing foot.ini "$config/foot/foot.ini"
 missing sc2.conf "$config/sc2/sc2.conf"
 missing formjecter.conf "$config/formjecter/formjecter.conf"
+missing helix.toml "$config/helix/config.toml"
+missing yazi.toml "$config/yazi/yazi.toml"
 # environment.d's KEY=VALUE lines, as systemd user sessions read them; the user's folder only.
 # :env writes figer.conf here.
 for file in "$config"/environment.d/*.conf; do

@@ -8,6 +8,7 @@ TEXT_CAPACITY :: 4096
 PASTE_CAPACITY :: 67108864
 COPY_CAPACITY :: 67108864
 DRAG_CAPACITY :: 1048576
+DRAG_ICON_CAPACITY :: 512
 CELL_CAPACITY :: 16777216
 PIXEL_CAPACITY :: 1073741824
 
@@ -147,9 +148,15 @@ Screen :: struct {
     copy_data:               u8,
 
     drag_length:             u32,
+    drag_icon_offset:        u32,
+    drag_icon_width:         u16,
+    drag_icon_height:        u16,
+    drag_icon_left:          i16,
+    drag_icon_top:           i16,
     drag_kind:               u8,
     drag_press:              u8,
     drop_preference:         u8,
+    drag_icon_shown:         u8,
 
     exit_command:            [EXIT_COMMAND_CAPACITY]u8,
     exit_command_length:     u16,
@@ -160,7 +167,7 @@ Screen :: struct {
 }
 
 MAGIC :: 0x322a6373
-VERSION :: 10
+VERSION :: 11
 
 Header :: struct {
     magic, version:  u32,

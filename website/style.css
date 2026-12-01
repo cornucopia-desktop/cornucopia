@@ -120,7 +120,8 @@ main section { display: grid; gap: var(--row); min-width: 0; }
   .entry .shot { height: auto; aspect-ratio: 16 / 10; }
 }
 
-pre.shell { padding: var(--row) var(--column); overflow-x: auto; white-space: pre; }
+/* the box stays put; the text scrolls inside it */
+.shell pre { padding: var(--row) var(--column); overflow-x: auto; white-space: pre; }
 
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 calc(2 * var(--column)); padding: var(--row) calc(2 * var(--column)); color: var(--b04); box-shadow: inset 0 1px var(--b03); }
 

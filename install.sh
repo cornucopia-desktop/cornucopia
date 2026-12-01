@@ -15,6 +15,7 @@ install -Dm644 session/cornucopia.desktop -t "$root/share/wayland-sessions"
 install -Dm644 pearuser/src/pearuser.desktop -t "$root/share/applications"
 install -Dm644 session/cornucopia-portals.conf -t "$root/share/xdg-desktop-portal"
 install -Dm644 global.conf actions.conf oranger/src/oranger.conf session/foot.ini session/sc2.conf session/formjecter.conf session/weather-cornucopia.lua session/fontconfig-cornucopia.conf -t "$root/share/cornucopia"
+# (hole base16-forms-schemes :tags (build post-release-feature) :sev gap) the schemes ship as tinted-theming YAML; the build should turn each into a forms file, (scheme :name :variant :base00 ... :base0F), so formjecter can carry a color with from.
 install -Dm644 vendor/base16/*.yaml -t "$root/share/cornucopia/base16"
 install -Dm644 vendor/fonts/*.ttf -t "$root/share/fonts/TTF"
 # What is no binary carries its license here; each binary prints its own with --license.

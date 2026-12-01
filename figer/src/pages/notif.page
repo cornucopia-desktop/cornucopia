@@ -1,4 +1,0 @@
-(page
-  (show    :name waiting       :label "Waiting")
-  (gap)
-  (outline :name notifications))

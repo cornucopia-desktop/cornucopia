@@ -1,5 +1,6 @@
-// :notif, what has arrived, from kippsrv's notif/<id> facts, newest last. Showing it marks all read;
-// the query filters on the summary and the app. Open runs the notification's exec= and dismisses it.
+// :notif, what has arrived, from kippsrv's notif/<id> facts, newest last; critical ones in the urgent
+// color. Showing it marks all read; the query filters on the summary and the app. Enter opens one in
+// place: its whole body, then Open, which runs its exec= and dismisses it, and Dismiss.
 package figer
 
 import "base:runtime"
@@ -9,66 +10,94 @@ import "core:strconv"
 import "core:strings"
 import kipp "libs:libkipp/src"
 import ui "libs:libsc2ui/src"
+import mu "../../vendor/microui"
 
-Notif :: struct {
-    waiting:       string,
-    notifications: Outline,
+NOTIF_INDENT :: 4
+
+Notif_Head :: struct {
+    topic: string,
 }
 
-Notif_Item :: struct {
-    body: string,
+Notif_Body :: struct {
+    line: string,
 }
 
-notif: Notif
-notif_items: [dynamic]Notif_Item  // the outline's records, in its order
-notif_topics: [dynamic]string     // each item's topic, in its order; the tick's
-notif_marked: bool                // notif/request action=read went out
+Notif_Open :: struct {
+    topic: string,
+}
+
+Notif_Dismiss :: struct {
+    topic: string,
+}
+
+// Each row the area shows; the cursor stops on all but a body's lines.
+Notif_Row :: union {
+    Notif_Head,
+    Notif_Body,
+    Notif_Open,
+    Notif_Dismiss,
+}
+
+notif_opened: map[string]bool  // by topic, so one stays open while others come and go
+notif_cursor: int               // a row of notif_rows
+notif_scroll: int               // the first row shown
+notif_marked: bool              // notif/request action=read went out
 
 @(init)
 notif_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"notif", paged(notif_page, &notif, notif_start, notif_fill, notif_act), false})
+    append(&homes, Home{"notif", Drawn{notif_frame}, false})
 }
 
-notif_start :: proc(figer: ^Figer) {
-    notif.notifications.form = notif_item_page.controls
-}
-
-// kippsrv's facts change between ticks, so the items are made again each one.
-notif_fill :: proc(figer: ^Figer, query: string) {
+notif_frame :: proc(figer: ^Figer, query: string) {
+    ctx := figer.ctx
+    colors := ui.palette(figer)
     if !notif_marked {
         notif_marked = kippsrv_publish("notif/request", "action=read")
     }
-    clear(&notif.notifications.items)
-    clear(&notif_items)
-    clear(&notif_topics)
+    mu.layout_row(ctx, {-1}, i32(area_rows(figer)))
+    area := mu.layout_next(ctx)
+    topics, total := notif_topics(query)
+    waiting := "nothing waiting"
+    if total > 0 {
+        waiting = len(topics) == total ? fmt.tprintf("%d waiting", total) : fmt.tprintf("%d of %d match", len(topics), total)
+    }
+    mu.draw_text(ctx, nil, waiting, {area.x, area.y}, ui.color(colors[3]))
+
+    rows := notif_rows(topics, int(area.w) - NOTIF_INDENT)
+    height := max(int(area.h) - 2, 1)
+    presses := ui.navigation_presses(figer)
+    notif_cursor = notif_stop(rows, notif_cursor, presses[.DOWN] > 0 ? 1 : presses[.UP] > 0 ? -1 : 0)
+    notif_scroll = clamp(notif_scroll, notif_cursor - height + 1, notif_cursor)
+    chosen := presses[.ENTER] > 0
+    for index in notif_scroll ..< min(notif_scroll + height, len(rows)) {
+        line := mu.Rect{area.x, area.y + 2 + i32(index - notif_scroll), area.w, 1}
+        if _, body := rows[index].(Notif_Body); !body && .LEFT in ctx.mouse_pressed_bits && mu.mouse_over(ctx, line) {
+            notif_cursor, chosen = index, true
+        }
+        notif_row_draw(figer, rows[index], line, index == notif_cursor)
+    }
+    if chosen && notif_cursor < len(rows) {
+        notif_choose(figer, rows[notif_cursor])
+    }
+}
+
+// The notif/ topics the query matches, by id, and how many there are in all.
+notif_topics :: proc(query: string) -> (topics: []string, total: int) {
+    matched := make([dynamic]string, context.temp_allocator)
     wanted := strings.to_lower(query, context.temp_allocator)
-    total := 0
     for topic, payload in kippsrv.facts {
         if !strings.has_prefix(topic, "notif/") {
             continue
         }
         total += 1
-        haystack := strings.to_lower(strings.concatenate({kipp.value(payload, "summary"), "\n", kipp.value(payload, "app")}, context.temp_allocator), context.temp_allocator)
-        if strings.contains(haystack, wanted) {
-            append(&notif_topics, topic)
+        haystack := strings.concatenate({kipp.value(payload, "summary"), "\n", kipp.value(payload, "app")}, context.temp_allocator)
+        if strings.contains(strings.to_lower(haystack, context.temp_allocator), wanted) {
+            append(&matched, topic)
         }
     }
-    switch {
-    case total == 0:                     notif.waiting = "nothing"
-    case len(notif_topics) == total:     notif.waiting = fmt.tprintf("%d", total)
-    case:                                notif.waiting = fmt.tprintf("%d of %d match", len(notif_topics), total)
-    }
-    slice.sort_by(notif_topics[:], proc(first, second: string) -> bool { return notif_id(first) < notif_id(second) })
-    for topic in notif_topics {
-        append(&notif_items, Notif_Item{body = kipp.value(kippsrv.facts[topic], "body")})
-    }
-    // after the appends, which can move notif_items
-    for &item, index in notif_items {
-        payload := kippsrv.facts[notif_topics[index]]
-        label := fmt.tprintf("%s · %s", kipp.value(payload, "app"), kipp.value(payload, "summary"))
-        append(&notif.notifications.items, Outline_Item{key = notif_topics[index], label = label, record = &item})
-    }
+    slice.sort_by(matched[:], proc(first, second: string) -> bool { return notif_id(first) < notif_id(second) })
+    return matched[:], total
 }
 
 notif_id :: proc(topic: string) -> int {
@@ -76,25 +105,76 @@ notif_id :: proc(topic: string) -> int {
     return id
 }
 
-notif_act :: proc(figer: ^Figer, event: Event) {
-    #partial switch event in event {
-    case Pick:
-        outline_flip(&notif.notifications, event.row)
-    case Item_Press:
-        topic := notif_topics[event.row]
-        switch event.name {
-        case "open":
-            exec := kipp.value(kippsrv.facts[topic], "exec")
-            if exec == "" {
-                say(figer, "this notification has nothing to open")
-                return
-            }
-            ui.shell_detach(exec)
-            notif_dismiss(figer, topic)
-            ui.quit(figer)
-        case "dismiss":
-            notif_dismiss(figer, topic)
+// A head per notification, and under an opened one its body, Open when it has an exec=, and Dismiss.
+notif_rows :: proc(topics: []string, columns: int) -> []Notif_Row {
+    rows := make([dynamic]Notif_Row, context.temp_allocator)
+    for topic in topics {
+        append(&rows, Notif_Head{topic})
+        if !notif_opened[topic] {
+            continue
         }
+        payload := kippsrv.facts[topic]
+        for line in text_wrap(kipp.value(payload, "body"), columns) {
+            append(&rows, Notif_Body{line})
+        }
+        if kipp.value(payload, "exec") != "" {
+            append(&rows, Notif_Open{topic})
+        }
+        append(&rows, Notif_Dismiss{topic})
+    }
+    return rows[:]
+}
+
+// The row the cursor stops on from row, step rows at a time past a body's lines; row when there is none.
+notif_stop :: proc(rows: []Notif_Row, row, step: int) -> int {
+    for next := clamp(row, 0, max(len(rows) - 1, 0)) + step; next >= 0 && next < len(rows); next += step {
+        if _, body := rows[next].(Notif_Body); !body {
+            return next
+        }
+    }
+    return clamp(row, 0, max(len(rows) - 1, 0))
+}
+
+notif_row_draw :: proc(figer: ^Figer, row: Notif_Row, line: mu.Rect, under_cursor: bool) {
+    ctx := figer.ctx
+    colors := ui.palette(figer)
+    if under_cursor {
+        mu.draw_rect(ctx, line, ctx.style.colors[.SELECTION_BG])
+    }
+    text := ctx.style.colors[.TEXT]
+    indented := mu.Vec2{line.x + NOTIF_INDENT, line.y}
+    switch row in row {
+    case Notif_Head:
+        payload := kippsrv.facts[row.topic]
+        app := kipp.value(payload, "app")
+        ink := kipp.value(payload, "urgency") == "critical" ? ui.color(colors[8]) : text
+        mu.draw_text(ctx, nil, notif_opened[row.topic] ? "▾" : "▸", {line.x, line.y}, text)
+        app_at := line.x + line.w - ctx.text_width(nil, app)
+        mu.draw_text(ctx, nil, ui.label_cut(kipp.value(payload, "summary"), int(app_at - line.x - 4)), {line.x + 2, line.y}, ink)
+        mu.draw_text(ctx, nil, app, {app_at, line.y}, ui.color(colors[3]))
+    case Notif_Body:
+        mu.draw_text(ctx, nil, row.line, indented, text)
+    case Notif_Open:
+        mu.draw_text(ctx, nil, "Open", indented, text)
+        exec := kipp.value(kippsrv.facts[row.topic], "exec")
+        mu.draw_text(ctx, nil, ui.label_cut(exec, int(line.w) - NOTIF_INDENT - 6), {indented.x + 6, line.y}, ui.color(colors[3]))
+    case Notif_Dismiss:
+        mu.draw_text(ctx, nil, "Dismiss", indented, text)
+    }
+}
+
+notif_choose :: proc(figer: ^Figer, row: Notif_Row) {
+    switch row in row {
+    case Notif_Head:
+        stored := row.topic in notif_opened ? row.topic : strings.clone(row.topic)
+        notif_opened[stored] = !notif_opened[row.topic]
+    case Notif_Body:
+    case Notif_Open:
+        ui.shell_detach(kipp.value(kippsrv.facts[row.topic], "exec"))
+        notif_dismiss(figer, row.topic)
+        ui.quit(figer)
+    case Notif_Dismiss:
+        notif_dismiss(figer, row.topic)
     }
 }
 
@@ -102,4 +182,27 @@ notif_dismiss :: proc(figer: ^Figer, topic: string) {
     if !kippsrv_publish("notif/request", "action=close", fmt.tprintf("id=%s", topic[len("notif/"):])) {
         say(figer, "kippsrv is not running, so nothing was dismissed")
     }
+}
+
+// text in lines of at most columns cells, broken at a space where one is; a newline breaks too.
+text_wrap :: proc(text: string, columns: int) -> []string {
+    lines := make([dynamic]string, context.temp_allocator)
+    paragraphs := text
+    for paragraph in strings.split_lines_iterator(&paragraphs) {
+        line := strings.builder_make(context.temp_allocator)
+        words := paragraph
+        for word in strings.fields_iterator(&words) {
+            width := ui.text_width(nil, strings.to_string(line))
+            if strings.builder_len(line) > 0 && int(width) + 1 + int(ui.text_width(nil, word)) > columns {
+                append(&lines, strings.to_string(line))
+                line = strings.builder_make(context.temp_allocator)
+            }
+            if strings.builder_len(line) > 0 {
+                strings.write_byte(&line, ' ')
+            }
+            strings.write_string(&line, word)
+        }
+        append(&lines, strings.to_string(line))
+    }
+    return lines[:]
 }

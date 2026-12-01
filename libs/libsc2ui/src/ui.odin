@@ -36,6 +36,7 @@ State :: struct {
     images:    Images,
     theme:     Theme,
     clipboard: Clipboard,
+    drag:      Drag,
     ending:    Ending,
 }
 
@@ -132,6 +133,7 @@ run :: proc(app: ^App) -> int {
             app.frame(app)
             mu.end_window(ctx)
         }
+        drag_publish(state)
         mu.end(ctx)
         render(&state.picture, ctx, screen, &state.images)
         free_all(context.temp_allocator)

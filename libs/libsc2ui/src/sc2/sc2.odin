@@ -7,6 +7,7 @@ foreign import library "../../../../vendor/sc2/build/libsc2.a"
 TEXT_CAPACITY :: 4096
 PASTE_CAPACITY :: 67108864
 COPY_CAPACITY :: 67108864
+DRAG_CAPACITY :: 1048576
 CELL_CAPACITY :: 16777216
 PIXEL_CAPACITY :: 1073741824
 
@@ -37,6 +38,14 @@ DATA_PNG :: 8
 DATA_JPEG :: 16
 DATA_WEBP :: 32
 DATA_AVIF :: 64
+DATA_PATHS :: 128
+
+DRAG_NONE :: 0
+DRAG_PATHS :: 1
+
+ACTION_NONE :: 0
+ACTION_COPY :: 1
+ACTION_MOVE :: 2
 
 MOUSE_LEFT :: 0
 MOUSE_RIGHT :: 1
@@ -89,6 +98,7 @@ Screen :: struct {
     cells:                   [CELL_CAPACITY]Cell,
     paste:                   [PASTE_CAPACITY]u8,
     copy:                    [COPY_CAPACITY]u8,
+    drag:                    [DRAG_CAPACITY]u8,
 
     text:                    [TEXT_CAPACITY]u32,
     key_transitions:         [512]u8,
@@ -105,8 +115,14 @@ Screen :: struct {
     cell_width, cell_height: u16,
     mouse_column, mouse_row: i16,
     drop_column, drop_row:   i16,
+    drag_column, drag_row:   i16,
     mouse_node:              u8,
     drop_node:               u8,
+    drop_action:             u8,
+    drag_node:               u8,
+    dragged_over:            u8,
+    drag_offered:            u8,
+    drag_running:            u8,
     paste_offered:           u8,
     paste_source:            u8,
     paste_data:              u8,
@@ -130,6 +146,11 @@ Screen :: struct {
     paste_request_data:      u8,
     copy_data:               u8,
 
+    drag_length:             u32,
+    drag_kind:               u8,
+    drag_press:              u8,
+    drop_preference:         u8,
+
     exit_command:            [EXIT_COMMAND_CAPACITY]u8,
     exit_command_length:     u16,
     exit_kind:               u8,
@@ -139,7 +160,7 @@ Screen :: struct {
 }
 
 MAGIC :: 0x322a6373
-VERSION :: 9
+VERSION :: 10
 
 Header :: struct {
     magic, version:  u32,

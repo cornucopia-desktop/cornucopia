@@ -7,6 +7,7 @@ import "core:c"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
+import "core:slice"
 import "core:strings"
 import forms "../../vendor/forms/libforms/src"
 import ui "libs:libsc2ui/src"
@@ -105,6 +106,7 @@ PRIMITIVES := [?]Primitive {
     {"bookmarks", "list", bookmarks_list},
     {"bookmarks", "add", bookmarks_add},
     {"bookmarks", "remove", bookmarks_remove},
+    {"bookmarks", "order", bookmarks_order},
     {"sidebar", "focused", sidebar_focused},
     {"sidebar", "focus", sidebar_focus},
     {"sidebar", "unfocus", sidebar_unfocus},
@@ -1226,20 +1228,71 @@ bookmarks_remove :: proc "c" (state: ^lua.State) -> c.int {
     return 0
 }
 
+// (folders): the bookmarks in this order, each named once. Each (bookmark ...) form keeps its
+// place in the config, and takes the folder that is now there.
+@(private = "file")
+bookmarks_order :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    order := texts_argument(state, 1)
+    for &folder in order {
+        folder, _ = filepath.clean(home_expand(folder), context.temp_allocator)
+    }
+    config := config_file(pearuser)
+    read, read_problem := os.read_entire_file(config, context.temp_allocator)
+    if read_problem != nil {
+        return fail(state, fmt.tprintf("cannot read %s: %s", config, os.error_string(read_problem)))
+    }
+    pieces := conf.cut(config, string(read), context.temp_allocator)
+    held := make([dynamic]string, context.temp_allocator)
+    for piece in pieces {
+        if folder, is_bookmark := bookmark_folder(config, piece); is_bookmark {
+            append(&held, folder)
+        }
+    }
+    sorted_held, sorted_order := slice.clone(held[:], context.temp_allocator), slice.clone(order, context.temp_allocator)
+    slice.sort(sorted_held)
+    slice.sort(sorted_order)
+    if !slice.equal(sorted_held, sorted_order) {
+        return fail(state, "the order must name each bookmark once")
+    }
+    written := strings.builder_make(context.temp_allocator)
+    next := 0
+    for piece in pieces {
+        if _, is_bookmark := bookmark_folder(config, piece); is_bookmark {
+            strings.write_string(&written, bookmark_form(order[next]))
+            next += 1
+            continue
+        }
+        strings.write_string(&written, piece.bytes)
+    }
+    if write_problem := ui.file_replace_with_string(config, strings.to_string(written)); write_problem != nil {
+        return fail(state, fmt.tprintf("cannot write %s: %s", config, os.error_string(write_problem)))
+    }
+    return 0
+}
+
 @(private = "file")
 is_bookmark_of :: proc(config: string, piece: conf.Piece, folder: string) -> bool {
+    found, is_bookmark := bookmark_folder(config, piece)
+    return is_bookmark && found == folder
+}
+
+// The folder a (bookmark ...) piece names, ~ expanded and cleaned. Temp-allocated.
+@(private = "file")
+bookmark_folder :: proc(config: string, piece: conf.Piece) -> (folder: string, is_bookmark: bool) {
     if _, is_form := piece.kind.(conf.Form); !is_form {
-        return false
+        return
     }
     file := forms.read_text_at(strings.clone_to_cstring(config, context.temp_allocator), strings.clone_to_cstring(piece.bytes, context.temp_allocator), i32(piece.line))
     defer forms.close(file)
     for &form in forms.items(forms.all(file)) {
-        path, _ := filepath.clean(home_expand(string(forms.field_text(file, &form, "path"))), context.temp_allocator)
-        if forms.kind(&form) == "bookmark" && path == folder {
-            return true
+        if forms.kind(&form) == "bookmark" {
+            folder, _ = filepath.clean(home_expand(string(forms.field_text(file, &form, "path"))), context.temp_allocator)
+            return folder, true
         }
     }
-    return false
+    return
 }
 
 // Temp-allocated.

@@ -12,7 +12,9 @@ repository = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__f
 scratch = os.path.realpath(tempfile.mkdtemp())
 helper = scratch + "/helper"
 subprocess.run(["cargo", "build", "-q", "--release", "--manifest-path", f"{repository}/pearuser/rust-util-deps/Cargo.toml"], check=True)
-subprocess.run(["odin", "build", f"{repository}/tests/pearuser_lines/helper", f"-collection:libs={repository}/libs", "-out:" + helper], check=True)
+version = open(f"{repository}/pearuser/VERSION").read().strip()
+subprocess.run(["odin", "build", f"{repository}/tests/pearuser_lines/helper", f"-collection:libs={repository}/libs", "-out:" + helper,
+                f"-define:VERSION={version}"], check=True)
 
 workspace = scratch + "/work space"
 os.makedirs(workspace + "/into")
@@ -74,6 +76,31 @@ check(left == f'(bookmark :path "{workspace}/kept")\n' and ran[0][0] == "" and r
       "unbookmark finds a bookmark however it is written: a comment after it, over lines, with ~")
 check(ran[2][0] == f"no bookmark of {workspace}/gone in {config}/pearuser/pearuser.conf",
       "unbookmark of a folder with no bookmark says so")
+
+for folder in ("a", "c"):
+    os.makedirs(f"{workspace}/{folder}", exist_ok=True)
+with open(config + "/pearuser/pearuser.conf", "w") as file:
+    file.write(f"""(bookmark :path "{workspace}/a")   ; mine
+(bookmark
+    :path "~/x/")
+; between
+(bookmark :path "{workspace}/c")
+""")
+start, ran = run(f"move_bookmark '{workspace}/c' 1", f"move_bookmark '{workspace}/gone' 1")
+with open(config + "/pearuser/pearuser.conf") as file:
+    moved = file.read()
+check(moved == f"""(bookmark :path "{workspace}/c")   ; mine
+(bookmark :path "{workspace}/a")
+; between
+(bookmark :path "~/x")
+""" and ran[0][0] == "", "a moved bookmark takes its new place, each form keeping its spot, comments where they were")
+check(ran[1][0] == f"no bookmark of {workspace}/gone", "moving a folder with no bookmark says so")
+
+start, ran = run(f"bookmark '{workspace}/into' '{workspace}/into' '{workspace}/c/'")
+with open(config + "/pearuser/pearuser.conf") as file:
+    added = file.read()
+check(added == moved + f'(bookmark :path "{workspace}/into")\n' and ran[0][0] == "",
+      "bookmark takes many folders, and one there already, however written, is not added again")
 
 shutil.rmtree(scratch)
 sys.exit(1 if headless.failures else 0)

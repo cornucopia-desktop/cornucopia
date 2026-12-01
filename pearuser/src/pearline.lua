@@ -493,9 +493,19 @@ function pearline.eject()
     pearuser.drives.eject(paths[1])
 end
 
--- Bookmark FOLDER, or the shown tab's folder, in places.
-function pearline.bookmark(folder)
-    pearuser.bookmarks.add(folder and pearuser.paths.resolve(folder) or pearuser.tabs.folder(pearuser.tabs.shown()))
+-- Bookmark each FOLDER, or the shown tab's folder, in places; one there already stays one.
+function pearline.bookmark(...)
+    local folders = { ... }
+    if #folders == 0 then folders = { pearuser.tabs.folder(pearuser.tabs.shown()) } end
+    local held = {}
+    for _, folder in ipairs(pearuser.bookmarks.list()) do held[folder:gsub("/+$", "")] = true end
+    for _, folder in ipairs(folders) do
+        local resolved = pearuser.paths.resolve(folder)
+        if not held[resolved:gsub("/+$", "")] then
+            pearuser.bookmarks.add(resolved)
+            held[resolved:gsub("/+$", "")] = true
+        end
+    end
 end
 
 -- Save the shown tab, formatted first when its language's auto-format in languages.toml says so;
@@ -508,6 +518,20 @@ function pearline.save()
     end
     local said = pearuser.tabs.save(tab)
     pearuser.say(formatted and said or said .. "; " .. problem)
+end
+
+-- Move FOLDER's bookmark to place NUMBER among the bookmarks, counted from 1.
+function pearline.move_bookmark(folder, word)
+    local list = pearuser.bookmarks.list()
+    local resolved = pearuser.paths.resolve(folder):gsub("/+$", "")
+    local from
+    for index, each in ipairs(list) do
+        if each:gsub("/+$", "") == resolved then from = index end
+    end
+    if not from then error("no bookmark of " .. folder, 0) end
+    local to = math.max(1, math.min(helpers.number(word), #list))
+    table.insert(list, to, table.remove(list, from))
+    pearuser.bookmarks.order(list)
 end
 
 -- Take FOLDER's bookmark, or the shown tab's folder's, out of places.

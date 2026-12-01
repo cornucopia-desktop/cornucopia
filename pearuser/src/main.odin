@@ -34,6 +34,7 @@ Pearuser :: struct {
     sidebar:           Sidebar_Tab,
     pane:              Pane,  // which takes the keys when no field or popup has them
     places:            ui.List,  // the sidebar's places
+    place_moving:      Maybe(int),  // the bookmark a press holds, into the bookmarks, for moving among them
     workspace_listing: listing.Listing,  // the sidebar's
     path_bar:          Path_Bar,
     preview:           preview.Preview,

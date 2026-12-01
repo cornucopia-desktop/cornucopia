@@ -1,10 +1,11 @@
 // Files dragged over pearuser: the tab under the drag shows, so files move between tabs, and a
 // drop goes into the folder under it: a listing's folder row, else its folder, or a listing
 // tab's in the tab row. Thunar's rule: the same file system moves, another copies; ctrl copies,
-// shift moves.
+// shift moves. Folders dropped on places are bookmarked there, and nothing moves.
 package pearuser
 
 import "core:fmt"
+import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:sys/linux"
@@ -19,6 +20,15 @@ Tab_Button :: struct {
     index: Tab_Index,
 }
 
+// Where a drop goes: into a folder, or onto places.
+Drop_Target :: union {
+    Drop_Folder,
+    Drop_Places,
+}
+
+Drop_Folder :: distinct string
+Drop_Places :: struct {}
+
 // Each frame, before drawing: what it knows of where things are is the last frame's.
 drops_take :: proc(pearuser: ^Pearuser) {
     preference := ui.Drop_Action.None
@@ -26,8 +36,11 @@ drops_take :: proc(pearuser: ^Pearuser) {
         if index, on_tab := tab_button_at(pearuser, place); on_tab {
             pearuser.shown = index
         }
-        if _, takes := drop_folder_at(pearuser, place); takes {
+        switch _ in drop_target_at(pearuser, place) {
+        case Drop_Folder:
             preference = .Move
+        case Drop_Places:
+            preference = .Copy  // nothing moves
         }
         pearuser.drop_preference = preference
     }
@@ -36,10 +49,31 @@ drops_take :: proc(pearuser: ^Pearuser) {
     if !dropped {
         return
     }
-    folder, takes := drop_folder_at(pearuser, drop.place)
-    if !takes {
-        return
+    switch target in drop_target_at(pearuser, drop.place) {
+    case Drop_Folder:
+        drop_into(pearuser, drop, string(target))
+    case Drop_Places:
+        drop_bookmark(pearuser, drop.paths)
     }
+}
+
+// Each folder dropped becomes a place; files are left out.
+@(private = "file")
+drop_bookmark :: proc(pearuser: ^Pearuser, paths: []string) {
+    folders := make([dynamic]string, context.temp_allocator)
+    for path in paths {
+        if os.is_dir(path) {
+            append(&folders, path)
+        }
+    }
+    if len(folders) < len(paths) {
+        say(pearuser, "only folders become places")
+    }
+    drop_line_run(pearuser, "bookmark", folders[:])
+}
+
+@(private = "file")
+drop_into :: proc(pearuser: ^Pearuser, drop: ui.Drop, folder: string) {
     moving := make([dynamic]string, context.temp_allocator)
     copying := make([dynamic]string, context.temp_allocator)
     for path in drop.paths {
@@ -48,31 +82,46 @@ drops_take :: proc(pearuser: ^Pearuser) {
         }
         append(drop_moves(pearuser, drop, path, folder) ? &moving : &copying, path)
     }
-    drop_run(pearuser, "move", moving[:], folder)
-    drop_run(pearuser, "copy", copying[:], folder)
+    drop_line_run(pearuser, "move", moving[:], folder)
+    drop_line_run(pearuser, "copy", copying[:], folder)
 }
 
-// Under a tab in the tab row, its folder if it is a listing; in the area, the shown listing's.
+// Under a tab in the tab row, its folder if it is a listing; in the area, the shown listing's;
+// in the sidebar while it shows places, places. Temp-allocated.
 @(private = "file")
-drop_folder_at :: proc(pearuser: ^Pearuser, place: mu.Vec2) -> (folder: string, takes: bool) {
+drop_target_at :: proc(pearuser: ^Pearuser, place: mu.Vec2) -> Drop_Target {
     if index, on_tab := tab_button_at(pearuser, place); on_tab {
-        shown := (&pearuser.tabs[index].body.(listing.Listing)) or_return
-        return shown.directory, listing.takes_drops(shown)
+        if shown, is_listing := &pearuser.tabs[index].body.(listing.Listing); is_listing && listing.takes_drops(shown) {
+            return Drop_Folder(shown.directory)
+        }
+        return nil
     }
-    area := pearuser.area_drawn
+    if pearuser.sidebar == .Places && inside(pearuser.places.body, place) {
+        return Drop_Places{}
+    }
     index, is_tab := pearuser.shown.(Tab_Index)
-    if !is_tab || place.x < area.x || place.x >= area.x + area.w || place.y < area.y || place.y >= area.y + area.h {
-        return
+    if !is_tab || !inside(pearuser.area_drawn, place) {
+        return nil
     }
-    shown := (&pearuser.tabs[index].body.(listing.Listing)) or_return
-    return listing.folder_at(shown, place)
+    shown, is_listing := &pearuser.tabs[index].body.(listing.Listing)
+    if !is_listing {
+        return nil
+    }
+    if folder, takes := listing.folder_at(shown, place); takes {
+        return Drop_Folder(folder)
+    }
+    return nil
+}
+
+@(private = "file")
+inside :: proc(rect: mu.Rect, place: mu.Vec2) -> bool {
+    return place.x >= rect.x && place.x < rect.x + rect.w && place.y >= rect.y && place.y < rect.y + rect.h
 }
 
 @(private = "file")
 tab_button_at :: proc(pearuser: ^Pearuser, place: mu.Vec2) -> (index: Tab_Index, on_tab: bool) {
     for button in pearuser.tab_buttons {
-        rect := button.rect
-        if place.x >= rect.x && place.x < rect.x + rect.w && place.y >= rect.y && place.y < rect.y + rect.h && int(button.index) < len(pearuser.tabs) {
+        if inside(button.rect, place) && int(button.index) < len(pearuser.tabs) {
             return button.index, true
         }
     }
@@ -103,9 +152,9 @@ same_file_system :: proc(path, folder: string) -> bool {
     return linux.lstat(path_name, &path_status) == .NONE && linux.stat(folder_name, &folder_status) == .NONE && path_status.dev == folder_status.dev
 }
 
-// The op's line, run as a bind runs one: it never overwrites, and says where they went.
+// The op's line over paths, then the words after, run as a bind runs one.
 @(private = "file")
-drop_run :: proc(pearuser: ^Pearuser, op: string, paths: []string, folder: string) {
+drop_line_run :: proc(pearuser: ^Pearuser, op: string, paths: []string, after: ..string) {
     if len(paths) == 0 {
         return
     }
@@ -119,7 +168,9 @@ drop_run :: proc(pearuser: ^Pearuser, op: string, paths: []string, folder: strin
         }
         append(&words, quoted)
     }
-    quoted_folder, _ := libterminal.quote(folder)
-    append(&words, quoted_folder)
+    for word in after {
+        quoted, _ := libterminal.quote(word)
+        append(&words, quoted)
+    }
     line_start(pearuser, strings.join(words[:], " ", context.temp_allocator))
 }

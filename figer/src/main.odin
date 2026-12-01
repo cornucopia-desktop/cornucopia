@@ -6,6 +6,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:unicode/utf8"
+import kipp "libs:libkipp/src"
 import piece "libs:libpiece/src"
 import shapes "libs:libshapes/src"
 import ui "libs:libsc2ui/src"
@@ -101,7 +102,10 @@ main :: proc() {
         query := strings.join({os.args[1], strings.join(os.args[2:], " ", context.temp_allocator)}, " ", context.temp_allocator)
         figer.query_length = copy(figer.query[:], query)
     }
-    // (hole figer-one :tags (figer pre-release) :sev gap) a second figer opens a second window; it should find kippsrv's figer fact (retained, deleted by its will), publish figer/request with its query and close before its first commit, and the running one opens that home. With no kippsrv it opens as now.
+    if figer_ask(string(figer.query[:figer.query_length])) {
+        ui.close_unshown(&figer)
+        os.exit(0)
+    }
     kippsrv_start()
     code := ui.run(&figer)
     watches_stop()
@@ -126,12 +130,27 @@ route :: proc(query: string) -> (home: Home, rest: string) {
     return {}, query
 }
 
+// A second figer's query opens its home; a request for the home shown does nothing (decision 21).
+request_take :: proc(figer: ^Figer, query: string) {
+    home, _ := route(query)
+    if figer.area == .Home && home.name == figer.shown {
+        return
+    }
+    figer.query_length = copy(figer.query[:], query)
+    figer.area = .Home
+}
+
 // Escape closes figer from the home, unless a page's text field or the password has the typing;
 // in the terminal it is the shell's. Tab swaps the area.
 frame :: proc(app: ^ui.App) {
     figer := (^Figer)(app)
     ctx := figer.ctx
     kippsrv_take()
+    for event in kippsrv.events {
+        if event.topic == "figer/request" {
+            request_take(figer, kipp.value(event.payload, "query"))
+        }
+    }
     jump_leave(figer)
     root_end(figer)
     presses := ui.navigation_presses(figer)

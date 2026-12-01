@@ -258,12 +258,12 @@ completion_item :: proc(app: ^ui.App, completion: ^Completion, index: int) -> ui
     candidate := completion.candidates[completion.shown[index]]
     switch candidate.kind {
     case .Folder:
-        return {ui.Icon_Name("folder"), candidate.text}
+        return {icon = ui.Icon_Name("folder"), label = candidate.text}
     case .File:
-        return {ui.Icon_File_Name(candidate.text), candidate.text}
+        return {icon = ui.Icon_File_Name(candidate.text), label = candidate.text}
     case .Name, .Program:
     }
-    return {nil, ui.label_around(completion_label(completion, candidate), 0, len(candidate.text), completion.drawn_width - 1)}  // the name kept, the description cut
+    return {label = ui.label_around(completion_label(completion, candidate), 0, len(candidate.text), completion.drawn_width - 1)}  // the name kept, the description cut
 }
 
 // A name, then its description in a column of its own. Temp-allocated.

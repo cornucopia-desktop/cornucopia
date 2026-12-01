@@ -160,7 +160,7 @@ drives_filter :: proc() {
             continue
         }
         for row in rows {
-            append(&drives.drives.items, ui.Item{nil, drives_labels[row]})
+            append(&drives.drives.items, ui.Item{label = drives_labels[row]})
             append(&drives_listed, row)
         }
     }

@@ -33,6 +33,12 @@ Icon_File_Name :: distinct string  // a file not on disk, as inside an archive: 
 Item :: struct {
     icon:  Icon,
     label: string,
+    edit:  Maybe(Item_Edit),  // while the label is typed in
+}
+
+// A label typed in: its selection from anchor to head, in characters, the caret at head.
+Item_Edit :: struct {
+    anchor, head: int,
 }
 
 ICON_COLUMNS :: 2  // two cells wide and one tall: about square
@@ -52,7 +58,39 @@ item_draw :: proc(state: ^State, shown: Item, rect: mu.Rect, ink: mu.Color, back
         text.x += ICON_COLUMNS + 1
         text.w -= ICON_COLUMNS + 1
     }
+    if edit, editing := shown.edit.?; editing {
+        edit_draw(ctx, shown.label, edit, text)
+        return
+    }
     mu.draw_text(ctx, ctx.style.font, label_cut(shown.label, int(text.w)), {text.x, text.y}, ink)
+}
+
+// A field over the row's shade, a cell a character, scrolled so the caret shows: the selection
+// shaded, the caret a block.
+@(private = "file")
+edit_draw :: proc(ctx: ^mu.Context, label: string, edit: Item_Edit, rect: mu.Rect) {
+    if rect.w <= 0 {
+        return
+    }
+    colors := ctx.style.colors
+    characters := utf8.string_to_runes(label, context.temp_allocator)
+    first := clamp(edit.head - int(rect.w) + 1, 0, len(characters))
+    shown := characters[first:min(first + int(rect.w), len(characters))]
+    mu.draw_rect(ctx, rect, colors[.WINDOW_BG])
+    start := clamp(min(edit.anchor, edit.head) - first, 0, int(rect.w))
+    end := clamp(max(edit.anchor, edit.head) - first, 0, int(rect.w))
+    if end > start {
+        mu.draw_rect(ctx, {rect.x + i32(start), rect.y, i32(end - start), 1}, colors[.SELECTION_BG])
+    }
+    mu.draw_text(ctx, ctx.style.font, utf8.runes_to_string(shown, context.temp_allocator), {rect.x, rect.y}, colors[.TEXT])
+    caret := edit.head - first
+    if caret < 0 || caret >= int(rect.w) {
+        return
+    }
+    mu.draw_rect(ctx, {rect.x + i32(caret), rect.y, 1, 1}, colors[.TEXT])
+    if caret < len(shown) {
+        mu.draw_text(ctx, ctx.style.font, utf8.runes_to_string(shown[caret:caret + 1], context.temp_allocator), {rect.x + i32(caret), rect.y}, colors[.WINDOW_BG])
+    }
 }
 
 // text cut at its start to fit columns, with … for what is cut.

@@ -233,7 +233,7 @@ bt_show :: proc() {
     }
     for device in bt_report.known {
         if !slice.contains(bt_report.paired[:], device.address) {
-            append(&bt.found.items, ui.Item{nil, device.name})
+            append(&bt.found.items, ui.Item{label = device.name})
             append(&bt_listed_found, device)
         }
     }

@@ -17,6 +17,7 @@ import "core:time"
 import "core:unicode/utf8"
 import kipp "libs:libkipp/src"
 import forms "../../../vendor/forms/libforms/src"
+import piece "libs:libpiece/src"
 import ui "libs:libsc2ui/src"
 import "libs:libsc2ui/src/sc2"
 import mu "../../../vendor/microui"
@@ -145,11 +146,11 @@ Tag :: struct {
 
 VERSION :: #config(VERSION, 0)  // VERSION's two digits, from build.sh
 #assert(VERSION > 0, "build with -define:VERSION=NN, as build.sh does")
-NOTICES :: #load("../../build/NOTICES", string)  // tools/notices.sh writes it
-README :: #load("../../README.md", string)
+NOTICES :: #load("../../build/NOTICES", cstring)  // tools/notices.sh writes it
+README :: #load("../../README.md", cstring)
 
 main :: proc() {
-    ui.information_flags("currant", VERSION, NOTICES, README)
+    piece.information_flags("currant", VERSION, NOTICES, README)
     path := len(os.args) > 1 ? os.args[1] : fmt.tprintf("%s/kippsrv.sock", os.get_env("XDG_RUNTIME_DIR", context.temp_allocator))
     bar := Bar {
         app = {

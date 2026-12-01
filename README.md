@@ -58,6 +58,7 @@ kippsrv and kippbus are static builds and need nothing.
 | `libs/libsc2ui/` | UI library on sc2, and the theme reader |
 | `libs/libsc2fields/` | the fields memfd, both sides |
 | `libs/libkipp/` | kipp client |
+| `libs/libpiece/` | a standalone piece's `--version`, `--license`, `--readme`, `--install` and `--uninstall` |
 | `libs/libbase16/` | base16 scheme reader |
 | `libs/libshapes/` | the box shape and looks sc2 apps and oranger share |
 | `libs/libicons/` | freedesktop icons and thumbnails as RGBA |

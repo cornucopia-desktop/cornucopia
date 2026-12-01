@@ -5,6 +5,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:unicode/utf8"
+import piece "libs:libpiece/src"
 import ui "libs:libsc2ui/src"
 import shapes "libs:libshapes/src"
 import mu "../../vendor/microui"
@@ -73,11 +74,11 @@ Shown :: union #no_nil {
 T0 :: struct {}
 Tab_Index :: distinct int  // into tabs
 Tab_Number :: distinct u64  // a tab's own, which no other tab is given
-NOTICES :: #load("../build/NOTICES", string)  // tools/notices.sh writes it
-README :: #load("../README.md", string)
+NOTICES :: #load("../build/NOTICES", cstring)  // tools/notices.sh writes it
+README :: #load("../README.md", cstring)
 
 main :: proc() {
-    ui.information_flags("pearuser", VERSION, NOTICES, README)
+    piece.information_flags("pearuser", VERSION, NOTICES, README)
     pearuser := Pearuser{app = {app_id = "pearuser", config_path = "pearuser/pearuser.conf", frame = frame, config = config_read, config_built_in = BUILT_IN}}
     if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install(&pearuser))
     if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())

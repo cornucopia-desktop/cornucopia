@@ -59,8 +59,8 @@ step() {
 	esac
 }
 
-sc2_app="sc2 libforms libsc2fields libicons libshapes libsc2ui"
-oranger_steps="sc2 wlroots libforms libbase16 libshapes libicons bake oranger"
+sc2_app="sc2 libforms libsc2fields libicons libshapes libsc2ui libpiece"
+oranger_steps="sc2 wlroots libforms libbase16 libshapes libicons libpiece bake oranger"
 currant_steps="$sc2_app currant"
 figer_steps="$sc2_app libterminal figer"
 pearuser_steps="$sc2_app libterminal libpearline bake pearuser"

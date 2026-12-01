@@ -61,6 +61,7 @@ static const char *const knownkeys[][14] = {
 	{ "monitor", "match", "x", "y", "scale", "mode", "transform", "tags", "mm", "wallpaper" },
 	{ "tray", "left", "right", "toggle", "friction", "click", "opacity" },
 	{ "opacity", "value", "apps" },
+	{ "border", "apps" },
 	{ "nightlight", "temperature" },
 	{ "wallpaper", "name", "image", "folder", "list", "color", "sec-delay", "fit", "order" },
 	{ "assign", "app", "title", "tag" },
@@ -161,9 +162,9 @@ size_t rulecount;
 static const char listbegin[] = "; --! detected monitors";
 static const char listend[] = "; --! end !--";
 
-/* an app id glob of an (opacity ...) form */
+/* an (opacity ...) form: its :apps globs and value */
 typedef struct {
-	const char *app;
+	const forms_value *apps;
 	float value;
 } AppOpacity;
 
@@ -171,6 +172,8 @@ static MonitorForm *monitorforms;
 static size_t monitorformcount;
 static AppOpacity *opacities;
 static size_t opacitycount;
+static const forms_value **borderapps; /* the :apps of each (border ...) form */
+static size_t borderappcount;
 static WallpaperForm *wallpaperforms;
 static size_t wallpaperformcount;
 static forms_file *defaults;   /* the built-in oranger.conf */
@@ -582,30 +585,62 @@ readassign(const forms_value *form)
 	}
 }
 
+/* a form's :apps list of app id globs; NULL, said, when there is none. A list in it is said, and matches nothing. */
+static const forms_value *
+readapps(const forms_value *form)
+{
+	const forms_value *apps = forms_field(userconfig, form, "apps");
+	uint32_t index;
+
+	if (!apps || apps->type != FORMS_LIST || !apps->length) {
+		problem(form, ":apps needs a list of app ids, like (\"foot\" \"kitty\")");
+		return NULL;
+	}
+	for (index = 0; index < apps->length; index++) {
+		if (apps->items[index].type == FORMS_LIST)
+			problem(form, ":apps holds a list, not an app id");
+	}
+	return apps;
+}
+
+static int
+appsmatch(const forms_value *apps, const char *appid)
+{
+	uint32_t index;
+	for (index = 0; index < apps->length; index++) {
+		if (apps->items[index].type != FORMS_LIST && !fnmatch(apps->items[index].text, appid, 0))
+			return 1;
+	}
+	return 0;
+}
+
 /* (opacity :value N :apps ("GLOB" ...)) */
 static void
 readopacity(const forms_value *form)
 {
-	const forms_value *apps = forms_field(userconfig, form, "apps");
+	const forms_value *apps;
 	double opacity;
-	uint32_t index;
 
 	if (!forms_decimal(forms_field(userconfig, form, "value"), &opacity) || opacity < 0 || opacity > 1) {
 		problem(form, ":value needs a number from 0 to 1");
 		return;
 	}
-	if (!apps || apps->type != FORMS_LIST || !apps->length) {
-		problem(form, ":apps needs a list of app ids, like (\"foot\" \"kitty\")");
+	if (!(apps = readapps(form)))
 		return;
-	}
-	for (index = 0; index < apps->length; index++) {
-		if (apps->items[index].type == FORMS_LIST) {
-			problem(form, ":apps holds a list, not an app id");
-			continue;
-		}
-		opacities = erealloc(opacities, (opacitycount + 1) * sizeof(*opacities));
-		opacities[opacitycount++] = (AppOpacity){ apps->items[index].text, (float)opacity };
-	}
+	opacities = erealloc(opacities, (opacitycount + 1) * sizeof(*opacities));
+	opacities[opacitycount++] = (AppOpacity){ apps, (float)opacity };
+}
+
+/* (border :apps ("GLOB" ...)) */
+static void
+readborder(const forms_value *form)
+{
+	const forms_value *apps;
+
+	if (!(apps = readapps(form)))
+		return;
+	borderapps = erealloc(borderapps, (borderappcount + 1) * sizeof(*borderapps));
+	borderapps[borderappcount++] = apps;
 }
 
 /* a choice key of a form; its first choice when left out */
@@ -854,10 +889,22 @@ appopacity(const char *appid)
 	const AppOpacity *entry;
 	float opacity = 1;
 	for (entry = opacities; entry < opacities + opacitycount; entry++) {
-		if (!fnmatch(entry->app, appid, 0))
+		if (appsmatch(entry->apps, appid))
 			opacity = entry->value;
 	}
 	return opacity;
+}
+
+/* whether a (border ...) form's :apps match the layer namespace, which sc2 sets to the app id */
+int
+appborder(const char *appid)
+{
+	size_t index;
+	for (index = 0; index < borderappcount; index++) {
+		if (appsmatch(borderapps[index], appid))
+			return 1;
+	}
+	return 0;
 }
 
 static int
@@ -993,14 +1040,16 @@ freeconfig(void)
 	free(rules);
 	free(monitorforms);
 	free(opacities);
+	free(borderapps);
 	free(wallpaperforms);
 	keys = NULL;
 	buttons = NULL;
 	rules = NULL;
 	monitorforms = NULL;
 	opacities = NULL;
+	borderapps = NULL;
 	wallpaperforms = NULL;
-	keycount = buttoncount = rulecount = monitorformcount = opacitycount = wallpaperformcount = 0;
+	keycount = buttoncount = rulecount = monitorformcount = opacitycount = borderappcount = wallpaperformcount = 0;
 }
 
 /* Reads a config file. A file that does not parse at all is no config, so it is closed. */
@@ -1110,6 +1159,8 @@ takeconfig(void)
 			readmonitor(&all->items[index]);
 		else if (!strcmp(forms_kind(&all->items[index]), "opacity"))
 			readopacity(&all->items[index]);
+		else if (!strcmp(forms_kind(&all->items[index]), "border"))
+			readborder(&all->items[index]);
 		else if (!strcmp(forms_kind(&all->items[index]), "wallpaper"))
 			readwallpaper(&all->items[index]);
 	}
@@ -1153,7 +1204,7 @@ reload(const Arg *argument)
 		setopacity(client);
 		if (!client->isfullscreen)
 			client->borderwidth = borderpixels;
-		client_set_border_color(client, client->isurgent ? urgentcolor
+		colorborder(client->border, client->isurgent ? urgentcolor
 				: client == focused ? focuscolor : bordercolor);
 		resize(client, client->geometry);
 	}

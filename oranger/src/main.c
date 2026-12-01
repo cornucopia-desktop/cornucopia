@@ -68,6 +68,7 @@ static struct wl_listener cursor_frame = {.notify = cursorframe};
 static struct wl_listener cursor_motion = {.notify = motionrelative};
 static struct wl_listener cursor_motion_absolute = {.notify = motionabsolute};
 static struct wl_listener gpu_reset = {.notify = gpureset};
+static struct wl_listener keyboard_focus = {.notify = keyboardfocusnotify};
 static struct wl_listener layout_change = {.notify = updatemons};
 static struct wl_listener new_idle_inhibitor = {.notify = createidleinhibitor};
 static struct wl_listener new_input_device = {.notify = inputdevice};
@@ -138,6 +139,7 @@ cleanuplisteners(void)
 	wl_list_remove(&gpu_reset.link);
 	wl_list_remove(&new_idle_inhibitor.link);
 	wl_list_remove(&layout_change.link);
+	wl_list_remove(&keyboard_focus.link);
 	wl_list_remove(&new_input_device.link);
 	wl_list_remove(&new_virtual_keyboard.link);
 	wl_list_remove(&new_virtual_pointer.link);
@@ -507,6 +509,7 @@ setup(void)
 	wl_signal_add(&seat->events.request_set_primary_selection, &request_set_primary_selection);
 	wl_signal_add(&seat->events.request_start_drag, &request_start_drag);
 	wl_signal_add(&seat->events.start_drag, &start_drag);
+	wl_signal_add(&seat->keyboard_state.events.focus_change, &keyboard_focus);
 
 	keyboard_group = createkeyboardgroup();
 	wl_list_init(&keyboard_group->destroy.link);

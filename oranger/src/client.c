@@ -140,6 +140,40 @@ commitpopup(struct wl_listener *listener, void *data)
 	free(listener);
 }
 
+/* four rects, top, bottom, left, right; each knows its owner, as xytonode asks */
+void
+createborder(struct wlr_scene_rect *border[static 4], struct wlr_scene_tree *parent, void *owner,
+		const float color[static 4])
+{
+	int index;
+	for (index = 0; index < 4; index++) {
+		border[index] = wlr_scene_rect_create(parent, 0, 0, color);
+		border[index]->node.data = owner;
+	}
+}
+
+/* the border lines the inside of the box */
+void
+placeborder(struct wlr_scene_rect *border[static 4], struct wlr_box box, int width)
+{
+	wlr_scene_rect_set_size(border[0], box.width, width);
+	wlr_scene_rect_set_size(border[1], box.width, width);
+	wlr_scene_rect_set_size(border[2], width, box.height - 2 * width);
+	wlr_scene_rect_set_size(border[3], width, box.height - 2 * width);
+	wlr_scene_node_set_position(&border[0]->node, box.x, box.y);
+	wlr_scene_node_set_position(&border[1]->node, box.x, box.y + box.height - width);
+	wlr_scene_node_set_position(&border[2]->node, box.x, box.y + width);
+	wlr_scene_node_set_position(&border[3]->node, box.x + box.width - width, box.y + width);
+}
+
+void
+colorborder(struct wlr_scene_rect *border[static 4], const float color[static 4])
+{
+	int index;
+	for (index = 0; index < 4; index++)
+		wlr_scene_rect_set_color(border[index], color);
+}
+
 void
 createdecoration(struct wl_listener *listener, void *data)
 {
@@ -256,7 +290,7 @@ focusclient(Client *client)
 		/* Don't change border color if there is an exclusive focus or we are
 		 * handling a drag operation */
 		if (!exclusive_focus && !seat->drag)
-			client_set_border_color(client, focuscolor);
+			colorborder(client->border, focuscolor);
 	}
 
 	/* Deactivate old client if focus is changing */
@@ -271,7 +305,7 @@ focusclient(Client *client)
 		/* Don't deactivate old client if the new one wants focus, as this causes issues with winecfg
 		 * and probably other clients */
 		} else if (old_client && !client_is_unmanaged(old_client) && (!client || !client_wants_focus(client))) {
-			client_set_border_color(old_client, bordercolor);
+			colorborder(old_client->border, bordercolor);
 
 			client_activate_surface(old, 0);
 		}
@@ -342,7 +376,6 @@ mapnotify(struct wl_listener *listener, void *data)
 {
 	/* Called when the surface is mapped, or ready to display on-screen. */
 	Client *parent, *client = wl_container_of(listener, client, map);
-	int index;
 
 	/* Create scene tree for this client and its border */
 	client->scene = client_surface(client)->data = wlr_scene_tree_create(layers[LyrTile]);
@@ -368,11 +401,7 @@ mapnotify(struct wl_listener *listener, void *data)
 		return;
 	}
 
-	for (index = 0; index < 4; index++) {
-		client->border[index] = wlr_scene_rect_create(client->scene, 0, 0,
-				client->isurgent ? urgentcolor : bordercolor);
-		client->border[index]->node.data = client;
-	}
+	createborder(client->border, client->scene, client, client->isurgent ? urgentcolor : bordercolor);
 
 	/* Initialize client geometry with room for border */
 	client_set_tiled(client, WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT);
@@ -434,13 +463,8 @@ resize(Client *client, struct wlr_box geometry)
 	/* Update scene-graph, including borders */
 	wlr_scene_node_set_position(&client->scene->node, client->geometry.x, client->geometry.y);
 	wlr_scene_node_set_position(&client->scene_surface->node, client->borderwidth, client->borderwidth);
-	wlr_scene_rect_set_size(client->border[0], client->geometry.width, client->borderwidth);
-	wlr_scene_rect_set_size(client->border[1], client->geometry.width, client->borderwidth);
-	wlr_scene_rect_set_size(client->border[2], client->borderwidth, client->geometry.height - 2 * client->borderwidth);
-	wlr_scene_rect_set_size(client->border[3], client->borderwidth, client->geometry.height - 2 * client->borderwidth);
-	wlr_scene_node_set_position(&client->border[1]->node, 0, client->geometry.height - client->borderwidth);
-	wlr_scene_node_set_position(&client->border[2]->node, 0, client->borderwidth);
-	wlr_scene_node_set_position(&client->border[3]->node, client->geometry.width - client->borderwidth, client->borderwidth);
+	placeborder(client->border, (struct wlr_box){ 0, 0, client->geometry.width, client->geometry.height },
+			(int)client->borderwidth);
 
 	/* this is a no-op if size hasn't changed */
 	client->resize = client_set_size(client, client->geometry.width - 2 * client->borderwidth,
@@ -579,7 +603,7 @@ urgent(struct wl_listener *listener, void *data)
 	printstatus();
 
 	if (client_surface(client)->mapped)
-		client_set_border_color(client, urgentcolor);
+		colorborder(client->border, urgentcolor);
 }
 
 #ifdef XWAYLAND
@@ -671,7 +695,7 @@ sethints(struct wl_listener *listener, void *data)
 	printstatus();
 
 	if (client->isurgent && surface && surface->mapped)
-		client_set_border_color(client, urgentcolor);
+		colorborder(client->border, urgentcolor);
 }
 
 void

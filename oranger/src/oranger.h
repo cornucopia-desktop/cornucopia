@@ -181,6 +181,7 @@ typedef struct {
 	struct wlr_scene_tree *scene;
 	struct wlr_scene_tree *popups;
 	struct wlr_scene_layer_surface_v1 *scene_layer;
+	struct wlr_scene_rect *border[4]; /* top, bottom, left, right; outside the surface */
 	struct wl_list link;
 	int mapped;
 	struct wlr_layer_surface_v1 *layer_surface;
@@ -360,6 +361,7 @@ extern Key *keys;
 extern size_t keycount;
 extern Button *buttons;
 extern size_t buttoncount;
+int appborder(const char *appid);
 float appopacity(const char *appid);
 int monitorform(struct wlr_output *output, MonitorForm *form);
 int monitorwallpaper(struct wlr_output *output, WallpaperForm *form);
@@ -370,12 +372,16 @@ void watchconfig(void);
 void closeconfig(void);
 
 /* client.c */
+void colorborder(struct wlr_scene_rect *border[static 4], const float color[static 4]);
+void createborder(struct wlr_scene_rect *border[static 4], struct wlr_scene_tree *parent, void *owner,
+		const float color[static 4]);
 void createdecoration(struct wl_listener *listener, void *data);
 void createnotify(struct wl_listener *listener, void *data);
 void createpopup(struct wl_listener *listener, void *data);
 void focusclient(Client *client);
 Client *focustop(Monitor *monitor);
 void killclient(const Arg *argument);
+void placeborder(struct wlr_scene_rect *border[static 4], struct wlr_box box, int width);
 void resize(Client *client, struct wlr_box geometry);
 Client *rootof(Client *client);
 void setfullscreen(Client *client, int fullscreen);
@@ -416,6 +422,7 @@ void virtualpointer(struct wl_listener *listener, void *data);
 void arrangelayers(Monitor *monitor);
 void createlayersurface(struct wl_listener *listener, void *data);
 void focuslayer(LayerSurface *layer);
+void keyboardfocusnotify(struct wl_listener *listener, void *data);
 void unfocuslayer(void);
 
 /* layout.c */

@@ -43,6 +43,7 @@ have=$(docker image inspect "$image" --format '{{index .Config.Labels "cornucopi
 PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-libudev libseat
 	libdisplay-info libliftoff libxcb xcb-util-wm xcb-util-renderutil xorg-server-xwayland
 	dinit dbus elogind pipewire wireplumber xdg-utils procps-ng util-linux curl
+	xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk
 	mesa-dri vulkan-loader mesa-vulkan-lavapipe mesa-vulkan-radeon mesa-vulkan-intel
 	foot adwaita-icon-theme
 	wf-recorder grim slurp wl-clipboard ddcutil

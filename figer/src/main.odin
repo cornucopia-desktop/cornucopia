@@ -6,6 +6,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:unicode/utf8"
+import piece "libs:libpiece/src"
 import shapes "libs:libshapes/src"
 import ui "libs:libsc2ui/src"
 import "libs:libsc2ui/src/sc2"
@@ -84,11 +85,11 @@ Figer :: struct {
 
 VERSION :: #config(VERSION, 0)  // VERSION's two digits, from build.sh
 #assert(VERSION > 0, "build with -define:VERSION=NN, as build.sh does")
-NOTICES :: #load("../build/NOTICES", string)  // tools/notices.sh writes it
-README :: #load("../README.md", string)
+NOTICES :: #load("../build/NOTICES", cstring)  // tools/notices.sh writes it
+README :: #load("../README.md", cstring)
 
 main :: proc() {
-    ui.information_flags("figer", VERSION, NOTICES, README)
+    piece.information_flags("figer", VERSION, NOTICES, README)
     root_shield()
     slice.sort_by(homes[:], proc(first, second: Home) -> bool { return first.name < second.name })
     surface := ui.Surface{kind = sc2.SURFACE_POPUP, position = sc2.POSITION_CENTER, columns = COLUMNS, rows = ROWS}

@@ -13,6 +13,3 @@ own, `cornucopia/global.conf`), writing its built-in one (`App.config_built_in`)
 is there, and reloads it when it or a file it takes from changes. `:icons` names the icon theme;
 a key the file lacks takes the built-in `global.conf`'s. The colors, the font and the cell size
 are sc2's, from `~/.config/sc2/sc2.conf`. List rows are items: an icon from libicons and a label.
-
-`information_flags` gives an app `--version`, `--license` and `--readme`, and `install.odin` the
-parts of an `--install` and `--uninstall` into `~/.local`.

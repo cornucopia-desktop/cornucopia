@@ -2,10 +2,10 @@
 package figer
 
 import "core:fmt"
-import ui "libs:libsc2ui/src"
+import piece "libs:libpiece/src"
 
 install :: proc() -> int {
-    if !ui.install_binary("figer") {
+    if !piece.install_binary("figer") {
         return 1
     }
     fmt.println("installed. Run it as: sc2 figer")
@@ -13,5 +13,5 @@ install :: proc() -> int {
 }
 
 uninstall :: proc() -> int {
-    return ui.uninstall_paths("figer", {fmt.tprintf("%s/figer", ui.install_binaries())}) ? 0 : 1
+    return piece.uninstall("figer", {"~/.local/bin/figer"}) ? 0 : 1
 }

@@ -1,5 +1,6 @@
 /* See LICENSE file for copyright and license details. */
 #include "oranger.h"
+#include "piece.h"
 
 static void cleanup(void);
 static void cleanuplisteners(void);
@@ -547,18 +548,8 @@ main(int argumentcount, char *arguments[])
 		return install();
 	if (argumentcount == 2 && !strcmp(arguments[1], "--uninstall"))
 		return uninstall();
-	if (argumentcount == 2 && !strcmp(arguments[1], "--version")) {
-		puts("oranger " VERSION);
-		return 0;
-	}
-	if (argumentcount == 2 && !strcmp(arguments[1], "--license")) {
-		fputs(notices, stdout);
-		return 0;
-	}
-	if (argumentcount == 2 && !strcmp(arguments[1], "--readme")) {
-		fputs(readme, stdout);
-		return 0;
-	}
+	if (piece_information("oranger", VERSION, notices, readme, argumentcount, arguments))
+		return EXIT_SUCCESS;
 	while ((option = getopt(argumentcount, arguments, "s:hdv")) != -1) {
 		if (option == 's')
 			startup_command = optarg;

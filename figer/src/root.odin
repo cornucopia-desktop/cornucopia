@@ -36,6 +36,7 @@ root_shield :: proc() {
     linux.mlock(&root.password.buffer, size_of(root.password.buffer))
 }
 
+// (hole root-password-held :tags (figer pre-release) :sev gap) the password is kept until figer ends and fed to each job; it should go to `sudo -v` once, be zeroed right after, and later jobs run `sudo -n`, asking again when that fails.
 // A job of command under sudo. It starts once the password is held.
 root_job_start :: proc(command: ..string) -> ^Job {
     full := make([dynamic]string, context.temp_allocator)

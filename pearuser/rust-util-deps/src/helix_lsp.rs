@@ -1106,6 +1106,7 @@ impl HelixLanguageServers {
     }
 }
 
+// (hole lsp-crash-takes-all :tags (pearuser editor pre-release) :sev gap) the worker runs in pearuser under panic = "abort", so a panic in helix-lsp or tokio ends pearuser and every tab's unsaved edits; no own process, no recovery file.
 /// The worker, started; wake is called from it whenever a message waits.
 /// `helix_language_servers_stop` stops it.
 #[unsafe(no_mangle)]

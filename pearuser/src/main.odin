@@ -17,6 +17,7 @@ import "helix"
 import "image"
 import "listing"
 import "preview"
+import "temp_folder"
 import "terminal"
 import "text"
 
@@ -48,7 +49,8 @@ Pearuser :: struct {
     drives:            Drives,  // in places
     archive_reads:     [dynamic]Archive_Read,
     extractions:       [dynamic]^archive.Extraction,
-    extract_folder:    Maybe(string),  // made at the first extraction, removed at quit
+    temp_folder:       Maybe(temp_folder.Temp_Folder),  // extractions go under it; removed at quit
+    extracted:         [dynamic]string,  // an extraction's own folder each, removed once no tab is in it
     passwords:         map[string]string,  // by archive, once given
     grammar_builds:    [dynamic]^grammar.Build,
     question:          Question,  // the popup, while one is up
@@ -89,6 +91,11 @@ main :: proc() {
     if !ui.timer_open(&pearuser.bash_check) {
         say(&pearuser, "no timer for bash runs, so a slow one does not show t0 by itself")
     }
+    if folder, problem := temp_folder.make(); problem == nil {
+        pearuser.temp_folder = folder
+    } else {
+        say(&pearuser, fmt.tprintf("no temp folder, so nothing is extracted from archives: %s", os.error_string(problem)))
+    }
     drives_start(&pearuser)
     language_servers_start(&pearuser)
     append(&pearuser.opening, ..os.args[1:])
@@ -99,8 +106,8 @@ main :: proc() {
     helix.language_servers_stop(pearuser.language_servers)
     finder_close(&pearuser)
     preview.close(&pearuser.preview)
-    if folder, made := pearuser.extract_folder.?; made {
-        os.remove_all(folder)
+    if folder, made := pearuser.temp_folder.?; made {
+        temp_folder.remove(folder)
     }
     os.exit(code)
 }

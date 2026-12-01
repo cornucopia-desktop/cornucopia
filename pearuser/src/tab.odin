@@ -121,6 +121,7 @@ editor_tab_open :: proc(pearuser: ^Pearuser, editor: Terminal_Editor, path: stri
 tab_close :: proc(pearuser: ^Pearuser, index: Tab_Index) {
     tab_body_close(&pearuser.tabs[index].body)
     ordered_remove(&pearuser.tabs, int(index))
+    extracted_release(pearuser)
     shown, is_tab := pearuser.shown.(Tab_Index)
     switch {
     case !is_tab || shown < index:

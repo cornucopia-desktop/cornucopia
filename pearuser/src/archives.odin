@@ -1,6 +1,6 @@
 // A listing goes into an archive once it is read. A file opened inside one is extracted first,
-// each into a folder of its own under one temp folder, then opened from there. A password, once
-// given, is kept for the archive while pearuser runs.
+// each into a folder of its own under the temp folder, then opened from there; that folder goes
+// once no tab is in it. A password, once given, is kept for the archive while pearuser runs.
 package pearuser
 
 import "core:fmt"
@@ -11,6 +11,7 @@ import ui "libs:libsc2ui/src"
 import "archive"
 import "hz"
 import "listing"
+import "terminal"
 
 EXTRACTION_WARNING :: 500 * 1000 * 1000  // bytes; past it a popup asks first
 
@@ -133,8 +134,13 @@ archive_entry_find :: proc(pearuser: ^Pearuser, file, path: string) -> (contents
     return contents, false, fmt.tprintf("open %s in a listing first", filepath.base(file)), false
 }
 
-// Opens each extracted file, and says how far the others are; each frame.
+// Opens each extracted file, and says how far the others are; each frame. A failed one's folder
+// goes at once.
 extractions_take :: proc(pearuser: ^Pearuser) {
+    finished := false
+    defer if finished {
+        extracted_release(pearuser)
+    }
     #reverse for extraction, index in pearuser.extractions {
         if !archive.extraction_done(extraction) {
             if percent := archive.extraction_percent(extraction); percent != extraction.percent_said {
@@ -145,6 +151,8 @@ extractions_take :: proc(pearuser: ^Pearuser) {
         }
         ordered_remove(&pearuser.extractions, index)
         defer archive.extraction_free(extraction)
+        append(&pearuser.extracted, strings.clone(extraction.folder))
+        finished = true
         if password_wanted(extraction.problem) && !popup_up(pearuser) {
             path := filepath.join({extraction.archive, extraction.inner}) or_else ""
             password_ask(pearuser, extraction.archive, extraction.problem, Extraction_Retry{path})
@@ -157,6 +165,33 @@ extractions_take :: proc(pearuser: ^Pearuser) {
         message_clear(pearuser)
         tab_open(pearuser, archive.extraction_path(extraction))
     }
+}
+
+// Each extraction's folder that no tab, t0 included, is in any more is removed.
+extracted_release :: proc(pearuser: ^Pearuser) {
+    #reverse for folder, index in pearuser.extracted {
+        if !extracted_in_use(pearuser, folder) {
+            os.remove_all(folder)
+            delete(folder)
+            unordered_remove(&pearuser.extracted, index)
+        }
+    }
+}
+
+@(private = "file")
+extracted_in_use :: proc(pearuser: ^Pearuser, folder: string) -> bool {
+    inside :: proc(path, folder: string) -> bool {
+        return path == folder || strings.has_prefix(path, folder) && strings.has_prefix(path[len(folder):], "/")
+    }
+    if cwd, known := terminal.folder(&pearuser.t0); known && inside(cwd, folder) {
+        return true
+    }
+    for &tab in pearuser.tabs {
+        if shown, known := tab_folder(&tab); known && inside(shown, folder) {
+            return true
+        }
+    }
+    return false
 }
 
 // The newest extraction's percent, while one runs.
@@ -204,11 +239,12 @@ password_ask :: proc(pearuser: ^Pearuser, archive_path: string, problem: hz.Erro
     pearuser.question = Password_Question{archive = strings.clone(archive_path), wrong = problem == .Wrong_Password, retry = retry}
 }
 
-// A new folder under the temp folder, which is made first if it is not yet. Temp-allocated.
+// A new folder under the temp folder. Temp-allocated.
 @(private = "file")
 extraction_folder_make :: proc(pearuser: ^Pearuser) -> (folder: string, problem: os.Error) {
-    if _, made := pearuser.extract_folder.?; !made {
-        pearuser.extract_folder = os.make_directory_temp("", "pearuser-*", context.allocator) or_return
+    temp, made := pearuser.temp_folder.?
+    if !made {
+        return "", .Not_Exist
     }
-    return os.make_directory_temp(pearuser.extract_folder.?, "*", context.temp_allocator)
+    return os.make_directory_temp(temp.path, "*", context.temp_allocator)
 }

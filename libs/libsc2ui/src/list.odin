@@ -8,10 +8,12 @@ import mu "../../../vendor/microui"
 // eighths in its own layer. The cursor goes to the row the mouse moves onto; up, down and the
 // pages move it, home and end jump. Return or a double click opens its row. It shows as a button
 // while the list takes the keys or the mouse is on it. A list that selects: space selects at the
-// cursor, a click selects its row alone, ctrl+click adds or takes away one, a drag selects the
-// rows it crosses, escape clears. Selected rows are a flat shade, with a mark at the left in a
-// base16 accent; neighbours differ. Its fixed rows, the first, are never selected; a click on one
-// clears the selection. A double right click on a row is right_doubled's that frame.
+// cursor, a click selects its row alone, ctrl+click adds or takes away one, a right drag selects
+// the rows it crosses, escape clears. A click on a selected row keeps the selection, for a left
+// drag to carry; letting go without a drag selects that row alone. Selected rows are a flat
+// shade, with a mark at the left in a base16 accent; neighbours differ. Its fixed rows, the
+// first, are never selected; a click on one clears the selection. A double right click on a row
+// is right_doubled's that frame.
 List :: struct {
     cursor:        int,
     scroll:        int,  // eighths of a row
@@ -22,7 +24,14 @@ List :: struct {
     clicked:       Click,
     right_clicked: Click,
     right_doubled: Maybe(int),  // the row a double right click was on, this frame
-    dragged_from:  Maybe(int),  // the row a drag selects from, while the button is held
+    right_drag:    Maybe(Right_Drag),  // while the right button is held
+    pressed_on:    Maybe(int),  // a selected row pressed, which is selected alone if let go there
+}
+
+// A right drag selects from its row once it leaves it, so a right click alone selects nothing.
+Right_Drag :: struct {
+    from:  int,
+    moved: bool,
 }
 
 // The last click with a button, for a second on the same row.
@@ -127,15 +136,28 @@ list :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^App, 
 list_mouse_take :: proc(app: ^App, list: ^List, count: int, body: mu.Rect, id: mu.Id) -> (result: mu.Result_Set) {
     ctx := app.ctx
     list.right_doubled = nil
-    if .LEFT not_in ctx.mouse_down_bits {
-        list.dragged_from = nil
+    if .RIGHT not_in ctx.mouse_down_bits {
+        list.right_drag = nil
     }
     index, on_row := row_under_mouse(app, list, count, body)
+    if pressed, held := list.pressed_on.?; held && .LEFT not_in ctx.mouse_down_bits {
+        list.pressed_on = nil
+        if on_row && index == pressed && pressed < len(list.selected) {
+            slice.fill(list.selected[:], false)
+            list.selected[pressed] = true
+            result += {.CHANGE}
+        }
+    }
     if !on_row {
         return
     }
-    if .RIGHT in ctx.mouse_pressed_bits && ctx.focus_id == id && click_again(&list.right_clicked, index) {
-        list.right_doubled = index
+    if .RIGHT in ctx.mouse_pressed_bits && ctx.focus_id == id {
+        if click_again(&list.right_clicked, index) {
+            list.right_doubled = index
+        }
+        if list.selects && index >= list.fixed_rows {
+            list.right_drag = Right_Drag{from = index}
+        }
     }
     if .LEFT in ctx.mouse_pressed_bits && ctx.focus_id == id {
         if click_again(&list.clicked, index) {
@@ -152,17 +174,22 @@ list_mouse_take :: proc(app: ^App, list: ^List, count: int, body: mu.Rect, id: m
             }
         case .CTRL in ctx.key_down_bits:
             list.selected[index] = !list.selected[index]
+        case list.selected[index]:
+            list.pressed_on = index
         case:
             slice.fill(list.selected[:], false)
             list.selected[index] = true
-            list.dragged_from = index
         }
         return result + {.CHANGE}
     }
-    if from, dragging := list.dragged_from.?; dragging && index != list.cursor {
+    if drag, dragging := &list.right_drag.?; dragging && (drag.moved || index != drag.from) {
+        drag.moved = true
         slice.fill(list.selected[:], false)
-        slice.fill(list.selected[max(min(from, index), list.fixed_rows):min(max(from, index), count - 1) + 1], true)  // a read again may have shortened it
-        list.cursor = index
+        slice.fill(list.selected[max(min(drag.from, index), list.fixed_rows):min(max(drag.from, index), count - 1) + 1], true)  // a read again may have shortened it
+        if index != list.cursor {
+            list.cursor = index
+            result += {.CHANGE}
+        }
     }
     return
 }

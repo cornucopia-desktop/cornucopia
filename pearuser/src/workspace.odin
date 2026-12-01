@@ -74,8 +74,10 @@ sidebar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
         folder_open(pearuser, os.get_env("HOME", context.temp_allocator))
     }
     mu.layout_set_next(ctx, {rect.x + 9, rect.y, 2, 1}, false)
-    // (hole listing-grid :tags pearuser :sev gap) the grid button does nothing: a listing has no grid mode.
-    ui.glyph_button(pearuser, '\U000f0570')
+    shown, _, is_listing := shown_listing(pearuser)
+    if .SUBMIT in ui.glyph_button(pearuser, '\U000f0570', lit = is_listing && shown.list.shape == .Grid) {
+        line_start(pearuser, "toggle_grid")
+    }
     title_left := rect.x + 12
     title_room := rect.x + rect.w - 1 - title_left
     title := fmt.tprintf("p%02d", VERSION)

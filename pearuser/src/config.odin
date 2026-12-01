@@ -2,6 +2,7 @@ package pearuser
 
 import "core:fmt"
 import "core:mem/virtual"
+import "core:path/filepath"
 import "core:strings"
 import forms "../../vendor/forms/libforms/src"
 import ui "libs:libsc2ui/src"
@@ -62,6 +63,12 @@ Editor :: union #no_nil {
     Terminal_Editor,
 }
 
+// How a folder's listing is laid out, and the folders' under it with no rule of their own.
+Shape_Rule :: struct {
+    folder: string,  // ~ expanded, cleaned
+    shape:  ui.List_Shape,
+}
+
 // Rebuilt at each load, in its own arena.
 Configuration :: struct {
     arena:     virtual.Arena,
@@ -70,6 +77,7 @@ Configuration :: struct {
     row:       []Row_Entry,  // every view's, in file order
     binds:     []Bind,
     bookmarks: []string,
+    shape_rules: []Shape_Rule,  // the user's, then the built-in ones
     locked:    bool,  // a new tab starts locked
     language:  Language,
     pick_warning: int,  // MB fff's index of a folder may take before a popup asks
@@ -100,6 +108,11 @@ INDENT_NAMES := [helix.Indent_Kind]string {
     .Spaces   = "spaces",
 }
 
+SHAPE_NAMES := [ui.List_Shape]string {
+    .Lines = "lines",
+    .Grid  = "grid",
+}
+
 LANGUAGE_NAMES := [Language]string {
     .Pearline = "pearline",
     .Bash     = "bash",
@@ -118,6 +131,7 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
     configuration.row = row_read(file_of(configuration, file, "action", "separator"))
     configuration.binds = binds_read(file_of(configuration, file, "bind"))
     configuration.bookmarks = bookmarks_read(file)
+    configuration.shape_rules = shape_rules_read(configuration, file)
     configuration.locked = setting_text(configuration, file, "tabs", "locked") == "true"
     configuration.language, _ = choice_read(setting_text(configuration, file, "command-line", "language"), LANGUAGE_NAMES)
     warning: i64
@@ -222,6 +236,40 @@ bookmarks_read :: proc(file: ^forms.File) -> []string {
         append(&bookmarks, strings.clone(string(forms.field_text(file, &form, "path"))))
     }
     return bookmarks[:]
+}
+
+@(private = "file")
+shape_rules_read :: proc(configuration: ^Configuration, file: ^forms.File) -> []Shape_Rule {
+    rules := make([dynamic]Shape_Rule)
+    for source in ([]^forms.File{file, configuration.built_in}) {
+        for &form in forms_of(source, {"listing"}) {
+            shape := choice_read(string(forms.field_text(source, &form, "shape")), SHAPE_NAMES) or_continue
+            folder, _ := filepath.clean(home_expand(string(forms.field_text(source, &form, "folder"))))
+            append(&rules, Shape_Rule{folder, shape})
+        }
+    }
+    return rules[:]
+}
+
+// The shape of the nearest folder with a rule: folder itself, else the closest above it; the
+// user's rule before a built-in one for the same folder.
+folder_shape :: proc(configuration: ^Configuration, folder: string) -> ui.List_Shape {
+    shape, nearest := ui.List_Shape.Lines, -1
+    for rule in configuration.shape_rules {
+        if len(rule.folder) > nearest && folder_holds(rule.folder, folder) {
+            shape, nearest = rule.shape, len(rule.folder)
+        }
+    }
+    return shape
+}
+
+// Whether inner is outer or under it.
+@(private = "file")
+folder_holds :: proc(outer, inner: string) -> bool {
+    if !strings.has_prefix(inner, outer) {
+        return false
+    }
+    return len(inner) == len(outer) || strings.has_suffix(outer, "/") || inner[len(outer)] == '/'
 }
 
 // The forms of these kinds in source.

@@ -295,6 +295,7 @@ tab_save :: proc(pearuser: ^Pearuser, index: Tab_Index) -> (said: string, ok: bo
 tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
     switch &body in pearuser.tabs[index].body {
     case listing.Listing:
+        body.list.shape = folder_shape(&pearuser.configuration, body.directory)
         if file, opened := listing.draw(pearuser, &body); opened {
             listing_file_open(pearuser, index, &body, file)
         }

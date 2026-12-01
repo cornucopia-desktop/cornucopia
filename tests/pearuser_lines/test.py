@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """pearuser's lines, as libs/libpearline/README.md says: bash with ops run in pearuser, pipes
 between them, the last output for t0, %shorthands, waits that resume the line, the user's Lua replacing shipped ops unless
---IGNORE follows, and the time limit. Usage: test.py. Needs odin, cargo, and ../build.sh run once for the libs."""
+--IGNORE follows, the time limit, and each folder's listing shape from the nearest folder with one. Usage: test.py. Needs odin, cargo, and ../build.sh run once for the libs."""
 import os, shutil, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -24,6 +24,7 @@ os.makedirs(config + "/pearuser")
 with open(config + "/pearuser/pearline.lua", "w") as file:
     file.write("""
 function pearline.shout() return line_input():upper() end
+function pearline.shape_of(folder) return pearuser.listing.shape(folder) end
 function pearline.stage() end
 function pearline.say(...)
     error("mine")
@@ -33,10 +34,11 @@ function pearline.spin() while true do end end
 """)
 
 
-def run(*lines):
-    """The status line after start, then the status line and t0's output after each line."""
+def run(*lines, at=workspace):
+    """The status line after start, then the status line and t0's output after each line, the
+    workspace at."""
     environment = dict(os.environ, XDG_CONFIG_HOME=config)
-    done = subprocess.run([helper, workspace, *lines], capture_output=True, text=True, env=environment, timeout=60)
+    done = subprocess.run([helper, at, *lines], capture_output=True, text=True, env=environment, timeout=60)
     rows = done.stdout.split("\n")
     return rows[0], [row.split("\t") for row in rows[1:len(lines) + 1]]
 
@@ -101,6 +103,35 @@ with open(config + "/pearuser/pearuser.conf") as file:
     added = file.read()
 check(added == moved + f'(bookmark :path "{workspace}/into")\n' and ran[0][0] == "",
       "bookmark takes many folders, and one there already, however written, is not added again")
+
+for folder in ("pictures/trips", "pictures2"):
+    os.makedirs(f"{workspace}/{folder}", exist_ok=True)
+with open(config + "/pearuser/pearuser.conf", "w") as file:
+    file.write(f'(listing :folder "{workspace}/pictures/" :shape grid)\n')
+start, ran = run(f"shape_of '{workspace}/pictures/trips'", f"shape_of '{workspace}/pictures2'", f"shape_of '{workspace}'")
+check(ran[0][1] == "grid", "a folder with no shape of its own takes the nearest folder's above it")
+check(ran[1][1] == "lines", "a folder's shape is not taken by a folder whose name only starts the same")
+check(ran[2][1] == "lines", "a folder under no shape of the user's takes the built-in one of /")
+
+with open(config + "/pearuser/pearuser.conf", "w") as file:
+    file.write(f"""; mine
+(listing :folder "{workspace}/pictures" :shape grid)   ; kept
+(listing :folder "/" :shape grid)
+""")
+start, ran = run(f"shape_of '{workspace}'")
+check(ran[0][1] == "grid", "the user's shape of a folder comes before the built-in one")
+start, toggled_inner = run("toggle_grid", at=workspace + "/pictures")
+start, toggled_outer = run("toggle_grid")
+with open(config + "/pearuser/pearuser.conf") as file:
+    shaped = file.read()
+check(shaped == f"""; mine
+(listing :folder "{workspace}/pictures" :shape lines)   ; kept
+(listing :folder "/" :shape grid)
+(listing :folder "{workspace}" :shape lines)
+""" and toggled_inner[0][0] == "" and toggled_outer[0][0] == "",
+      "toggle_grid rewrites the folder's own form in its place, comments kept, else adds one at the end")
+start, ran = run(f"shape_of '{workspace}/pictures/trips'", f"shape_of '{workspace}/pictures2'")
+check(ran[0][1] == "lines" and ran[1][1] == "lines", "the folders under a toggled folder follow it")
 
 shutil.rmtree(scratch)
 sys.exit(1 if headless.failures else 0)

@@ -89,19 +89,25 @@ MOUSE_BUTTONS := [3]mu.Mouse{sc2.MOUSE_LEFT = .LEFT, sc2.MOUSE_RIGHT = .RIGHT, s
 
 // The mouse goes in as the cell drawn under it: a layer scrolled by eighths shows its cells that
 // much higher and further left, and so do the layers inside it.
+// The cell at a place in eighths, as the layer drawn there scrolls it.
+cell_at :: proc(picture: ^Picture, column, row: i16) -> mu.Vec2 {
+    eighths := mu.Vec2{i32(column), i32(row)}
+    cell := eighths / 8
+    for layer in picture.layers {
+        if cell.x >= layer.shown.x && cell.x < layer.shown.x + layer.shown.w &&
+           cell.y >= layer.shown.y && cell.y < layer.shown.y + layer.shown.h {
+            eighths += layer.eighths
+        }
+    }
+    return {eighths.x >> 3, eighths.y >> 3}
+}
+
 input_feed :: proc(input: ^Input, ctx: ^mu.Context, screen: ^sc2.Screen, picture: ^Picture) {
     column, row := i32(-1), i32(-1)
     input.mouse_moved = false
     if screen.mouse_node != sc2.MOUSE_OUTSIDE {
-        eighths := mu.Vec2{i32(screen.mouse_column), i32(screen.mouse_row)}
-        cell := eighths / 8
-        for layer in picture.layers {
-            if cell.x >= layer.shown.x && cell.x < layer.shown.x + layer.shown.w &&
-               cell.y >= layer.shown.y && cell.y < layer.shown.y + layer.shown.h {
-                eighths += layer.eighths
-            }
-        }
-        column, row = eighths.x >> 3, eighths.y >> 3
+        cell := cell_at(picture, screen.mouse_column, screen.mouse_row)
+        column, row = cell.x, cell.y
         input.mouse_moved = column != ctx.mouse_pos.x || row != ctx.mouse_pos.y || screen.wheel_total != input.wheel_total
     }
     mu.input_mouse_move(ctx, column, row)

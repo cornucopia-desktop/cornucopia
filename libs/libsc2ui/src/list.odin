@@ -10,7 +10,8 @@ import mu "../../../vendor/microui"
 // while the list takes the keys or the mouse is on it. A list that selects: space selects at the
 // cursor, a click selects its row alone, ctrl+click adds or takes away one, a right drag selects
 // the rows it crosses, escape clears. A click on a selected row keeps the selection, for a left
-// drag to carry; letting go without a drag selects that row alone. Selected rows are a flat
+// drag to carry, which drag_paths_offer gives sc2 while held; letting go without a drag selects
+// that row alone. Selected rows are a flat
 // shade, with a mark at the left in a base16 accent; neighbours differ. Its fixed rows, the
 // first, are never selected; a click on one clears the selection. A double right click on a row
 // is right_doubled's that frame.
@@ -26,6 +27,8 @@ List :: struct {
     right_doubled: Maybe(int),  // the row a double right click was on, this frame
     right_drag:    Maybe(Right_Drag),  // while the right button is held
     pressed_on:    Maybe(int),  // a selected row pressed, which is selected alone if let go there
+    held:          bool,  // the left button went down on a row and is still down
+    body:          mu.Rect,  // its rows, where last drawn
 }
 
 // A right drag selects from its row once it leaves it, so a right click alone selects nothing.
@@ -120,6 +123,7 @@ list :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^App, 
         result += {.CHANGE}
     }
 
+    list.body = body
     list_draw(app, list, count, data, row, body, focused || list.keys == .Never || mu.mouse_over(ctx, body))
     if count > rows {
         bar := mu.Rect{rect.x + rect.w - 1, rect.y, 1, rect.h}
@@ -139,10 +143,13 @@ list_mouse_take :: proc(app: ^App, list: ^List, count: int, body: mu.Rect, id: m
     if .RIGHT not_in ctx.mouse_down_bits {
         list.right_drag = nil
     }
+    if .LEFT not_in ctx.mouse_down_bits {
+        list.held = false
+    }
     index, on_row := row_under_mouse(app, list, count, body)
     if pressed, held := list.pressed_on.?; held && .LEFT not_in ctx.mouse_down_bits {
         list.pressed_on = nil
-        if on_row && index == pressed && pressed < len(list.selected) {
+        if on_row && index == pressed && pressed < len(list.selected) && !drag_running(app) {
             slice.fill(list.selected[:], false)
             list.selected[pressed] = true
             result += {.CHANGE}
@@ -164,6 +171,7 @@ list_mouse_take :: proc(app: ^App, list: ^List, count: int, body: mu.Rect, id: m
             result += {.SUBMIT}
         }
         list.cursor = index
+        list.held = true
         if !list.selects {
             return result + {.CHANGE}
         }
@@ -208,6 +216,16 @@ row_under_mouse :: proc(app: ^App, list: ^List, count: int, body: mu.Rect) -> (i
         return
     }
     index = list.scroll / 8 + int(app.ctx.mouse_pos.y - body.y)
+    return index, index < count
+}
+
+// The row at a cell, where the list was last drawn.
+list_row_at :: proc(list: ^List, count: int, place: mu.Vec2) -> (index: int, on_row: bool) {
+    body := list.body
+    if place.x < body.x || place.x >= body.x + body.w || place.y < body.y || place.y >= body.y + body.h {
+        return
+    }
+    index = list.scroll / 8 + int(place.y - body.y)
     return index, index < count
 }
 

@@ -1,0 +1,5 @@
+# Text opens in $EDITOR, else helix.
+[opener]
+edit = [
+	{ run = '${EDITOR:-hx} %s', block = true, desc = "$EDITOR", for = "unix" },
+]

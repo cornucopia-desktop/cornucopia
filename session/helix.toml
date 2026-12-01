@@ -1,0 +1,14 @@
+# The terminal's 16 colors: the scheme's in foot, the console's in a tty.
+theme = "base16_terminal"
+
+# space e browses with yazi in place of helix's own explorer, and opens what it picks.
+[keys.normal.space]
+e = [
+	':sh rm -f "$XDG_RUNTIME_DIR/helix-yazi"',
+	':insert-output yazi "%{buffer_name}" --chooser-file="$XDG_RUNTIME_DIR/helix-yazi"',
+	':sh printf "\033[?1049h\033[?2004h" > /dev/tty',
+	':open %sh{cat "$XDG_RUNTIME_DIR/helix-yazi"}',
+	':redraw',
+	':set mouse false',
+	':set mouse true',
+]

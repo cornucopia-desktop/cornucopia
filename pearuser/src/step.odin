@@ -22,6 +22,7 @@ File_Operation :: enum {
     Move,
     Extract,
     Trash,
+    Rename,
 }
 
 FILE_OPERATION_NAMES := [File_Operation]string {
@@ -29,6 +30,7 @@ FILE_OPERATION_NAMES := [File_Operation]string {
     .Move    = "move",
     .Extract = "extract",
     .Trash   = "trash",
+    .Rename  = "rename",
 }
 
 // Each takes the value's paths, one a line.
@@ -59,6 +61,11 @@ Extract_Work :: struct {
 
 Trash_Work :: struct {}
 
+// Each path, one a line, takes the name beside it.
+Rename_Work :: struct {
+    names: []string,
+}
+
 // An archive a copy needs a password for.
 Archive_Lock :: struct {
     archive: string,
@@ -72,6 +79,7 @@ Work :: union #no_nil {
     Move_Work,
     Extract_Work,
     Trash_Work,
+    Rename_Work,
 }
 
 // Until done is set, only its thread touches what is past folder.
@@ -98,7 +106,7 @@ step_run_start :: proc(run: ^Step_Run) {
             program_run(run, {"bash", "-c", string(work)})
         case Program_Work:
             program_run(run, ([]string)(work))
-        case Copy_Work, Move_Work, Extract_Work, Trash_Work:
+        case Copy_Work, Move_Work, Extract_Work, Trash_Work, Rename_Work:
             file_run(run, work)
         }
     }, self_cleanup = true)
@@ -129,6 +137,11 @@ step_run_free :: proc(run: ^Step_Run) {
         delete(work.folder)
         passwords_delete(work.passwords)
     case Trash_Work:
+    case Rename_Work:
+        for name in work.names {
+            delete(name)
+        }
+        delete(work.names)
     }
     if lock, locked := run.archive_locked.?; locked {
         delete(lock.archive)
@@ -220,6 +233,8 @@ file_work_run :: proc(run: ^Step_Run, work: Work) -> (placed, problem: string, o
         return operations.move(paths, work.folder)
     case Trash_Work:
         return operations.trash(paths)
+    case Rename_Work:
+        return operations.rename(paths, work.names)
     }
     return
 }

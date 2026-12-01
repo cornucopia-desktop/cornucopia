@@ -13,10 +13,12 @@ import "listing"
 import "terminal"
 import "text"
 
-// Which view a file opens in, by extension. The grammar tab is opened by key, not by a file.
+// Which view a file opens in, by extension. The grammar tab is opened by key, not by a file. A
+// listing renaming is the rename view.
 View_Kind :: enum {
     Listing,
     Archive,
+    Rename,
     Text,
     Conf,
     Image,
@@ -238,6 +240,9 @@ shown_view :: proc(pearuser: ^Pearuser) -> (view: View_Kind, ok: bool) {
 tab_view :: proc(tab: ^Tab) -> (view: View_Kind, ok: bool) {
     switch &body in tab.body {
     case listing.Listing:
+        if _, renaming := body.renaming.?; renaming {
+            return .Rename, true
+        }
         if _, inside := listing.in_archive(&body); inside {
             return .Archive, true
         }
@@ -353,6 +358,8 @@ tab_name :: proc(tab: ^Tab) -> string {
     return "terminal"
 }
 
+// (hole drag-tab-switch :tags pearuser :sev gap) a drag over a tab does not show it: sc2 tells no drag's place until the drop.
+// (hole file-drop :tags pearuser :sev gap) paths dropped on a listing or a tab are not copied or moved there by Thunar's rule: pearuser reads no sc2 drop.
 // Tabs from the left, each with its alt digit; t0 pinned at the right end. A click shows one.
 // An unlocked tab, which follows the workspace, is marked ↻. When they do not all fit, the row
 // starts as far left as still shows the shown tab.

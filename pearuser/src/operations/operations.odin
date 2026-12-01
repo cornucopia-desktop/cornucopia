@@ -1,5 +1,5 @@
-// Copy, move and trash, as oter's fsop does them: cp and mv, never overwriting. These block; the
-// line runs them off the frame.
+// Copy, move, rename and trash, as oter's fsop does them: cp and mv, never overwriting. These
+// block; the line runs them off the frame.
 package operations
 
 import "core:c/libc"
@@ -8,6 +8,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
+import "core:sys/linux"
 import ui "libs:libsc2ui/src"
 
 // Each path into folder under its own name. A name already there stops it before anything is
@@ -18,6 +19,46 @@ copy :: proc(paths: []string, folder: string) -> (placed, problem: string, ok: b
 
 move :: proc(paths: []string, folder: string) -> (placed, problem: string, ok: bool) {
     return send(paths, folder, {"mv", "-T", "--update=none", "--"})
+}
+
+// Each path takes the name beside it, in its own folder. A name that is empty, . or .., or has a
+// / in it, a name already there, or two paths given one name, stops it before anything is renamed.
+// Where each is now, one a line.
+rename :: proc(paths, names: []string) -> (placed, problem: string, ok: bool) {
+    if len(paths) != len(names) {
+        return "", fmt.tprintf("%d paths, but %d names", len(paths), len(names)), false
+    }
+    context.allocator = context.temp_allocator
+    targets := make([dynamic]string)
+    for path, index in paths {
+        name := names[index]
+        if name == "" || name == "." || name == ".." || strings.contains_any(name, "/\x00") {
+            return "", fmt.tprintf("%q cannot be a name", name), false
+        }
+        target := filepath.join({filepath.dir(path), name}, context.temp_allocator) or_else ""
+        if present(target) {
+            return "", fmt.tprintf("%s is there already", target), false
+        }
+        if slice.contains(targets[:], target) {
+            return "", fmt.tprintf("two of the paths are given the name %s", name), false
+        }
+        append(&targets, target)
+    }
+    for path, index in paths {
+        from := strings.clone_to_cstring(path, context.temp_allocator)
+        to := strings.clone_to_cstring(targets[index], context.temp_allocator)
+        if problem := linux.renameat2(linux.AT_FDCWD, from, linux.AT_FDCWD, to, {.NOREPLACE}); problem != .NONE {
+            return strings.join(targets[:index], "\n", context.temp_allocator), fmt.tprintf("cannot rename %s: %s", path, os.error_string(problem)), false
+        }
+    }
+    return strings.join(targets[:], "\n", context.temp_allocator), "", true
+}
+
+// Whether anything is at path, a link to nothing included.
+@(private = "file")
+present :: proc(path: string) -> bool {
+    status: linux.Stat
+    return linux.lstat(strings.clone_to_cstring(path, context.temp_allocator), &status) == .NONE
 }
 
 // Into the home trash as the freedesktop spec has it: the file under Trash/files, a .trashinfo

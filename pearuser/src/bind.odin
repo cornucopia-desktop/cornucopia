@@ -4,31 +4,47 @@ import ui "libs:libsc2ui/src"
 import "grammar"
 
 // The first bind whose chord was pressed this tick, where it counts, runs its line once a press,
-// repeats included; its keys go no further.
+// repeats included; its keys go no further. While a listing renames, text binds count too, after
+// rename's own: the text ops act on every name typed in.
 binds_take :: proc(pearuser: ^Pearuser) {
+    shown, has_view := shown_view(pearuser)
     for bind in pearuser.configuration.binds {
-        presses := ui.chord_presses(pearuser, bind.chord)
-        if presses > 0 && bind_counts(pearuser, bind) {
-            ui.input_take(pearuser)
-            for _ in 0 ..< presses {
-                line_start(pearuser, bind.line)
-            }
+        if bind_run(pearuser, bind, shown, has_view) {
             return
         }
     }
+    if !has_view || shown != .Rename {
+        return
+    }
+    for bind in pearuser.configuration.binds {
+        if scope, scoped := bind.scope.(View_Kind); scoped && scope == .Text && bind_run(pearuser, bind, .Text, true) {
+            return
+        }
+    }
+}
+
+// Runs its line if its chord was pressed and it counts in shown.
+@(private = "file")
+bind_run :: proc(pearuser: ^Pearuser, bind: Bind, shown: View_Kind, has_view: bool) -> bool {
+    presses := ui.chord_presses(pearuser, bind.chord)
+    if presses == 0 || !bind_counts(pearuser, bind, shown, has_view) {
+        return false
+    }
+    ui.input_take(pearuser)
+    for _ in 0 ..< presses {
+        line_start(pearuser, bind.line)
+    }
+    return true
 }
 
 // A chord without alt or ctrl never steals what is typed: never while a field is typed in, and
 // while the area shows something that takes typed text, only in a bind for that view, for a key
 // that types no character, while the area has the keys.
 @(private = "file")
-bind_counts :: proc(pearuser: ^Pearuser, bind: Bind) -> bool {
+bind_counts :: proc(pearuser: ^Pearuser, bind: Bind, shown: View_Kind, has_view: bool) -> bool {
     view, scoped := bind.scope.(View_Kind)
-    if scoped {
-        shown, has_view := shown_view(pearuser)
-        if !has_view || shown != view {
-            return false
-        }
+    if scoped && (!has_view || shown != view) {
+        return false
     }
     switch {
     case bind.chord.modifiers & {.Alt, .Ctrl} != {}:
@@ -43,8 +59,8 @@ bind_counts :: proc(pearuser: ^Pearuser, bind: Bind) -> bool {
     return scoped && !ui.key_is_character(bind.chord.scancode)
 }
 
-// Whether the area shows something that takes typed text: text, a .conf file, a terminal or the
-// grammar tab's filter.
+// Whether the area shows something that takes typed text: text, a .conf file, a terminal, names
+// being renamed or the grammar tab's filter.
 @(private = "file")
 area_typed :: proc(pearuser: ^Pearuser) -> bool {
     if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
@@ -53,5 +69,5 @@ area_typed :: proc(pearuser: ^Pearuser) -> bool {
         }
     }
     view, has_view := shown_view(pearuser)
-    return has_view && (view == .Text || view == .Conf || view == .Terminal)
+    return has_view && (view == .Text || view == .Conf || view == .Terminal || view == .Rename)
 }

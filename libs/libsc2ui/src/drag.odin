@@ -85,11 +85,16 @@ drag_icon_paint :: proc(state: ^State, shown: []string, count, size: int, key: s
     defer for &source in sources {
         icons.free(&source)
     }
+    screen := state.app.screen
+    row_size := icon_size(screen, {0, 0, ICON_COLUMNS, 1})
+    tile_size := icon_size(screen, tile_icon_rect(screen, {0, 0, TILE_COLUMNS, TILE_ROWS}))
     for path in shown {
-        icon := path_icon(state, path)
+        icon := path_icon(state, path, row_size)
+        tile, tile_known := state.images.paths[path_source(tile_size, path)]  // a grid's, not asked here
+        thumbnailed := icon.thumbnail == .Found || tile_known && tile.thumbnail == .Found
         found: icons.Image
         name := strings.clone_to_cstring(path, context.temp_allocator)
-        if icon.thumbnail == .Found && icons.thumbnail(name, i32(size), &found) || icons.by_type(icon.type, i32(size), &found) {
+        if thumbnailed && icons.thumbnail(name, i32(size), &found) || icons.by_type(icon.type, i32(size), &found) {
             append(&sources, found)
         }
     }

@@ -212,7 +212,7 @@ icon_source :: proc(state: ^State, icon: Icon) -> string {
 }
 
 // What a file's icon is so far. Its thumbnail is asked for the first time it is drawn.
-@(private = "file")
+@(private)
 path_icon :: proc(state: ^State, path: string) -> Path_Icon {
     paths := &state.images.paths
     if shown, known := paths[path]; known {

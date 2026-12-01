@@ -1,8 +1,13 @@
 package ui
 
+import "core:fmt"
+import "core:slice"
 import "core:strings"
+import icons "libs:libicons/src"
 import mu "../../../vendor/microui"
 import "sc2"
+
+DRAG_ICON_ROWS :: 4  // cells tall
 
 // Files dragged through sc2, whose contract.md says how: each frame a widget may offer the paths
 // a left drag from the held press carries, and say what a drop over the window does. Neither
@@ -26,8 +31,8 @@ Drop :: struct {
     action: Drop_Action,  // the compositor's, from the preference and its keys
 }
 
-// A left drag from the press held now carries paths, each absolute. false, and none, when there
-// are none or they do not fit.
+// A left drag from the press held now carries paths, each absolute, and shows their icons
+// stacked with their count by the pointer. false, and none, when there are none or they do not fit.
 drag_paths_offer :: proc(app: ^App, paths: []string) -> bool {
     screen := app.screen
     length := 0
@@ -43,8 +48,62 @@ drag_paths_offer :: proc(app: ^App, paths: []string) -> bool {
         return false
     }
     screen.drag_length = u32(length)
-    container_of(app.ctx, State, "ctx").drag.offered = true
+    state := container_of(app.ctx, State, "ctx")
+    state.drag.offered = true
+    drag_icon_show(state, paths)
     return true
+}
+
+// Painted once per size and set of shown paths, then kept with the pictures.
+@(private = "file")
+drag_icon_show :: proc(state: ^State, paths: []string) {
+    screen := state.app.screen
+    screen.drag_icon_shown = 0
+    size := min(int(screen.cell_height) * DRAG_ICON_ROWS, sc2.DRAG_ICON_CAPACITY, icons.STACK_SIZE_MAXIMUM)
+    if size < icons.STACK_SIZE_MINIMUM {
+        return
+    }
+    shown := paths[:min(len(paths), icons.STACK_SHOWN)]
+    key := fmt.tprintf("drag %d %d %s", size, len(paths), strings.join(shown, "\x00", context.temp_allocator))
+    image, found := picture_find(state.app, key)
+    if !found {
+        if image, found = drag_icon_paint(state, shown, len(paths), size, key); !found {
+            return
+        }
+    }
+    screen.drag_icon_offset = u32(image.offset)
+    screen.drag_icon_width, screen.drag_icon_height = u16(image.width), u16(image.height)
+    screen.drag_icon_left = i16(screen.cell_height / 2)  // below and right of the pointer
+    screen.drag_icon_top = screen.drag_icon_left
+    screen.drag_icon_shown = 1
+}
+
+// Each shown path's thumbnail once found, else its type's icon.
+@(private = "file")
+drag_icon_paint :: proc(state: ^State, shown: []string, count, size: int, key: string) -> (image: Image, ok: bool) {
+    sources := make([dynamic]icons.Image, context.temp_allocator)
+    defer for &source in sources {
+        icons.free(&source)
+    }
+    for path in shown {
+        icon := path_icon(state, path)
+        found: icons.Image
+        name := strings.clone_to_cstring(path, context.temp_allocator)
+        if icon.thumbnail == .Found && icons.thumbnail(name, i32(size), &found) || icons.by_type(icon.type, i32(size), &found) {
+            append(&sources, found)
+        }
+    }
+    if len(sources) == 0 {
+        return
+    }
+    colors := palette(state.app)
+    stack: icons.Image
+    icons.stack(raw_data(sources), i32(len(sources)), i64(count), pixel(colors[0xD]), pixel(colors[0]), i32(size), &stack) or_return
+    defer icons.free(&stack)
+    pixels: []u8
+    image, pixels = picture_store(state.app, key, int(stack.width), int(stack.height)) or_return
+    copy(pixels, slice.to_bytes(stack.pixels[:stack.width * stack.height]))
+    return image, true
 }
 
 // What a drop over the window does this frame.
@@ -58,6 +117,9 @@ drag_publish :: proc(state: ^State) {
     screen.drag_kind = drag.offered ? sc2.DRAG_PATHS : sc2.DRAG_NONE
     screen.drag_press = screen.mouse_transitions[sc2.MOUSE_LEFT]
     screen.drop_preference = u8(drag.preference)
+    if !drag.offered {
+        screen.drag_icon_shown = 0
+    }
     drag.offered, drag.preference = false, .None
 }
 

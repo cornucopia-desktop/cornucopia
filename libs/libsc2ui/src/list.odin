@@ -29,6 +29,7 @@ List :: struct {
     pressed_on:    Maybe(int),  // a selected row pressed, which is selected alone if let go there
     held:          bool,  // the left button went down on a row and is still down
     body:          mu.Rect,  // its rows, where last drawn
+    resting_until: time.Tick,  // it takes no clicks before then
 }
 
 // A right drag selects from its row once it leaves it, so a right click alone selects nothing.
@@ -44,6 +45,13 @@ Click :: struct {
 }
 
 DOUBLE_CLICK :: 400 * time.Millisecond
+REST :: DOUBLE_CLICK  // after list_rest
+
+// Its rows were replaced under the mouse, as when a folder is gone into: for a moment it takes no
+// clicks, so one meant for the old rows never lands on the new.
+list_rest :: proc(list: ^List) {
+    list.resting_until = time.tick_add(time.tick_now(), REST)
+}
 
 // base08 to base0E, 3 apart around the color wheel each row: as far as 7 hues allow.
 MARK_ACCENTS :: [7]int{0x8, 0xB, 0xE, 0xA, 0xD, 0x9, 0xC}
@@ -155,7 +163,7 @@ list_mouse_take :: proc(app: ^App, list: ^List, count: int, body: mu.Rect, id: m
             result += {.CHANGE}
         }
     }
-    if !on_row {
+    if !on_row || time.tick_diff(time.tick_now(), list.resting_until) > 0 {
         return
     }
     if .RIGHT in ctx.mouse_pressed_bits && ctx.focus_id == id {

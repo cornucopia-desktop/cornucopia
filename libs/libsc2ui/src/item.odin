@@ -9,7 +9,6 @@ import "core:unicode/utf8"
 import icons "libs:libicons/src"
 import shapes "libs:libshapes/src"
 import mu "../../../vendor/microui"
-import uni "../../../vendor/uni"
 import "sc2"
 
 // An icon from libicons (decision 13); nil for none.
@@ -143,7 +142,7 @@ label_cut :: proc(text: string, columns: int) -> string {
     rest := text
     for width > columns - 1 && len(rest) > 0 {
         character, size := utf8.decode_rune_in_string(rest)
-        width -= max(uni.rune_width(character), 0)
+        width -= cell_width(character)
         rest = rest[size:]
     }
     return columns > 0 ? strings.concatenate({"…", rest}, context.temp_allocator) : ""
@@ -182,7 +181,7 @@ cells_slice :: proc(text: string, from, to: int) -> string {
         if cell >= from && !started {
             first, started = offset, true
         }
-        width := max(uni.rune_width(character), 0)
+        width := cell_width(character)
         if cell + width > to {
             last = offset
             break

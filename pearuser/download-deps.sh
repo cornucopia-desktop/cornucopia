@@ -15,7 +15,7 @@ fetch() {
         git clone -q "$url" "$source"
     fi
     if [ "$(git -C "$source" rev-parse HEAD)" != "$rev" ]; then
-        git -C "$source" fetch -q origin
+        git -C "$source" fetch -q origin "$rev"  # by hash: a pin may be on no branch
         git -C "$source" checkout -q -f --detach "$rev"
     fi
     echo "  at $(git -C "$source" log --oneline -1)"
@@ -37,6 +37,10 @@ fetch hatchzip "https://github.com/xevrion/hatchzip.git" \
 echo "==> fff (fuzzy find and grep, crates/fff-c; v0.11.0)"
 fetch fff "https://github.com/dmtrKovalenko/fff.nvim.git" \
     "95fd777c2529fc7b4d7572dabff64cc07268f2c5"
+
+echo "==> frizbee (neo_frizbee 0.13.3, fff's matcher; the crate's commit, on no branch)"
+fetch frizbee "https://github.com/saghen/frizbee.git" \
+    "c82e386d027e9c524fb4993cd7fba38c5b64d47f"
 
 echo "==> helix (the text core: helix-core and helix-loader; 2026-11-20)"
 fetch helix "https://github.com/helix-editor/helix.git" \

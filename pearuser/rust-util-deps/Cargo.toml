@@ -31,6 +31,10 @@ tokio = { version = "1", features = ["rt", "sync", "macros", "time", "process", 
 futures-util = "0.3"
 serde_json = "1"
 
+# AVX2 and scalar backends only, by patches/frizbee/avx2-and-scalar-only.patch.
+[patch.crates-io]
+neo_frizbee = { path = "../vendor/frizbee" }
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

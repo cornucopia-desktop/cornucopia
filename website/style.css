@@ -102,6 +102,9 @@ main section { display: grid; gap: var(--row); min-width: 0; }
 /* over the placeholder text; with alt="" a missing file draws nothing and the text shows */
 .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .shot.wide { height: calc(20 * var(--row)); }
+/* the bar is one row tall: a strip under its entry at its own shape, not cropped to a box */
+.entry .shot.bar { grid-column: 1 / -1; display: block; height: auto; padding: 1px; font-size: 0; }
+.shot.bar img { position: static; display: block; width: 100%; height: auto; }
 @media (max-width: 1000px) {
   .entry { grid-template-columns: minmax(0, 1fr); }
   .steps li { grid-template-columns: calc(3 * var(--column)) minmax(0, 1fr); }

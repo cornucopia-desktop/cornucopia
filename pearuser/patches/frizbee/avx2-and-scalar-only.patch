@@ -1,0 +1,158 @@
+diff --git a/src/matcher/backend.rs b/src/matcher/backend.rs
+index 0439b98..358f8fe 100644
+--- a/src/matcher/backend.rs
++++ b/src/matcher/backend.rs
+@@ -14,7 +14,7 @@ use crate::literal::LiteralScalar;
+ #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+ use crate::literal::LiteralWasm;
+ #[cfg(target_arch = "x86_64")]
+-use crate::literal::{LiteralAVX, LiteralAVX512, LiteralSSE};
++use crate::literal::LiteralAVX;
+ 
+ #[cfg(target_arch = "aarch64")]
+ use crate::prefilter::backend::PrefilterNEON;
+@@ -75,20 +75,11 @@ pub type MatcherScalarU8 = MatcherImpl<PrefilterScalar, SmithWatermanScalarU8>;
+ 
+ #[derive(Debug, Clone)]
+ pub enum MatcherBackend {
+-    #[cfg(target_arch = "x86_64")]
+-    AVX512U8(MatcherAVX512U8),
+-    #[cfg(target_arch = "x86_64")]
+-    AVX512(MatcherAVX512),
+     #[cfg(target_arch = "x86_64")]
+     AVXU8(MatcherAVXU8),
+     #[allow(clippy::upper_case_acronyms)]
+     #[cfg(target_arch = "x86_64")]
+     AVX(MatcherAVX),
+-    #[cfg(target_arch = "x86_64")]
+-    SSEU8(MatcherSSEU8),
+-    #[allow(clippy::upper_case_acronyms)]
+-    #[cfg(target_arch = "x86_64")]
+-    SSE(MatcherSSE),
+     #[cfg(target_arch = "aarch64")]
+     NEONU8(MatcherNEONU8),
+     #[cfg(target_arch = "aarch64")]
+@@ -113,11 +104,7 @@ pub enum MatcherBackend {
+     // Literal matching backends (exact / prefix / suffix / substring). Selected when
+     // `Config::matching` is not `Matching::Fuzzy`.
+     #[cfg(target_arch = "x86_64")]
+-    LiteralAVX512(LiteralAVX512),
+-    #[cfg(target_arch = "x86_64")]
+     LiteralAVX(LiteralAVX),
+-    #[cfg(target_arch = "x86_64")]
+-    LiteralSSE(LiteralSSE),
+     #[cfg(target_arch = "aarch64")]
+     LiteralNEON(LiteralNEON),
+     #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+diff --git a/src/matcher/mod.rs b/src/matcher/mod.rs
+index 2390d2f..494faa0 100644
+--- a/src/matcher/mod.rs
++++ b/src/matcher/mod.rs
+@@ -13,7 +13,7 @@ use crate::literal::LiteralScalar;
+ #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+ use crate::literal::LiteralWasm;
+ #[cfg(target_arch = "x86_64")]
+-use crate::literal::{LiteralAVX, LiteralAVX512, LiteralSSE};
++use crate::literal::LiteralAVX;
+ 
+ pub(crate) mod algo;
+ mod backend;
+@@ -30,18 +30,10 @@ pub use iter::{FuzzyMatch, FuzzyMatchExt, FuzzyMatchIndices};
+ macro_rules! dispatch {
+     ($self:expr, $m:ident => $body:expr) => {
+         match $self {
+-            #[cfg(target_arch = "x86_64")]
+-            MatcherBackend::AVX512U8($m) => $body,
+-            #[cfg(target_arch = "x86_64")]
+-            MatcherBackend::AVX512($m) => $body,
+             #[cfg(target_arch = "x86_64")]
+             MatcherBackend::AVXU8($m) => $body,
+             #[cfg(target_arch = "x86_64")]
+             MatcherBackend::AVX($m) => $body,
+-            #[cfg(target_arch = "x86_64")]
+-            MatcherBackend::SSEU8($m) => $body,
+-            #[cfg(target_arch = "x86_64")]
+-            MatcherBackend::SSE($m) => $body,
+             #[cfg(target_arch = "aarch64")]
+             MatcherBackend::NEONU8($m) => $body,
+             #[cfg(target_arch = "aarch64")]
+@@ -61,11 +53,7 @@ macro_rules! dispatch {
+             )))]
+             MatcherBackend::Scalar($m) => $body,
+             #[cfg(target_arch = "x86_64")]
+-            MatcherBackend::LiteralAVX512($m) => $body,
+-            #[cfg(target_arch = "x86_64")]
+             MatcherBackend::LiteralAVX($m) => $body,
+-            #[cfg(target_arch = "x86_64")]
+-            MatcherBackend::LiteralSSE($m) => $body,
+             #[cfg(target_arch = "aarch64")]
+             MatcherBackend::LiteralNEON($m) => $body,
+             #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+@@ -509,27 +497,11 @@ impl Matcher {
+         #[cfg(target_arch = "x86_64")]
+         {
+             if use_u8 {
+-                if MatcherAVX512U8::is_available() {
+-                    return MatcherBackend::AVX512U8(unsafe {
+-                        MatcherAVX512U8::build(needle, config)
+-                    });
+-                }
+                 if MatcherAVXU8::is_available() {
+                     return MatcherBackend::AVXU8(unsafe { MatcherAVXU8::build(needle, config) });
+                 }
+-                if MatcherSSEU8::is_available() {
+-                    return MatcherBackend::SSEU8(unsafe { MatcherSSEU8::build(needle, config) });
+-                }
+-            } else {
+-                if MatcherAVX512::is_available() {
+-                    return MatcherBackend::AVX512(unsafe { MatcherAVX512::build(needle, config) });
+-                }
+-                if MatcherAVX::is_available() {
+-                    return MatcherBackend::AVX(unsafe { MatcherAVX::build(needle, config) });
+-                }
+-                if MatcherSSE::is_available() {
+-                    return MatcherBackend::SSE(unsafe { MatcherSSE::build(needle, config) });
+-                }
++            } else if MatcherAVX::is_available() {
++                return MatcherBackend::AVX(unsafe { MatcherAVX::build(needle, config) });
+             }
+         }
+ 
+@@ -572,17 +544,9 @@ impl Matcher {
+     fn get_literal_backend(needle: &str, config: &Config) -> MatcherBackend {
+         #[cfg(target_arch = "x86_64")]
+         {
+-            if LiteralAVX512::is_available() {
+-                return MatcherBackend::LiteralAVX512(unsafe {
+-                    LiteralAVX512::build(needle, config)
+-                });
+-            }
+             if LiteralAVX::is_available() {
+                 return MatcherBackend::LiteralAVX(unsafe { LiteralAVX::build(needle, config) });
+             }
+-            if LiteralSSE::is_available() {
+-                return MatcherBackend::LiteralSSE(unsafe { LiteralSSE::build(needle, config) });
+-            }
+         }
+ 
+         #[cfg(target_arch = "aarch64")]
+@@ -895,9 +859,7 @@ mod tests {
+         };
+         let is_u8 = match &pattern.backend {
+             #[cfg(target_arch = "x86_64")]
+-            MatcherBackend::AVX512U8(_) | MatcherBackend::AVXU8(_) | MatcherBackend::SSEU8(_) => {
+-                true
+-            }
++            MatcherBackend::AVXU8(_) => true,
+             #[cfg(target_arch = "aarch64")]
+             MatcherBackend::NEONU8(_) => true,
+             #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+@@ -920,7 +882,7 @@ mod tests {
+         };
+         let is_u16 = match &pattern.backend {
+             #[cfg(target_arch = "x86_64")]
+-            MatcherBackend::AVX512(_) | MatcherBackend::AVX(_) | MatcherBackend::SSE(_) => true,
++            MatcherBackend::AVX(_) => true,
+             #[cfg(target_arch = "aarch64")]
+             MatcherBackend::NEON(_) => true,
+             #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]

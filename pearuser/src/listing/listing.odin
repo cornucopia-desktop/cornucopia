@@ -445,11 +445,12 @@ history_step :: proc(listing: ^Listing, from, to: ^[dynamic]string) -> bool {
     return true
 }
 
-// A rename ends when the folder shown changes.
+// A rename ends when the folder shown changes, and the rows take no click for a moment.
 @(private = "file")
 entries_read :: proc(listing: ^Listing, directory: string) {
     if directory != listing.directory {
         rename_end(listing)
+        ui.list_rest(&listing.list)
     }
     for entry in listing.entries {
         delete(entry.name)

@@ -34,7 +34,9 @@ What cornucopia takes from the distro, by upstream name. `iso/build-iso.sh` list
 - **The session:** dbus, PipeWire and WirePlumber (stepped over when the login already runs
   them), xdg-utils (tray clicks), procps (`pgrep`), util-linux (`setsid`), curl (the weather); xdg-desktop-portal with its wlr and gtk backends
   (screen sharing, file pickers).
-- **cornucopia's defaults:** foot (mod+Return and terminal autostart entries), the Adwaita icon theme.
+- **cornucopia's defaults:** foot, started through xdg-terminal-exec (mod+Return and terminal autostart
+  entries); the Adwaita icon theme; swaylock with swayidle, which locks after five idle minutes; helix
+  and yazi, for the text console.
 - **`actions.conf`:** wf-recorder, grim, slurp, wl-clipboard.
 - **Brightness:** dbus-send, from dbus, and elogind or systemd-logind (a laptop's backlight);
   ddcutil, with the `i2c-dev` module loaded (another monitor's own, over DDC/CI). Without

@@ -23,17 +23,29 @@ log="$state/session.log"
 mkdir -p "$state"
 [ -f "$log" ] && mv "$log" "$log.old"
 
-# The configs cornucopia ships, each in share/cornucopia/ by its file name, written when missing, like each app
-# writes its own. Before oranger, so it reads them from its start.
-config="${XDG_CONFIG_HOME:-$HOME/.config}"
-for name in cornucopia/global.conf cornucopia/actions.conf oranger/oranger.conf foot/foot.ini sc2/sc2.conf formjecter/formjecter.conf; do
-	mkdir -p "$config/${name%/*}"
+# fresh NAME TARGET: share/cornucopia/NAME over TARGET each start, so it follows cornucopia's; formjecter
+# then puts global.conf's values into it.
+fresh() {
+	mkdir -p "${2%/*}"
 	IFS=:
 	for directory in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
-		[ -e "$config/$name" ] || [ ! -f "$directory/cornucopia/${name#*/}" ] || cp "$directory/cornucopia/${name#*/}" "$config/$name"
+		[ -f "$directory/cornucopia/$1" ] && cp "$directory/cornucopia/$1" "$2" && break
 	done
 	unset IFS
-done
+}
+# missing NAME TARGET: share/cornucopia/NAME to TARGET only when TARGET is missing, like each app writes its own.
+missing() {
+	[ -e "$2" ] || fresh "$1" "$2"
+}
+
+# Before oranger, so it reads them from its start.
+config="${XDG_CONFIG_HOME:-$HOME/.config}"
+missing global.conf "$config/cornucopia/global.conf"
+missing actions.conf "$config/cornucopia/actions.conf"
+missing oranger.conf "$config/oranger/oranger.conf"
+missing foot.ini "$config/foot/foot.ini"
+missing sc2.conf "$config/sc2/sc2.conf"
+missing formjecter.conf "$config/formjecter/formjecter.conf"
 # environment.d's KEY=VALUE lines, as systemd user sessions read them; the user's folder only.
 # :env writes figer.conf here.
 for file in "$config"/environment.d/*.conf; do
@@ -45,16 +57,6 @@ for file in "$config"/environment.d/*.conf; do
 	done <"$file"
 done
 
-# fresh NAME TARGET: share/cornucopia/NAME over TARGET each start, so it follows cornucopia's; formjecter
-# then puts global.conf's values into it.
-fresh() {
-	mkdir -p "${2%/*}"
-	IFS=:
-	for directory in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
-		[ -f "$directory/cornucopia/$1" ] && cp "$directory/cornucopia/$1" "$2" && break
-	done
-	unset IFS
-}
 fresh weather-cornucopia.lua "${XDG_DATA_HOME:-$HOME/.local/share}/kippsrv/sources.d/weather-cornucopia.lua"
 # conf.d, not fonts.conf: that one is the user's own.
 fresh fontconfig-cornucopia.conf "$config/fontconfig/conf.d/50-cornucopia.conf"

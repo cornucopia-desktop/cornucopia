@@ -71,15 +71,30 @@ hand_off :: proc(app: ^App, command: []string) -> bool {
     return true
 }
 
+// In place of run, for an app with nothing to show: its window closes before it ever shows.
+close_unshown :: proc(app: ^App) {
+    if screen := sc2.open(); screen != nil {
+        surface_ask(screen, app)
+        sc2.close_window(screen)
+        sc2.close(screen)
+    }
+}
+
+// Before the first tick: the first commit places the surface, and window rules match the app_id.
+@(private = "file")
+surface_ask :: proc(screen: ^sc2.Screen, app: ^App) {
+    text_put(screen.app_id[:], app.app_id)
+    screen.surface_kind, screen.surface_position = app.surface.kind, app.surface.position
+    screen.surface_columns, screen.surface_rows = app.surface.columns, app.surface.rows
+}
+
 // Returns the exit code.
 run :: proc(app: ^App) -> int {
     screen := sc2.open()
     if screen == nil {
         return 1
     }
-    text_put(screen.app_id[:], app.app_id)  // before the first tick, for window rules
-    screen.surface_kind, screen.surface_position = app.surface.kind, app.surface.position
-    screen.surface_columns, screen.surface_rows = app.surface.columns, app.surface.rows
+    surface_ask(screen, app)
     state := new(State)
     state.app = app
     ctx := &state.ctx

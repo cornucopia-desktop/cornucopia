@@ -2,7 +2,9 @@ package pearuser
 
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:strings"
+import libterminal "libs:libterminal/src"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 import "helix"
@@ -110,7 +112,8 @@ history_step :: proc(pearuser: ^Pearuser, step: proc(listing: ^listing.Listing) 
 }
 
 // Places: home, the bookmarks, then the drives under a separator; one entered takes the shown
-// listing there, else opens a tab, and a drive is mounted or unlocked first. A click on a drive
+// listing there, else opens a tab, and a drive is mounted or unlocked first. A bookmark pressed
+// and let go over another bookmark moves there. A click on a drive
 // says what it is; a double right click ejects it. Workspace: a listing of t0's cwd; a file
 // entered opens a tab. The shown one takes the keys while the sidebar is the pane that has them;
 // a click on it makes it so. Right, or escape with nothing selected, gives the keys to the area.
@@ -148,6 +151,54 @@ sidebar_leave :: proc(pearuser: ^Pearuser) {
     area_focus(pearuser)
 }
 
+// The bookmark row under the mouse, where the list was last drawn. Row 0 is home.
+@(private = "file")
+bookmark_row_under_mouse :: proc(pearuser: ^Pearuser, count: int) -> (row: int, on_bookmark: bool) {
+    row, on_bookmark = ui.list_row_at(&pearuser.places, count, pearuser.ctx.mouse_pos)
+    return row, on_bookmark && row >= 1 && row <= len(pearuser.configuration.bookmarks)
+}
+
+// While a bookmark is held over another, the rows in the order it would land in.
+@(private = "file")
+places_preview :: proc(pearuser: ^Pearuser, rows: []Place_Row) {
+    moving, is_moving := pearuser.place_moving.?
+    target, on_bookmark := bookmark_row_under_mouse(pearuser, len(rows))
+    if !is_moving || !on_bookmark || .LEFT not_in pearuser.ctx.mouse_down_bits {
+        return
+    }
+    from := moving + 1
+    held := rows[from]
+    if target > from {
+        copy(rows[from:target], rows[from + 1:target + 1])
+    } else {
+        copy(rows[target + 1:from + 1], rows[target:from])
+    }
+    rows[target] = held
+}
+
+// A bookmark held moves to the bookmark row it is let go on.
+@(private = "file")
+places_move_take :: proc(pearuser: ^Pearuser, count: int) {
+    places := &pearuser.places
+    bookmarks := len(pearuser.configuration.bookmarks)
+    target, on_bookmark := bookmark_row_under_mouse(pearuser, count)
+    moving, is_moving := pearuser.place_moving.?
+    switch {
+    case places.held && !is_moving:
+        if places.cursor >= 1 && places.cursor <= bookmarks {
+            pearuser.place_moving = places.cursor - 1
+        }
+    case !places.held && is_moving:
+        pearuser.place_moving = nil
+        if on_bookmark && target - 1 != moving {
+            quoted, quotable := libterminal.quote(home_expand(pearuser.configuration.bookmarks[moving]))
+            if quotable {
+                line_start(pearuser, fmt.tprintf("move_bookmark %s %d", quoted, target))
+            }
+        }
+    }
+}
+
 Place_Folder :: distinct string
 Place_Drive :: distinct int  // into drives.devices
 
@@ -183,10 +234,12 @@ places_draw :: proc(pearuser: ^Pearuser) {
     places.keys, places.selects = .Focused, true
     places.fixed_rows = len(rows) - len(drives_shown(&pearuser.drives))  // only drives are selected
     clicked := places.clicked
+    places_preview(pearuser, rows)
     result := ui.list(pearuser, &pearuser.places, len(rows), rows, proc(app: ^ui.App, rows: []Place_Row, index: int) -> ui.Item {
         switch row in rows[index] {
         case Place_Folder:
-            return {icon = ui.Icon_Path(string(row)), label = home_shorten(string(row))}
+            label := index == 0 ? home_shorten(string(row)) : fmt.tprintf("../%s", filepath.base(string(row)))
+            return {icon = ui.Icon_Path(string(row)), label = label}
         case Place_Drive:
             return {label = drive_label(&(^Pearuser)(app).drives, int(row))}
         case Place_Separator:
@@ -194,6 +247,7 @@ places_draw :: proc(pearuser: ^Pearuser) {
         }
         return {}
     })
+    places_move_take(pearuser, len(rows))
     if index, doubled := places.right_doubled.?; doubled {
         if drive, is_drive := rows[index].(Place_Drive); is_drive {
             if problem, ejected := drive_eject(pearuser, pearuser.drives.devices[drive].path); !ejected {

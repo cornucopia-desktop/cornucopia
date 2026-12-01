@@ -358,8 +358,6 @@ tab_name :: proc(tab: ^Tab) -> string {
     return "terminal"
 }
 
-// (hole drag-tab-switch :tags pearuser :sev gap) a drag over a tab does not show it: sc2 tells no drag's place until the drop.
-// (hole file-drop :tags pearuser :sev gap) paths dropped on a listing or a tab are not copied or moved there by Thunar's rule: pearuser reads no sc2 drop.
 // Tabs from the left, each with its alt digit; t0 pinned at the right end. A click shows one.
 // An unlocked tab, which follows the workspace, is marked ↻. When they do not all fit, the row
 // starts as far left as still shows the shown tab.
@@ -381,6 +379,7 @@ tab_row_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
             labels[index] = fmt.tprintf("%s ↻", labels[index])
         }
     }
+    clear(&pearuser.tab_buttons)
     room := t0_rect.x - 1 - rect.x
     first := 0
     if shown, is_tab := pearuser.shown.(Tab_Index); is_tab {
@@ -400,6 +399,7 @@ tab_row_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
             break
         }
         mu.layout_set_next(ctx, {left, rect.y, columns, 1}, false)
+        append(&pearuser.tab_buttons, Tab_Button{{left, rect.y, columns, 1}, Tab_Index(first + index)})
         mu.push_id(ctx, uintptr(first + index))
         if .SUBMIT in ui.text_button(pearuser, label, lit = pearuser.shown == Tab_Index(first + index)) {
             pearuser.shown = Tab_Index(first + index)

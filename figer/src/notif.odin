@@ -126,13 +126,16 @@ notif_rows :: proc(topics: []string, columns: int) -> []Notif_Row {
 }
 
 // The row the cursor stops on from row, step rows at a time past a body's lines; row when there is none.
+// A step of 0 off a body's line, as when rows above it go, walks up to its head.
 notif_stop :: proc(rows: []Notif_Row, row, step: int) -> int {
-    for next := clamp(row, 0, max(len(rows) - 1, 0)) + step; next >= 0 && next < len(rows); next += step {
+    from := clamp(row, 0, max(len(rows) - 1, 0))
+    direction := step != 0 ? step : -1
+    for next := from + step; next >= 0 && next < len(rows); next += direction {
         if _, body := rows[next].(Notif_Body); !body {
             return next
         }
     }
-    return clamp(row, 0, max(len(rows) - 1, 0))
+    return from
 }
 
 notif_row_draw :: proc(figer: ^Figer, row: Notif_Row, line: mu.Rect, under_cursor: bool) {

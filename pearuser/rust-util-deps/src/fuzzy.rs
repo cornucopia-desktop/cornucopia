@@ -20,6 +20,7 @@ pub unsafe extern "C" fn fuzzy_match(query: *const c_char, haystacks: *const *co
             unsafe { CStr::from_ptr(haystack) }.to_string_lossy()
         })
         .collect();
+    let haystacks: Vec<&str> = haystacks.iter().map(|haystack| haystack.as_ref()).collect();  // the &str matcher fff links already
     let query = unsafe { CStr::from_ptr(query) }.to_string_lossy();
     let mut matches = Matcher::from_query(&query, &Config::default()).match_list(&haystacks);
     matches.sort();

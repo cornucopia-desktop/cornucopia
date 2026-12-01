@@ -12,7 +12,6 @@ import "core:os"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
-import "core:sys/posix"
 import "core:time"
 import "core:unicode/utf8"
 import kipp "libs:libkipp/src"
@@ -127,14 +126,6 @@ Bar :: struct {
     taken:     [dynamic]mu.Rect,  // the pieces drawn this tick, which later ones may not cover
     tags:      [TAG_COUNT + 1]Tag,
     tag_label: Tag_Label,         // this tick's: :label, or numbers when that does not fit
-    popup:     Maybe(Popup),      // the one popup open
-    toggled:   bool,              // a piece opened or closed it this tick
-}
-
-// A popup the bar started, by the arguments it was started with.
-Popup :: struct {
-    arguments: string,
-    process:   posix.pid_t,
 }
 
 SUBSCRIPTIONS :: [?]string{"tag/*", "client/*", "focus", "notif/*", "tray/*", "weather/now", "nightlight"}
@@ -277,7 +268,6 @@ frame :: proc(app: ^ui.App) {
     bar := (^Bar)(app)
     kipp.facts_take(&bar.source)
     processes_check(bar)
-    popup_reap(bar)
     bar.tags = tags_read(bar.source.facts)
     bar.tag_label = bar.settings.tag_label
     clear(&bar.taken)
@@ -296,12 +286,6 @@ frame :: proc(app: ^ui.App) {
     run_draw(bar, .OUTER_RIGHT, columns * 3 / 4 - run_width(bar, .OUTER_RIGHT) / 2, +1)
     run_draw(bar, .LEFT, 1, +1)
     run_draw(bar, .RIGHT, columns - 1, -1)
-
-    // the compositor leaves a press on the bar to the bar, so the bar closes its own popup
-    if app.ctx.mouse_pressed_bits != {} && !bar.toggled {
-        popup_close(bar)
-    }
-    bar.toggled = false
 }
 
 // The fill glyph across the bar; pieces clear the cells they and their neighbours need.
@@ -395,18 +379,18 @@ piece_draw :: proc(bar: ^Bar, piece: Piece, column: i32) {
         case .TAGS: tags_draw(bar, column)
         case .DATE:
             if .LEFT in button(bar, "date", column, date_text(bar), colors[TEXT], colors[BAR]) {
-                popup_toggle(bar, ":cal")
+                figer_run(":cal")
             }
         case .TRAY: tray_draw(bar, column)
         case .MARK:
             unread := unread_count(bar) > 0
             if .LEFT in button(bar, "mark", column, mark_text(bar), unread ? colors[ATTENTION] : colors[DIM], colors[BAR]) {
-                popup_toggle(bar, ":notif")
+                figer_run(":notif")
             }
         case .WEATHER:
             _, known := bar.source.facts["weather/now"]
             if .LEFT in button(bar, "weather", column, weather_text(bar), known ? colors[TEXT] : colors[DIM], colors[BAR]) {
-                popup_toggle(bar, ":weather")
+                figer_run(":weather")
             }
         case .NIGHTLIGHT:
             mu.layout_set_next(bar.ctx, {column, 0, 2, 1}, false)
@@ -655,7 +639,7 @@ tray_item_draw :: proc(bar: ^Bar, topic: string, column: i32) {
     item := topic[len("tray/"):]
     menu := .RIGHT in pressed || (.LEFT in pressed && kipp.value(payload, "is_menu") == "1")
     switch {
-    case menu && has_menu(bar, topic): popup_toggle(bar, ":tray", item)
+    case menu && has_menu(bar, topic): figer_run(":tray", item)
     // the few applications that draw their own menu
     case menu:               kipp.facts_publish(&bar.source, "tray/request", "action=menu", fmt.tprintf("item=%s", item))
     case .LEFT in pressed:   kipp.facts_publish(&bar.source, "tray/request", "action=activate", fmt.tprintf("item=%s", item))
@@ -673,44 +657,14 @@ has_menu :: proc(bar: ^Bar, topic: string) -> bool {
     return false
 }
 
-// ---------------------------------------------------------------- popups
+// ----------------------------------------------------------------- figer
 
-// Opens figer on the home these arguments name, or closes it when it is the one open; another open
-// one closes first.
-// (hole bar-figer-run :tags (bar pre-release) :sev polish :needs figer-one) the bar tracks the figer it started, to toggle it and close it on a press; once figer is one, a piece runs sc2 figer :NAME detached and Popup, popup_toggle, popup_close, popup_reap and toggled go.
-popup_toggle :: proc(bar: ^Bar, home: string, argument: ..string) {
-    bar.toggled = true
-    popup_reap(bar)
+// Runs figer on the home these arguments name, as an action runs; a running figer takes it.
+figer_run :: proc(home: string, argument: ..string) {
     arguments := make([dynamic]string, context.temp_allocator)
     append(&arguments, "sc2", "figer", home)
     append(&arguments, ..argument)
-    key := strings.join(arguments[:], " ", context.temp_allocator)
-    open, is_open := bar.popup.?
-    same := is_open && open.arguments == key
-    popup_close(bar)
-    if same {
-        return
-    }
-    if process, started := ui.program_start(arguments[:]); started {
-        bar.popup = Popup{strings.clone(key), process}
-    }
-}
-
-popup_close :: proc(bar: ^Bar) {
-    if open, is_open := bar.popup.?; is_open {
-        posix.kill(open.process, .SIGTERM)
-        posix.waitpid(open.process, nil, {})
-        delete(open.arguments)
-        bar.popup = nil
-    }
-}
-
-// Forgets the popup once it has closed itself, on Escape or when it lost the keyboard.
-popup_reap :: proc(bar: ^Bar) {
-    if open, is_open := bar.popup.?; is_open && posix.waitpid(open.process, nil, {.NOHANG}) == open.process {
-        delete(open.arguments)
-        bar.popup = nil
-    }
+    ui.program_detach(arguments[:])
 }
 
 // (hole bar-monitors :tags (bar post-release-feature) :sev gap) one bar, on the output the compositor picks; each monitor should have its own, and sc2's placement cannot name an output yet.

@@ -890,7 +890,7 @@ files_copy :: proc "c" (state: ^lua.State) -> c.int {
     waits_check(state, pearuser, "files.copy", false)
     paths := texts_argument(state, 1)
     folder := folder_argument(state, 2)
-    return file_operation_start(state, pearuser, "copy", paths, Copy_Work{strings.clone(folder), passwords_clone(pearuser)})
+    return file_operation_start(state, pearuser, "copy", paths, copy_work_make(pearuser, folder))
 }
 
 @(private = "file")

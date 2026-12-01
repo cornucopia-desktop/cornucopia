@@ -204,7 +204,7 @@ waiting_restart :: proc(pearuser: ^Pearuser, waiting: ^Waiting) {
     work := old.work
     #partial switch &each in work {
     case Copy_Work:
-        each = {strings.clone(each.folder), passwords_clone(pearuser)}
+        each = copy_work_make(pearuser, each.folder)
     case Extract_Work:
         each = {strings.clone(each.folder), passwords_clone(pearuser)}
     }

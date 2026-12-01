@@ -48,9 +48,11 @@ DOUBLE_CLICK :: 400 * time.Millisecond
 REST :: DOUBLE_CLICK  // after list_rest
 
 // Its rows were replaced under the mouse, as when a folder is gone into: for a moment it takes no
-// clicks, so one meant for the old rows never lands on the new.
+// clicks, so one meant for the old rows never lands on the new. A press or drag on the old rows
+// ends.
 list_rest :: proc(list: ^List) {
     list.resting_until = time.tick_add(time.tick_now(), REST)
+    list.pressed_on, list.held, list.right_drag = nil, false, nil
 }
 
 // base08 to base0E, 3 apart around the color wheel each row: as far as 7 hues allow.

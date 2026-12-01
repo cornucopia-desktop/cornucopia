@@ -125,6 +125,21 @@ pictures = []
 for index in range(12):
     pictures.append(f"{scratch}/many {index % 4}.png")
     write(pictures[-1], png(200 + index % 4, 100), 1700000300)
+def stack(count, size, images):
+    return found("stack", str(count), str(size), str(images))
+
+
+one = stack(1, 64, 1)
+check(one is not None and one[:3] == ["64", "64", "ff0000ff"] and one[4] != "112233ff", "one file is its icon alone, with no badge")
+three = stack(3, 64, 3)
+check(three is not None and three[2] == "ff0000ff" and three[3] == "00ff00ff", "the first icon lies on top, the next under it")
+check(three is not None and three[4] == "112233ff", "more than one file shows a badge at the corner")
+many = stack(250000, 64, 3)
+check(many is not None and many[4] == "112233ff", "a count past what the badge shows still draws one")
+check(stack(5, 16, 1) is not None and stack(100000, 16, 3) is not None, "the smallest stack still fits its badge")
+refused = [stack(1, 64, 0), stack(2, 64, 3), stack(3, 8, 3), stack(3, 4096, 3), stack(-1, 64, 1)]
+check(all(answer is None for answer in refused), "no image, fewer files than images, and sizes out of range are refused")
+
 answers = subprocess.run([helper, "threads", "32", *pictures], env=environment, capture_output=True, text=True,
                          timeout=60).stdout.splitlines()
 check(len(answers) == 12 and all(answer.split()[0] == "32" for answer in answers),

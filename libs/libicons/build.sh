@@ -3,9 +3,9 @@
 set -eu
 cd "$(dirname "$0")"
 mkdir -p build
-for name in icons path image; do
+for name in icons path image stack; do
     ${CC:-clang} -std=c23 -D_GNU_SOURCE -O2 -Wall -Wextra -isystem ../../vendor/stb -isystem ../../vendor/nanosvg \
         -c src/$name.c -o build/$name.o
 done
 rm -f build/libicons.a
-ar rcs build/libicons.a build/icons.o build/path.o build/image.o
+ar rcs build/libicons.a build/icons.o build/path.o build/image.o build/stack.o

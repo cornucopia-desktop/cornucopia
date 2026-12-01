@@ -13,5 +13,10 @@ int  data_directories(char directories[DIRECTORIES_MAXIMUM][PATH_CAPACITY]);
 // An svg by its extension, else any image stb_image reads, fit inside size by size.
 bool image_load(const char *path, int32_t size, icons_image *image);
 bool image_from_memory(const unsigned char *bytes, size_t length, int32_t size, icons_image *image);
+// width by height scaled to fit inside size by size; the scale it took.
+float image_fit(float width, float height, int32_t size, int *fitted_width, int *fitted_height);
+// RGBA bytes scaled into width by height, each pixel the average of those it covers.
+void  image_scale(const unsigned char *source, int source_width, int source_height, unsigned char *target, int width,
+                  int height);
 
 #endif

@@ -1,7 +1,9 @@
 // Prints `width height` of the image libicons finds, or exits 1 when it finds nothing.
 // Usage: helper path <path> <size>, helper thumbnail <path> <size>, helper name-in <folder> <name> <size>,
 // helper type <name> (prints the type), or helper threads <size> <path>... (each path's thumbnail on
-// its own thread at once; prints `width height` per path, `none` for one not found).
+// its own thread at once; prints `width height` per path, `none` for one not found), or helper
+// stack <count> <size> <images> (red, green, blue squares; prints `width height`, then the
+// colors where only the first lies, where the second lies over the third, and in the badge).
 package main
 
 import "core:fmt"
@@ -29,6 +31,9 @@ main :: proc() {
         return
     case "threads":
         threads_run()
+        return
+    case "stack":
+        stack_run()
         return
     }
     if !found {
@@ -64,4 +69,35 @@ threads_run :: proc() {
             fmt.println("none")
         }
     }
+}
+
+SQUARE_COLORS := [3]u32{0xff0000ff, 0xff00ff00, 0xffff0000}  // red, green, blue: RGBA bytes
+BADGE :: 0xff332211  // bytes 11 22 33 ff
+INK :: 0xffffffff
+
+stack_run :: proc() {
+    count, _ := strconv.parse_i64(os.args[2])
+    size, _ := strconv.parse_int(os.args[3])
+    image_count, _ := strconv.parse_int(os.args[4])
+    pixels: [3][16 * 16]u32
+    squares: [3]icons.Image
+    for &square, index in squares {
+        for &pixel in pixels[index] {
+            pixel = SQUARE_COLORS[index]
+        }
+        square = {16, 16, raw_data(pixels[index][:])}
+    }
+    stack: icons.Image
+    if !icons.stack(raw_data(squares[:]), i32(image_count), count, BADGE, INK, i32(size), &stack) {
+        os.exit(1)
+    }
+    step := size / 8
+    box := size - step * 2
+    badge := size * 2 / 5
+    at :: proc(stack: icons.Image, column, row: int) -> string {
+        bytes := transmute([4]u8)stack.pixels[row * int(stack.width) + column]
+        return fmt.tprintf("%02x%02x%02x%02x", bytes[0], bytes[1], bytes[2], bytes[3])
+    }
+    fmt.println(stack.width, stack.height, at(stack, step + 1, step + 1), at(stack, box + step / 2, step * 2 + 4), at(stack, size - 3, size - badge / 2))
+    icons.free(&stack)
 }

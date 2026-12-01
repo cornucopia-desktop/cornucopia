@@ -100,16 +100,16 @@
       <section id="download" role="tabpanel" aria-labelledby="tab-download">
         <h2>Install</h2>
         <p>A release on <a href="https://github.com/cornucopia-desktop/cornucopia/releases/latest">GitHub</a> is a /usr tree, which tar unpacks over /.</p>
-        <pre class="box field shell">sudo tar -C / -xzf cornucopia-01-f01.p01.o01.c01.d01-linux-x86_64.tar.gz</pre>
+        <div class="box field shell"><pre>sudo tar -C / -xzf cornucopia-01-f01.p01.o01.c01.d01-linux-x86_64.tar.gz</pre></div>
         <p>Beside it, figer, oranger and pearuser come as one binary each, which installs itself into ~/.local. pearuser comes only this way, not in the tree.</p>
-        <pre class="box field shell">chmod +x pearuser-01-linux-x86_64
-./pearuser-01-linux-x86_64 --install</pre>
+        <div class="box field shell"><pre>chmod +x pearuser-01-linux-x86_64
+./pearuser-01-linux-x86_64 --install</pre></div>
         <h2>Build</h2>
-        <pre class="box field shell">git clone https://github.com/cornucopia-desktop/cornucopia
+        <div class="box field shell"><pre>git clone https://github.com/cornucopia-desktop/cornucopia
 cd cornucopia
 ./download-deps.sh  <span class="dim"># needs zig 0.17</span>
 ./build.sh          <span class="dim"># in the build container, docker/</span>
-sudo ./install.sh</pre>
+sudo ./install.sh</pre></div>
       </section>
     </main>
   </div>

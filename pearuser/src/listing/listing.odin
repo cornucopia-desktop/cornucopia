@@ -244,10 +244,12 @@ draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
         return
     }
     listing.list.keys = .Unfocused_Too
-    // (hole file-drag :tags pearuser :sev gap) a left drag from a listing carries nothing: sc2 starts no Wayland drag of the selected paths.
     focused := ui.list_focused(app, &listing.list)
     presses := ui.navigation_presses(app)
     result := ui.list(app, &listing.list, len(listing.entries), listing, row)
+    if _, inside := in_archive(listing); listing.list.held && !inside {
+        ui.drag_paths_offer(app, selected_paths(listing))  // a left drag carries the selection
+    }
     if !focused || len(listing.entries) == 0 {
         return
     }
@@ -267,6 +269,24 @@ draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
         }
     }
     return
+}
+
+// Whether files may be dropped into it: not inside an archive, nor while it renames.
+takes_drops :: proc(listing: ^Listing) -> bool {
+    _, inside := in_archive(listing)
+    _, renaming := listing.renaming.?
+    return !inside && !renaming
+}
+
+// The folder a drop at place goes into: the folder row there, else the one shown. Temp-allocated.
+folder_at :: proc(listing: ^Listing, place: mu.Vec2) -> (folder: string, takes: bool) {
+    if !takes_drops(listing) {
+        return
+    }
+    if index, on_row := ui.list_row_at(&listing.list, len(listing.entries), place); on_row && listing.entries[index].is_directory {
+        return path_of(listing, listing.entries[index].name), true
+    }
+    return listing.directory, true
 }
 
 // Its entries alone in rect, taking no keys or clicks: a preview's.

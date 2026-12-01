@@ -60,6 +60,9 @@ Pearuser :: struct {
     places_asked:      Maybe(Places_Asked),
     formatting_asked:  Maybe(Formatting_Asked),
     edit_asked:        Maybe(Edit_Asked),
+    tab_buttons:       [dynamic]Tab_Button,  // as last drawn, for a drag over the tab row
+    area_drawn:        mu.Rect,  // as last drawn, for a drag over it
+    drop_preference:   ui.Drop_Action,  // what a drop was last said to do, to tell the compositor's keys apart
 }
 
 Pane :: enum {
@@ -127,6 +130,7 @@ frame :: proc(app: ^ui.App) {
     drives_take(pearuser)
     archive_reads_take(pearuser)
     extractions_take(pearuser)
+    drops_take(pearuser)
     grammar_builds_take(pearuser)
     language_servers_take(pearuser)
     question_draw(pearuser)
@@ -166,6 +170,7 @@ frame :: proc(app: ^ui.App) {
     } else {
         tab_row_draw(pearuser, tabs)
     }
+    pearuser.area_drawn = area
     ui.rule(pearuser, {area.x, area.y, area.w, 1}, ui.palette(pearuser)[3])
     column_begin(ctx, area)
     area_draw(pearuser)

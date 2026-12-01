@@ -18,6 +18,7 @@ dinit-void   https://github.com/cornucopia-desktop/dinit-void   6f34ba913015f0de
 base16   https://github.com/tinted-theming/schemes  dc265204c014922f11e2cbea72b8fc40aba4f8ee  base16
 nanosvg  https://github.com/memononen/nanosvg       239e102ec2c691f2902e20ace2ed36ee4a35cfe6  src
 stb      https://github.com/nothings/stb            6b5799bae8a1fe3792691ef4b72ae26434c3e799
+xdg-terminal-exec  https://github.com/Vladimir-csp/xdg-terminal-exec  80d6ea72054089b59356919e0391a1395460788d
 wlroots  https://gitlab.freedesktop.org/wlroots/wlroots.git  d783533489e1f75d6886c2ab5c5960090ef268f8
 '
 

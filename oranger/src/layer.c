@@ -5,6 +5,7 @@ static void arrangelayer(Monitor *monitor, struct wl_list *list,
 		struct wlr_box *usable_area, int exclusive);
 static void commitlayersurfacenotify(struct wl_listener *listener, void *data);
 static void destroylayersurfacenotify(struct wl_listener *listener, void *data);
+static void setlayerborder(LayerSurface *layer);
 static void unmaplayersurfacenotify(struct wl_listener *listener, void *data);
 
 /* Map from ZWLR_LAYER_SHELL_* constants to Lyr* enum */
@@ -27,6 +28,7 @@ arrangelayer(Monitor *monitor, struct wl_list *list, struct wlr_box *usable_area
 
 		wlr_scene_layer_surface_v1_configure(layer->scene_layer, &full_area, usable_area);
 		wlr_scene_node_set_position(&layer->popups->node, layer->scene->node.x, layer->scene->node.y);
+		setlayerborder(layer);
 	}
 }
 
@@ -103,6 +105,8 @@ commitlayersurfacenotify(struct wl_listener *listener, void *data)
 		layer->layer_surface->current = old_state;
 		return;
 	}
+	/* a commit that only resizes the buffer arranges nothing */
+	setlayerborder(layer);
 
 	if (layer_surface->current.committed == 0 && layer->mapped == layer_surface->surface->mapped)
 		return;
@@ -149,6 +153,7 @@ createlayersurface(struct wl_listener *listener, void *data)
 	layer->popups = surface->data = wlr_scene_tree_create(layer_surface->current.layer
 			< ZWLR_LAYER_SHELL_V1_LAYER_TOP ? layers[LyrTop] : scene_layer);
 	layer->scene->node.data = layer->popups->node.data = layer;
+	createborder(layer->border, layer->scene, layer, bordercolor);
 
 	wl_list_insert(&layer->monitor->layers[layer_surface->pending.layer],&layer->link);
 	wlr_surface_send_enter(surface, layer_surface->output);
@@ -179,6 +184,34 @@ focuslayer(LayerSurface *layer)
 		return;
 	focusclient(NULL);
 	client_notify_enter(layer->layer_surface->surface, wlr_seat_get_keyboard(seat));
+}
+
+/* a framed layer's border follows the keyboard */
+void
+keyboardfocusnotify(struct wl_listener *listener, void *data)
+{
+	Monitor *monitor;
+	LayerSurface *layer;
+	int index;
+
+	wl_list_for_each(monitor, &monitors, link) {
+		for (index = 0; index < (int)LENGTH(monitor->layers); index++) {
+			wl_list_for_each(layer, &monitor->layers[index], link)
+				setlayerborder(layer);
+		}
+	}
+}
+
+/* a layer a (border ...) form names is framed outside its surface, which the protocol places and sizes */
+void
+setlayerborder(LayerSurface *layer)
+{
+	struct wlr_surface *surface = layer->layer_surface->surface;
+	int width = appborder(layer->layer_surface->namespace) ? (int)borderpixels : 0;
+
+	placeborder(layer->border, (struct wlr_box){ -width, -width,
+			surface->current.width + 2 * width, surface->current.height + 2 * width }, width);
+	colorborder(layer->border, surface == seat->keyboard_state.focused_surface ? focuscolor : bordercolor);
 }
 
 /* the windows take the keyboard back from an on-demand layer, which a popup closes on */

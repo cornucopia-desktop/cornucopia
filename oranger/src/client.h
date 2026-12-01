@@ -266,14 +266,6 @@ client_send_close(Client *client)
 }
 
 static inline void
-client_set_border_color(Client *client, const float color[static 4])
-{
-	int index;
-	for (index = 0; index < 4; index++)
-		wlr_scene_rect_set_color(client->border[index], color);
-}
-
-static inline void
 client_set_fullscreen(Client *client, int fullscreen)
 {
 #ifdef XWAYLAND

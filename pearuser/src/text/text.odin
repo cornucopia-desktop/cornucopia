@@ -158,6 +158,7 @@ target_names :: proc() -> string {
     return strings.join(names[:], ", ", context.temp_allocator)
 }
 
+// (hole text-open-not-utf8 :tags (pearuser editor pre-release) :sev blocker) a file that is not UTF-8 opens empty (helix_document.rs text() unwrap_or_default), and a save then wipes it; no size cap on the read.
 open :: proc(text: ^Text, path: string) -> os.Error {
     bytes := os.read_entire_file(path, context.allocator) or_return
     defer delete(bytes)

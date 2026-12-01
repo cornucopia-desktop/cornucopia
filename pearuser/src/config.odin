@@ -87,6 +87,7 @@ Configuration :: struct {
 VIEW_NAMES := [View_Kind]string {
     .Listing  = "listing",
     .Archive  = "archive",
+    .Rename   = "rename",
     .Text     = "text",
     .Conf     = "conf",
     .Image    = "image",

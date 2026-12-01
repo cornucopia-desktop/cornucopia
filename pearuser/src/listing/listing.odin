@@ -12,6 +12,7 @@ import "core:unicode/utf8"
 import ui "libs:libsc2ui/src"
 import mu "../../../vendor/microui"
 import "../hz"
+import "../text"
 
 Entry :: struct {
     name:         string,
@@ -26,6 +27,13 @@ Listing :: struct {
     problem:   os.Error,  // from reading the folder
     back:      [dynamic]string,  // folders left, the nearest last
     forward:   [dynamic]string,  // folders gone back from, the nearest last
+    renaming:  Maybe(Renaming),
+}
+
+// Names typed in at once, each its own one-line text, which every text op acts on together.
+Renaming :: struct {
+    texts:   [dynamic]text.Text,  // each's path the entry's
+    by_name: map[string]int,  // an entry's name, in its text's path, to its text
 }
 
 // Inside it, a listing's directory is file, then the path inside it.
@@ -99,6 +107,72 @@ close :: proc(listing: ^Listing) {
     delete(listing.list.selected)
     delete(listing.directory)
     archive_drop(listing)
+    rename_end(listing)
+}
+
+// The selected entries, else the one at the cursor, each name typed in with its caret at the
+// end, in place of any rename before. Not inside an archive, nor in an empty folder.
+rename_begin :: proc(listing: ^Listing) -> (problem: string, ok: bool) {
+    if _, inside := in_archive(listing); inside {
+        return "an archive's entries are not renamed", false
+    }
+    if listing.list.cursor >= len(listing.entries) {
+        return "nothing to rename here", false
+    }
+    rename_end(listing)
+    renaming: Renaming
+    names := make([dynamic]string, context.temp_allocator)
+    for selected, index in listing.list.selected {
+        if selected {
+            append(&names, listing.entries[index].name)
+        }
+    }
+    if len(names) == 0 {
+        append(&names, listing.entries[listing.list.cursor].name)
+    }
+    for name in names {
+        append(&renaming.texts, text.Text{})
+        typed_in := &renaming.texts[len(renaming.texts) - 1]
+        text.open_name(typed_in, path_of(listing, name), name)
+        renaming.by_name[filepath.base(typed_in.path)] = len(renaming.texts) - 1  // the entries are freed when read again
+    }
+    listing.renaming = renaming
+    return "", true
+}
+
+rename_end :: proc(listing: ^Listing) {
+    renaming, is_renaming := listing.renaming.?
+    if !is_renaming {
+        return
+    }
+    for &each in renaming.texts {
+        text.close(&each)
+    }
+    delete(renaming.texts)
+    delete(renaming.by_name)
+    listing.renaming = nil
+}
+
+// The renamed entries' paths, and the names typed for them, of the names changed.
+// Temp-allocated.
+renames :: proc(listing: ^Listing) -> (paths, names: []string, renaming: bool) {
+    held := listing.renaming.? or_return
+    changed_paths := make([dynamic]string, context.temp_allocator)
+    changed_names := make([dynamic]string, context.temp_allocator)
+    for &each in held.texts {
+        name := text.contents(&each, context.temp_allocator)
+        if name != filepath.base(each.path) {
+            append(&changed_paths, each.path)
+            append(&changed_names, name)
+        }
+    }
+    return changed_paths[:], changed_names[:], true
+}
+
+// The names typed in, while it renames.
+renaming_texts :: proc(listing: ^Listing) -> (texts: []text.Text, renaming: bool) {
+    held := listing.renaming.? or_return
+    return held.texts[:], true
 }
 
 @(private = "file")
@@ -149,7 +223,7 @@ forward :: proc(listing: ^Listing) -> bool {
 }
 
 // Enter or right goes into a folder, left or backspace to the parent. A file entered is handed
-// back, for a tab.
+// back, for a tab. While it renames, typed text goes into every name, and the keys are binds.
 draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
     ctx := app.ctx
     mu.layout_row(ctx, {-1}, -1)
@@ -158,6 +232,19 @@ draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
         return
     }
     listing.list.selects = true
+    if renaming, is_renaming := listing.renaming.?; is_renaming {
+        listing.list.keys = .Never
+        focus := ctx.focus_id
+        if (focus == 0 || focus == mu.get_id(ctx, uintptr(&listing.list))) && .ALT not_in ctx.key_down_bits {
+            for &each in renaming.texts {
+                text.type_in(&each, strings.to_string(ctx.text_input))
+            }
+        }
+        ui.list(app, &listing.list, len(listing.entries), listing, row)
+        return
+    }
+    listing.list.keys = .Unfocused_Too
+    // (hole file-drag :tags pearuser :sev gap) a left drag from a listing carries nothing: sc2 starts no Wayland drag of the selected paths.
     focused := ui.list_focused(app, &listing.list)
     presses := ui.navigation_presses(app)
     result := ui.list(app, &listing.list, len(listing.entries), listing, row)
@@ -204,6 +291,13 @@ cursor_path :: proc(listing: ^Listing) -> (path: string, found: bool) {
 @(private = "file")
 row :: proc(app: ^ui.App, listing: ^Listing, index: int) -> ui.Item {
     entry := listing.entries[index]
+    if renaming, is_renaming := listing.renaming.?; is_renaming {
+        if named, typed_in := renaming.by_name[entry.name]; typed_in {
+            name := &renaming.texts[named]
+            anchor, head := text.primary_ends(name)
+            return {icon = icon(listing, entry), label = text.contents(name, context.temp_allocator), edit = ui.Item_Edit{anchor, head}}
+        }
+    }
     return {icon = icon(listing, entry), label = entry.name}
 }
 
@@ -331,8 +425,12 @@ history_step :: proc(listing: ^Listing, from, to: ^[dynamic]string) -> bool {
     return true
 }
 
+// A rename ends when the folder shown changes.
 @(private = "file")
 entries_read :: proc(listing: ^Listing, directory: string) {
+    if directory != listing.directory {
+        rename_end(listing)
+    }
     for entry in listing.entries {
         delete(entry.name)
     }

@@ -456,6 +456,26 @@ function pearline.trash(...)
     return pearuser.files.trash(paths)
 end
 
+-- Rename the selected entries, or the one at the cursor, in place: every name is typed in at once,
+-- each caret starting at its end, and the text view's keys act on all of them.
+function pearline.rename_files()
+    pearuser.listing.rename_begin(pearuser.tabs.shown())
+end
+
+-- Give each entry being renamed the name typed for it; nothing is overwritten. On a problem the
+-- names stay, to fix.
+function pearline.apply_rename()
+    local shown = pearuser.tabs.shown()
+    local paths, names = pearuser.listing.renames(shown)
+    if #paths > 0 then pearuser.files.rename(paths, names) end
+    pearuser.listing.rename_end(shown)
+end
+
+-- Stop renaming; no name changes.
+function pearline.cancel_rename()
+    pearuser.listing.rename_end(pearuser.tabs.shown())
+end
+
 -- Stage extract for the selection, each into a folder named as the archive without its suffix.
 function pearline.stage_extract()
     local staged = {}

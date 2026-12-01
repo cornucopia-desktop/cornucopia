@@ -44,6 +44,9 @@ PRIMITIVES := [?]Primitive {
     {"listing", "select", listing_select},
     {"listing", "back", listing_back},
     {"listing", "forward", listing_forward},
+    {"listing", "rename_begin", listing_rename_begin},
+    {"listing", "rename_end", listing_rename_end},
+    {"listing", "renames", listing_renames},
     {"text", "selection", text_selection},
     {"text", "has_selection", text_has_selection},
     {"text", "replace_selection", text_replace_selection},
@@ -88,6 +91,7 @@ PRIMITIVES := [?]Primitive {
     {"files", "move", files_move},
     {"files", "extract", files_extract},
     {"files", "trash", files_trash},
+    {"files", "rename", files_rename},
     {"pick", "file", pick_file},
     {"pick", "folder", pick_folder},
     {"pick", "grep", pick_grep},
@@ -237,6 +241,22 @@ text_tab_argument :: proc(state: ^lua.State, pearuser: ^Pearuser, position: c.in
         fail(state, fmt.tprintf("tab %d is not a text tab", lua.tointeger(state, position)))
     }
     return shown
+}
+
+// The shown text tab's text, or every name a listing renames, which a text op acts on at once.
+@(private = "file")
+edited_texts_argument :: proc(state: ^lua.State, pearuser: ^Pearuser, position: c.int) -> []text.Text {
+    tab := &pearuser.tabs[own_tab_argument(state, pearuser, position)]
+    if shown, is_listing := &tab.body.(listing.Listing); is_listing {
+        if names, renaming := listing.renaming_texts(shown); renaming {
+            return names
+        }
+    }
+    shown, is_text := tab_text(tab)
+    if !is_text {
+        fail(state, fmt.tprintf("tab %d is not a text tab, nor renaming", lua.tointeger(state, position)))
+    }
+    return ([^]text.Text)(shown)[:1]
 }
 
 @(private = "file")
@@ -496,26 +516,68 @@ listing_forward :: proc "c" (state: ^lua.State) -> c.int {
     return 0
 }
 
+// The selected entries' names, else the cursor's, are typed in at once, each caret at its end.
+@(private = "file")
+listing_rename_begin :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    if problem, begun := listing.rename_begin(listing_argument(state, pearuser_of(state), 1)); !begun {
+        return fail(state, problem)
+    }
+    return 0
+}
+
+@(private = "file")
+listing_rename_end :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    listing.rename_end(listing_argument(state, pearuser_of(state), 1))
+    return 0
+}
+
+// Gives the paths renamed and the names typed for them, of those changed.
+@(private = "file")
+listing_renames :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    paths, names, renaming := listing.renames(listing_argument(state, pearuser_of(state), 1))
+    if !renaming {
+        return fail(state, "the listing is not renaming")
+    }
+    give(state, paths)
+    give(state, names)
+    return 2
+}
+
 // The selected text; none selected is empty text.
 @(private = "file")
 text_selection :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    selected, _ := text.selection(text_tab_argument(state, pearuser_of(state), 1))
-    return give(state, selected)
+    selected := make([dynamic]string, context.temp_allocator)
+    for &each in edited_texts_argument(state, pearuser_of(state), 1) {
+        if part, has := text.selection(&each); has {
+            append(&selected, part)
+        }
+    }
+    return give(state, strings.join(selected[:], "\n", context.temp_allocator))
 }
 
 @(private = "file")
 text_has_selection :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    _, selected := text.selection(text_tab_argument(state, pearuser_of(state), 1))
-    return give(state, selected)
+    for &each in edited_texts_argument(state, pearuser_of(state), 1) {
+        if _, selected := text.selection(&each); selected {
+            return give(state, true)
+        }
+    }
+    return give(state, false)
 }
 
 // (tab, text): in place of the selection, or at the caret.
 @(private = "file")
 text_replace_selection :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    text.selection_replace(text_tab_argument(state, pearuser_of(state), 1), text_argument(state, 2))
+    value := text_argument(state, 2)
+    for &each in edited_texts_argument(state, pearuser_of(state), 1) {
+        text.selection_replace(&each, value)
+    }
     return 0
 }
 
@@ -523,14 +585,21 @@ text_replace_selection :: proc "c" (state: ^lua.State) -> c.int {
 @(private = "file")
 text_delete_selection :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    return give(state, text.selection_delete(text_tab_argument(state, pearuser_of(state), 1)))
+    deleted := false
+    for &each in edited_texts_argument(state, pearuser_of(state), 1) {
+        deleted = text.selection_delete(&each) || deleted
+    }
+    return give(state, deleted)
 }
 
 // (tab, target)
 @(private = "file")
 text_move :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    text.move(text_tab_argument(state, pearuser_of(state), 1), target_argument(state, 2))
+    target := target_argument(state, 2)
+    for &each in edited_texts_argument(state, pearuser_of(state), 1) {
+        text.move(&each, target)
+    }
     return 0
 }
 
@@ -538,7 +607,10 @@ text_move :: proc "c" (state: ^lua.State) -> c.int {
 @(private = "file")
 text_extend :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    text.extend(text_tab_argument(state, pearuser_of(state), 1), target_argument(state, 2))
+    target := target_argument(state, 2)
+    for &each in edited_texts_argument(state, pearuser_of(state), 1) {
+        text.extend(&each, target)
+    }
     return 0
 }
 
@@ -546,7 +618,12 @@ text_extend :: proc "c" (state: ^lua.State) -> c.int {
 @(private = "file")
 text_delete :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    return give(state, text.delete_to(text_tab_argument(state, pearuser_of(state), 1), target_argument(state, 2)))
+    target := target_argument(state, 2)
+    deleted := false
+    for &each in edited_texts_argument(state, pearuser_of(state), 1) {
+        deleted = text.delete_to(&each, target) || deleted
+    }
+    return give(state, deleted)
 }
 
 @(private = "file")
@@ -559,21 +636,27 @@ text_new_line :: proc "c" (state: ^lua.State) -> c.int {
 @(private = "file")
 text_collapse :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    text.collapse(text_tab_argument(state, pearuser_of(state), 1))
+    for &each in edited_texts_argument(state, pearuser_of(state), 1) {
+        text.collapse(&each)
+    }
     return 0
 }
 
 @(private = "file")
 text_select_all :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    text.select_all(text_tab_argument(state, pearuser_of(state), 1))
+    for &each in edited_texts_argument(state, pearuser_of(state), 1) {
+        text.select_all(&each)
+    }
     return 0
 }
 
 @(private = "file")
 text_select_line :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    text.line_select(text_tab_argument(state, pearuser_of(state), 1))
+    for &each in edited_texts_argument(state, pearuser_of(state), 1) {
+        text.line_select(&each)
+    }
     return 0
 }
 
@@ -690,7 +773,11 @@ selecting_give :: proc(state: ^lua.State, selecting: helix.Selecting) -> c.int {
 @(private = "file")
 text_line :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    return give(state, text.caret_line_text(text_tab_argument(state, pearuser_of(state), 1)))
+    lines := make([dynamic]string, context.temp_allocator)
+    for &each in edited_texts_argument(state, pearuser_of(state), 1) {
+        append(&lines, text.caret_line_text(&each))
+    }
+    return give(state, strings.concatenate(lines[:], context.temp_allocator))
 }
 
 // (tab): gives false when it has no diagnostic.
@@ -855,14 +942,22 @@ language_servers_diagnostics :: proc "c" (state: ^lua.State) -> c.int {
 @(private = "file")
 text_undo :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    return give(state, text.undo(text_tab_argument(state, pearuser_of(state), 1)))
+    undone := false
+    for &each in edited_texts_argument(state, pearuser_of(state), 1) {
+        undone = text.undo(&each) || undone
+    }
+    return give(state, undone)
 }
 
 // Gives false when there was nothing to redo.
 @(private = "file")
 text_redo :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    return give(state, text.redo(text_tab_argument(state, pearuser_of(state), 1)))
+    redone := false
+    for &each in edited_texts_argument(state, pearuser_of(state), 1) {
+        redone = text.redo(&each) || redone
+    }
+    return give(state, redone)
 }
 
 @(private = "file")
@@ -921,6 +1016,23 @@ files_trash :: proc "c" (state: ^lua.State) -> c.int {
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "files.trash", false)
     return file_operation_start(state, pearuser, "trash", texts_argument(state, 1), Trash_Work{})
+}
+
+// (paths, names): each path the name beside it, in its own folder.
+@(private = "file")
+files_rename :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    waits_check(state, pearuser, "files.rename", false)
+    paths, names := texts_argument(state, 1), texts_argument(state, 2)
+    if len(paths) != len(names) {
+        return fail(state, fmt.tprintf("%d paths, but %d names", len(paths), len(names)))
+    }
+    kept := make([]string, len(names))
+    for name, index in names {
+        kept[index] = strings.clone(name)
+    }
+    return file_operation_start(state, pearuser, "rename", paths, Rename_Work{kept})
 }
 
 @(private = "file")

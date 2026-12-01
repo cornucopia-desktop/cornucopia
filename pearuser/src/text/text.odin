@@ -29,6 +29,7 @@ Text :: struct {
     typed_mark: Maybe(Typed_Mark),
     hovering:  bool,  // what its servers say of the name the mouse rests on shows
     hover:     Maybe(Hover),
+    one_line:  bool,  // a name: a line break typed or put in is dropped
 }
 
 // Where a text op takes the caret, by its name in an op's line.
@@ -168,6 +169,13 @@ open :: proc(text: ^Text, path: string) -> os.Error {
 open_contents :: proc(text: ^Text, path, contents: string) {
     text.path = strings.clone(path)
     text.document = helix.open(contents)
+}
+
+// name, for typing a new one in, the caret at its end. path is the file it names.
+open_name :: proc(text: ^Text, path, name: string) {
+    open_contents(text, path, name)
+    text.one_line = true
+    move(text, .Text_End)
 }
 
 // The text becomes contents, the caret on the line it was on; undo starts over.
@@ -393,7 +401,13 @@ selection :: proc(text: ^Text) -> (selected: string, ok: bool) {
 
 // In place of each selection, or at each caret; one undo step.
 selection_replace :: proc(text: ^Text, value: string) {
-    edit(text, value)
+    edit(text, line_kept(text, value))
+}
+
+// The primary range's anchor and head, in chars.
+primary_ends :: proc(text: ^Text) -> (anchor, head: int) {
+    range := primary_range(text)
+    return int(range.anchor), int(range.head)
 }
 
 // It takes typed text while it has focus or nothing has, except with alt held: alt chords are
@@ -409,7 +423,7 @@ draw :: proc(app: ^ui.App, text: ^Text) {
     body := mu.Rect{area.x + gutter, area.y, max(area.w - gutter, 1), area.h}
     text.rows = int(body.h)
     if (ctx.focus_id == id || ctx.focus_id == 0) && .ALT not_in ctx.key_down_bits {
-        typing_take(app, text)
+        type_in(text, strings.to_string(ctx.text_input))
     }
     if mouse_take(app, text, body) || text.moved {
         follow(text, int(body.h), int(body.w))
@@ -426,9 +440,8 @@ draw :: proc(app: ^ui.App, text: ^Text) {
 }
 
 // Typing joins one undo step until whitespace or a text op.
-@(private = "file")
-typing_take :: proc(app: ^ui.App, text: ^Text) {
-    typed := strings.to_string(app.ctx.text_input)
+type_in :: proc(text: ^Text, typed_text: string) {
+    typed := line_kept(text, typed_text)
     if typed == "" {
         return
     }
@@ -438,6 +451,17 @@ typing_take :: proc(app: ^ui.App, text: ^Text) {
     }
     completion_typed(text, typed)
     text.moved = true
+}
+
+// value, its line breaks dropped in a one-line text. Temp-allocated.
+@(private = "file")
+line_kept :: proc(text: ^Text, value: string) -> string {
+    if !text.one_line {
+        return value
+    }
+    kept, _ := strings.remove_all(value, "\n", context.temp_allocator)
+    kept, _ = strings.remove_all(kept, "\r", context.temp_allocator)
+    return kept
 }
 
 // value in place of each range, as one undo step.

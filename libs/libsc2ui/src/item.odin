@@ -65,6 +65,47 @@ item_draw :: proc(state: ^State, shown: Item, rect: mu.Rect, ink: mu.Color, back
     mu.draw_text(ctx, ctx.style.font, label_cut(shown.label, int(text.w)), {text.x, text.y}, ink)
 }
 
+TILE_LABEL_ROWS :: 2
+
+// A tile, TILE_COLUMNS by TILE_ROWS: the icon as large as fits square above the label's
+// centered lines. A label typed in is one line.
+tile_draw :: proc(state: ^State, shown: Item, rect: mu.Rect, ink: mu.Color, background: u32) {
+    ctx := &state.ctx
+    if shown.icon != nil {
+        icon_draw(state, shown.icon, tile_icon_rect(state.app.screen, rect), background)
+    }
+    label := mu.Rect{rect.x, rect.y + rect.h - TILE_LABEL_ROWS, rect.w, TILE_LABEL_ROWS}
+    if edit, editing := shown.edit.?; editing {
+        edit_draw(ctx, shown.label, edit, {label.x, label.y, label.w, 1})
+        return
+    }
+    for line, offset in tile_label_lines(shown.label, int(label.w)) {
+        mu.draw_text(ctx, ctx.style.font, line, {label.x + (label.w - text_width(nil, line)) / 2, label.y + i32(offset)}, ink)
+    }
+}
+
+// The icon's square of cells, centered above the label.
+tile_icon_rect :: proc(screen: ^sc2.Screen, rect: mu.Rect) -> mu.Rect {
+    rows := rect.h - TILE_LABEL_ROWS
+    columns := screen.cell_width > 0 ? min(rows * i32(screen.cell_height) / i32(screen.cell_width), rect.w) : 0
+    return {rect.x + (rect.w - columns) / 2, rect.y, columns, rows}
+}
+
+// A name in a tile: the part before its extension, its start cut with … to fit columns, and the
+// extension in the line below. A name with no extension, or a dotfile's, is one line.
+// Temp-allocated.
+tile_label_lines :: proc(name: string, columns: int) -> []string {
+    dot := strings.last_index_byte(name, '.')
+    if dot <= 0 {
+        lines := make([]string, 1, context.temp_allocator)
+        lines[0] = label_cut(name, columns)
+        return lines
+    }
+    lines := make([]string, 2, context.temp_allocator)
+    lines[0], lines[1] = label_cut(name[:dot], columns), label_cut(name[dot:], columns)
+    return lines
+}
+
 // A field over the row's shade, a cell a character, scrolled so the caret shows: the selection
 // shaded, the caret a block.
 @(private = "file")
@@ -151,22 +192,23 @@ cells_slice :: proc(text: string, from, to: int) -> string {
     return text[min(first, last):last]
 }
 
-// One icon in rect, ICON_COLUMNS wide, over background (RGBA; 0 for none).
+// One icon in rect, over background (RGBA; 0 for none).
 icon :: proc(app: ^App, shown: Icon, rect: mu.Rect, background: u32) {
     icon_draw(container_of(app.ctx, State, "ctx"), shown, rect, background)
 }
 
-// Looked up once per source and kept as libicons gives it; painted over each background it is
-// drawn on.
+// As large as fits rect. Looked up once per source and size, and kept as libicons gives it;
+// painted over each background it is drawn on.
 icon_draw :: proc(state: ^State, icon: Icon, rect: mu.Rect, background: u32) {
     images := &state.images
-    if state.app.screen.cell_width == 0 {
+    if state.app.screen.cell_width == 0 || rect.w <= 0 || rect.h <= 0 {
         return
     }
-    source := icon_source(state, icon)
+    size := icon_size(state.app.screen, rect)
+    source := icon_source(state, icon, size)
     found, known := images.sources[source]
     if !known {
-        found = icon_load(state, icon)
+        found = icon_load(state, icon, size)
         images.sources[strings.clone(source)] = found
     }
     pixels, has_pixels := found.?
@@ -176,10 +218,10 @@ icon_draw :: proc(state: ^State, icon: Icon, rect: mu.Rect, background: u32) {
         }
         return
     }
-    key := fmt.tprintf("icon %x %s", background, source)
+    key := fmt.tprintf("icon %x %dx%d %s", background, rect.w, rect.h, source)
     image, painted := images.icons[key]
     if !painted {
-        if image, painted = icon_paint(state, pixels, background); !painted {
+        if image, painted = icon_paint(state, pixels, background, rect); !painted {
             return
         }
         images.icons[strings.clone(key)] = image
@@ -188,34 +230,41 @@ icon_draw :: proc(state: ^State, icon: Icon, rect: mu.Rect, background: u32) {
     mu.draw_image(&state.ctx, rect, u32(len(images.drawn) - 1))
 }
 
-// What its pixels are kept under: a file name's type, so files of one type share them.
+// What its pixels at size are kept under: a file name's type, so files of one type share them.
 // Temp-allocated.
 @(private = "file")
-icon_source :: proc(state: ^State, icon: Icon) -> string {
+icon_source :: proc(state: ^State, icon: Icon, size: i32) -> string {
     switch source in icon {
     case Icon_Name:
-        return fmt.tprintf("name %s", source)
+        return fmt.tprintf("name %d %s", size, source)
     case Icon_Name_In:
-        return fmt.tprintf("name in %s %s", source.folder, source.name)
+        return fmt.tprintf("name in %d %s %s", size, source.folder, source.name)
     case Icon_App:
-        return fmt.tprintf("app %s", source)
+        return fmt.tprintf("app %d %s", size, source)
     case Icon_Path:
-        shown := path_icon(state, string(source))
+        shown := path_icon(state, string(source), size)
         if shown.thumbnail == .Found {
-            return fmt.tprintf("path %s", source)
+            return path_source(size, string(source))
         }
-        return fmt.tprintf("type %s", shown.type)
+        return fmt.tprintf("type %d %s", size, shown.type)
     case Icon_File_Name:
-        return fmt.tprintf("type %s", type_of_name(state, string(source)))
+        return fmt.tprintf("type %d %s", size, type_of_name(state, string(source)))
     }
     return ""
 }
 
-// What a file's icon is so far. Its thumbnail is asked for the first time it is drawn.
+// What a path's thumbnail at size is kept under, in the sources and the paths. Temp-allocated.
+path_source :: proc(size: i32, path: string) -> string {
+    return fmt.tprintf("path %d %s", size, path)
+}
+
+// What a file's icon at size is so far. Its thumbnail at size is asked for the first time it is
+// drawn.
 @(private)
-path_icon :: proc(state: ^State, path: string) -> Path_Icon {
+path_icon :: proc(state: ^State, path: string, size: i32) -> Path_Icon {
     paths := &state.images.paths
-    if shown, known := paths[path]; known {
+    key := path_source(size, path)
+    if shown, known := paths[key]; known {
         return shown
     }
     shown := Path_Icon{type_of_name(state, filepath.base(path)), .None}
@@ -226,10 +275,10 @@ path_icon :: proc(state: ^State, path: string) -> Path_Icon {
             shown.type = "inode/directory"
         case linux.S_ISREG(status.mode):
             shown.thumbnail = .Asked
-            thumbnail_ask(&state.images.thumbnails, path, icon_size(state.app.screen))
+            thumbnail_ask(&state.images.thumbnails, path, size)
         }
     }
-    paths[strings.clone(path)] = shown
+    paths[strings.clone(key)] = shown
     return shown
 }
 
@@ -245,16 +294,15 @@ type_of_name :: proc(state: ^State, name: string) -> cstring {
     return type
 }
 
-// Pixels that fit ICON_COLUMNS by one cell.
-icon_size :: proc(screen: ^sc2.Screen) -> i32 {
-    return i32(min(ICON_COLUMNS * int(screen.cell_width), int(screen.cell_height)))
+// Pixels of a square that fits rect's cells.
+icon_size :: proc(screen: ^sc2.Screen, rect: mu.Rect) -> i32 {
+    return min(rect.w * i32(screen.cell_width), rect.h * i32(screen.cell_height))
 }
 
-// The icon at icon_size, or nil when libicons finds nothing. A found thumbnail is put in the
-// sources when its answer is taken, so a path here is its type's.
+// The icon at size, or nil when libicons finds nothing. A found thumbnail is put in the sources
+// when its answer is taken, so a path here is its type's.
 @(private = "file")
-icon_load :: proc(state: ^State, icon: Icon) -> Maybe(icons.Image) {
-    size := icon_size(state.app.screen)
+icon_load :: proc(state: ^State, icon: Icon, size: i32) -> Maybe(icons.Image) {
     found: icons.Image
     ok: bool
     switch source in icon {
@@ -267,7 +315,7 @@ icon_load :: proc(state: ^State, icon: Icon) -> Maybe(icons.Image) {
     case Icon_App:
         ok = icons.by_app(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
     case Icon_Path:
-        ok = icons.by_type(path_icon(state, string(source)).type, size, &found)
+        ok = icons.by_type(path_icon(state, string(source), size).type, size, &found)
     case Icon_File_Name:
         ok = icons.by_type(type_of_name(state, string(source)), size, &found)
     }
@@ -283,11 +331,11 @@ icon_unknown_draw :: proc(state: ^State, app_id: string, rect: mu.Rect) {
     box(state, rect, shapes.colored(accent(state.app, choice, 6)), '?', color_word(state.ctx.style.colors[.TEXT]))
 }
 
-// found centered on the two cells, over background; false when the pixel budget is spent.
+// found centered on rect's cells, over background; false when the pixel budget is spent.
 @(private = "file")
-icon_paint :: proc(state: ^State, found: icons.Image, background: u32) -> (image: Image, ok: bool) {
+icon_paint :: proc(state: ^State, found: icons.Image, background: u32, rect: mu.Rect) -> (image: Image, ok: bool) {
     screen := state.app.screen
-    width, height := ICON_COLUMNS * int(screen.cell_width), int(screen.cell_height)
+    width, height := int(rect.w) * int(screen.cell_width), int(rect.h) * int(screen.cell_height)
     pixels: []u32
     image, pixels = image_store(&state.images, screen, width, height) or_return
     for &target in pixels {

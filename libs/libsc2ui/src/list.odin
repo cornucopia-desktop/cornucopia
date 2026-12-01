@@ -5,19 +5,23 @@ import "core:time"
 import mu "../../../vendor/microui"
 
 // A list the keyboard and the mouse drive: one cursor, only the rows in view built, scrolled by
-// eighths in its own layer. The cursor goes to the row the mouse moves onto; up, down and the
-// pages move it, home and end jump. Return or a double click opens its row. It shows as a button
+// eighths of a cell in its own layer. Its shape lays its items out as rows, or as a grid of
+// square tiles, where a row is one item and a selection is the same in both. The cursor goes to
+// the row the mouse moves onto; up, down and the pages move it, and in a grid left and right;
+// home and end jump. Return or a double click opens its row. It shows as a button
 // while the list takes the keys or the mouse is on it. A list that selects: space selects at the
 // cursor, a click selects its row alone, ctrl+click adds or takes away one, a right drag selects
 // the rows it crosses, escape clears. A click on a selected row keeps the selection, for a left
 // drag to carry, which drag_paths_offer gives sc2 while held; letting go without a drag selects
 // that row alone. Selected rows are a flat
-// shade, with a mark at the left in a base16 accent; neighbours differ. Its fixed rows, the
+// shade, a line's with a mark at the left in a base16 accent; neighbours differ. Its fixed rows, the
 // first, are never selected; a click on one clears the selection. A double right click on a row
 // is right_doubled's that frame.
 List :: struct {
+    shape:         List_Shape,
     cursor:        int,
-    scroll:        int,  // eighths of a row
+    follows:       bool,  // put by list_cursor_put: scrolled to when next drawn
+    scroll:        int,  // eighths of a cell
     selected:      [dynamic]bool,
     selects:       bool,
     fixed_rows:    int,
@@ -30,6 +34,40 @@ List :: struct {
     held:          bool,  // the left button went down on a row and is still down
     body:          mu.Rect,  // its rows, where last drawn
     resting_until: time.Tick,  // it takes no clicks before then
+}
+
+List_Shape :: enum {
+    Lines,  // a row each, its whole width
+    Grid,   // tiles left to right, as many a row as fit
+}
+
+TILE_COLUMNS :: 10  // with TILE_ROWS, about square: a cell is about twice as tall as wide
+TILE_ROWS :: 5
+
+// Where a body puts its items: columns of slots, each slot's width and height in cells, a gap of
+// cells at its right and bottom.
+@(private = "file")
+Slots :: struct {
+    columns:       int,
+    width, height: int,
+    gap:           int,
+}
+
+@(private = "file")
+slots_of :: proc(shape: List_Shape, body: mu.Rect) -> Slots {
+    switch shape {
+    case .Lines:
+        return {1, int(body.w), 1, 0}
+    case .Grid:
+        return {grid_columns(int(body.w) + 1, TILE_COLUMNS + 1), TILE_COLUMNS + 1, TILE_ROWS + 1, 1}  // the last column needs no gap
+    }
+    unreachable()
+}
+
+// Cells tall that count items take; the last row needs no gap.
+@(private = "file")
+slots_height :: proc(slots: Slots, count: int) -> int {
+    return max((count + slots.columns - 1) / slots.columns * slots.height - slots.gap, 0)
 }
 
 // A right drag selects from its row once it leaves it, so a right click alone selects nothing.
@@ -53,6 +91,11 @@ REST :: DOUBLE_CLICK  // after list_rest
 list_rest :: proc(list: ^List) {
     list.resting_until = time.tick_add(time.tick_now(), REST)
     list.pressed_on, list.held, list.right_drag = nil, false, nil
+}
+
+// Puts the cursor on index, scrolled to when the list is next drawn.
+list_cursor_put :: proc(list: ^List, index: int) {
+    list.cursor, list.follows = index, true
 }
 
 // base08 to base0E, 3 apart around the color wheel each row: as far as 7 hues allow.
@@ -89,15 +132,23 @@ list :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^App, 
     resize(&list.selected, count)
     rows := int(rect.h)
     body := rect
-    if count > rows {
+    slots := slots_of(list.shape, body)
+    if slots_height(slots, count) > rows {
         body.w -= 1  // the scrollbar's column
+        slots = slots_of(list.shape, body)
     }
+    content := slots_height(slots, count)
     before := list.cursor
 
     focused := list_focused(app, list)
     if focused {
-        page := max(rows - 1, 1)
-        list.cursor += presses[.DOWN] - presses[.UP] + (presses[.PAGE_DOWN] - presses[.PAGE_UP]) * page
+        page := max(rows / slots.height - 1, 1) * slots.columns
+        list.cursor += (presses[.DOWN] - presses[.UP]) * slots.columns + (presses[.PAGE_DOWN] - presses[.PAGE_UP]) * page
+        if list.shape == .Grid {
+            list.cursor += presses[.RIGHT] - presses[.LEFT]
+            navigation_take(app, .LEFT)
+            navigation_take(app, .RIGHT)
+        }
         if presses[.HOME] > 0 {
             list.cursor = 0
         }
@@ -121,13 +172,16 @@ list :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^App, 
     }
     if list.cursor != before {
         result += {.CHANGE}
-        list_follow(list, rows)
+    }
+    if list.cursor != before || list.follows {
+        slots_follow(list, slots, rows)
+        list.follows = false
     }
     if mu.mouse_over(ctx, rect) {
         list.scroll += int(ctx.scroll_delta.y)
         ctx.scroll_delta.y = 0  // taken here, so the window around does not scroll too
     }
-    list.scroll = clamp(list.scroll, 0, max(count - rows, 0) * 8)
+    list.scroll = clamp(list.scroll, 0, max(content - rows, 0) * 8)
     if index, on_row := row_under_mouse(app, list, count, body); on_row && mouse_moved(app) && index != list.cursor {
         list.cursor = index
         result += {.CHANGE}
@@ -135,11 +189,11 @@ list :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^App, 
 
     list.body = body
     list_draw(app, list, count, data, row, body, focused || list.keys == .Never || mu.mouse_over(ctx, body))
-    if count > rows {
+    if content > rows {
         bar := mu.Rect{rect.x + rect.w - 1, rect.y, 1, rect.h}
         ctx.draw_frame(ctx, bar, .SCROLL_BASE)
-        thumb := max(rows * rows / count, 1)
-        top := (list.scroll / 8) * (rows - thumb) / max(count - rows, 1)
+        thumb := max(rows * rows / content, 1)
+        top := (list.scroll / 8) * (rows - thumb) / max(content - rows, 1)
         ctx.draw_frame(ctx, {bar.x, bar.y + i32(top), 1, i32(thumb)}, .SCROLL_THUMB)
     }
     return
@@ -225,8 +279,7 @@ row_under_mouse :: proc(app: ^App, list: ^List, count: int, body: mu.Rect) -> (i
     if !mu.mouse_over(app.ctx, body) {
         return
     }
-    index = list.scroll / 8 + int(app.ctx.mouse_pos.y - body.y)
-    return index, index < count
+    return row_in(list, count, body, app.ctx.mouse_pos)
 }
 
 // The row at a cell, where the list was last drawn.
@@ -235,24 +288,44 @@ list_row_at :: proc(list: ^List, count: int, place: mu.Vec2) -> (index: int, on_
     if place.x < body.x || place.x >= body.x + body.w || place.y < body.y || place.y >= body.y + body.h {
         return
     }
-    index = list.scroll / 8 + int(place.y - body.y)
+    return row_in(list, count, body, place)
+}
+
+// The row at place, a cell inside body; none in a gap.
+@(private = "file")
+row_in :: proc(list: ^List, count: int, body: mu.Rect, place: mu.Vec2) -> (index: int, on_row: bool) {
+    slots := slots_of(list.shape, body)
+    across, down := int(place.x - body.x), list.scroll / 8 + int(place.y - body.y)
+    if across / slots.width >= slots.columns || across % slots.width >= slots.width - slots.gap || down % slots.height >= slots.height - slots.gap {
+        return
+    }
+    index = down / slots.height * slots.columns + across / slots.width
     return index, index < count
 }
 
-// Scrolls just far enough that the cursor's row shows whole.
+// Scrolls a list of lines just far enough that the cursor's row shows whole.
 list_follow :: proc(list: ^List, rows: int) {
-    if list.cursor * 8 < list.scroll {
-        list.scroll = list.cursor * 8
+    slots_follow(list, {columns = 1, height = 1, gap = 0}, rows)
+}
+
+@(private = "file")
+slots_follow :: proc(list: ^List, slots: Slots, rows: int) {
+    top := list.cursor / slots.columns * slots.height
+    if top * 8 < list.scroll {
+        list.scroll = top * 8
     }
-    if (list.cursor + 1) * 8 > list.scroll + rows * 8 {
-        list.scroll = (list.cursor + 1 - rows) * 8
+    bottom := top + slots.height - slots.gap
+    if bottom * 8 > list.scroll + rows * 8 {
+        list.scroll = (bottom - rows) * 8
     }
 }
 
 list_draw :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^App, data: T, index: int) -> Item, body: mu.Rect, cursor_shown: bool) {
     ctx := app.ctx
+    state := container_of(ctx, State, "ctx")
     colors := ctx.style.colors
-    eighths := list.scroll % 8
+    slots := slots_of(list.shape, body)
+    top, eighths := list.scroll / 8, list.scroll % 8
     layer := mu.push_command(ctx, mu.Command_Layer)
     layer.rect, layer.scroll = body, {0, i32(eighths)}
     clip := body
@@ -262,17 +335,24 @@ list_draw :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^
     mu.push_clip_rect(ctx, clip)
     palette := palette(app)
     accents := MARK_ACCENTS
-    for offset in 0 ..< int(clip.h) {
-        index := list.scroll / 8 + offset
-        if index >= count {
-            break
+    slot_rows: for slot_row in top / slots.height ..= (top + int(clip.h) - 1) / slots.height {
+        for column in 0 ..< slots.columns {
+            index := slot_row * slots.columns + column
+            if index >= count {
+                break slot_rows
+            }
+            slot := mu.Rect{body.x + i32(column * slots.width), body.y + i32(slot_row * slots.height - top), i32(slots.width - slots.gap), i32(slots.height - slots.gap)}
+            shade := row_shade(ctx, slot, list.selected[index], cursor_shown && index == list.cursor)
+            switch list.shape {
+            case .Lines:
+                if list.selected[index] {
+                    mu.draw_rect(ctx, {slot.x, slot.y, 1, 1}, color(palette[accents[index % len(accents)]]))
+                }
+                item_draw(state, row(app, data, index), {slot.x + 1, slot.y, slot.w - 1, 1}, colors[.TEXT], shade)
+            case .Grid:
+                tile_draw(state, row(app, data, index), slot, colors[.TEXT], shade)
+            }
         }
-        line := mu.Rect{body.x, body.y + i32(offset), body.w, 1}
-        shade := row_shade(ctx, line, list.selected[index], cursor_shown && index == list.cursor)
-        if list.selected[index] {
-            mu.draw_rect(ctx, {line.x, line.y, 1, 1}, color(palette[accents[index % len(accents)]]))
-        }
-        item_draw(container_of(ctx, State, "ctx"), row(app, data, index), {line.x + 1, line.y, line.w - 1, 1}, colors[.TEXT], shade)
     }
     mu.pop_clip_rect(ctx)
     mu.push_command(ctx, mu.Command_Layer_End)

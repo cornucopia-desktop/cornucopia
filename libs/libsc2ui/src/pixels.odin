@@ -58,7 +58,7 @@ Images :: struct {
     icons:       map[string]Image,  // an icon over a background, by icon_draw's key; and pictures
     sources:     map[string]Maybe(libicons.Image),  // icons as libicons gives them, by icon_source; nil for none found
     types:       map[string]cstring,  // each file name's mime type, which libicons keeps
-    paths:       map[string]Path_Icon,
+    paths:       map[string]Path_Icon,  // by path_source
     thumbnails:  Thumbnails,
     used:        int,
     sequence:    u32,
@@ -75,7 +75,7 @@ Path_Icon :: struct {
 
 Thumbnail_State :: enum u8 {
     Asked,
-    Found,  // in the sources, under "path <path>"
+    Found,  // in the sources, under its path_source
     None,   // the file has none, or is not a regular file
 }
 
@@ -115,9 +115,9 @@ images_begin :: proc(images: ^Images, app: ^App) {
     answers := thumbnail_answers_take(&images.thumbnails)
     defer delete(answers)
     for &answer in answers {
-        path := string(answer.request.path)
-        shown, known := &images.paths[path]
-        if !known || shown.thumbnail != .Asked || answer.request.size != icon_size(app.screen) {
+        source := path_source(answer.request.size, string(answer.request.path))
+        shown, known := &images.paths[source]
+        if !known || shown.thumbnail != .Asked {
             thumbnail_answer_free(&answer)  // asked before the cache started over
             continue
         }
@@ -128,7 +128,7 @@ images_begin :: proc(images: ^Images, app: ^App) {
             continue
         }
         shown.thumbnail = .Found
-        images.sources[strings.concatenate({"path ", path})] = image
+        images.sources[strings.clone(source)] = image
         delete(answer.request.path)
     }
 }

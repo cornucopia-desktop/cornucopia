@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""libkipp against kippsrv's release: retain, delete, subscribe, and both kept across a kippsrv restart.
+"""libkipp against kippsrv's release: retain, hold, delete, subscribe, and all kept across a kippsrv restart.
 Usage: test.py. Needs odin."""
 import os, select, signal, socket, subprocess, sys, tempfile, time, shutil
 
@@ -98,6 +98,7 @@ try:
     publish("probe/ping", "v=1")
     check(hears("publish probe/ping 1"), "a libkipp subscription gets what matches it, parsed")
     check(value("probe/held") == "v=1", "a second libkipp retain reaches kippsrv")
+    check(value("probe/kept") == "v=1", "a libkipp hold made before the first connect reaches kippsrv")
     publish("probe/drop", "v=1")
     check(hears("delete probe/held "), "a libkipp delete comes back to its subscriber as a delete")
     check(gone("probe/held"), "a libkipp delete makes kippsrv forget the topic")
@@ -108,6 +109,7 @@ try:
     check(value("status/probe", timeout=8) == "state=online", "after a kippsrv restart, libkipp connects again")
     publish("probe/ping", "v=2")
     check(hears("publish probe/ping 2"), "after a kippsrv restart, the subscription is sent again")
+    check(value("probe/kept") == "v=1", "after a kippsrv restart, the held value is sent again")
 
     probe.kill()
     probe.wait()

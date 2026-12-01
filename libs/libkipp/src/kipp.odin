@@ -11,11 +11,13 @@ LINE_LIMIT :: 1024
 BACKOFF_FIRST :: 100 * time.Millisecond
 BACKOFF_LAST :: 2 * time.Second
 
-// The will and the subscriptions are sent again on each connect, so a broker restart loses nothing.
+// The will, the held values and the subscriptions are sent again on each connect, so a broker
+// restart loses nothing.
 Client :: struct {
     path:          string,
     name:          string,
     will:          string, // a retain or publish line; empty for none
+    held:          [dynamic]string, // retain lines
     subscriptions: [dynamic]string,
     socket:        posix.FD, // -1 while disconnected
     received:      [dynamic]u8, // a partial line, until its newline arrives
@@ -57,6 +59,9 @@ connect :: proc(client: ^Client) -> bool {
     if client.will != "" {
         written &&= write_line(client, strings.concatenate({"will\t", client.will}, context.temp_allocator))
     }
+    for line in client.held {
+        written &&= write_line(client, line)
+    }
     for pattern in client.subscriptions {
         written &&= write_line(client, strings.concatenate({"subscribe\t", pattern}, context.temp_allocator))
     }
@@ -76,11 +81,16 @@ poll_timeout :: proc(client: ^Client) -> i32 {
 
 // A value; it needs a field. False when disconnected or the line is refused.
 retain :: proc(client: ^Client, topic: string, fields: ..string) -> bool {
-    if len(fields) == 0 {
-        return false
-    }
-    line, made := line_make("retain", topic, ..fields)
+    line, made := retain_make(topic, ..fields)
     return made && write_line(client, line)
+}
+
+// A value for the life of the client: retained now and on each connect. False when disconnected
+// or the line is refused; a refused line is not held.
+hold :: proc(client: ^Client, topic: string, fields: ..string) -> bool {
+    line := retain_make(topic, ..fields) or_return
+    append(&client.held, strings.clone(line))
+    return write_line(client, line)
 }
 
 // The topic's value is gone. False when disconnected or the line is refused.
@@ -164,6 +174,14 @@ value :: proc(payload, key: string) -> string {
         }
     }
     return ""
+}
+
+@(private)
+retain_make :: proc(topic: string, fields: ..string) -> (line: string, made: bool) {
+    if len(fields) == 0 {
+        return "", false
+    }
+    return line_make("retain", topic, ..fields)
 }
 
 // Joins verb, topic and key=value fields, with control characters dropped from each field.

@@ -14,6 +14,7 @@ Facts :: struct {
     lines:  [dynamic]string,       // received, not yet applied; under lock
     fresh:  bool,                  // connected since the last take, so the facts start over; under lock
     facts:  map[string]string,     // topic -> payload; the tick's own
+    events: [dynamic]Message,      // the publishes of the last take; the tick's own
 }
 
 // The patterns are kept, and sent on each connect. A thread then runs facts_wait over and over.
@@ -55,6 +56,11 @@ facts_connect :: proc(facts: ^Facts) -> bool {
 // From the tick: applies what came since the last take.
 facts_take :: proc(facts: ^Facts) {
     sync.guard(&facts.lock)
+    for event in facts.events {
+        delete(event.topic)
+        delete(event.payload)
+    }
+    clear(&facts.events)
     if facts.fresh {
         for topic, payload in facts.facts {
             delete(topic)
@@ -71,6 +77,8 @@ facts_take :: proc(facts: ^Facts) {
             facts.facts[strings.clone(message.topic)] = strings.clone(message.payload)
         case "delete":
             fact_forget(&facts.facts, message.topic)
+        case "publish":
+            append(&facts.events, Message{"publish", strings.clone(message.topic), strings.clone(message.payload)})
         }
         delete(line)
     }

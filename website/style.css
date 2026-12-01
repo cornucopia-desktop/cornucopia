@@ -94,6 +94,8 @@ main section { display: grid; gap: var(--row); min-width: 0; }
 .entry { display: grid; grid-template-columns: minmax(0, 1fr) calc(24 * var(--column)); gap: var(--row) calc(2 * var(--column)); align-items: start; }
 .entry > div { display: grid; gap: var(--row); min-width: 0; }
 .entry h3 { color: var(--b06); }
+/* an entry with nothing to show takes the whole width */
+.entry > div:only-child { grid-column: 1 / -1; }
 .entry h3 span { color: var(--b04); font-weight: 400; }
 .steps { counter-reset: step; }
 .steps li { counter-increment: step; grid-template-columns: calc(3 * var(--column)) minmax(0, 1fr) calc(24 * var(--column)); }

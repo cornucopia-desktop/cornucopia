@@ -31,7 +31,7 @@ int data_directories(char directories[DIRECTORIES_MAXIMUM][PATH_CAPACITY]) {
 }
 
 // width by height scaled to fit inside size by size; the scale it took.
-static float fit(float width, float height, int32_t size, int *fitted_width, int *fitted_height) {
+float image_fit(float width, float height, int32_t size, int *fitted_width, int *fitted_height) {
     float scale = size / fmaxf(width, height);
     *fitted_width = (int)fmaxf(1, lroundf(width * scale));
     *fitted_height = (int)fmaxf(1, lroundf(height * scale));
@@ -40,7 +40,7 @@ static float fit(float width, float height, int32_t size, int *fitted_width, int
 
 // Each pixel the average of the source pixels it covers, colors weighted by alpha so clear
 // pixels leave no dark edge. RGBA bytes.
-static void scale(const unsigned char *source, int source_width, int source_height, unsigned char *target, int width,
+void image_scale(const unsigned char *source, int source_width, int source_height, unsigned char *target, int width,
                   int height) {
     for (int row = 0; row < height; row++) {
         int top = row * source_height / height, bottom = (row + 1) * source_height / height;
@@ -70,10 +70,10 @@ static bool pixels_fit(unsigned char *pixels, int source_width, int source_heigh
     if (!pixels)
         return false;
     int width, height;
-    fit(source_width, source_height, size, &width, &height);
+    image_fit(source_width, source_height, size, &width, &height);
     uint32_t *fitted = malloc((size_t)width * height * 4);
     if (fitted)
-        scale(pixels, source_width, source_height, (unsigned char *)fitted, width, height);
+        image_scale(pixels, source_width, source_height, (unsigned char *)fitted, width, height);
     stbi_image_free(pixels);
     if (!fitted)
         return false;
@@ -88,7 +88,7 @@ static bool svg_load(const char *path, int32_t size, icons_image *image) {
     bool ok = false;
     if (svg->width > 0 && svg->height > 0) {
         int             width, height;
-        float           factor = fit(svg->width, svg->height, size, &width, &height);
+        float           factor = image_fit(svg->width, svg->height, size, &width, &height);
         NSVGrasterizer *rasterizer = nsvgCreateRasterizer();
         uint32_t       *pixels = calloc((size_t)width * height, 4);
         if (rasterizer && pixels) {

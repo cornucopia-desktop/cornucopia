@@ -4,10 +4,11 @@ set -eu
 cd "$(dirname "$0")"
 root="${DESTDIR:-}/usr"
 
-install -Dm755 oranger/build/oranger vendor/sc2/build/sc2 \
+install -Dm755 -s oranger/build/oranger vendor/sc2/build/sc2 \
 	currant/build/currant figer/build/figer pearuser/build/pearuser vendor/forms/formjecter/build/formjecter \
 	vendor/kippsrv/bin/kippsrv vendor/kippsrv/bin/kippbus \
-	session/cornucopia-session session/cornucopia-startup session/cornucopia-autostart session/cornucopia-weather session/cornucopia-brightness \
+	-t "$root/bin"
+install -Dm755 session/cornucopia-session session/cornucopia-startup session/cornucopia-autostart session/cornucopia-weather session/cornucopia-brightness \
 	-t "$root/bin"
 install -Dm644 oranger/src/oranger.1 -t "$root/share/man/man1"
 install -Dm644 session/cornucopia.desktop -t "$root/share/wayland-sessions"

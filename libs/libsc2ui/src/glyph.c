@@ -13,34 +13,35 @@ static const unsigned char built_in_font[] = {
 
 static FT_Library library;
 static FT_Face face;
-static bool face_built_in;
-static char face_path[512];  // the file's, when face is not the built-in one
+static enum { FACE_NONE, FACE_BUILT_IN, FACE_FILE } face_kind;
+static char face_path[512];  // FACE_FILE's
 
 static bool face_replace(void) {
     if (!library && FT_Init_FreeType(&library))
         return false;
-    if (face)
+    if (face_kind != FACE_NONE)
         FT_Done_Face(face);
     face = nullptr;
+    face_kind = FACE_NONE;
     return true;
 }
 
 static bool face_load(const char *path) {
-    if (face && !face_built_in && strcmp(path, face_path) == 0)
+    if (face_kind == FACE_FILE && strcmp(path, face_path) == 0)
         return true;
-    if (!face_replace() || strlen(path) >= sizeof face_path || FT_New_Face(library, path, 0, &face))
+    if (strlen(path) >= sizeof face_path || !face_replace() || FT_New_Face(library, path, 0, &face))
         return false;
-    face_built_in = false;
+    face_kind = FACE_FILE;
     strcpy(face_path, path);
     return true;
 }
 
 static bool face_load_built_in(void) {
-    if (face && face_built_in)
+    if (face_kind == FACE_BUILT_IN)
         return true;
     if (!face_replace() || FT_New_Memory_Face(library, built_in_font, sizeof built_in_font, 0, &face))
         return false;
-    face_built_in = true;
+    face_kind = FACE_BUILT_IN;
     return true;
 }
 

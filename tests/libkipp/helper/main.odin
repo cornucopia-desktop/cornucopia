@@ -1,5 +1,5 @@
-// libkipp as an app uses it. Retains status/probe and probe/held on each connect, deletes probe/held
-// on probe/drop, prints each message it gets as `verb topic v`. Usage: helper <socket>.
+// libkipp as an app uses it. Retains status/probe and probe/held on each connect, holds probe/kept,
+// deletes probe/held on probe/drop, prints each message it gets as `verb topic v`. Usage: helper <socket>.
 package main
 
 import "core:fmt"
@@ -11,6 +11,7 @@ main :: proc() {
     client := kipp.client_make(os.args[1], "probe")
     kipp.will_set(&client, "retain\tstatus/probe\tstate=offline")
     kipp.subscribe(&client, "probe/*")
+    kipp.hold(&client, "probe/kept", "v=1")
     for {
         if kipp.retry(&client) {
             kipp.retain(&client, "status/probe", "state=online")

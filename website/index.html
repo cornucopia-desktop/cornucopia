@@ -23,7 +23,7 @@
   <nav>
     <div class="tabs" role="tablist" aria-label="pages">
       <button class="box button" role="tab" id="tab-home" aria-controls="home" aria-selected="true" data-page="home">Home</button>
-      <button class="box button" role="tab" id="tab-workflow" aria-controls="workflow" aria-selected="false" data-page="workflow">Workflow</button>
+      <button class="box button" role="tab" id="tab-gallery" aria-controls="gallery" aria-selected="false" data-page="gallery">Gallery</button>
       <button class="box button" role="tab" id="tab-applications" aria-controls="applications" aria-selected="false" data-page="applications">Applications</button>
       <button class="box button" role="tab" id="tab-download" aria-controls="download" aria-selected="false" data-page="download">Download</button>
     </div>
@@ -73,16 +73,21 @@
         <p>cornucopia system is a Void Linux live ISO with the desktop on it.</p>
       </section>
 
-      <section id="workflow" role="tabpanel" aria-labelledby="tab-workflow">
-        <h2>How you use it</h2>
-        <ol class="steps entries">
-          <li class="entry"><p><b>Log in.</b> Pick cornucopia at the login screen, or run cornucopia-session from a text console. oranger starts, with currant on the top edge.</p><div class="box field shot">screenshot: the first frame after login<img src="shots/login.webp" alt="" loading="lazy" decoding="async"></div></li>
-          <li class="entry"><p><b>Open windows.</b> mod+Return opens a terminal. Each window is a tab in the row under the bar and fills the screen below it. A dialog floats over its own tab. mod+h and mod+l go to the next tab, mod+1 to mod+9 show a tag.</p><div class="box field shot">screenshot: three tabs and a dialog<img src="shots/tabs.webp" alt="" loading="lazy" decoding="async"></div></li>
-          <li class="entry"><p><b>Start things.</b> mod+d opens figer. Type part of a name to find an app. Type a colon and a home to change a setting: :nm for the network, :pw for audio, :bt, :power, :display, :drives, :pkg for packages, :svc for services.</p><div class="box field shot">screenshot: figer on :nm<img src="shots/figer-nm.webp" alt="" loading="lazy" decoding="async"></div></li>
-          <li class="entry"><p><b>Use the bar.</b> Click the date, the weather, the notification mark or a tray icon. figer opens on that home: :cal, :weather, :notif or :tray.</p><div class="box field shot">screenshot: figer on :cal, opened from the bar<img src="shots/figer-cal.webp" alt="" loading="lazy" decoding="async"></div></li>
-          <li class="entry"><p><b>Work with files.</b> pearuser opens a folder as a listing, a text file on helix's core with its language servers, an image in the image view, and an archive as a listing. Its command line is bash plus Lua ops: pick | open_tab.</p><div class="box field shot">screenshot: pearuser, a listing and its preview<img src="shots/pearuser-preview.webp" alt="" loading="lazy" decoding="async"></div></li>
-          <li class="entry"><p><b>Change the look.</b> Set :theme in global.conf to another base16 scheme. oranger, currant, figer and pearuser read the file again and redraw.</p><div class="box field shot">screenshot: the same desktop in nord<img src="shots/nord.webp" alt="" loading="lazy" decoding="async"></div></li>
-        </ol>
+      <section id="gallery" role="tabpanel" aria-labelledby="tab-gallery">
+        <h2>Gallery</h2>
+        <div class="gallery">
+          <figure><div class="box field shot">screenshot: the desktop, three tabs in oranger<img src="shots/desktop.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">the desktop, three tabs in oranger</figcaption></figure>
+          <figure><div class="box field shot">screenshot: oranger, tabs and trays<img src="shots/oranger.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">oranger, tabs and trays</figcaption></figure>
+          <figure><div class="box field shot">screenshot: the first frame after login<img src="shots/login.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">the first frame after login</figcaption></figure>
+          <figure><div class="box field shot">screenshot: foot, Firefox and pearuser as tabs<img src="shots/tabs.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">foot, Firefox and pearuser as tabs</figcaption></figure>
+          <figure><div class="box field shot">screenshot: figer on :apps<img src="shots/figer-apps.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">figer on :apps</figcaption></figure>
+          <figure><div class="box field shot">screenshot: figer on :nm<img src="shots/figer-nm.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">figer on :nm</figcaption></figure>
+          <figure><div class="box field shot">screenshot: figer on :cal<img src="shots/figer-cal.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">figer on :cal</figcaption></figure>
+          <figure><div class="box field shot">screenshot: pearuser, a listing and its preview<img src="shots/pearuser-preview.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">pearuser, a listing and its preview</figcaption></figure>
+          <figure><div class="box field shot">screenshot: pearuser, an image tab<img src="shots/pearuser.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">pearuser, an image tab</figcaption></figure>
+          <figure><div class="box field shot">screenshot: the same desktop in nord<img src="shots/nord.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">the same desktop in nord</figcaption></figure>
+          <figure><div class="box field shot">screenshot: kipp facts in a terminal<img src="shots/kipp.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">kipp facts in a terminal</figcaption></figure>
+        </div>
       </section>
 
       <section id="applications" role="tabpanel" aria-labelledby="tab-applications">

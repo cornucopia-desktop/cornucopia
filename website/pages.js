@@ -1,5 +1,5 @@
 // The nav's tabs show one page at a time; without scripts every page shows.
-const pages = ["home", "workflow", "applications", "download"];
+const pages = ["home", "gallery", "applications", "download"];
 
 function showPage(name) {
   for (const page of pages) {

@@ -2,10 +2,12 @@ package kipp
 
 import "core:strings"
 import "core:sync"
+import "core:sys/posix"
 import "core:time"
 
-// kippsrv's facts, kept by topic: read on a reader thread, applied at the tick. The tick sends
-// requests on the same client, so the socket changes only under lock.
+// kippsrv's facts, kept by topic: read on a reader thread, applied at the tick. Only the reader
+// connects and closes, under lock; the tick sends under lock, and on a failed send shuts the socket
+// down, which wakes the reader's read to close it.
 Facts :: struct {
     client: Client,
     lock:   sync.Mutex,
@@ -87,5 +89,14 @@ fact_forget :: proc(facts: ^map[string]string, topic: string) {
 // From the tick: a request through kippsrv. Nothing waits for its answer; false while not connected.
 facts_publish :: proc(facts: ^Facts, topic: string, fields: ..string) -> bool {
     sync.guard(&facts.lock)
-    return publish(&facts.client, topic, ..fields)
+    client := &facts.client
+    line := line_make("publish", topic, ..fields) or_return
+    if client.socket < 0 {
+        return false
+    }
+    if !send_line(client, line) {
+        posix.shutdown(client.socket, .RDWR)
+        return false
+    }
+    return true
 }

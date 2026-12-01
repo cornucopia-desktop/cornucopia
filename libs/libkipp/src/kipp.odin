@@ -195,10 +195,16 @@ write_line :: proc(client: ^Client, line: string) -> bool {
     if client.socket < 0 || len(line) + 1 > LINE_LIMIT {
         return false
     }
-    text := strings.concatenate({line, "\n"}, context.temp_allocator)
-    if posix.send(client.socket, raw_data(text), len(text), {.NOSIGNAL}) != len(text) {
+    if !send_line(client, line) {
         disconnect(client)
         return false
     }
     return true
+}
+
+// False on a short send, which leaves the stream torn mid-line.
+@(private)
+send_line :: proc(client: ^Client, line: string) -> bool {
+    text := strings.concatenate({line, "\n"}, context.temp_allocator)
+    return posix.send(client.socket, raw_data(text), len(text), {.NOSIGNAL}) == len(text)
 }

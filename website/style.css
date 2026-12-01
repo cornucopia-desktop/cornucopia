@@ -85,7 +85,7 @@ aside .panel { padding: 0 var(--column) var(--row); display: grid; gap: var(--ro
 aside h2 { margin: 0 calc(-1 * var(--column)); padding: 0 var(--column); color: var(--b06); }
 aside ul { display: grid; gap: var(--row); }
 
-main { display: grid; gap: var(--row); align-content: start; min-width: 0; }
+main { display: grid; gap: var(--row); align-content: start; min-width: 0; container-type: inline-size; }
 main h2 { color: var(--b06); box-shadow: inset 0 -1px var(--b03); }
 main section { display: grid; gap: var(--row); min-width: 0; }
 
@@ -100,20 +100,31 @@ main section { display: grid; gap: var(--row); min-width: 0; }
 .steps { counter-reset: step; }
 .steps li { counter-increment: step; grid-template-columns: calc(3 * var(--column)) minmax(0, 1fr) calc(24 * var(--column)); }
 .steps li::before { content: counter(step) "."; }
-.shot { display: grid; place-items: center; height: calc(7 * var(--row)); padding: 0 var(--column); text-align: center; color: var(--b04); overflow: hidden; }
+.shot { display: grid; place-items: center; height: calc(8 * var(--row)); padding: 0 var(--column); text-align: center; color: var(--b04); overflow: hidden; }
 /* over the placeholder text; with alt="" a missing file draws nothing and the text shows */
-.shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.shot.wide { height: calc(20 * var(--row)); }
+.shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; cursor: zoom-in; }
+.shot img:focus-visible { outline: none; }
+.shot:has(img:focus-visible) { --border: var(--b0D); }
+.shot.wide { height: auto; aspect-ratio: 16 / 10; }
+/* the shots are 16:10; the wide one is the column's width by its 16:10 height in whole rows */
+@supports (height: round(nearest, 1cqi, 24px)) {
+  .shot.wide { aspect-ratio: auto; height: round(nearest, 62.5cqi, var(--row)); }
+}
 /* the bar is one row tall: a strip under its entry at its own shape, not cropped to a box */
-.entry .shot.bar { grid-column: 1 / -1; display: block; height: auto; padding: 1px; font-size: 0; }
+.entry .shot.bar { grid-column: 1 / -1; display: block; height: auto; aspect-ratio: auto; padding: 1px; font-size: 0; line-height: 0; }
 .shot.bar img { position: static; display: block; width: 100%; height: auto; }
 @media (max-width: 1000px) {
   .entry { grid-template-columns: minmax(0, 1fr); }
   .steps li { grid-template-columns: calc(3 * var(--column)) minmax(0, 1fr); }
   .steps li .shot { grid-column: 2; }
-  .shot.wide { height: calc(12 * var(--row)); }
+  .entry .shot { height: auto; aspect-ratio: 16 / 10; }
 }
 
 pre.shell { padding: var(--row) var(--column); overflow-x: auto; white-space: pre; }
 
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 calc(2 * var(--column)); padding: var(--row) calc(2 * var(--column)); color: var(--b04); box-shadow: inset 0 1px var(--b03); }
+
+/* pages.js: a shot clicked opens over the page at its own size, or the screen's */
+dialog.viewer { padding: 0; border: 0; background: none; max-width: 100vw; max-height: 100vh; overflow: hidden; }
+dialog.viewer::backdrop { background: color-mix(in srgb, var(--b00) 90%, transparent); }
+dialog.viewer img { display: block; max-width: 100vw; max-height: 100vh; cursor: zoom-out; }

@@ -22,5 +22,5 @@ install -Dm644 vendor/fonts/LICENSE.md "$root/share/licenses/cornucopia/IosevkaT
 install -Dm644 vendor/base16/LICENSE "$root/share/licenses/cornucopia/base16-schemes"
 cp -R session/service "$root/share/cornucopia/"
 # Only the kippsrv sources cornucopia reads; its other shipped ones poll tools cornucopia does not need.
-install -Dm644 vendor/kippsrv/share/kippsrv/sources.d/tray-snw.lua oranger/src/wm-oranger.lua session/brightness-cornucopia.lua \
-	-t "$root/share/kippsrv/sources.d"
+install -Dm644 vendor/kippsrv/share/kippsrv/sources.d/tray-snw.lua oranger/src/wm-oranger.lua figer/src/figer.lua \
+	session/brightness-cornucopia.lua -t "$root/share/kippsrv/sources.d"

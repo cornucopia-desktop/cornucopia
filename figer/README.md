@@ -11,7 +11,8 @@ sc2 program on libsc2ui, one binary. It has no config of its own: it takes the l
 The homes: `:apps`, `:pw` (audio), `:nm` (network), `:bt` (bluetooth), `:power`, `:display`,
 `:drives`, `:defaults` (the app for each kind of file), `:env` (PATH, EDITOR, BROWSER), `:pkg`
 (xbps), `:svc` (dinit), and the bar's: `:cal`, `:notif`, `:weather` and `:tray ITEM`, which read
-kippsrv. `figer :NAME [QUERY]` opens on that home. `:pkg` and `:svc` run as root through sudo, which asks its password
+kippsrv. `figer :NAME [QUERY]` opens on that home; with one running, it hands that home to it over kippsrv
+and closes. `:pkg` and `:svc` run as root through sudo, which asks its password
 in the area once.
 
 A home is one file in `src/`. Type `:nm` and the area is the nm home's. To add one, drop in a file that
@@ -24,4 +25,5 @@ Escape closes figer, tab swaps the area for the terminal, and enter or escape le
 In the app list, In a home of long lists (apps, svc), Ctrl+1 to 9 jumps: the first picks a key down the gutter, 1 to 9 then sit on the rows around it,
 and the second picks one of those rows, as a click would. Escape between the two goes back.
 
-`figer --install` puts the binary in `~/.local/bin`, and `--uninstall` takes it out.
+`figer --install` puts the binary in `~/.local/bin` and its kippsrv claim, `figer.lua`, in
+`~/.local/share/kippsrv/sources.d`; `--uninstall` takes both out.

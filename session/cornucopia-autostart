@@ -75,7 +75,7 @@ function finish(    command, test) {
 		return
 	}
 	command = expand(value["Exec"])
-	if (value["Terminal"] == "true") command = "foot sh -c " quote(command)
+	if (value["Terminal"] == "true") command = "xdg-terminal-exec sh -c " quote(command)
 	if (value["Path"] != "") command = "cd " quote(value["Path"]) " || exit; " command
 	if (value["TryExec"] != "") {
 		test = value["TryExec"] ~ /\// ? "[ -x " quote(value["TryExec"]) " ]" : "command -v " quote(value["TryExec"]) " >/dev/null"

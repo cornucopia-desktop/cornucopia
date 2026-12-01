@@ -64,6 +64,10 @@ cd /tmp/cornucopia
 # dinit-void first, so the overlay rc.local replaces its own.
 DESTDIR=/tmp/overlay vendor/dinit-void/build.sh
 cp -a iso/overlay/. /tmp/overlay/
+# Void has no xdg-terminal-exec; the DE names it as a dependency, so the ISO ships the pin.
+install -Dm755 vendor/xdg-terminal-exec/xdg-terminal-exec -t /tmp/overlay/usr/bin
+install -Dm644 vendor/xdg-terminal-exec/xdg-terminals.list -t /tmp/overlay/usr/share/xdg-terminal-exec
+install -Dm644 vendor/xdg-terminal-exec/LICENSE -t /tmp/overlay/usr/share/licenses/xdg-terminal-exec
 if [ "$SOURCE" = tree ]; then
 	./build.sh
 	DESTDIR=/tmp/overlay ./install.sh

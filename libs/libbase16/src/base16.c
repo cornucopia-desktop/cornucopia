@@ -11,6 +11,7 @@ static int digit_value(char character) {
     return found ? (int)(found - digits) : -1;
 }
 
+// (hole base16-read-forms :tags (ui post-release-feature) :sev gap :needs base16-forms-schemes) reads tinted-theming YAML; it should read the forms scheme files, through libforms.
 // Each color is a line `base0X: "#rrggbb"`, anywhere in the file; indent, quotes and # are optional.
 static bool stream_read(FILE *stream, uint32_t colors[16]) {
     uint32_t found[16], seen = 0;

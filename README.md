@@ -73,7 +73,7 @@ kippsrv and kippbus are static builds and need nothing.
 | `docker/` | the Void build container; its glibc is cornucopia's floor |
 | `assets/` | the ram |
 | `patches/` | our changes to foreign code, applied by `./download-deps.sh` |
-| `vendor/` | sc2, forms (libforms and formjecter), kippsrv, kipp, oket's packages, microui, base16 schemes, nanosvg, stb, wlroots, void-mklive, dinit-void and the IosevkaTerm Nerd Font, filled by `./download-deps.sh` at pinned commits |
+| `vendor/` | sc2, forms (libforms and formjecter), kippsrv, kipp, microui, base16 schemes, nanosvg, stb, wlroots, void-mklive, dinit-void and the IosevkaTerm Nerd Font, filled by `./download-deps.sh` at pinned commits |
 
 ## License
 

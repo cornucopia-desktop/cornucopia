@@ -1,8 +1,8 @@
 package ui
 
+import "core:unicode"
 import "core:unicode/utf8"
 import mu "../../../vendor/microui"
-import uni "../../../vendor/uni"
 import "sc2"
 
 // The window, or one microui container body. It becomes an empty frame node that places, clips
@@ -61,10 +61,18 @@ ICON_GLYPHS := [mu.Icon]rune {
     .RESIZE    = '◢',
 }
 
+// Cells a character takes: 0 for a mark that joins the one before, 2 for East Asian wide, else 1.
+cell_width :: proc(character: rune) -> int {
+    if unicode.is_grapheme_extend(character) {
+        return 0
+    }
+    return unicode.normalized_east_asian_width(character)
+}
+
 text_width :: proc(font: mu.Font, text: string) -> i32 {
     width: i32
     for character in text {
-        width += i32(max(uni.rune_width(character), 0))
+        width += i32(cell_width(character))
     }
     return width
 }
@@ -159,7 +167,7 @@ write :: proc(layer: ^Layer, position: mu.Vec2, text: string, color: u32, face: 
     }
     column := position.x - layer.shown.x
     for character in text {
-        width := i32(uni.rune_width(character))
+        width := i32(cell_width(character))
         if width <= 0 {
             continue
         }

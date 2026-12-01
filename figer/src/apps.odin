@@ -48,7 +48,7 @@ apps_filter :: proc(query: string) {
     if strings.has_prefix(query, ":") {
         for home in homes {
             if strings.has_prefix(home.name, query[1:]) {
-                append(&apps.apps.items, ui.Item{ui.Icon_Name("system-run"), home.name})
+                append(&apps.apps.items, ui.Item{icon = ui.Icon_Name("system-run"), label = home.name})
                 append(&apps_targets, home)
             }
         }
@@ -59,7 +59,7 @@ apps_filter :: proc(query: string) {
         for entry in desktop_entries {
             name := strings.to_lower(entry.name, context.temp_allocator)
             if !entry.no_display && strings.has_prefix(name, wanted) == starts && strings.contains(name, wanted) {
-                append(&apps.apps.items, ui.Item{ui.Icon_App(entry.id), entry.name})
+                append(&apps.apps.items, ui.Item{icon = ui.Icon_App(entry.id), label = entry.name})
                 append(&apps_targets, entry)
             }
         }

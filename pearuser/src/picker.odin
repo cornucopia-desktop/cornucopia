@@ -257,11 +257,11 @@ picker_search :: proc(pearuser: ^Pearuser, picker: ^Picker, query: string) {
                 if each.git_status != "clean" && each.git_status != "" {
                     label = fmt.tprintf("%s  %s", each.path, each.git_status)
                 }
-                picker_row_add(picker, each.path, ui.Item{ui.Icon_File_Name(filepath.base(each.path)), label})
+                picker_row_add(picker, each.path, ui.Item{icon = ui.Icon_File_Name(filepath.base(each.path)), label = label})
             }
         case .Folder:
             for each in fff.folders_search(finder, query, PICKER_FOUND) {
-                picker_row_add(picker, each.path, ui.Item{ui.Icon_Name("folder"), each.path})
+                picker_row_add(picker, each.path, ui.Item{icon = ui.Icon_Name("folder"), label = each.path})
             }
         case .Grep:
             if query != "" {
@@ -320,7 +320,7 @@ picker_given :: proc(picker: ^Picker, rows: Given_Rows, query: string) {
         labels[index] = each.label
     }
     for index in matched(query, labels, PICKER_FOUND) {
-        picker_row_add(picker, rows[index].value, ui.Item{nil, rows[index].label})
+        picker_row_add(picker, rows[index].value, ui.Item{label = rows[index].label})
     }
 }
 
@@ -400,7 +400,7 @@ picker_row :: proc(app: ^ui.App, picker: ^Picker, index: int) -> ui.Item {
         prefix := fmt.tprintf("%s:%d: ", row.value, shown.number)
         room := int(picker_columns(app)) - 1 - ui.ICON_COLUMNS - 1 - int(ui.text_width(nil, prefix))  // the scrollbar, the icon and its space
         label := strings.concatenate({prefix, ui.label_around(shown.text, shown.match_start, shown.match_end, room)}, context.temp_allocator)
-        return {ui.Icon_File_Name(filepath.base(row.value)), label}
+        return {icon = ui.Icon_File_Name(filepath.base(row.value)), label = label}
     }
     return {}
 }

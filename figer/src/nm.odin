@@ -189,12 +189,12 @@ nm_show :: proc() {
         return first.active != second.active ? first.active : first.signal > second.signal
     })
     for network in nm_report.networks {
-        append(&nm.networks.items, ui.Item{ui.Icon_Name(nm_signal_icon(network.signal)), nm_network_label(network, allocator)})
+        append(&nm.networks.items, ui.Item{icon = ui.Icon_Name(nm_signal_icon(network.signal)), label = nm_network_label(network, allocator)})
         append(&nm_listed_networks, network)
     }
     for connection in nm_report.connections {
         if connection.type != NM_WIFI {
-            append(&nm.connections.items, ui.Item{nil, nm_connection_label(connection, allocator)})
+            append(&nm.connections.items, ui.Item{label = nm_connection_label(connection, allocator)})
             append(&nm_listed_connections, connection)
         }
     }

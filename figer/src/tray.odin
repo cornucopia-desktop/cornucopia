@@ -98,7 +98,7 @@ tray_applications_make :: proc() {
         item := topic[len("tray/"):]
         title := kipp.value(payload, "title")
         append(&tray_rows, Tray_Application{item})
-        append(&tray.entries.items, ui.Item{tray_icon(payload), title != "" ? title : item})
+        append(&tray.entries.items, ui.Item{icon = tray_icon(payload), label = title != "" ? title : item})
     }
 }
 
@@ -118,7 +118,7 @@ tray_rows_make :: proc(item_topic: string) {
     clear(&tray_rows)
     if len(tray_levels) > 1 {
         append(&tray_rows, Tray_Back{})
-        append(&tray.entries.items, ui.Item{nil, "‹ Back"})
+        append(&tray.entries.items, ui.Item{label = "‹ Back"})
     }
     prefix := fmt.tprintf("%s/menu/", item_topic)
     parent := tray_levels[len(tray_levels) - 1]
@@ -134,7 +134,7 @@ tray_rows_make :: proc(item_topic: string) {
         separator := kipp.value(payload, "kind") == "separator"
         submenu := kipp.value(payload, "submenu") == "1"
         append(&tray_rows, Tray_Entry{topic[len(prefix):], submenu, !separator && kipp.value(payload, "enabled") == "1"})
-        append(&tray.entries.items, ui.Item{nil, separator ? "────────" : tray_label(payload, submenu)})
+        append(&tray.entries.items, ui.Item{label = separator ? "────────" : tray_label(payload, submenu)})
     }
 }
 

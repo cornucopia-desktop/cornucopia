@@ -195,7 +195,7 @@ draw_still :: proc(app: ^ui.App, listing: ^Listing, rect: mu.Rect) {
 // The entry at the cursor; none in an empty folder or inside an archive, where it is not on disk.
 // Temp-allocated.
 cursor_path :: proc(listing: ^Listing) -> (path: string, found: bool) {
-    if _, inside := in_archive(listing); inside || len(listing.entries) == 0 {
+    if _, inside := in_archive(listing); inside || listing.list.cursor >= len(listing.entries) {  // refreshed since drawn
         return
     }
     return path_of(listing, listing.entries[listing.list.cursor].name), true

@@ -48,7 +48,8 @@ PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-li
 	foot adwaita-icon-theme
 	wf-recorder grim slurp wl-clipboard ddcutil
 	pulseaudio-utils upower power-profiles-daemon bluez NetworkManager udisks2
-	micro swaylock dejavu-fonts-ttf Thunar firefox mise git github-cli btop"
+	swaylock swayidle dejavu-fonts-ttf noto-fonts-emoji xdg-user-dirs
+	mpv mpv-mpris zathura zathura-pdf-mupdf helix yazi firefox mise git github-cli btop"
 iso=cornucopia-void-d$(cat "$root/iso/VERSION")-$(date +%Y%m%d)-x86_64.iso
 
 # The container's /dev is fixed at start, so loop nodes are made up front. /cornucopia is read-only, so the
@@ -77,7 +78,7 @@ else
 	conf="/out/oranger-$VERSION.conf"
 fi
 # for testing in QEMU, which does not pass super through: mod is alt
-mkdir -p /tmp/overlay/etc/skel/.config/oranger
+mkdir -p /tmp/overlay/etc/skel/.config/oranger /tmp/overlay/etc/skel/Projects
 sed "s/^  :mod super$/  :mod alt/" "$conf" > /tmp/overlay/etc/skel/.config/oranger/oranger.conf
 grep -q "^  :mod alt$" /tmp/overlay/etc/skel/.config/oranger/oranger.conf
 cp -a vendor/void-mklive /tmp/mklive

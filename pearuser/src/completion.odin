@@ -24,12 +24,14 @@ Candidate_Kind :: enum {
     Folder,
     Name,  // an op's or a shorthand's
     Program,  // on PATH
+    History,  // a line run before, put back whole
 }
 
 // Where the candidates came from, so they are made again only when it changes.
 Completion_Source :: union {
     Completed_Folder,
     Completed_Names,
+    Completed_History,
 }
 
 Completed_Folder :: struct {
@@ -41,6 +43,9 @@ Completed_Names :: enum {
     Ops_And_Programs,
     Shorthands,  // each with its %
 }
+
+// The command line's history, newest first.
+Completed_History :: struct {}
 
 // The field's text, kept + query, that the shown candidates match.
 Matched :: struct {
@@ -113,6 +118,19 @@ completion_fill_names :: proc(pearuser: ^Pearuser, completion: ^Completion, name
     }
 }
 
+// The lines run before, newest first. They change only on a run, which closes the field and so
+// clears these.
+completion_fill_history :: proc(completion: ^Completion, lines: []string) {
+    if _, filled := completion.source.(Completed_History); filled {
+        return
+    }
+    completion_clear(completion)
+    completion.source = Completed_History{}
+    #reverse for line in lines {
+        append(&completion.candidates, Candidate{text = strings.clone(line), kind = .History})
+    }
+}
+
 // The names of folder's files anyone may run, a link's by what it points to. Temp-allocated.
 @(private = "file")
 programs_in :: proc(folder: string) -> []string {
@@ -162,6 +180,9 @@ completion_draw :: proc(pearuser: ^Pearuser, completion: ^Completion, field: ^Fi
         return
     }
     column_width := min(completion.column_width, int(rect.w))
+    if _, is_history := completion.source.(Completed_History); is_history {
+        column_width = int(rect.w)  // a line to a row
+    }
     completion.drawn_width = column_width
     columns := ui.grid_columns(int(rect.w), column_width)
     rows := min((count + columns - 1) / columns, COMPLETION_ROWS)
@@ -261,6 +282,8 @@ completion_item :: proc(app: ^ui.App, completion: ^Completion, index: int) -> ui
         return {icon = ui.Icon_Name("folder"), label = candidate.text}
     case .File:
         return {icon = ui.Icon_File_Name(candidate.text), label = candidate.text}
+    case .History:
+        return {label = ui.label_around(candidate.text, 0, 0, completion.drawn_width - 1)}
     case .Name, .Program:
     }
     return {label = ui.label_around(completion_label(completion, candidate), 0, len(candidate.text), completion.drawn_width - 1)}  // the name kept, the description cut
@@ -284,7 +307,7 @@ completion_text :: proc(candidate: Candidate) -> string {
         return strings.concatenate({candidate.text, "/"}, context.temp_allocator)
     case .Name, .Program:
         return strings.concatenate({candidate.text, " "}, context.temp_allocator)
-    case .File:
+    case .File, .History:
     }
     return candidate.text
 }

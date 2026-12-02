@@ -8,6 +8,7 @@ import "core:strings"
 import piece "libs:libpiece/src"
 import ui "libs:libsc2ui/src"
 import "helix"
+import "history"
 
 // A config already there is the user's and stays.
 install :: proc(pearuser: ^Pearuser) -> int {
@@ -19,12 +20,15 @@ install :: proc(pearuser: ^Pearuser) -> int {
     return 0
 }
 
-// Every file pearuser owns: the binary, its desktop entry, its config folder, its data folder. The
+// Every file pearuser owns: the binary, its desktop entry, its config, data and state folders. The
 // grammars it built are in helix's runtime, which an installed helix shares: they go only when the
 // user says so.
 uninstall :: proc() -> int {
     paths := make([dynamic]string, context.temp_allocator)
     append(&paths, "~/.local/bin/pearuser", DESKTOP_ENTRY_PATH, "~/.config/pearuser", "~/.local/share/pearuser")
+    if history_path, found := history.path(); found {
+        append(&paths, os.dir(history_path))
+    }
     if grammars := helix.grammars_folder(); os.exists(grammars) && confirmed(fmt.tprintf("remove the grammars in %s too? helix uses them as well [y/N] ", grammars)) {
         append(&paths, grammars)
     }

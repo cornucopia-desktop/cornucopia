@@ -1,10 +1,13 @@
 package pearuser
 
 import "core:fmt"
+import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:time"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
+import "history"
 import "terminal"
 
 // A one-line textbox in place of a bar, typed in until enter, escape or a click away.
@@ -49,14 +52,17 @@ field_draw :: proc(pearuser: ^Pearuser, field: ^Field, rect: mu.Rect) -> (typed:
     return
 }
 
-// The bottom strip while it is typed in; enter runs it. Above it, pearline's candidates for the
-// last word.
+// The bottom strip while it is typed in; enter runs it. Above it, the lines run before while it is
+// empty or holds one of them, else pearline's candidates for the last word.
 command_line_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     field := &pearuser.command_line
-    if pearuser.configuration.language == .Pearline {
-        text := string(field.text[:field.length])
+    text := string(field.text[:field.length])
+    completion := &pearuser.command_line_completion
+    if history_lines := pearuser.command_line_history[:]; len(history_lines) > 0 && (text == "" || slice.contains(history_lines, text)) {
+        completion_fill_history(completion, history_lines)
+        completion_draw(pearuser, completion, field, rect, .Above, "", "")
+    } else if pearuser.configuration.language == .Pearline {
         word_start := strings.last_index_byte(text, ' ') + 1
-        completion := &pearuser.command_line_completion
         if command_line_completion_fill(pearuser, text, word_start) {
             word := text[word_start:]
             last := word[strings.last_index_byte(word, '/') + 1:]
@@ -68,7 +74,43 @@ command_line_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
         completion_clear(&pearuser.command_line_completion)
     }
     if entered {
+        command_line_history_add(pearuser, typed)
         command_line_run(pearuser, typed)
+    }
+}
+
+// The history file's lines. Unless it can be read, nothing is written over it and the lines run
+// are kept only until quit.
+command_line_history_open :: proc(pearuser: ^Pearuser) {
+    path, found := history.path()
+    if !found {
+        say(pearuser, "no XDG_STATE_HOME or HOME, so the command line's history is kept only until quit")
+        pearuser.command_line_history = make([dynamic]string)
+        return
+    }
+    lines, problem := history.read(path)
+    pearuser.command_line_history = lines
+    if problem != nil {
+        say(pearuser, fmt.tprintf("the command line's history is kept only until quit, %s cannot be read: %s", path, os.error_string(problem)))
+        return
+    }
+    pearuser.history_path = strings.clone(path)
+}
+
+// (hole history-two-runs :tags pearuser :sev polish) two runs each write their own lines over the file, so the last to run a line drops the other's since it started.
+@(private = "file")
+command_line_history_add :: proc(pearuser: ^Pearuser, line: string) {
+    history.add(&pearuser.command_line_history, line)
+    path, kept := pearuser.history_path.?
+    if !kept {
+        return
+    }
+    problem := os.make_directory_all(os.dir(path), os.perm(0o700))
+    if problem == nil || problem == .Exist {
+        problem = ui.file_replace_with_string(path, history.text(pearuser.command_line_history[:]))
+    }
+    if problem != nil {
+        say(pearuser, fmt.tprintf("the command line's history was not saved to %s: %s", path, os.error_string(problem)))
     }
 }
 

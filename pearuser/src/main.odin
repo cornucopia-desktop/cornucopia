@@ -43,6 +43,8 @@ Pearuser :: struct {
     message:           Maybe(string),  // the bottom strip until the next key or click, over the shown tab's status
     command_line:      Field,  // the bottom strip, while typed in
     command_line_completion: Completion,
+    command_line_history: [dynamic]string,  // the lines run, oldest first
+    history_path:      Maybe(string),  // none when there is no home for it, or its file could not be read
     lua:               ^lua.State,  // where lines run
     waiting:           [dynamic]^Waiting,  // lines waiting on a run off the frame
     t0_output:         strings.Builder,  // lines' last output, until t0 is at its prompt
@@ -89,6 +91,7 @@ main :: proc() {
     if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install(&pearuser))
     if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())
     lua_start(&pearuser)
+    command_line_history_open(&pearuser)
     pearuser.workspace = os.get_working_directory(context.allocator) or_else strings.clone("/")
     listing.open(&pearuser.workspace_listing, pearuser.workspace)
     terminal.open(&pearuser.t0, pearuser.workspace)

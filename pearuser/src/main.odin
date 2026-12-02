@@ -21,7 +21,7 @@ import "temp_folder"
 import "terminal"
 import "text"
 
-SIDEBAR_COLUMNS :: 24
+SIDEBAR_COLUMNS :: 21  // places 8, a cell, workspace 11, the rule
 
 Pearuser :: struct {
     using app:         ui.App,

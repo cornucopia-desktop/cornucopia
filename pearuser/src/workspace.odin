@@ -82,12 +82,14 @@ sidebar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     title_room := rect.x + rect.w - 1 - title_left
     title := fmt.tprintf("p%02d", VERSION)
     mu.draw_text(ctx, nil, title, {title_left + (title_room - ui.text_width(nil, title)) / 2, rect.y}, ctx.style.colors[.TEXT])
-    half := (rect.w - 1) / 2
-    mu.layout_set_next(ctx, {rect.x, rect.y + 1, half, 1}, false)
+    // each tab its label and a cell each side; whatever is left goes between them
+    places_width := ui.text_width(nil, "places") + 2
+    workspace_width := ui.text_width(nil, "workspace") + 2
+    mu.layout_set_next(ctx, {rect.x, rect.y + 1, places_width, 1}, false)
     if .SUBMIT in ui.text_button(pearuser, "places", lit = pearuser.sidebar == .Places, centered = true) {
         pearuser.sidebar = .Places
     }
-    mu.layout_set_next(ctx, {rect.x + rect.w - 1 - half, rect.y + 1, half, 1}, false)
+    mu.layout_set_next(ctx, {rect.x + rect.w - 1 - workspace_width, rect.y + 1, workspace_width, 1}, false)
     if .SUBMIT in ui.text_button(pearuser, "workspace", lit = pearuser.sidebar == .Workspace, centered = true) {
         pearuser.sidebar = .Workspace
     }

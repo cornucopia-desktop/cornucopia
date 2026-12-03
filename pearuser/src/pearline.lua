@@ -92,7 +92,7 @@ end
 
 -- Open each PATH, or each line of the input, in a new tab; a file open already shows its tab.
 -- PATH:LINE opens a file with the caret on LINE; PATH:LINE:COLUMN, on that column of it. In single
--- mode a folder opens in the first listing.
+-- mode a folder opens in the listing shown last.
 function pearline.open_tab(...)
     for _, path in ipairs(helpers.given(...)) do
         local resolved = pearuser.paths.resolve(path)
@@ -121,7 +121,7 @@ function pearline.show_next(view)
 end
 
 -- Switch between many tabs in the tab row and single mode: the shown tab alone, a folder opened
--- in the first listing.
+-- in the listing shown last.
 function pearline.toggle_mode()
     pearuser.tabs.set_mode(pearuser.tabs.mode() == "single" and "many" or "single")
 end

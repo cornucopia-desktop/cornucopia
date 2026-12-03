@@ -155,6 +155,7 @@ frame :: proc(app: ^ui.App) {
         tab_open(pearuser, path)
     }
     clear(&pearuser.opening)
+    tab_shown_mark(pearuser)
     columns, rows := i32(pearuser.screen.columns), i32(pearuser.screen.rows)
     left := pearuser.sidebar_shown ? i32(SIDEBAR_COLUMNS) : 0
     width := max(columns - left, 1)

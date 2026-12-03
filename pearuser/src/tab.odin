@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "core:time"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 import "conf"
@@ -26,9 +27,10 @@ View_Kind :: enum {
 }
 
 Tab :: struct {
-    number: Tab_Number,
-    locked: bool,  // an unlocked listing or terminal follows the workspace
-    body:   Tab_Body,
+    number:     Tab_Number,
+    locked:     bool,  // an unlocked listing or terminal follows the workspace
+    body:       Tab_Body,
+    shown_last: time.Tick,  // the last frame it was the shown tab
 }
 
 Tab_Body :: union #no_nil {
@@ -283,6 +285,27 @@ shown_view :: proc(pearuser: ^Pearuser) -> (view: View_Kind, ok: bool) {
         return tab_view(&pearuser.tabs[index])
     }
     return {}, false
+}
+
+// Each frame, after the steps that may show another tab.
+tab_shown_mark :: proc(pearuser: ^Pearuser) {
+    if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
+        pearuser.tabs[index].shown_last = time.tick_now()
+    }
+}
+
+// The tab of view shown last; of those never shown, the first.
+tab_latest :: proc(pearuser: ^Pearuser, view: View_Kind) -> (latest: Tab_Index, found: bool) {
+    for &tab, index in pearuser.tabs {
+        tab_kind, has_view := tab_view(&tab)
+        if !has_view || tab_kind != view {
+            continue
+        }
+        if !found || time.tick_diff(pearuser.tabs[latest].shown_last, tab.shown_last) > 0 {
+            latest, found = Tab_Index(index), true
+        }
+    }
+    return
 }
 
 // The grammar tab has no view rule, so none of these.

@@ -343,7 +343,7 @@ setting_text :: proc(configuration: ^Configuration, file: ^forms.File, kind, key
     return strings.clone(value.type != forms.LIST ? string(value.text) : "")
 }
 
-@(private = "file")
+@(private)
 choice_read :: proc(word: string, names: [$T]string) -> (choice: T, known: bool) {
     for name, candidate in names {
         if name == word {

@@ -32,6 +32,7 @@ PRIMITIVES := [?]Primitive {
     {"tabs", "open_at", tabs_open_at},
     {"tabs", "close", tabs_close},
     {"tabs", "view", tabs_view},
+    {"tabs", "latest", tabs_latest},
     {"tabs", "folder", tabs_folder},
     {"tabs", "locked", tabs_locked},
     {"tabs", "lock", tabs_lock},
@@ -407,6 +408,22 @@ tabs_view :: proc "c" (state: ^lua.State) -> c.int {
         }
     }
     return fail(state, "the grammar tab has no view")
+}
+
+// (view): the number of the tab of view shown last.
+@(private = "file")
+tabs_latest :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    name := text_argument(state, 1)
+    view, known := choice_read(name, VIEW_NAMES)
+    if !known {
+        return fail(state, fmt.tprintf("%q is no view", name))
+    }
+    latest, found := tab_latest(pearuser_of(state), view)
+    if !found {
+        return fail(state, fmt.tprintf("no %s tab is open", name))
+    }
+    return give(state, tab_number(latest))
 }
 
 // A listing's own, a file's, a terminal's cwd; t0's is the workspace.

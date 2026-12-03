@@ -106,10 +106,12 @@ function pearline.open_tab(...)
     end
 end
 
--- Show the next VIEW tab after the shown one, from the first again after the last: listing,
--- archive, text, conf, image or terminal.
+-- Show the next VIEW tab after the shown one, from the first again after the last; from a tab of
+-- another view, the VIEW tab shown last. VIEW is listing, archive, text, conf, image or terminal.
 function pearline.show_next(view)
     local shown, count = pearuser.tabs.shown(), pearuser.tabs.count()
+    local has_shown_view, shown_view = pcall(pearuser.tabs.view, shown)
+    if not has_shown_view or shown_view ~= view then return pearuser.tabs.show(pearuser.tabs.latest(view)) end
     for step = 1, count do
         local tab = (shown + step - 1) % count + 1
         local has_view, tab_view = pcall(pearuser.tabs.view, tab)

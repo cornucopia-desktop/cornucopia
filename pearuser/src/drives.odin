@@ -90,7 +90,6 @@ drives_read_take :: proc(pearuser: ^Pearuser, run: ^Step_Run) {
         return
     }
     drives.devices = devices
-    clear(&pearuser.places.selected)  // its rows may have moved
     path, opening := drives.opening.?
     if !opening {
         return

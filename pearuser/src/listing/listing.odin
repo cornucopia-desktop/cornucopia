@@ -431,7 +431,7 @@ path_of :: proc(listing: ^Listing, name: string) -> string {
 }
 
 // Folders first, then by name, case ignored.
-@(private = "file")
+@(private)
 entry_less :: proc(first, second: Entry) -> bool {
     if first.is_directory != second.is_directory {
         return first.is_directory
@@ -501,7 +501,7 @@ entries_read :: proc(listing: ^Listing, directory: string) {
     if contents, inside := in_archive(listing); inside {
         archive_read(listing, contents)
     } else {
-        folder_read(listing)
+        listing.problem = folder_read(&listing.entries, listing.directory)
     }
     slice.sort_by(listing.entries[:], entry_less)
     spot_land(listing)
@@ -562,32 +562,30 @@ spot_land :: proc(listing: ^Listing) {
     }
 }
 
-// Each entry's kind as the folder gives it, so only a symlink, or an entry of a file system that
-// gives none, is looked at itself. os.read_all_directory opens and stats each one.
-@(private = "file")
-folder_read :: proc(listing: ^Listing) {
-    folder, problem := linux.open(strings.clone_to_cstring(listing.directory, context.temp_allocator), {.DIRECTORY, .CLOEXEC})
+// directory's entries onto entries, each name cloned. Each entry's kind as the folder gives it,
+// so only a symlink, or an entry of a file system that gives none, is looked at itself.
+// os.read_all_directory opens and stats each one.
+@(private)
+folder_read :: proc(entries: ^[dynamic]Entry, directory: string) -> os.Error {
+    folder, problem := linux.open(strings.clone_to_cstring(directory, context.temp_allocator), {.DIRECTORY, .CLOEXEC})
     if problem != .NONE {
-        listing.problem = problem
-        return
+        return problem
     }
     defer linux.close(folder)
-    listing.problem = nil
     buffer := make([]u8, 64 * 1024, context.temp_allocator)
     for {
         length, read_problem := linux.getdents(folder, buffer)
         if read_problem != .NONE {
-            listing.problem = read_problem
-            return
+            return read_problem
         }
         if length == 0 {
-            return
+            return nil
         }
         offset := 0
         for entry in linux.dirent_iterate_buf(buffer[:length], &offset) {
             name := linux.dirent_name(entry)
             if name != "." && name != ".." {
-                append(&listing.entries, Entry{strings.clone(name), entry_is_directory(folder, name, entry.type)})
+                append(entries, Entry{strings.clone(name), entry_is_directory(folder, name, entry.type)})
             }
         }
     }

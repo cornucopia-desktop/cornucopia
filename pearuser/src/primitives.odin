@@ -105,7 +105,7 @@ PRIMITIVES := [?]Primitive {
     {"programs", "run", programs_run},
     {"programs", "shell", programs_shell},
     {"programs", "test", programs_test},
-    {"drives", "selection", drives_selection},
+    {"drives", "at_cursor", drives_at_cursor},
     {"drives", "eject", drives_eject},
     {"listing", "shape", listing_shape},
     {"listing", "set_shape", listing_set_shape},
@@ -1154,19 +1154,18 @@ program_start :: proc(state: ^lua.State, giving: Giving) -> c.int {
     return waiting_start(pearuser, state, giving, words[0], "", Program_Work(owned))
 }
 
-// The device paths of the drives selected in places.
+// The device path of the drive at places' cursor.
 @(private = "file")
-drives_selection :: proc "c" (state: ^lua.State) -> c.int {
+drives_at_cursor :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     pearuser := pearuser_of(state)
-    paths := make([dynamic]string, context.temp_allocator)
-    for row, index in places_rows(pearuser) {
-        drive, is_drive := row.(Place_Drive)
-        if is_drive && index < len(pearuser.places.selected) && pearuser.places.selected[index] {
-            append(&paths, pearuser.drives.devices[drive].path)
+    rows := places_rows(pearuser)
+    if pearuser.places.cursor < len(rows) {
+        if drive, is_drive := rows[pearuser.places.cursor].(Place_Drive); is_drive {
+            return give(state, pearuser.drives.devices[drive].path)
         }
     }
-    return give(state, paths[:])
+    return fail(state, "put the cursor on a drive in places")
 }
 
 // (device path): unmounts, locks, or powers off a removable disk, as figer's eject does.

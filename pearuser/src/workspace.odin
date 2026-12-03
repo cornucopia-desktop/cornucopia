@@ -26,7 +26,7 @@ workspace_follow :: proc(pearuser: ^Pearuser) {
     delete(pearuser.workspace)
     pearuser.workspace = strings.clone(folder)
     helix.language_servers_workspace(pearuser.language_servers, pearuser.workspace)
-    listing.open(&pearuser.workspace_listing, pearuser.workspace)
+    listing.tree_open(&pearuser.workspace_tree, pearuser.workspace)
     for &tab in pearuser.tabs {
         if tab.locked {
             continue
@@ -48,7 +48,7 @@ listings_refresh :: proc(pearuser: ^Pearuser) {
             listing.refresh(&body)
         }
     }
-    listing.refresh(&pearuser.workspace_listing)
+    listing.tree_refresh(&pearuser.workspace_tree)
 }
 
 VERSION :: #config(VERSION, 0)  // VERSION's two digits, from build.sh
@@ -121,13 +121,14 @@ area_focus :: proc(pearuser: ^Pearuser) {
 // Places: home, the bookmarks, then the drives under a separator; one entered takes the shown
 // listing there, else opens a tab, and a drive is mounted or unlocked first. A bookmark pressed
 // and let go over another bookmark moves there. A click on a drive
-// says what it is; a double right click ejects it. Workspace: a listing of t0's cwd; a file
-// entered opens a tab. The shown one takes the keys while the sidebar is the pane that has them;
-// a click on it makes it so. Right, or escape with nothing selected, gives the keys to the area.
+// says what it is; a double right click ejects it. Workspace: t0's cwd as a tree; a folder entered
+// opens in place, and nothing cds; a file entered opens a tab. The shown one takes the keys while the sidebar is the pane that has them;
+// a click on it makes it so. Nothing in it is selected: it is pure navigation. Right, or escape,
+// gives the keys to the area.
 sidebar_body_draw :: proc(pearuser: ^Pearuser) {
     ctx := pearuser.ctx
     mu.layout_row(ctx, {-1}, -1)
-    shown := pearuser.sidebar == .Places ? &pearuser.places : &pearuser.workspace_listing.list
+    shown := pearuser.sidebar == .Places ? &pearuser.places : &pearuser.workspace_tree.list
     id := mu.get_id(ctx, uintptr(shown))
     if pearuser.pane == .Sidebar && ctx.focus_id == 0 {
         mu.set_focus(ctx, id)
@@ -142,12 +143,12 @@ sidebar_body_draw :: proc(pearuser: ^Pearuser) {
     case .Places:
         places_draw(pearuser)
     case .Workspace:
-        pearuser.workspace_listing.list.keys = .Focused
-        if file, opened := listing.draw(pearuser, &pearuser.workspace_listing, unsaved_paths(pearuser)); opened {
+        pearuser.workspace_tree.list.keys = .Focused
+        if file, opened := listing.tree_draw(pearuser, &pearuser.workspace_tree, unsaved_paths(pearuser)); opened {
             tab_open(pearuser, file)
         }
     }
-    if ctx.focus_id == id && ui.navigation_presses(pearuser)[.ESCAPE] > 0 {  // after a selection it cleared
+    if ctx.focus_id == id && ui.navigation_presses(pearuser)[.ESCAPE] > 0 {
         sidebar_leave(pearuser)
     }
 }
@@ -238,8 +239,7 @@ places_rows :: proc(pearuser: ^Pearuser) -> []Place_Row {
 places_draw :: proc(pearuser: ^Pearuser) {
     rows := places_rows(pearuser)
     places := &pearuser.places
-    places.keys, places.selects = .Focused, true
-    places.fixed_rows = len(rows) - len(drives_shown(&pearuser.drives))  // only drives are selected
+    places.keys = .Focused
     clicked := places.clicked
     places_preview(pearuser, rows)
     result := ui.list(pearuser, &pearuser.places, len(rows), rows, proc(app: ^ui.App, rows: []Place_Row, index: int) -> ui.Item {

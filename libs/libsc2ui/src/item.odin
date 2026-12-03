@@ -30,10 +30,11 @@ Icon_Path :: distinct string  // a file: its thumbnail, else and until it is fou
 Icon_File_Name :: distinct string  // a file not on disk, as inside an archive: its type's icon
 
 Item :: struct {
-    icon:  Icon,
-    label: string,
-    edit:  Maybe(Item_Edit),  // while the label is typed in
-    tone:  Tone,
+    icon:   Icon,
+    label:  string,
+    edit:   Maybe(Item_Edit),  // while the label is typed in
+    tone:   Tone,
+    indent: int,  // columns before it in a line, as a tree's depth; none in a tile
 }
 
 Tone :: enum {
@@ -53,11 +54,15 @@ item :: proc(app: ^App, shown: Item) {
     item_draw(container_of(app.ctx, State, "ctx"), shown, mu.layout_next(app.ctx), app.ctx.style.colors[.TEXT], 0)
 }
 
-// The icon over background (RGBA; 0 for none), a column of space, then the label, cut at its
-// start to fit.
+// After its indent, the icon over background (RGBA; 0 for none), a column of space, then the
+// label, cut at its start to fit.
 item_draw :: proc(state: ^State, shown: Item, rect: mu.Rect, plain: mu.Color, background: u32) {
     ctx := &state.ctx
     ink := tone_ink(state, shown.tone, plain)
+    indent := min(i32(shown.indent), rect.w)
+    rect := rect
+    rect.x += indent
+    rect.w -= indent
     text := rect
     if shown.icon != nil && rect.w > ICON_COLUMNS {
         icon_draw(state, shown.icon, {rect.x, rect.y, ICON_COLUMNS, 1}, background)

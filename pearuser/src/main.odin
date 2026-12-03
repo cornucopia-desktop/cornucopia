@@ -35,7 +35,7 @@ Pearuser :: struct {
     pane:              Pane,  // which takes the keys when no field or popup has them
     places:            ui.List,  // the sidebar's places
     place_moving:      Maybe(int),  // the bookmark a press holds, into the bookmarks, for moving among them
-    workspace_listing: listing.Listing,  // the sidebar's
+    workspace_tree:    listing.Tree,  // the sidebar's
     path_bar:          Path_Bar,
     preview:           preview.Preview,
     preview_shown:     bool,  // the panel right of the area
@@ -101,7 +101,7 @@ main :: proc() {
     lua_start(&pearuser)
     command_line_history_open(&pearuser)
     pearuser.workspace = os.get_working_directory(context.allocator) or_else strings.clone("/")
-    listing.open(&pearuser.workspace_listing, pearuser.workspace)
+    listing.tree_open(&pearuser.workspace_tree, pearuser.workspace)
     terminal.open(&pearuser.t0, pearuser.workspace)
     if !ui.timer_open(&pearuser.bash_check) {
         say(&pearuser, "no timer for bash runs, so a slow one does not show t0 by itself")

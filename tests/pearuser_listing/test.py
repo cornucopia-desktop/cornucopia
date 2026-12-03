@@ -3,7 +3,9 @@
 it was last drawn, as after a run off the frame, and refuses a path from another folder. A folder
 read lists folders first, by name with case ignored; a symlink is a folder when its target is; a
 pipe or a symlink to one is listed without being opened; an unreadable folder is a problem. A
-listing coming back to a folder, by any way, lands on the entry it was on. Usage: test.py. Needs odin, cargo,
+listing coming back to a folder, by any way, lands on the entry it was on. The sidebar's tree
+opens a folder in place, its entries under it a depth in, and never leaves its root; read again it
+keeps the cursor's path and shows what changed in opened folders. Usage: test.py. Needs odin, cargo,
 and ../build.sh run once for the libs."""
 import os, subprocess, sys, tempfile
 
@@ -84,5 +86,43 @@ check(spots("cursor:two", "go:" + tree, "refresh") == ["two", "two", "two"],
       "going to the shown folder, or reading it again, keeps the cursor")
 check(run("spots", tree + "/two", "go:" + tree)[1] == ["two"],
       "a folder never shown, gone up to, lands on the child on the way")
+
+
+def tree_rows(*steps):
+    """The helper's rows after each step, each step's a list."""
+    shown, current = [], None
+    for line in run("tree", tree, *steps)[1]:
+        if line.startswith("root "):
+            current = [line]
+            shown.append(current)
+        else:
+            current.append(line)
+    return shown
+
+
+one = tree + "/one"
+check(tree_rows("toggle:" + one) == [["root " + tree, "one", " deep", "three", "two", "cursor one"]],
+      "a folder opens in place, its entries under it, the root kept")
+check(tree_rows("toggle:" + one, "toggle:" + one + "/deep", "toggle:" + one)[2] == ["root " + tree, "one", "three", "two", "cursor one"],
+      "a folder closed hides all under it")
+check(tree_rows("toggle:" + one, "toggle:" + one + "/deep", "toggle:" + one, "toggle:" + one)[3]
+      == ["root " + tree, "one", " deep", "  x", "  y", "three", "two", "cursor one"],
+      "a folder opened again shows the folders under it that were open")
+check(tree_rows("cursor:" + tree + "/two", "toggle:" + one)[1][-1] == "cursor two",
+      "opening a folder above the cursor keeps it on its row")
+open(one + "/deep/new", "w").close()
+try:
+    check(tree_rows("toggle:" + one, "toggle:" + one + "/deep", "cursor:" + one + "/deep/y", "refresh")[3]
+          == ["root " + tree, "one", " deep", "  x", "  y", "  new", "three", "two", "cursor y"],
+          "read again, an opened folder shows a new file and the cursor keeps its path")
+finally:
+    os.remove(one + "/deep/new")
+os.chmod(tree + "/two", 0)
+if os.access(tree + "/two", os.R_OK):
+    print("skip an unreadable opened folder says why: running as root")
+else:
+    check(tree_rows("toggle:" + tree + "/two")[0][3].startswith("two problem "),
+          "an unreadable opened folder says why")
+os.chmod(tree + "/two", 0o700)
 
 sys.exit(1 if headless.failures else 0)

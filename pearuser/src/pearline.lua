@@ -511,11 +511,9 @@ function pearline.stage_extract()
     pearuser.command_line.stage(table.concat(staged, " && "))
 end
 
--- Eject the drive selected in places: unmount it, lock it, or power off a removable disk.
+-- Eject the drive at the cursor in places: unmount it, lock it, or power off a removable disk.
 function pearline.eject()
-    local paths = pearuser.drives.selection()
-    if #paths ~= 1 then error("select one drive in places", 0) end
-    pearuser.drives.eject(paths[1])
+    pearuser.drives.eject(pearuser.drives.at_cursor())
 end
 
 -- Bookmark each FOLDER, or the shown tab's folder, in places; one there already stays one.

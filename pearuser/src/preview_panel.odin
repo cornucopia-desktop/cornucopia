@@ -36,7 +36,7 @@ preview_subject :: proc(pearuser: ^Pearuser) -> (path: string, found: bool) {
         }
     case .Sidebar:
         if pearuser.sidebar == .Workspace {
-            return listing.cursor_path(&pearuser.workspace_listing)
+            return listing.tree_cursor_path(&pearuser.workspace_tree)
         }
     }
     return

@@ -3,16 +3,23 @@
 // the selected paths, or `problem <path>`. Or helper entries <folder>, which prints each entry in
 // order, `folder <name>` or `file <name>`, or `problem <text>`. Or helper spots <folder> <step>...,
 // each step `go:PATH`, `up`, `back`, `forward`, `cursor:NAME`, `refresh` or `new:PATH` (a listing of
-// its own, as a new tab's), which prints the entry at the cursor after each.
+// its own, as a new tab's), which prints the entry at the cursor after each. Or helper tree <folder>
+// <step>..., each step `toggle:PATH`, `cursor:PATH` or `refresh`, which prints after each the
+// root, each row its depth in spaces then its name and any problem, and `cursor NAME`.
 package main
 
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:strings"
 import ui "libs:libsc2ui/src"
 import "../../../pearuser/src/listing"
 
 main :: proc() {
+    if os.args[1] == "tree" {
+        tree_steps(os.args[2], os.args[3:])
+        return
+    }
     shown: listing.Listing
     listing.open(&shown, os.args[2])
     switch os.args[1] {
@@ -59,5 +66,31 @@ main :: proc() {
             }
             fmt.println(shown.entries[shown.list.cursor].name)
         }
+    }
+}
+
+tree_steps :: proc(root: string, steps: []string) {
+    tree: listing.Tree
+    listing.tree_open(&tree, root)
+    for step in steps {
+        switch {
+        case strings.has_prefix(step, "toggle:"):
+            listing.tree_toggle(&tree, step[7:])
+        case strings.has_prefix(step, "cursor:"):
+            for row, index in tree.rows {
+                if row.path == step[7:] {
+                    ui.list_cursor_put(&tree.list, index)
+                }
+            }
+        case step == "refresh":
+            listing.tree_refresh(&tree)
+        }
+        fmt.println("root", tree.root)
+        for row in tree.rows {
+            problem := row.problem != nil ? fmt.tprintf(" problem %s", os.error_string(row.problem)) : ""
+            fmt.printfln("%s%s%s", strings.repeat(" ", row.depth), filepath.base(row.path), problem)
+        }
+        cursor, _ := listing.tree_cursor_path(&tree)
+        fmt.println("cursor", filepath.base(cursor))
     }
 }

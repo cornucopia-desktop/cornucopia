@@ -27,6 +27,7 @@ pub struct HelixDocument {
     text: Rope,
     selection: Selection,
     history: History,
+    saved_revision: usize, // the history's revision as last opened or saved
     pending: Option<Pending>,
     syntax: Option<DocumentSyntax>,
     expansions: Vec<Selection>, // the selection before each expand, for shrink to go back to
@@ -389,6 +390,7 @@ pub unsafe extern "C" fn helix_document_open(text: *const u8, length: usize) -> 
         text: Rope::from_str(unsafe { self::text(text, length) }),
         selection: Selection::point(0),
         history: History::default(),
+        saved_revision: 0,
         pending: None,
         syntax: None,
         expansions: Vec::new(),
@@ -724,6 +726,21 @@ pub unsafe extern "C" fn helix_document_commit(document: *mut HelixDocument) -> 
     unsafe { self::document(document) }.commit()
 }
 
+/// Commits; the text as it is now counts as saved.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_saved(document: *mut HelixDocument) {
+    let document = unsafe { self::document(document) };
+    document.commit();
+    document.saved_revision = document.history.current_revision();
+}
+
+/// Whether it changed since it was opened or saved; an undo back to that is unchanged.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_modified(document: *mut HelixDocument) -> bool {
+    let document = unsafe { self::document(document) };
+    document.pending.is_some() || document.history.current_revision() != document.saved_revision
+}
+
 /// Commits, then steps back one. false at the oldest.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_document_undo(document: *mut HelixDocument) -> bool {
@@ -758,8 +775,8 @@ pub unsafe extern "C" fn helix_document_replace_diffed(document: *mut HelixDocum
     document.changes_apply(changes);
 }
 
-/// The text becomes text (UTF-8), the caret at the start; undo starts over. A syntax starts again
-/// over it, and goes when it cannot.
+/// The text becomes text (UTF-8), the caret at the start, counted as saved; undo starts over. A
+/// syntax starts again over it, and goes when it cannot.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_document_replace_whole(document: *mut HelixDocument, text: *const u8, length: usize) {
     let document = unsafe { self::document(document) };
@@ -770,6 +787,7 @@ pub unsafe extern "C" fn helix_document_replace_whole(document: *mut HelixDocume
     document.text = Rope::from_str(text);
     document.selection = Selection::point(0);
     document.history = History::default();
+    document.saved_revision = 0;
     document.pending = None;
     document.expansions.clear();
     if let Some(language) = document.syntax.take().map(|syntax| syntax.language) {

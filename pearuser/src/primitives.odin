@@ -40,6 +40,9 @@ PRIMITIVES := [?]Primitive {
     {"tabs", "make_listing", tabs_make_listing},
     {"tabs", "grammars", tabs_grammars},
     {"tabs", "save", tabs_save},
+    {"tabs", "mode", tabs_mode},
+    {"tabs", "set_mode", tabs_set_mode},
+    {"binds", "rows", binds_rows},
     {"listing", "go", listing_go},
     {"listing", "selection", listing_selection},
     {"listing", "select", listing_select},
@@ -109,6 +112,9 @@ PRIMITIVES := [?]Primitive {
     {"bookmarks", "add", bookmarks_add},
     {"bookmarks", "remove", bookmarks_remove},
     {"bookmarks", "order", bookmarks_order},
+    {"sidebar", "shown", sidebar_shown},
+    {"sidebar", "show", sidebar_show},
+    {"sidebar", "hide", sidebar_hide},
     {"sidebar", "focused", sidebar_focused},
     {"sidebar", "focus", sidebar_focus},
     {"sidebar", "unfocus", sidebar_unfocus},
@@ -369,10 +375,9 @@ tabs_open_at :: proc "c" (state: ^lua.State) -> c.int {
     if !os.exists(path) {
         return fail(state, fmt.tprintf("no such file %s", path))
     }
-    count := len(pearuser.tabs)
     tab_open(pearuser, path)
-    if len(pearuser.tabs) > count {
-        if shown, is_text := &pearuser.tabs[count].body.(text.Text); is_text {
+    if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
+        if shown, is_text := &pearuser.tabs[index].body.(text.Text); is_text && shown.path == path {
             text.go_to(shown, {line - 1, column - 1})
         }
     }
@@ -1386,6 +1391,85 @@ config_file :: proc(pearuser: ^Pearuser) -> string {
     return ui.path_expand(fmt.tprintf("~/.config/%s", pearuser.config_path))
 }
 
+// many or single.
+@(private = "file")
+tabs_mode :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return give(state, TAB_MODE_NAMES[pearuser_of(state).tab_mode])
+}
+
+// (mode): many or single.
+@(private = "file")
+tabs_set_mode :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    name := text_argument(state, 1)
+    for mode_name, mode in TAB_MODE_NAMES {
+        if mode_name == name {
+            pearuser_of(state).tab_mode = mode
+            return 0
+        }
+    }
+    return fail(state, fmt.tprintf("%q is not many or single", name))
+}
+
+// The binds that count in the shown view and tab mode, as pick.row takes them: a label of the
+// keys, the line and its first word's op's description, and the line as the value.
+@(private = "file")
+binds_rows :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    shown, has_view := shown_view(pearuser)
+    counting := make([dynamic]Bind, context.temp_allocator)
+    keys_width, line_width := 0, 0
+    for bind in pearuser.configuration.binds {
+        if bind_in_scope(pearuser, bind, shown, has_view) {
+            append(&counting, bind)
+            keys_width, line_width = max(keys_width, len(bind.keys)), max(line_width, len(bind.line))
+        }
+    }
+    descriptions := make(map[string]string, context.temp_allocator)
+    lua.getglobal(state, "pearline")
+    for op in described_take(state) {
+        descriptions[op.name] = op.description
+    }
+    lua.createtable(state, c.int(len(counting)), 0)
+    for bind, index in counting {
+        first_word := strings.fields(bind.line, context.temp_allocator)
+        description := len(first_word) > 0 ? descriptions[first_word[0]] : ""
+        label := strings.join({strings.left_justify(bind.keys, keys_width, " ", context.temp_allocator), strings.left_justify(bind.line, line_width, " ", context.temp_allocator), description}, "  ", context.temp_allocator)
+        lua.createtable(state, 0, 2)
+        lua_value_push(state, label)
+        lua.setfield(state, -2, "label")
+        lua_value_push(state, bind.line)
+        lua.setfield(state, -2, "value")
+        lua.rawseti(state, -2, lua.Integer(index + 1))
+    }
+    return 1
+}
+
+@(private = "file")
+sidebar_shown :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return give(state, pearuser_of(state).sidebar_shown)
+}
+
+@(private = "file")
+sidebar_show :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser_of(state).sidebar_shown = true
+    return 0
+}
+
+// The keys go back to the area.
+@(private = "file")
+sidebar_hide :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    pearuser.sidebar_shown = false
+    area_focus(pearuser)
+    return 0
+}
+
 // Whether the sidebar is the pane that has the keys.
 @(private = "file")
 sidebar_focused :: proc "c" (state: ^lua.State) -> c.int {
@@ -1396,7 +1480,11 @@ sidebar_focused :: proc "c" (state: ^lua.State) -> c.int {
 @(private = "file")
 sidebar_focus :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    pearuser_of(state).pane = .Sidebar
+    pearuser := pearuser_of(state)
+    if !pearuser.sidebar_shown {
+        return fail(state, "the sidebar is hidden")
+    }
+    pearuser.pane = .Sidebar
     return 0
 }
 

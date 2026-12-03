@@ -197,7 +197,6 @@ lua_shorthands :: proc(pearuser: ^Pearuser) -> []Described {
 }
 
 // The functions in the table on top of the stack, which is popped. Temp-allocated.
-@(private = "file")
 described_take :: proc(state: ^lua.State) -> []Described {
     found := make([dynamic]Described, context.temp_allocator)
     lua.pushnil(state)

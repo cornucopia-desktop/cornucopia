@@ -33,6 +33,12 @@ Item :: struct {
     icon:  Icon,
     label: string,
     edit:  Maybe(Item_Edit),  // while the label is typed in
+    tone:  Tone,
+}
+
+Tone :: enum {
+    Plain,
+    Warning,  // base0A, as unsaved
 }
 
 // A label typed in: its selection from anchor to head, in characters, the caret at head.
@@ -49,8 +55,9 @@ item :: proc(app: ^App, shown: Item) {
 
 // The icon over background (RGBA; 0 for none), a column of space, then the label, cut at its
 // start to fit.
-item_draw :: proc(state: ^State, shown: Item, rect: mu.Rect, ink: mu.Color, background: u32) {
+item_draw :: proc(state: ^State, shown: Item, rect: mu.Rect, plain: mu.Color, background: u32) {
     ctx := &state.ctx
+    ink := tone_ink(state, shown.tone, plain)
     text := rect
     if shown.icon != nil && rect.w > ICON_COLUMNS {
         icon_draw(state, shown.icon, {rect.x, rect.y, ICON_COLUMNS, 1}, background)
@@ -64,12 +71,24 @@ item_draw :: proc(state: ^State, shown: Item, rect: mu.Rect, ink: mu.Color, back
     mu.draw_text(ctx, ctx.style.font, label_cut(shown.label, int(text.w)), {text.x, text.y}, ink)
 }
 
+@(private = "file")
+tone_ink :: proc(state: ^State, tone: Tone, plain: mu.Color) -> mu.Color {
+    switch tone {
+    case .Plain:
+        return plain
+    case .Warning:
+        return color(palette(state.app)[0xA])
+    }
+    return plain
+}
+
 TILE_LABEL_ROWS :: 2
 
 // A tile, TILE_COLUMNS by TILE_ROWS: the icon as large as fits square above the label's
 // centered lines. A label typed in is one line.
-tile_draw :: proc(state: ^State, shown: Item, rect: mu.Rect, ink: mu.Color, background: u32) {
+tile_draw :: proc(state: ^State, shown: Item, rect: mu.Rect, plain: mu.Color, background: u32) {
     ctx := &state.ctx
+    ink := tone_ink(state, shown.tone, plain)
     if shown.icon != nil {
         icon_draw(state, shown.icon, tile_icon_rect(state.app.screen, rect), background)
     }

@@ -97,8 +97,9 @@ function pearline.previous_tab()
     pearuser.tabs.show(math.max(pearuser.tabs.shown() - 1, 0))
 end
 
--- Open each PATH, or each line of the input, in a new tab. PATH:LINE opens a file with the caret
--- on LINE; PATH:LINE:COLUMN, on that column of it.
+-- Open each PATH, or each line of the input, in a new tab; a file open already shows its tab.
+-- PATH:LINE opens a file with the caret on LINE; PATH:LINE:COLUMN, on that column of it. In single
+-- mode a folder opens in the first listing.
 function pearline.open_tab(...)
     for _, path in ipairs(helpers.given(...)) do
         local resolved = pearuser.paths.resolve(path)
@@ -112,6 +113,24 @@ function pearline.open_tab(...)
     end
 end
 
+-- Show the next VIEW tab after the shown one, from the first again after the last: listing,
+-- archive, text, conf, image or terminal.
+function pearline.show_next(view)
+    local shown, count = pearuser.tabs.shown(), pearuser.tabs.count()
+    for step = 1, count do
+        local tab = (shown + step - 1) % count + 1
+        local has_view, tab_view = pcall(pearuser.tabs.view, tab)
+        if has_view and tab_view == view then return pearuser.tabs.show(tab) end
+    end
+    error("no " .. view .. " tab is open", 0)
+end
+
+-- Switch between many tabs in the tab row and single mode: the shown tab alone, a folder opened
+-- in the first listing.
+function pearline.toggle_mode()
+    pearuser.tabs.set_mode(pearuser.tabs.mode() == "single" and "many" or "single")
+end
+
 -- Close tab NUMBER, or the shown one.
 function pearline.close_tab(word)
     pearuser.tabs.close(word and helpers.number(word) or pearuser.tabs.shown())
@@ -123,9 +142,16 @@ function pearline.toggle_lock()
     if pearuser.tabs.locked(shown) then pearuser.tabs.unlock(shown) else pearuser.tabs.lock(shown) end
 end
 
--- Give the keys to the sidebar, or back to the area.
+-- Show the sidebar, or hide it.
 function pearline.toggle_sidebar()
-    if pearuser.sidebar.focused() then pearuser.sidebar.unfocus() else pearuser.sidebar.focus() end
+    if pearuser.sidebar.shown() then pearuser.sidebar.hide() else pearuser.sidebar.show() end
+end
+
+-- Give the keys to the sidebar, showing it, or back to the area.
+function pearline.switch_pane()
+    if pearuser.sidebar.focused() then return pearuser.sidebar.unfocus() end
+    pearuser.sidebar.show()
+    pearuser.sidebar.focus()
 end
 
 -- Lay the shown tab's folder out as a grid, or as lines when it is one; the folders under it with
@@ -544,6 +570,12 @@ end
 -- Take FOLDER's bookmark, or the shown tab's folder's, out of places.
 function pearline.unbookmark(folder)
     pearuser.bookmarks.remove(folder and pearuser.paths.resolve(folder) or pearuser.tabs.folder(pearuser.tabs.shown()))
+end
+
+-- Pick one of the binds that count here, by its keys, its line or what it does; its line is
+-- staged.
+function pearline.pick_bind()
+    pearuser.command_line.stage(pearuser.pick.row(pearuser.binds.rows()))
 end
 
 -- Put WORDS in the command line, for enter to run.

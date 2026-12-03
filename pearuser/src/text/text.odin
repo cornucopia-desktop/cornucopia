@@ -179,11 +179,16 @@ open_name :: proc(text: ^Text, path, name: string) {
     move(text, .Text_End)
 }
 
-// The text becomes contents, the caret on the line it was on; undo starts over.
+// The text becomes contents, the caret on the line it was on, counted as saved; undo starts over.
 contents_replace :: proc(text: ^Text, contents: string) {
     line := caret_line(text)
     helix.replace_whole(text.document, contents)
     go_to_line(text, line)
+}
+
+// Changed since it was opened or saved.
+modified :: proc(text: ^Text) -> bool {
+    return helix.modified(text.document)
 }
 
 contents :: proc(text: ^Text, allocator := context.allocator) -> string {
@@ -350,6 +355,7 @@ save :: proc(text: ^Text) -> (said: string, ok: bool) {
     if problem := ui.file_replace_with_string(text.path, bytes); problem != nil {
         return fmt.tprintf("cannot save %s: %s", text.path, os.error_string(problem)), false
     }
+    helix.saved(text.document)
     if servers, served := text.servers.?; served {
         helix.language_servers_saved(servers, text.document)
     }

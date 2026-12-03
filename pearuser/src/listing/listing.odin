@@ -224,7 +224,7 @@ forward :: proc(listing: ^Listing) -> bool {
 
 // Enter, or right in lines, goes into a folder; backspace, or left in lines, to the parent: in a
 // grid the arrows move the cursor. A file entered is handed back, for a tab. While it renames, typed text goes into every name, and the keys are binds.
-draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
+draw :: proc(app: ^ui.App, listing: ^Listing, unsaved: []string) -> (file: string, opened: bool) {
     ctx := app.ctx
     mu.layout_row(ctx, {-1}, -1)
     if listing.problem != nil {
@@ -240,12 +240,12 @@ draw :: proc(app: ^ui.App, listing: ^Listing) -> (file: string, opened: bool) {
                 text.type_in(&each, strings.to_string(ctx.text_input))
             }
         }
-        ui.list(app, &listing.list, len(listing.entries), listing, row)
+        ui.list(app, &listing.list, len(listing.entries), Rows{listing, unsaved}, row)
         return
     }
     listing.list.keys = .Unfocused_Too
     focused := ui.list_focused(app, &listing.list)
-    result := ui.list(app, &listing.list, len(listing.entries), listing, row)
+    result := ui.list(app, &listing.list, len(listing.entries), Rows{listing, unsaved}, row)
     presses := ui.navigation_presses(app)  // after a grid takes its arrows
     if _, inside := in_archive(listing); listing.list.held && !inside {
         ui.drag_paths_offer(app, selected_paths(listing))  // a left drag carries the selection
@@ -290,13 +290,13 @@ folder_at :: proc(listing: ^Listing, place: mu.Vec2) -> (folder: string, takes: 
 }
 
 // Its entries alone in rect, taking no keys or clicks: a preview's.
-draw_still :: proc(app: ^ui.App, listing: ^Listing, rect: mu.Rect) {
+draw_still :: proc(app: ^ui.App, listing: ^Listing, unsaved: []string, rect: mu.Rect) {
     if listing.problem != nil {
         mu.draw_text(app.ctx, nil, ui.label_cut(os.error_string(listing.problem), int(rect.w)), {rect.x, rect.y}, app.ctx.style.colors[.TEXT])
         return
     }
     resize(&listing.list.selected, len(listing.entries))  // ui.list sizes it only when drawn
-    ui.list_draw(app, &listing.list, len(listing.entries), listing, row, rect, false)
+    ui.list_draw(app, &listing.list, len(listing.entries), Rows{listing, unsaved}, row, rect, false)
 }
 
 // The entry at the cursor; none in an empty folder or inside an archive, where it is not on disk.
@@ -308,8 +308,17 @@ cursor_path :: proc(listing: ^Listing) -> (path: string, found: bool) {
     return path_of(listing, listing.entries[listing.list.cursor].name), true
 }
 
+// What a row is drawn from.
 @(private = "file")
-row :: proc(app: ^ui.App, listing: ^Listing, index: int) -> ui.Item {
+Rows :: struct {
+    listing: ^Listing,
+    unsaved: []string,  // paths of texts changed in tabs and not saved
+}
+
+// An unsaved file's name in the warning tone, a * after it.
+@(private = "file")
+row :: proc(app: ^ui.App, rows: Rows, index: int) -> ui.Item {
+    listing := rows.listing
     entry := listing.entries[index]
     if renaming, is_renaming := listing.renaming.?; is_renaming {
         if named, typed_in := renaming.by_name[entry.name]; typed_in {
@@ -317,6 +326,9 @@ row :: proc(app: ^ui.App, listing: ^Listing, index: int) -> ui.Item {
             anchor, head := text.primary_ends(name)
             return {icon = icon(listing, entry), label = text.contents(name, context.temp_allocator), edit = ui.Item_Edit{anchor, head}}
         }
+    }
+    if _, inside := in_archive(listing); !inside && slice.contains(rows.unsaved, path_of(listing, entry.name)) {
+        return {icon = icon(listing, entry), label = fmt.tprintf("%s*", entry.name), tone = .Warning}
     }
     return {icon = icon(listing, entry), label = entry.name}
 }

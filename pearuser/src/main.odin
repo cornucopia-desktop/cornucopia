@@ -39,6 +39,8 @@ Pearuser :: struct {
     path_bar:          Path_Bar,
     preview:           preview.Preview,
     preview_shown:     bool,  // the panel right of the area
+    sidebar_shown:     bool,  // below the corner, which stays
+    tab_mode:          Tab_Mode,
     opening:           [dynamic]string,  // paths the next frame opens, once the config is read
     message:           Maybe(string),  // the bottom strip until the next key or click, over the shown tab's status
     command_line:      Field,  // the bottom strip, while typed in
@@ -71,6 +73,12 @@ Pearuser :: struct {
 Pane :: enum {
     Area,
     Sidebar,
+}
+
+// Single: the tab row holds the shown tab alone, and a folder opens in the first listing.
+Tab_Mode :: enum {
+    Many,
+    Single,
 }
 
 // What the area holds.
@@ -119,9 +127,9 @@ main :: proc() {
     os.exit(code)
 }
 
-// The sidebar down the left, its title row beside the path bar. Right of it from the top: path
-// bar, button row, tab row, the area, and the preview right of the area while shown. The bottom
-// strip under all. Neighbouring bands differ in shade.
+// The corner left of the path bar, and the sidebar under it while shown. Right of them from the
+// top: path bar, button row, tab row, the area, and the preview right of the area while shown.
+// The bottom strip under all. Neighbouring bands differ in shade.
 frame :: proc(app: ^ui.App) {
     pearuser := (^Pearuser)(app)
     ctx := pearuser.ctx
@@ -148,9 +156,9 @@ frame :: proc(app: ^ui.App) {
     }
     clear(&pearuser.opening)
     columns, rows := i32(pearuser.screen.columns), i32(pearuser.screen.rows)
-    left := i32(SIDEBAR_COLUMNS)
+    left := pearuser.sidebar_shown ? i32(SIDEBAR_COLUMNS) : 0
     width := max(columns - left, 1)
-    path := mu.Rect{left, 0, width, 1}
+    path := mu.Rect{SIDEBAR_COLUMNS, 0, max(columns - SIDEBAR_COLUMNS, 1), 1}
     buttons := mu.Rect{left, 1, width, 1}
     tabs := mu.Rect{left, 2, width, 1}
     area := mu.Rect{left, 3, width, max(rows - 4, 1)}
@@ -166,7 +174,10 @@ frame :: proc(app: ^ui.App) {
     band(pearuser, buttons, 1)
     band(pearuser, tabs, 2)
     band(pearuser, strip, 2)
-    sidebar_draw(pearuser, {0, 0, left, rows - 1})
+    corner_draw(pearuser, {0, 0, SIDEBAR_COLUMNS, 1})
+    if pearuser.sidebar_shown {
+        sidebar_draw(pearuser, {0, 1, left, rows - 2})
+    }
     path_bar_draw(pearuser, path)
     if hovered, is_hovered := button_row(pearuser, buttons).?; is_hovered {
         description := fmt.tprintf("%s  %s", hovered.name, hovered.description)

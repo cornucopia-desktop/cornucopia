@@ -16,6 +16,8 @@
 
 extern char **environ;
 
+enum { HISTORY_LINES = 10000 };
+
 static void terminal_free(terminal *opened);
 
 struct terminal {
@@ -64,6 +66,9 @@ terminal *terminal_open(uint16_t columns, uint16_t rows, const char *folder) {
         goto failed;
     ghostty_terminal_set(opened->vt, GHOSTTY_TERMINAL_OPT_USERDATA, opened);
     ghostty_terminal_set(opened->vt, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)answer);
+    size_t history_bytes = SIZE_MAX, history_lines = HISTORY_LINES;  // its byte default holds one page
+    ghostty_terminal_set(opened->vt, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &history_bytes);
+    ghostty_terminal_set(opened->vt, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &history_lines);
     pthread_mutex_init(&opened->lock, nullptr);
 
     const char    *shell = getenv("SHELL");
@@ -191,6 +196,20 @@ void terminal_resize(terminal *terminal, uint16_t columns, uint16_t rows) {
     pthread_mutex_unlock(&terminal->lock);
     struct winsize size = {.ws_col = columns, .ws_row = rows};
     ioctl(terminal->pty, TIOCSWINSZ, &size);
+}
+
+static void scroll_viewport(terminal *terminal, GhosttyTerminalScrollViewport behavior) {
+    pthread_mutex_lock(&terminal->lock);
+    ghostty_terminal_scroll_viewport(terminal->vt, behavior);
+    pthread_mutex_unlock(&terminal->lock);
+}
+
+void terminal_scroll(terminal *terminal, int32_t rows) {
+    scroll_viewport(terminal, (GhosttyTerminalScrollViewport){.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA, .value.delta = rows});
+}
+
+void terminal_scroll_bottom(terminal *terminal) {
+    scroll_viewport(terminal, (GhosttyTerminalScrollViewport){.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM});
 }
 
 static uint32_t word(GhosttyColorRgb color) {

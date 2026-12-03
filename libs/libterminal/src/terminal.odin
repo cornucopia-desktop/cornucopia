@@ -48,6 +48,8 @@ foreign terminal_library {
     @(link_name = "terminal_print")
     print_bytes :: proc(handle: ^Handle, bytes: [^]u8, length: uint) ---
     resize :: proc(handle: ^Handle, columns, rows: u16) ---
+    scroll :: proc(handle: ^Handle, rows: i32) ---
+    scroll_bottom :: proc(handle: ^Handle) ---
     @(link_name = "terminal_folder")
     folder_read :: proc(handle: ^Handle, path: [^]u8, size: uint) ---
     ended :: proc(handle: ^Handle) -> bool ---
@@ -116,7 +118,8 @@ close :: proc(terminal: ^Terminal) {
     terminal^ = {folder = terminal.folder}
 }
 
-// The bytes this tick's keys make, as a shell takes them. Temp-allocated.
+// The bytes this tick's keys make, as a shell takes them; page up and down with shift are
+// history_page's. Temp-allocated.
 keys :: proc(app: ^ui.App) -> string {
     made := strings.builder_make(context.temp_allocator)
     shift := .SHIFT in app.ctx.key_down_bits
@@ -131,12 +134,41 @@ keys :: proc(app: ^ui.App) -> string {
         }
     }
     presses := ui.navigation_presses(app)
+    if shift {
+        presses[.PAGE_UP], presses[.PAGE_DOWN] = 0, 0
+    }
     for sequence, key in NAVIGATION_SEQUENCES {
         for _ in 0 ..< presses[key] {
             strings.write_string(&made, sequence)
         }
     }
     return strings.to_string(made)
+}
+
+// Shift with page up or down moves the view a screen through the history.
+history_page :: proc(terminal: ^Terminal, app: ^ui.App) {
+    if .SHIFT not_in app.ctx.key_down_bits {
+        return
+    }
+    presses := ui.navigation_presses(app)
+    pages := presses[.PAGE_DOWN] - presses[.PAGE_UP]
+    if pages != 0 {
+        scroll(terminal.handle, i32(pages * int(terminal.rows)))
+    }
+}
+
+// The wheel over area moves the view three lines a notch through the history.
+// (hole terminal-wheel-to-program :tags (pearuser figer) :sev gap) on the alternate screen there is no history, so the wheel does nothing: it is not sent to the program, as ghostty's mouse encoder would.
+history_wheel :: proc(terminal: ^Terminal, app: ^ui.App, area: mu.Rect) {
+    ctx := app.ctx
+    if !mu.mouse_over(ctx, area) {
+        return
+    }
+    lines := int(ctx.scroll_delta.y) * 3 / 8
+    ctx.scroll_delta.y = 0
+    if lines != 0 {
+        scroll(terminal.handle, i32(lines))
+    }
 }
 
 // The shell's working folder as last seen, after it has ended too; none before it starts.
@@ -150,8 +182,10 @@ folder :: proc(terminal: ^Terminal) -> (path: string, ok: bool) {
     return string(cstring(raw_data(buffer))), true
 }
 
+// bytes to the shell, with the view back down where it writes.
 send :: proc(terminal: ^Terminal, bytes: string) {
     if len(bytes) > 0 {
+        scroll_bottom(terminal.handle)
         send_bytes(terminal.handle, raw_data(bytes), uint(len(bytes)))
     }
 }

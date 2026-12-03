@@ -43,6 +43,11 @@ void      terminal_send(terminal *terminal, const char *bytes, size_t length);
 // asked, as on a resize, to draw its prompt again below. For a shell at its prompt, not a job.
 void      terminal_print(terminal *terminal, const char *bytes, size_t length);
 void      terminal_resize(terminal *terminal, uint16_t columns, uint16_t rows);
+// Moves the view through the history, up when rows is negative; it stops at either end. While the
+// view is up, output leaves it where it is.
+void      terminal_scroll(terminal *terminal, int32_t rows);
+// The view back down where the shell writes.
+void      terminal_scroll_bottom(terminal *terminal);
 // The shell's working folder as last seen when it wrote, so still there once it has ended.
 void      terminal_folder(terminal *terminal, char *path, size_t size);
 bool      terminal_ended(terminal *terminal);

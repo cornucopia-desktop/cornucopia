@@ -109,7 +109,7 @@ busy :: proc(terminal: ^Terminal) -> bool {
 }
 
 // The shell starts the first time it shows. It gets the keys while nothing else has them,
-// except with alt held: those are pearuser's.
+// except with alt held: those are pearuser's. The wheel and shift+page up/down go through its history.
 draw :: proc(app: ^ui.App, terminal: ^Terminal) {
     ctx := app.ctx
     mu.layout_row(ctx, {-1}, -1)
@@ -125,6 +125,8 @@ draw :: proc(app: ^ui.App, terminal: ^Terminal) {
     }
     if ctx.focus_id == 0 && .ALT not_in ctx.key_down_bits {
         libterminal.send(&terminal.shell, libterminal.keys(app))
+        libterminal.history_page(&terminal.shell, app)
     }
+    libterminal.history_wheel(&terminal.shell, app, area)
     libterminal.draw(&terminal.shell, app, area)
 }

@@ -47,6 +47,7 @@ PRIMITIVES := [?]Primitive {
     {"listing", "selection", listing_selection},
     {"listing", "select", listing_select},
     {"listing", "back", listing_back},
+    {"listing", "up", listing_up},
     {"listing", "forward", listing_forward},
     {"listing", "rename_begin", listing_rename_begin},
     {"listing", "rename_end", listing_rename_end},
@@ -508,6 +509,14 @@ listing_select :: proc "c" (state: ^lua.State) -> c.int {
     if missing, selected := listing.select_paths(shown, texts_argument(state, 2)); !selected {
         return fail(state, fmt.tprintf("not in this folder: %s", missing))
     }
+    return 0
+}
+
+// The cursor lands on the folder left.
+@(private = "file")
+listing_up :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    listing.up(listing_argument(state, pearuser_of(state), 1))
     return 0
 }
 

@@ -2,7 +2,8 @@
 """pearuser's listing selection: pearuser.listing.select selects paths in a listing read again since
 it was last drawn, as after a run off the frame, and refuses a path from another folder. A folder
 read lists folders first, by name with case ignored; a symlink is a folder when its target is; a
-pipe or a symlink to one is listed without being opened; an unreadable folder is a problem. Usage: test.py. Needs odin, cargo,
+pipe or a symlink to one is listed without being opened; an unreadable folder is a problem. A
+listing coming back to a folder, by any way, lands on the entry it was on. Usage: test.py. Needs odin, cargo,
 and ../build.sh run once for the libs."""
 import os, subprocess, sys, tempfile
 
@@ -60,5 +61,28 @@ if os.access(locked, os.R_OK):
 else:
     check(run("entries", locked)[1][0].startswith("problem"), "an unreadable folder is a problem")
 os.chmod(locked, 0o700)
+
+
+tree = scratch + "/tree"
+for path in ("one/deep/x", "one/deep/y", "two/inner", "three"):
+    os.makedirs(f"{tree}/{path}")
+
+
+def spots(*steps):
+    return run("spots", tree, *steps)[1]
+
+
+check(spots("cursor:three", "go:" + tree + "/one", "up") == ["three", "deep", "one"],
+      "up from a folder lands on that folder")
+check(spots("cursor:two", "go:" + tree + "/one", "back", "forward") == ["two", "deep", "two", "deep"],
+      "back and forward land where the cursor was")
+check(spots("go:" + tree + "/one/deep", "cursor:y", "go:" + tree, "go:" + tree + "/one/deep") == ["x", "y", "one", "y"],
+      "a folder gone to again lands where the cursor was")
+check(spots("go:" + tree + "/one/deep", "cursor:y", "new:" + tree + "/one/deep") == ["x", "y", "y"],
+      "a new listing of a folder lands where a closed one left it")
+check(spots("cursor:two", "go:" + tree, "refresh") == ["two", "two", "two"],
+      "going to the shown folder, or reading it again, keeps the cursor")
+check(run("spots", tree + "/two", "go:" + tree)[1] == ["two"],
+      "a folder never shown, gone up to, lands on the child on the way")
 
 sys.exit(1 if headless.failures else 0)

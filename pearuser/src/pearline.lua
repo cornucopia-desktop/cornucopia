@@ -28,13 +28,6 @@ function helpers.quoted(word)
     return "'" .. word:gsub("'", [['\'']]) .. "'"
 end
 
--- The folder a path sits in.
-function helpers.parent(path)
-    local folder = path:gsub("/+$", ""):match("^(.*)/[^/]*$")
-    if folder == nil then error("no folder above " .. path, 0) end
-    return folder == "" and "/" or folder
-end
-
 -- A path relative to the workspace when inside it.
 function helpers.shown_path(path)
     local workspace = pearuser.workspace.folder():gsub("/+$", "") .. "/"
@@ -193,10 +186,9 @@ function pearline.go_to(...)
     pearuser.listing.go(pearuser.tabs.shown(), pearuser.paths.resolve(helpers.given(...)[1]))
 end
 
--- Go to the folder above in the shown pearuser.listing.
+-- Go to the folder above in the shown listing, the cursor on the folder left.
 function pearline.go_up()
-    local shown = pearuser.tabs.shown()
-    pearuser.listing.go(shown, helpers.parent(pearuser.tabs.folder(shown)))
+    pearuser.listing.up(pearuser.tabs.shown())
 end
 
 -- Go back in the shown listing's history.

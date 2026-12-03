@@ -119,9 +119,13 @@ close :: proc(terminal: ^Terminal) {
 // The bytes this tick's keys make, as a shell takes them. Temp-allocated.
 keys :: proc(app: ^ui.App) -> string {
     made := strings.builder_make(context.temp_allocator)
+    shift := .SHIFT in app.ctx.key_down_bits
     for codepoint in ui.text_typed(app) {
         if codepoint == 0x08 {
             strings.write_byte(&made, 0x7f)
+        } else if codepoint == '\r' && shift {
+            // shift+return as alt+return, the newline in claude code, zsh and fish
+            strings.write_string(&made, "\x1b\r")
         } else {
             strings.write_rune(&made, codepoint)
         }

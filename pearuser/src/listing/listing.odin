@@ -6,6 +6,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
+import "core:sync"
 import "core:sys/linux"
 import "core:unicode"
 import "core:unicode/utf8"
@@ -35,6 +36,20 @@ Renaming :: struct {
     texts:   [dynamic]text.Text,  // each's path the entry's
     by_name: map[string]int,  // an entry's name, in its text's path, to its text
 }
+
+// Where a listing was in a folder: the entry at its cursor, and its scroll.
+@(private = "file")
+Spot :: struct {
+    name:   string,
+    scroll: int,
+}
+
+// Every listing's, by folder: a listing coming back to a folder, by any way, lands on its spot.
+// Previews read folders off the frame, hence the lock.
+@(private = "file")
+spots: map[string]Spot
+@(private = "file")
+spots_lock: sync.Mutex
 
 // Inside it, a listing's directory is file, then the path inside it.
 Archive_Contents :: struct {
@@ -89,6 +104,11 @@ archive_find :: proc(contents: Archive_Contents, path: string) -> (is_directory,
 // The held archive, while the listing shows a folder inside it.
 in_archive :: proc(listing: ^Listing) -> (contents: Archive_Contents, inside: bool) {
     return archive_holding(listing, listing.directory)
+}
+
+// Its spot is kept, for the next listing of its folder; before close, where a person leaves it.
+leave :: proc(listing: ^Listing) {
+    spot_keep(listing)
 }
 
 close :: proc(listing: ^Listing) {
@@ -192,24 +212,28 @@ archive_holding :: proc(listing: ^Listing, directory: string) -> (contents: Arch
     return contents, len(rest) < len(directory) && (rest == "" || rest[0] == '/')
 }
 
-// Read again, the cursor kept on its entry while it is there.
+// Read again, the cursor and scroll kept while its entry is there.
 refresh :: proc(listing: ^Listing) {
-    if len(listing.entries) == 0 {
-        open(listing, listing.directory)
-        return
-    }
-    open_at(listing, listing.directory, strings.clone(listing.entries[listing.list.cursor].name, context.temp_allocator))
+    entries_read(listing, listing.directory)
 }
 
-// Goes to directory from the one shown, which back returns to.
+// Goes to directory from the one shown, which back returns to; the shown one is read again.
 go :: proc(listing: ^Listing, directory: string) {
-    history_push(listing)
+    history_push(listing, directory)
     entries_read(listing, directory)
+}
+
+// Goes to the folder above, the cursor on the one left.
+up :: proc(listing: ^Listing) {
+    parent := parent_of(listing.directory)
+    if parent != listing.directory {
+        go_at(listing, parent, strings.clone(filepath.base(listing.directory), context.temp_allocator))  // the listing's own is freed
+    }
 }
 
 // go, the cursor on the entry called name.
 go_at :: proc(listing: ^Listing, directory, name: string) {
-    history_push(listing)
+    history_push(listing, directory)
     open_at(listing, directory, name)
 }
 
@@ -262,11 +286,7 @@ draw :: proc(app: ^ui.App, listing: ^Listing, unsaved: []string) -> (file: strin
             return strings.clone(path_of(listing, entry.name)), true
         }
     case presses[.LEFT] > 0 || .BACKSPACE in ctx.key_pressed_bits:
-        parent := filepath.dir(listing.directory)
-        if parent != listing.directory {
-            came_from := strings.clone(filepath.base(listing.directory), context.temp_allocator)  // the listing's own is freed
-            go_at(listing, parent, came_from)
-        }
+        up(listing)
     }
     return
 }
@@ -436,7 +456,10 @@ name_less :: proc(first, second: string) -> bool {
 }
 
 @(private = "file")
-history_push :: proc(listing: ^Listing) {
+history_push :: proc(listing: ^Listing, directory: string) {
+    if directory == listing.directory {
+        return
+    }
     append(&listing.back, strings.clone(listing.directory))
     for folder in listing.forward {
         delete(folder)
@@ -457,9 +480,11 @@ history_step :: proc(listing: ^Listing, from, to: ^[dynamic]string) -> bool {
     return true
 }
 
-// A rename ends when the folder shown changes, and the rows take no click for a moment.
+// A rename ends when the folder shown changes, and the rows take no click for a moment. The spot
+// left is kept, and the cursor lands on directory's.
 @(private = "file")
 entries_read :: proc(listing: ^Listing, directory: string) {
+    spot_keep(listing)
     if directory != listing.directory {
         rename_end(listing)
         ui.list_rest(&listing.list)
@@ -479,6 +504,62 @@ entries_read :: proc(listing: ^Listing, directory: string) {
         folder_read(listing)
     }
     slice.sort_by(listing.entries[:], entry_less)
+    spot_land(listing)
+}
+
+// The shown folder's spot, and each folder above it with none the child on the way down.
+@(private = "file")
+spot_keep :: proc(listing: ^Listing) {
+    if listing.directory == "" || listing.list.cursor >= len(listing.entries) {
+        return
+    }
+    sync.guard(&spots_lock)
+    spot_put(listing.directory, {listing.entries[listing.list.cursor].name, listing.list.scroll})
+    folder := listing.directory
+    for parent := parent_of(folder); parent != folder; parent = parent_of(folder) {
+        if parent not_in spots {
+            spot_put(parent, {filepath.base(folder), 0})
+        }
+        folder = parent
+    }
+}
+
+// Temp-allocated.
+@(private = "file")
+parent_of :: proc(folder: string) -> string {
+    context.allocator = context.temp_allocator
+    return filepath.dir(folder)
+}
+
+// Must hold spots_lock.
+@(private = "file")
+spot_put :: proc(folder: string, spot: Spot) {
+    held, has := &spots[folder]
+    if !has {
+        spots[strings.clone(folder)] = {strings.clone(spot.name), spot.scroll}
+        return
+    }
+    if held.name != spot.name {
+        delete(held.name)
+        held.name = strings.clone(spot.name)
+    }
+    held.scroll = spot.scroll
+}
+
+@(private = "file")
+spot_land :: proc(listing: ^Listing) {
+    sync.guard(&spots_lock)
+    spot, has := spots[listing.directory]
+    if !has {
+        return
+    }
+    for entry, index in listing.entries {
+        if entry.name == spot.name {
+            listing.list.scroll = spot.scroll
+            ui.list_cursor_put(&listing.list, index)
+            return
+        }
+    }
 }
 
 // Each entry's kind as the folder gives it, so only a symlink, or an entry of a file system that

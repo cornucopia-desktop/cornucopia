@@ -218,6 +218,7 @@ shells_ended_take :: proc(pearuser: ^Pearuser) {
 tab_body_close :: proc(body: ^Tab_Body) {
     switch &shown in body {
     case listing.Listing:
+        listing.leave(&shown)
         listing.close(&shown)
     case text.Text:
         text.close(&shown)

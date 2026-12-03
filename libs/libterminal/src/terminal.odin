@@ -3,7 +3,6 @@
 package libterminal
 
 import "core:strings"
-import "core:unicode/utf8"
 import ui "libs:libsc2ui/src"
 import mu "../../../vendor/microui"
 
@@ -195,39 +194,90 @@ print :: proc(terminal: ^Terminal, bytes: string) {
     print_bytes(terminal.handle, raw_data(bytes), uint(len(bytes)))
 }
 
-// The screen as it stands, from area's top left.
+// How a cell is drawn. Cells painted alike draw as one run.
+Paint :: struct {
+    background: mu.Color,
+    painted:    bool,  // else the window's background shows
+    ink:        mu.Color,
+    face:       ui.Face,
+}
+
+// The screen as it stands, from area's top left: a rect per run of one background, a text per run
+// of one ink and face, since microui's command list holds far fewer commands than a screen has
+// cells. A wide cell is a run of its own, so the grid holds whatever width its font gives it.
 draw :: proc(terminal: ^Terminal, app: ^ui.App, area: mu.Rect) {
     view := View{cells = raw_data(terminal.cells)}
     view_take(terminal.handle, &view)
     ctx := app.ctx
+    paints := make([]Paint, terminal.columns, context.temp_allocator)
     for row in 0 ..< int(terminal.rows) {
         cells := terminal.cells[row * int(terminal.columns):][:terminal.columns]
-        for &cell, column in cells {
-            if cell.flags & SPACER != 0 {
+        y := area.y + i32(row)
+        for cell, column in cells {
+            cursor := view.cursor_shown && int(view.cursor_column) == column && int(view.cursor_row) == row
+            // a wide cell's spacer is painted as the wide cell is; a spacer at a row's end, left by a
+            // wide cell that wrapped, is its own
+            after_wide := column > 0 && cells[column - 1].flags & WIDE != 0
+            paints[column] = after_wide ? paints[column - 1] : paint_of(ctx, cell, cursor)
+        }
+        for start := 0; start < len(cells); {
+            end := start + 1
+            for end < len(cells) && paints[end].painted == paints[start].painted && paints[end].background == paints[start].background {
+                end += 1
+            }
+            if paints[start].painted {
+                mu.draw_rect(ctx, {area.x + i32(start), y, i32(end - start), 1}, paints[start].background)
+            }
+            start = end
+        }
+        for start := 0; start < len(cells); {
+            if cells[start].flags & SPACER != 0 {
+                start += 1
                 continue
             }
-            at := mu.Rect{area.x + i32(column), area.y + i32(row), cell.flags & WIDE != 0 ? 2 : 1, 1}
-            cursor := view.cursor_shown && int(view.cursor_column) == column && int(view.cursor_row) == row
-            ink := cell.flags & OWN_FOREGROUND != 0 ? ui.color(cell.foreground) : ctx.style.colors[.TEXT]
-            if cell.flags & OWN_BACKGROUND != 0 {
-                mu.draw_rect(ctx, at, ui.color(cell.background))
-            }
-            if cursor {
-                mu.draw_rect(ctx, at, ctx.style.colors[.TEXT])
-                ink = ctx.style.colors[.WINDOW_BG]
-            }
-            face: ui.Face
-            for flag, mark in FACE_FLAGS {
-                if cell.flags & flag != 0 {
-                    face += {mark}
+            end := start + 1
+            if cells[start].flags & WIDE == 0 {
+                for end < len(cells) && cells[end].flags & (WIDE | SPACER) == 0 && paints[end] == paints[start] {
+                    end += 1
                 }
             }
-            // an underlined blank still draws, so its line shows
-            if cell.codepoint > ' ' || .Underline in face {
-                bytes, length := utf8.encode_rune(max(cell.codepoint, ' '))
-                mu.draw_text(ctx, ui.face_font(face), string(bytes[:length]), {at.x, at.y}, ink)
-            }
+            run_draw(ctx, cells[start:end], {area.x + i32(start), y}, paints[start])
+            start = end
         }
+    }
+}
+
+@(private = "file")
+paint_of :: proc(ctx: ^mu.Context, cell: Cell, cursor: bool) -> Paint {
+    paint := Paint {
+        background = ui.color(cell.background),
+        painted    = cell.flags & OWN_BACKGROUND != 0,
+        ink        = cell.flags & OWN_FOREGROUND != 0 ? ui.color(cell.foreground) : ctx.style.colors[.TEXT],
+    }
+    if cursor {
+        paint.background, paint.painted, paint.ink = ctx.style.colors[.TEXT], true, ctx.style.colors[.WINDOW_BG]
+    }
+    for flag, mark in FACE_FLAGS {
+        if cell.flags & flag != 0 {
+            paint.face += {mark}
+        }
+    }
+    return paint
+}
+
+// One run's text, blanks as spaces. Trailing blanks are dropped, unless underlined so the line shows.
+@(private = "file")
+run_draw :: proc(ctx: ^mu.Context, cells: []Cell, at: mu.Vec2, paint: Paint) {
+    run := strings.builder_make(context.temp_allocator)
+    for cell in cells {
+        strings.write_rune(&run, max(cell.codepoint, ' '))
+    }
+    text := strings.to_string(run)
+    if .Underline not_in paint.face {
+        text = strings.trim_right(text, " ")
+    }
+    if len(text) > 0 {
+        mu.draw_text(ctx, ui.face_font(paint.face), text, at, paint.ink)
     }
 }
 

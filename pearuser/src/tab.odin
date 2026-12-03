@@ -57,9 +57,28 @@ view_for_path :: proc(configuration: ^Configuration, path: string) -> View_Kind 
     return .Text
 }
 
-// Makes the tab and shows it. New tabs start locked or not as config says.
-tab_open :: proc(pearuser: ^Pearuser, path: string) {
-    #partial switch view_for_path(&pearuser.configuration, path) {
+// Makes the tab and shows it, unless a tab has the file open already: that one is shown. In
+// single mode a folder or an archive opens in the first listing, when one is open. New tabs start
+// locked or not as config says.
+tab_open :: proc(pearuser: ^Pearuser, given: string) {
+    path, _ := filepath.clean(path_resolve(given, pearuser.workspace), context.temp_allocator)
+    if index, open := file_tab(pearuser, path); open {
+        pearuser.shown = index
+        return
+    }
+    view := view_for_path(&pearuser.configuration, path)
+    if index, has_listing := first_listing(pearuser); has_listing && pearuser.tab_mode == .Single && (view == .Listing || view == .Archive) {
+        shown := &pearuser.tabs[index].body.(listing.Listing)
+        pearuser.shown = index
+        if view == .Listing {
+            listing.go(shown, path)
+            return
+        }
+        listing.go_at(shown, filepath.dir(path), filepath.base(path))
+        archive_open(pearuser, pearuser.tabs[index].number, shown.directory, path)
+        return
+    }
+    #partial switch view {
     case .Listing:
         shown: listing.Listing
         listing.open(&shown, path)
@@ -89,6 +108,35 @@ tab_open :: proc(pearuser: ^Pearuser, path: string) {
     case:
         say(pearuser, fmt.tprintf("no view opens %s yet", path))
     }
+}
+
+// The text, .conf or image tab with path open; the overlay is apart from its file.
+@(private = "file")
+file_tab :: proc(pearuser: ^Pearuser, path: string) -> (index: Tab_Index, open: bool) {
+    for &tab, candidate in pearuser.tabs {
+        #partial switch body in tab.body {
+        case text.Text:
+            open = body.path == path
+        case conf.Conf:
+            open = body.path == path
+        case image.Image:
+            open = body.path == path
+        }
+        if open {
+            return Tab_Index(candidate), true
+        }
+    }
+    return
+}
+
+@(private = "file")
+first_listing :: proc(pearuser: ^Pearuser) -> (index: Tab_Index, found: bool) {
+    for &tab, candidate in pearuser.tabs {
+        if _, is_listing := tab.body.(listing.Listing); is_listing {
+            return Tab_Index(candidate), true
+        }
+    }
+    return
 }
 
 // The text view, whatever the configured editor.
@@ -296,7 +344,7 @@ tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
     switch &body in pearuser.tabs[index].body {
     case listing.Listing:
         body.list.shape = folder_shape(&pearuser.configuration, body.directory)
-        if file, opened := listing.draw(pearuser, &body); opened {
+        if file, opened := listing.draw(pearuser, &body, unsaved_paths(pearuser)); opened {
             listing_file_open(pearuser, index, &body, file)
         }
     case text.Text:
@@ -346,9 +394,13 @@ tab_path :: proc(tab: ^Tab) -> (path: string, ok: bool) {
     return "", false
 }
 
+// An unsaved text's name has a * after it.
 tab_name :: proc(tab: ^Tab) -> string {
     if overlay, is_overlay := tab.body.(Lua_Overlay); is_overlay {
-        return fmt.tprintf("%s-overlay", filepath.stem(overlay.text.path))
+        return fmt.tprintf("%s-overlay%s", filepath.stem(overlay.text.path), unsaved_mark(&overlay.text))
+    }
+    if shown, is_text := tab.body.(text.Text); is_text {
+        return fmt.tprintf("%s%s", filepath.base(shown.path), unsaved_mark(&shown))
     }
     if path, ok := tab_path(tab); ok {
         return filepath.base(path)
@@ -359,11 +411,31 @@ tab_name :: proc(tab: ^Tab) -> string {
     return "terminal"
 }
 
+@(private = "file")
+unsaved_mark :: proc(shown: ^text.Text) -> string {
+    return text.modified(shown) ? "*" : ""
+}
+
+// The paths of the texts changed and not saved. Temp-allocated.
+unsaved_paths :: proc(pearuser: ^Pearuser) -> []string {
+    paths := make([dynamic]string, context.temp_allocator)
+    for &tab in pearuser.tabs {
+        if shown, is_text := tab_text(&tab); is_text && text.modified(shown) {
+            append(&paths, shown.path)
+        }
+    }
+    return paths[:]
+}
+
 // Tabs from the left, each with its alt digit; t0 pinned at the right end. A click shows one.
 // An unlocked tab, which follows the workspace, is marked ↻. When they do not all fit, the row
-// starts as far left as still shows the shown tab.
+// starts as far left as still shows the shown tab. In single mode, the shown tab alone.
 tab_row_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     ctx := pearuser.ctx
+    if pearuser.tab_mode == .Single {
+        shown_tab_draw(pearuser, rect)
+        return
+    }
     t0_columns := ui.text_width(nil, "t0") + 2
     t0_rect := mu.Rect{rect.x + rect.w - t0_columns, rect.y, t0_columns, 1}
     mu.layout_set_next(ctx, t0_rect, false)
@@ -372,13 +444,7 @@ tab_row_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     }
     labels := make([]string, len(pearuser.tabs), context.temp_allocator)
     for &tab, index in pearuser.tabs {
-        labels[index] = tab_name(&tab)
-        if index < 9 {
-            labels[index] = fmt.tprintf("%d %s", index + 1, labels[index])
-        }
-        if !tab.locked {
-            labels[index] = fmt.tprintf("%s ↻", labels[index])
-        }
+        labels[index] = tab_label(&tab, Tab_Index(index))
     }
     clear(&pearuser.tab_buttons)
     room := t0_rect.x - 1 - rect.x
@@ -408,6 +474,30 @@ tab_row_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
         mu.pop_id(ctx)
         left += columns + 1
     }
+}
+
+// Its name, after its alt digit; ↻ when it follows the workspace.
+@(private = "file")
+tab_label :: proc(tab: ^Tab, index: Tab_Index) -> string {
+    label := tab_name(tab)
+    if index < 9 {
+        label = fmt.tprintf("%d %s", index + 1, label)
+    }
+    if !tab.locked {
+        label = fmt.tprintf("%s ↻", label)
+    }
+    return label
+}
+
+@(private = "file")
+shown_tab_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
+    label := "t0"
+    if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
+        label = tab_label(&pearuser.tabs[index], index)
+    }
+    clear(&pearuser.tab_buttons)
+    mu.layout_set_next(pearuser.ctx, {rect.x, rect.y, min(ui.text_width(nil, label) + 2, rect.w), 1}, false)
+    ui.text_button(pearuser, label, lit = true)
 }
 
 shown_listing :: proc(pearuser: ^Pearuser) -> (shown: ^listing.Listing, problem: string, ok: bool) {

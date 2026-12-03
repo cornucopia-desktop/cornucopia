@@ -20,7 +20,7 @@ preview_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     } else {
         preview.unfollow(&pearuser.preview)
     }
-    preview.draw(pearuser, &pearuser.preview, rect)
+    preview.draw(pearuser, &pearuser.preview, unsaved_paths(pearuser), rect)
 }
 
 // The cursor's entry in the listing that has the keys: the shown tab's, or the sidebar's

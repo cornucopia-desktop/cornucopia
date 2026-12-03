@@ -42,10 +42,10 @@ bind_run :: proc(pearuser: ^Pearuser, bind: Bind, shown: View_Kind, has_view: bo
 // that types no character, while the area has the keys.
 @(private = "file")
 bind_counts :: proc(pearuser: ^Pearuser, bind: Bind, shown: View_Kind, has_view: bool) -> bool {
-    view, scoped := bind.scope.(View_Kind)
-    if scoped && (!has_view || shown != view) {
+    if !bind_in_scope(pearuser, bind, shown, has_view) {
         return false
     }
+    _, scoped := bind.scope.(View_Kind)
     switch {
     case bind.chord.modifiers & {.Alt, .Ctrl} != {}:
         return true
@@ -57,6 +57,17 @@ bind_counts :: proc(pearuser: ^Pearuser, bind: Bind, shown: View_Kind, has_view:
         return !scoped
     }
     return scoped && !ui.key_is_character(bind.chord.scancode)
+}
+
+// Whether its view and tab mode, if it names them, are the shown ones.
+bind_in_scope :: proc(pearuser: ^Pearuser, bind: Bind, shown: View_Kind, has_view: bool) -> bool {
+    if view, scoped := bind.scope.(View_Kind); scoped && (!has_view || shown != view) {
+        return false
+    }
+    if mode, moded := bind.mode.(Tab_Mode); moded && mode != pearuser.tab_mode {
+        return false
+    }
+    return true
 }
 
 // Whether the area shows something that takes typed text: text, a .conf file, a terminal, names

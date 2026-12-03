@@ -2,6 +2,7 @@ package pearuser
 
 import "core:os"
 import "core:path/filepath"
+import "core:slice"
 import "core:strings"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
@@ -15,7 +16,8 @@ Path_Bar :: struct {
 }
 
 // The shown tab's path as text, each folder in it a button under the mouse; t0's is the workspace.
-// Longer than the bar, it shows its end and scrolls.
+// Longer than the bar, it shows its end and scrolls. An unsaved file's name is in the warning tone,
+// a * after it.
 path_bar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     bar := &pearuser.path_bar
     ctx := pearuser.ctx
@@ -34,6 +36,11 @@ path_bar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
         if folder != "" {
             append(&labels, folder)
         }
+    }
+    last_ink := ctx.style.colors[.TEXT]
+    if slice.contains(unsaved_paths(pearuser), path) && len(labels) > 0 {
+        labels[len(labels) - 1] = strings.concatenate({labels[len(labels) - 1], "*"}, context.temp_allocator)
+        last_ink = ui.color(ui.palette(pearuser)[0xA])
     }
     total: i32
     for label, index in labels {
@@ -55,7 +62,7 @@ path_bar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
         }
         columns := ui.text_width(nil, label)
         if index == len(labels) - 1 {
-            mu.draw_text(ctx, nil, label, {left, rect.y}, ctx.style.colors[.TEXT])
+            mu.draw_text(ctx, nil, label, {left, rect.y}, last_ink)
         } else {
             mu.layout_set_next(ctx, {left, rect.y, columns, 1}, false)
             mu.push_id(ctx, uintptr(index))

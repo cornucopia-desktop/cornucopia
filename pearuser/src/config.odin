@@ -36,12 +36,20 @@ Row_Entry :: union #no_nil {
 // Where a bind's chord counts.
 Everywhere :: struct {}
 
+// In which tab mode a bind's chord counts.
+Every_Mode :: struct {}
+
 // A chord that runs a line.
 Bind :: struct {
+    keys:  string,  // as written
     chord: ui.Chord,
     scope: union #no_nil {
         Everywhere,
         View_Kind,
+    },
+    mode:  union #no_nil {
+        Every_Mode,
+        Tab_Mode,
     },
     line:  string,
 }
@@ -90,6 +98,8 @@ Configuration :: struct {
     hover: bool,  // a new text tab shows what its servers say of the name the mouse rests on
     preview_starts_shown: bool,
     preview_percent: int,  // of the area's width
+    sidebar_starts_shown: bool,
+    tab_mode_at_start: Tab_Mode,
 }
 
 VIEW_NAMES := [View_Kind]string {
@@ -113,6 +123,11 @@ SHAPE_NAMES := [ui.List_Shape]string {
     .Grid  = "grid",
 }
 
+TAB_MODE_NAMES := [Tab_Mode]string {
+    .Many   = "many",
+    .Single = "single",
+}
+
 LANGUAGE_NAMES := [Language]string {
     .Pearline = "pearline",
     .Bash     = "bash",
@@ -133,6 +148,8 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
     configuration.bookmarks = bookmarks_read(file)
     configuration.shape_rules = shape_rules_read(configuration, file)
     configuration.locked = setting_text(configuration, file, "tabs", "locked") == "true"
+    configuration.tab_mode_at_start, _ = choice_read(setting_text(configuration, file, "tabs", "mode"), TAB_MODE_NAMES)
+    configuration.sidebar_starts_shown = setting_text(configuration, file, "sidebar", "shown") == "true"
     configuration.language, _ = choice_read(setting_text(configuration, file, "command-line", "language"), LANGUAGE_NAMES)
     warning: i64
     if !forms.integer(setting_value(configuration, file, "pick", "warning"), 1, i64(max(int)), &warning) {
@@ -160,8 +177,10 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
         forms.integer(setting_value(configuration, configuration.built_in, "preview", "percent"), 10, 90, &percent)
     }
     configuration.preview_percent = int(percent)
-    if first {
-        pearuser.preview_shown = configuration.preview_starts_shown  // later reads leave the toggle be
+    if first {  // later reads leave the toggles be
+        pearuser.preview_shown = configuration.preview_starts_shown
+        pearuser.sidebar_shown = configuration.sidebar_starts_shown
+        pearuser.tab_mode = configuration.tab_mode_at_start
     }
 }
 
@@ -218,9 +237,12 @@ binds_read :: proc(source: ^forms.File) -> []Bind {
             fmt.eprintfln("pearuser: no such chord %q, at line %d", keys, form.line)
             continue
         }
-        bind := Bind{chord = chord, scope = Everywhere{}}
+        bind := Bind{keys = strings.clone(keys), chord = chord, scope = Everywhere{}, mode = Every_Mode{}}
         if forms.field(source, &form, "view") != nil {
             bind.scope = choice_read(string(forms.field_text(source, &form, "view")), VIEW_NAMES) or_continue
+        }
+        if forms.field(source, &form, "mode") != nil {
+            bind.mode = choice_read(string(forms.field_text(source, &form, "mode")), TAB_MODE_NAMES) or_continue
         }
         bind.line = strings.clone(string(forms.field_text(source, &form, "line")))
         append(&binds, bind)

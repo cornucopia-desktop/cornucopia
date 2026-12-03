@@ -54,42 +54,52 @@ listings_refresh :: proc(pearuser: ^Pearuser) {
 VERSION :: #config(VERSION, 0)  // VERSION's two digits, from build.sh
 #assert(VERSION > 0, "build with -define:VERSION=NN, as build.sh does")
 
-// Back, forward, home, grid and the version beside the path bar; the switch between its two tabs
-// beside the button row, half the width each; the shown one's body down the rest. A rule at its
+// Back, forward, grid, sidebar, tab mode and the version, beside the path bar. A rule at its
 // right edge.
-sidebar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
+corner_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     ctx := pearuser.ctx
-    band(pearuser, rect, 1)
-    band(pearuser, {rect.x, rect.y, rect.w, 1}, 2)
-    mu.layout_set_next(ctx, {rect.x, rect.y, 2, 1}, false)
-    if .SUBMIT in ui.glyph_button(pearuser, '\U000f004d') {
-        history_step(pearuser, listing.back)
-    }
-    mu.layout_set_next(ctx, {rect.x + 3, rect.y, 2, 1}, false)
-    if .SUBMIT in ui.glyph_button(pearuser, '\U000f0054') {
-        history_step(pearuser, listing.forward)
-    }
-    mu.layout_set_next(ctx, {rect.x + 6, rect.y, 2, 1}, false)
-    if .SUBMIT in ui.glyph_button(pearuser, '\U000f02dc') {
-        folder_open(pearuser, os.get_env("HOME", context.temp_allocator))
-    }
-    mu.layout_set_next(ctx, {rect.x + 9, rect.y, 2, 1}, false)
+    band(pearuser, rect, 2)
     shown, _, is_listing := shown_listing(pearuser)
-    if .SUBMIT in ui.glyph_button(pearuser, '\U000f0570', lit = is_listing && shown.list.shape == .Grid) {
-        line_start(pearuser, "toggle_grid")
+    Corner_Button :: struct {
+        glyph: rune,
+        line:  string,
+        lit:   bool,
     }
-    title_left := rect.x + 12
+    corner_buttons := [?]Corner_Button {
+        {'\U000f004d', "back", false},
+        {'\U000f0054', "forward", false},
+        {'\U000f0570', "toggle_grid", is_listing && shown.list.shape == .Grid},
+        {'\U000f06fd', "toggle_sidebar", pearuser.sidebar_shown},
+        {'\U000f04e9', "toggle_mode", pearuser.tab_mode == .Single},
+    }
+    for button, index in corner_buttons {
+        mu.layout_set_next(ctx, {rect.x + 3 * i32(index), rect.y, 2, 1}, false)
+        mu.push_id(ctx, uintptr(index))
+        if .SUBMIT in ui.glyph_button(pearuser, button.glyph, lit = button.lit) {
+            line_start(pearuser, button.line)
+        }
+        mu.pop_id(ctx)
+    }
+    title_left := rect.x + 3 * len(corner_buttons)
     title_room := rect.x + rect.w - 1 - title_left
     title := fmt.tprintf("p%02d", VERSION)
     mu.draw_text(ctx, nil, title, {title_left + (title_room - ui.text_width(nil, title)) / 2, rect.y}, ctx.style.colors[.TEXT])
+    mu.draw_text(ctx, nil, "│", {rect.x + rect.w - 1, rect.y}, ui.color(ui.palette(pearuser)[3]))
+}
+
+// The switch between its two tabs beside the button row, half the width each; the shown one's
+// body down the rest. A rule at its right edge.
+sidebar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
+    ctx := pearuser.ctx
+    band(pearuser, rect, 1)
     // each tab its label and a cell each side; whatever is left goes between them
     places_width := ui.text_width(nil, "places") + 2
     workspace_width := ui.text_width(nil, "workspace") + 2
-    mu.layout_set_next(ctx, {rect.x, rect.y + 1, places_width, 1}, false)
+    mu.layout_set_next(ctx, {rect.x, rect.y, places_width, 1}, false)
     if .SUBMIT in ui.text_button(pearuser, "places", lit = pearuser.sidebar == .Places, centered = true) {
         pearuser.sidebar = .Places
     }
-    mu.layout_set_next(ctx, {rect.x + rect.w - 1 - workspace_width, rect.y + 1, workspace_width, 1}, false)
+    mu.layout_set_next(ctx, {rect.x + rect.w - 1 - workspace_width, rect.y, workspace_width, 1}, false)
     if .SUBMIT in ui.text_button(pearuser, "workspace", lit = pearuser.sidebar == .Workspace, centered = true) {
         pearuser.sidebar = .Workspace
     }
@@ -97,7 +107,7 @@ sidebar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     for row in 0 ..< rect.h {
         mu.draw_text(ctx, nil, "│", {rect.x + rect.w - 1, rect.y + row}, rule)
     }
-    column_begin(ctx, {rect.x, rect.y + 2, rect.w - 1, max(rect.h - 2, 1)})
+    column_begin(ctx, {rect.x, rect.y + 1, rect.w - 1, max(rect.h - 1, 1)})
     sidebar_body_draw(pearuser)
     mu.layout_end_column(ctx)
 }
@@ -106,13 +116,6 @@ sidebar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
 area_focus :: proc(pearuser: ^Pearuser) {
     mu.set_focus(pearuser.ctx, 0)
     pearuser.pane = .Area
-}
-
-// Back or forward in the shown listing; other tabs have no history.
-history_step :: proc(pearuser: ^Pearuser, step: proc(listing: ^listing.Listing) -> bool) {
-    if shown, _, is_listing := shown_listing(pearuser); is_listing {
-        step(shown)
-    }
 }
 
 // Places: home, the bookmarks, then the drives under a separator; one entered takes the shown
@@ -140,7 +143,7 @@ sidebar_body_draw :: proc(pearuser: ^Pearuser) {
         places_draw(pearuser)
     case .Workspace:
         pearuser.workspace_listing.list.keys = .Focused
-        if file, opened := listing.draw(pearuser, &pearuser.workspace_listing); opened {
+        if file, opened := listing.draw(pearuser, &pearuser.workspace_listing, unsaved_paths(pearuser)); opened {
             tab_open(pearuser, file)
         }
     }

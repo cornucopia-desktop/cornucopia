@@ -130,7 +130,7 @@ close :: proc(preview: ^Preview) {
 }
 
 // A rule down its left edge. The name stays while the path is read; what it holds comes after.
-draw :: proc(app: ^ui.App, preview: ^Preview, rect: mu.Rect) {
+draw :: proc(app: ^ui.App, preview: ^Preview, unsaved: []string, rect: mu.Rect) {
     ctx := app.ctx
     palette := ui.palette(app)
     text_color := ctx.style.colors[.TEXT]
@@ -149,19 +149,19 @@ draw :: proc(app: ^ui.App, preview: ^Preview, rect: mu.Rect) {
     if !has_shown || shown.path != following || inner.h < 3 {
         return
     }
-    body_draw(app, shown, {inner.x, inner.y + 1, inner.w, inner.h - 2})
+    body_draw(app, shown, unsaved, {inner.x, inner.y + 1, inner.w, inner.h - 2})
     mu.draw_text(ctx, nil, ui.label_cut(footer(shown), int(inner.w)), {inner.x, inner.y + inner.h - 1}, text_color)
 }
 
 @(private = "file")
-body_draw :: proc(app: ^ui.App, shown: ^Shown, rect: mu.Rect) {
+body_draw :: proc(app: ^ui.App, shown: ^Shown, unsaved: []string, rect: mu.Rect) {
     ctx := app.ctx
     switch &body in shown.body {
     case Unshown:
     case Unreadable:
         mu.draw_text(ctx, nil, ui.label_cut(os.error_string(body.problem), int(rect.w)), {rect.x, rect.y}, ctx.style.colors[.TEXT])
     case listing.Listing:
-        listing.draw_still(app, &body, rect)
+        listing.draw_still(app, &body, unsaved, rect)
     case image.Image:
         mu.layout_set_next(ctx, rect, false)
         mu.layout_begin_column(ctx)

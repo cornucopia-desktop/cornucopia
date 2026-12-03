@@ -130,6 +130,8 @@ foreign rust_util_deps {
     helix_document_lines_move :: proc(document: ^Document, direction: Line_Direction) -> bool ---
     helix_document_lines_duplicate :: proc(document: ^Document, direction: Line_Direction) ---
     helix_document_commit :: proc(document: ^Document) -> bool ---
+    helix_document_saved :: proc(document: ^Document) ---
+    helix_document_modified :: proc(document: ^Document) -> bool ---
     helix_document_undo :: proc(document: ^Document) -> bool ---
     helix_document_redo :: proc(document: ^Document) -> bool ---
     helix_document_replace_whole :: proc(document: ^Document, text: [^]u8, length: uint) ---
@@ -293,13 +295,23 @@ undo :: proc(document: ^Document) -> bool {
     return helix_document_undo(document)
 }
 
+// Commits; the text as it is now counts as saved.
+saved :: proc(document: ^Document) {
+    helix_document_saved(document)
+}
+
+// Whether it changed since it was opened or saved; an undo back to that is unchanged.
+modified :: proc(document: ^Document) -> bool {
+    return helix_document_modified(document)
+}
+
 // Commits, then steps forward one. false at the newest.
 redo :: proc(document: ^Document) -> bool {
     return helix_document_redo(document)
 }
 
-// The text becomes text, the caret at the start; undo starts over. A syntax starts again over it,
-// and goes when it cannot.
+// The text becomes text, the caret at the start, counted as saved; undo starts over. A syntax
+// starts again over it, and goes when it cannot.
 replace_whole :: proc(document: ^Document, text: string) {
     helix_document_replace_whole(document, raw_data(text), uint(len(text)))
 }

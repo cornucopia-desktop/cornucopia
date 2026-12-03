@@ -419,7 +419,7 @@ tabs_latest :: proc "c" (state: ^lua.State) -> c.int {
     if !known {
         return fail(state, fmt.tprintf("%q is no view", name))
     }
-    latest, found := tab_latest(pearuser_of(state), view)
+    latest, found := tab_latest(pearuser_of(state), {view})
     if !found {
         return fail(state, fmt.tprintf("no %s tab is open", name))
     }

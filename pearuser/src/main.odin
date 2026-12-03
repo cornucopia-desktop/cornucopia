@@ -75,7 +75,7 @@ Pane :: enum {
     Sidebar,
 }
 
-// Single: the tab row holds the shown tab alone, and a folder opens in the first listing.
+// Single: the tab row holds the shown tab alone, and a folder opens in the listing shown last.
 Tab_Mode :: enum {
     Many,
     Single,

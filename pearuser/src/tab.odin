@@ -60,7 +60,7 @@ view_for_path :: proc(configuration: ^Configuration, path: string) -> View_Kind 
 }
 
 // Makes the tab and shows it, unless a tab has the file open already: that one is shown. In
-// single mode a folder or an archive opens in the first listing, when one is open. New tabs start
+// single mode a folder or an archive opens in the listing shown last, when one is open. New tabs start
 // locked or not as config says.
 tab_open :: proc(pearuser: ^Pearuser, given: string) {
     path, _ := filepath.clean(path_resolve(given, pearuser.workspace), context.temp_allocator)
@@ -69,7 +69,7 @@ tab_open :: proc(pearuser: ^Pearuser, given: string) {
         return
     }
     view := view_for_path(&pearuser.configuration, path)
-    if index, has_listing := first_listing(pearuser); has_listing && pearuser.tab_mode == .Single && (view == .Listing || view == .Archive) {
+    if index, has_listing := tab_latest(pearuser, LISTING_VIEWS); has_listing && pearuser.tab_mode == .Single && view in LISTING_VIEWS {
         shown := &pearuser.tabs[index].body.(listing.Listing)
         pearuser.shown = index
         if view == .Listing {
@@ -125,16 +125,6 @@ file_tab :: proc(pearuser: ^Pearuser, path: string) -> (index: Tab_Index, open: 
             open = body.path == path
         }
         if open {
-            return Tab_Index(candidate), true
-        }
-    }
-    return
-}
-
-@(private = "file")
-first_listing :: proc(pearuser: ^Pearuser) -> (index: Tab_Index, found: bool) {
-    for &tab, candidate in pearuser.tabs {
-        if _, is_listing := tab.body.(listing.Listing); is_listing {
             return Tab_Index(candidate), true
         }
     }
@@ -294,11 +284,13 @@ tab_shown_mark :: proc(pearuser: ^Pearuser) {
     }
 }
 
-// The tab of view shown last; of those never shown, the first.
-tab_latest :: proc(pearuser: ^Pearuser, view: View_Kind) -> (latest: Tab_Index, found: bool) {
+LISTING_VIEWS :: bit_set[View_Kind]{.Listing, .Archive, .Rename}  // a listing tab's
+
+// The tab in one of views shown last; of those never shown, the first.
+tab_latest :: proc(pearuser: ^Pearuser, views: bit_set[View_Kind]) -> (latest: Tab_Index, found: bool) {
     for &tab, index in pearuser.tabs {
         tab_kind, has_view := tab_view(&tab)
-        if !has_view || tab_kind != view {
+        if !has_view || tab_kind not_in views {
             continue
         }
         if !found || time.tick_diff(pearuser.tabs[latest].shown_last, tab.shown_last) > 0 {

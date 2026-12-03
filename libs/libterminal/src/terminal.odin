@@ -49,6 +49,8 @@ foreign terminal_library {
     resize :: proc(handle: ^Handle, columns, rows: u16) ---
     scroll :: proc(handle: ^Handle, rows: i32) ---
     scroll_bottom :: proc(handle: ^Handle) ---
+    @(link_name = "terminal_wheel")
+    wheel_at :: proc(handle: ^Handle, lines: i32, column, row: u16) ---
     @(link_name = "terminal_folder")
     folder_read :: proc(handle: ^Handle, path: [^]u8, size: uint) ---
     ended :: proc(handle: ^Handle) -> bool ---
@@ -118,7 +120,7 @@ close :: proc(terminal: ^Terminal) {
 }
 
 // The bytes this tick's keys make, as a shell takes them; page up and down with shift are
-// history_page's. Temp-allocated.
+// send_keys'. Temp-allocated.
 keys :: proc(app: ^ui.App) -> string {
     made := strings.builder_make(context.temp_allocator)
     shift := .SHIFT in app.ctx.key_down_bits
@@ -144,8 +146,10 @@ keys :: proc(app: ^ui.App) -> string {
     return strings.to_string(made)
 }
 
-// Shift with page up or down moves the view a screen through the history.
-history_page :: proc(terminal: ^Terminal, app: ^ui.App) {
+// keys, as made by keys and kept by the app, to the shell; shift with page up or down moves the
+// view a screen through the history.
+send_keys :: proc(terminal: ^Terminal, app: ^ui.App, keys: string) {
+    send(terminal, keys)
     if .SHIFT not_in app.ctx.key_down_bits {
         return
     }
@@ -156,9 +160,9 @@ history_page :: proc(terminal: ^Terminal, app: ^ui.App) {
     }
 }
 
-// The wheel over area moves the view three lines a notch through the history.
-// (hole terminal-wheel-to-program :tags (pearuser figer) :sev gap) on the alternate screen there is no history, so the wheel does nothing: it is not sent to the program, as ghostty's mouse encoder would.
-history_wheel :: proc(terminal: ^Terminal, app: ^ui.App, area: mu.Rect) {
+// The wheel over area, three lines a notch, to the program or through the history; see terminal_wheel.
+@(private = "file")
+wheel :: proc(terminal: ^Terminal, app: ^ui.App, area: mu.Rect) {
     ctx := app.ctx
     if !mu.mouse_over(ctx, area) {
         return
@@ -166,7 +170,7 @@ history_wheel :: proc(terminal: ^Terminal, app: ^ui.App, area: mu.Rect) {
     lines := int(ctx.scroll_delta.y) * 3 / 8
     ctx.scroll_delta.y = 0
     if lines != 0 {
-        scroll(terminal.handle, i32(lines))
+        wheel_at(terminal.handle, i32(lines), u16(ctx.mouse_pos.x - area.x), u16(ctx.mouse_pos.y - area.y))
     }
 }
 
@@ -202,10 +206,12 @@ Paint :: struct {
     face:       ui.Face,
 }
 
-// The screen as it stands, from area's top left: a rect per run of one background, a text per run
-// of one ink and face, since microui's command list holds far fewer commands than a screen has
-// cells. A wide cell is a run of its own, so the grid holds whatever width its font gives it.
+// The wheel over area, then the screen as it stands, from area's top left: a rect per run of one
+// background, a text per run of one ink and face, since microui's command list holds far fewer
+// commands than a screen has cells. A wide cell is a run of its own, so the grid holds whatever
+// width its font gives it.
 draw :: proc(terminal: ^Terminal, app: ^ui.App, area: mu.Rect) {
+    wheel(terminal, app, area)
     view := View{cells = raw_data(terminal.cells)}
     view_take(terminal.handle, &view)
     ctx := app.ctx

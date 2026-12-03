@@ -23,7 +23,7 @@ terminal_draw :: proc(figer: ^Figer) {
         return
     }
     keys, _ := strings.remove_all(terminal.keys(figer), "\t", context.temp_allocator)
-    terminal.send(&shell, keys)
+    terminal.send_keys(&shell, figer, keys)
     terminal.draw(&shell, figer, mu.layout_next(figer.ctx))
 }
 

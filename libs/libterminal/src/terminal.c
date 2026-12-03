@@ -25,6 +25,8 @@ struct terminal {
     pid_t              shell;
     GhosttyTerminal    vt;
     GhosttyRenderState render;
+    GhosttyMouseEncoder mouse_encoder;
+    GhosttyMouseEvent  mouse_event;
     pthread_mutex_t    lock;  // the vt: the waiting thread writes it, the frame reads it
     uint16_t           columns, rows;
     bool               ended, closed;  // under lock: the shell has ended, the app let go
@@ -63,6 +65,10 @@ terminal *terminal_open(uint16_t columns, uint16_t rows, const char *folder) {
     if (ghostty_terminal_new(nullptr, &opened->vt, columns, rows) != GHOSTTY_SUCCESS)
         goto failed;
     if (ghostty_render_state_new(nullptr, &opened->render) != GHOSTTY_SUCCESS)
+        goto failed;
+    if (ghostty_mouse_encoder_new(nullptr, &opened->mouse_encoder) != GHOSTTY_SUCCESS)
+        goto failed;
+    if (ghostty_mouse_event_new(nullptr, &opened->mouse_event) != GHOSTTY_SUCCESS)
         goto failed;
     ghostty_terminal_set(opened->vt, GHOSTTY_TERMINAL_OPT_USERDATA, opened);
     ghostty_terminal_set(opened->vt, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)answer);
@@ -116,6 +122,10 @@ void terminal_close(terminal *terminal) {
 }
 
 static void terminal_free(terminal *opened) {
+    if (opened && opened->mouse_event)
+        ghostty_mouse_event_free(opened->mouse_event);
+    if (opened && opened->mouse_encoder)
+        ghostty_mouse_encoder_free(opened->mouse_encoder);
     if (opened && opened->render)
         ghostty_render_state_free(opened->render);
     if (opened && opened->vt)
@@ -210,6 +220,58 @@ void terminal_scroll(terminal *terminal, int32_t rows) {
 
 void terminal_scroll_bottom(terminal *terminal) {
     scroll_viewport(terminal, (GhosttyTerminalScrollViewport){.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM});
+}
+
+// Under lock: one wheel button press a line at the cell, as the program's mouse mode encodes it.
+static size_t wheel_reports(terminal *terminal, int32_t lines, uint16_t column, uint16_t row, uint8_t *bytes, size_t size) {
+    GhosttyMouseEncoderSize grid = GHOSTTY_INIT_SIZED(GhosttyMouseEncoderSize);
+    grid.screen_width = terminal->columns, grid.screen_height = terminal->rows;
+    grid.cell_width = 1, grid.cell_height = 1;
+    ghostty_mouse_encoder_set_from_terminal(terminal->mouse_encoder, terminal->vt);
+    ghostty_mouse_encoder_set(terminal->mouse_encoder, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &grid);
+    ghostty_mouse_event_set_action(terminal->mouse_event, GHOSTTY_MOUSE_ACTION_PRESS);
+    ghostty_mouse_event_set_button(terminal->mouse_event, lines < 0 ? GHOSTTY_MOUSE_BUTTON_FOUR : GHOSTTY_MOUSE_BUTTON_FIVE);
+    ghostty_mouse_event_set_position(terminal->mouse_event, (GhosttyMousePosition){.x = column + 0.5f, .y = row + 0.5f});
+    size_t length = 0;
+    for (int32_t line = 0; line < abs(lines); line++) {
+        size_t written = 0;
+        if (ghostty_mouse_encoder_encode(terminal->mouse_encoder, terminal->mouse_event, bytes + length, size - length, &written) != GHOSTTY_SUCCESS)
+            break;
+        length += written;
+    }
+    return length;
+}
+
+// Under lock: an arrow key a line, in the cursor key mode the program set.
+static size_t wheel_arrows(terminal *terminal, int32_t lines, uint8_t *bytes, size_t size) {
+    GhosttyTerminalModeConfig cursor_keys = {.mode = GHOSTTY_MODE_CURSOR_KEYS};
+    ghostty_terminal_get(terminal->vt, GHOSTTY_TERMINAL_DATA_MODE, &cursor_keys);
+    char   final = lines < 0 ? 'A' : 'B';
+    size_t length = 0;
+    for (int32_t line = 0; line < abs(lines) && length + 3 <= size; line++) {
+        bytes[length++] = '\x1b', bytes[length++] = cursor_keys.value ? 'O' : '[', bytes[length++] = final;
+    }
+    return length;
+}
+
+void terminal_wheel(terminal *terminal, int32_t lines, uint16_t column, uint16_t row) {
+    uint8_t                   bytes[4096];
+    size_t                    length = 0;
+    bool                      tracking = false;
+    GhosttyTerminalScreen     screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+    GhosttyTerminalModeConfig alternate_scroll = {.mode = GHOSTTY_MODE_MOUSE_ALTERNATE_SCROLL};
+    pthread_mutex_lock(&terminal->lock);
+    ghostty_terminal_get(terminal->vt, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &tracking);
+    ghostty_terminal_get(terminal->vt, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
+    ghostty_terminal_get(terminal->vt, GHOSTTY_TERMINAL_DATA_MODE, &alternate_scroll);
+    if (tracking)
+        length = wheel_reports(terminal, lines, column, row, bytes, sizeof bytes);
+    else if (screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE && alternate_scroll.value)
+        length = wheel_arrows(terminal, lines, bytes, sizeof bytes);
+    else
+        ghostty_terminal_scroll_viewport(terminal->vt, (GhosttyTerminalScrollViewport){.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA, .value.delta = lines});
+    pthread_mutex_unlock(&terminal->lock);
+    terminal_send(terminal, (const char *)bytes, length);  // outside the lock: a full pty waits on the reader, which takes it
 }
 
 static uint32_t word(GhosttyColorRgb color) {

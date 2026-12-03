@@ -48,6 +48,10 @@ void      terminal_resize(terminal *terminal, uint16_t columns, uint16_t rows);
 void      terminal_scroll(terminal *terminal, int32_t rows);
 // The view back down where the shell writes.
 void      terminal_scroll_bottom(terminal *terminal);
+// The wheel at a cell, lines down when positive, up when negative, as ghostty does it: to a program
+// that takes the mouse as wheel buttons, on the alternate screen as arrow keys, else through the
+// history.
+void      terminal_wheel(terminal *terminal, int32_t lines, uint16_t column, uint16_t row);
 // The shell's working folder as last seen when it wrote, so still there once it has ended.
 void      terminal_folder(terminal *terminal, char *path, size_t size);
 bool      terminal_ended(terminal *terminal);

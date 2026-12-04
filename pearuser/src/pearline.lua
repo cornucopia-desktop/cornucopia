@@ -572,7 +572,13 @@ end
 
 -- Put WORDS in the command line, for enter to run.
 function pearline.stage(...)
+    if select("#", ...) == 0 then error("stage takes words; type_line opens the command line empty", 0) end
     pearuser.command_line.stage(table.concat({ ... }, " "))
+end
+
+-- Open the command line empty, its history above.
+function pearline.type_line()
+    pearuser.command_line.type()
 end
 
 -- Type a path into the path bar; enter goes there.

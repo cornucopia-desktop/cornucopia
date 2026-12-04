@@ -274,19 +274,21 @@ draw :: proc(app: ^ui.App, listing: ^Listing, unsaved: []string) -> (file: strin
     if _, inside := in_archive(listing); listing.list.held && !inside {
         ui.drag_paths_offer(app, selected_paths(listing))  // a left drag carries the selection
     }
-    if !focused || len(listing.entries) == 0 {
+    if !focused {
+        return
+    }
+    if presses[.LEFT] > 0 || .BACKSPACE in ctx.key_pressed_bits {
+        up(listing)
+        return
+    }
+    if len(listing.entries) == 0 || (.SUBMIT not_in result && presses[.RIGHT] == 0) {
         return
     }
     entry := listing.entries[listing.list.cursor]
-    switch {
-    case .SUBMIT in result || presses[.RIGHT] > 0:
-        if entry.is_directory {
-            go(listing, path_of(listing, entry.name))
-        } else if .SUBMIT in result {
-            return strings.clone(path_of(listing, entry.name)), true
-        }
-    case presses[.LEFT] > 0 || .BACKSPACE in ctx.key_pressed_bits:
-        up(listing)
+    if entry.is_directory {
+        go(listing, path_of(listing, entry.name))
+    } else if .SUBMIT in result {
+        return strings.clone(path_of(listing, entry.name)), true
     }
     return
 }

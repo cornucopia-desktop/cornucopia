@@ -435,12 +435,12 @@ function pearline.diagnostics()
     return pearuser.pick.row(rows)
 end
 
--- Pick a file under FOLDER, or the workspace; . is the shown tab's folder.
+-- Pick a file under FOLDER, or the workspace.
 function pearline.pick(folder)
     return pearuser.pick.file(pearuser.paths.resolve(folder or pearuser.workspace.folder()))
 end
 
--- Pick a folder under FOLDER, or the workspace; . is the shown tab's folder.
+-- Pick a folder under FOLDER, or the workspace.
 function pearline.pick_folder(folder)
     return pearuser.pick.folder(pearuser.paths.resolve(folder or pearuser.workspace.folder()))
 end

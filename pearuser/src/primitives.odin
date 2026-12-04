@@ -1642,16 +1642,11 @@ overlay_toggle :: proc "c" (state: ^lua.State) -> c.int {
     return 0
 }
 
-// (path): one starting at . or .. is under the shown tab's folder; any other relative path is
-// under the workspace. ~ is home.
+// (path): a relative one is under the shown tab's folder, as line_folder says. ~ is home.
 @(private = "file")
 paths_resolve :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    resolved, problem, ok := line_path_resolve(pearuser_of(state), text_argument(state, 1))
-    if !ok {
-        return fail(state, problem)
-    }
-    return give(state, resolved)
+    return give(state, line_path_resolve(pearuser_of(state), text_argument(state, 1)))
 }
 
 @(private = "file")

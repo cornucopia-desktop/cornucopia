@@ -244,7 +244,7 @@ description_take :: proc(state: ^lua.State) -> string {
     return strings.join(comments[:], " ", context.temp_allocator)
 }
 
-// libpearline's piece_run(text, input): bash -c text in the workspace; gives the output and
+// libpearline's piece_run(text, input): bash -c text in line_folder; gives the output and
 // the exit status.
 @(private = "file")
 piece_run :: proc "c" (state: ^lua.State) -> c.int {

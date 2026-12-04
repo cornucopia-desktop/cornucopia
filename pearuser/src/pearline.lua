@@ -483,6 +483,14 @@ function pearline.trash(...)
     return pearuser.files.trash(paths)
 end
 
+-- Move the selected entries, or the one at the cursor, to the trash. Gives where they are now.
+function pearline.trash_files()
+    local shown = pearuser.tabs.shown()
+    local paths = pearuser.listing.selection(shown)
+    if #paths == 0 then paths = { pearuser.listing.cursor(shown) } end
+    return pearuser.files.trash(paths)
+end
+
 -- Rename the selected entries, or the one at the cursor, in place: every name is typed in at once,
 -- each caret starting at its end, and the text view's keys act on all of them.
 function pearline.rename_files()

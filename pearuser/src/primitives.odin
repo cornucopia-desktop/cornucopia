@@ -46,6 +46,7 @@ PRIMITIVES := [?]Primitive {
     {"binds", "rows", binds_rows},
     {"listing", "go", listing_go},
     {"listing", "selection", listing_selection},
+    {"listing", "cursor", listing_cursor},
     {"listing", "select", listing_select},
     {"listing", "back", listing_back},
     {"listing", "up", listing_up},
@@ -517,6 +518,17 @@ listing_go :: proc "c" (state: ^lua.State) -> c.int {
 listing_selection :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     return give(state, listing.selected_paths(listing_argument(state, pearuser_of(state), 1)))
+}
+
+// (tab): the entry at its cursor.
+@(private = "file")
+listing_cursor :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    path, found := listing.cursor_path(listing_argument(state, pearuser_of(state), 1))
+    if !found {
+        return fail(state, "no entry at the cursor")
+    }
+    return give(state, path)
 }
 
 // (tab, paths): these and nothing else, each in the listing's folder.

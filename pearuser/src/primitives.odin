@@ -127,6 +127,7 @@ PRIMITIVES := [?]Primitive {
     {"clipboard", "paste", clipboard_paste},
     {"command_line", "stage", command_line_stage},
     {"command_line", "clear", command_line_clear},
+    {"command_line", "type", command_line_type},
     {"path_bar", "type", path_bar_type_primitive},
     {"overlay", "open", overlay_open},
     {"overlay", "toggle", overlay_toggle},
@@ -1563,6 +1564,15 @@ command_line_stage :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     pearuser := pearuser_of(state)
     field_open(pearuser, &pearuser.command_line, strings.concatenate({text_argument(state, 1), " "}, context.temp_allocator))
+    return 0
+}
+
+// The command line opens empty.
+@(private = "file")
+command_line_type :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    field_open(pearuser, &pearuser.command_line, "")
     return 0
 }
 

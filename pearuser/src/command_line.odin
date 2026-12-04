@@ -130,11 +130,7 @@ command_line_completion_fill :: proc(pearuser: ^Pearuser, text: string, word_sta
     case strings.contains(word, "/") || strings.has_prefix(word, "~"):
         folder_part := word[:strings.last_index_byte(word, '/') + 1]
         last := word[len(folder_part):]
-        folder, _, resolved := line_path_resolve(pearuser, folder_part)
-        if !resolved {
-            return false
-        }
-        completion_fill_folder(completion, folder, strings.has_prefix(last, "."))
+        completion_fill_folder(completion, line_path_resolve(pearuser, folder_part), strings.has_prefix(last, "."))
     case:
         return false
     }

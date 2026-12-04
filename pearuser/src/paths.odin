@@ -22,21 +22,20 @@ home_shorten :: proc(path: string) -> string {
     return path
 }
 
-// A path in a line: one starting at . or .. is under the shown tab's folder, as in `pick .`; any
-// other relative path is under the workspace. Temp-allocated.
-line_path_resolve :: proc(pearuser: ^Pearuser, path: string) -> (resolved, problem: string, ok: bool) {
-    if path != "." && path != ".." && !strings.has_prefix(path, "./") && !strings.has_prefix(path, "../") {
-        return path_resolve(path, pearuser.workspace), "", true
-    }
-    folder := pearuser.workspace
+// Where a line's bash runs and its relative paths start: the shown tab's folder. t0's, and that of
+// the grammar tab, which has none, is the workspace. Temp-allocated.
+line_folder :: proc(pearuser: ^Pearuser) -> string {
     if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
-        shown_folder, has_folder := tab_folder(&pearuser.tabs[index])
-        if !has_folder {
-            return "", "the shown tab has no folder", false
+        if folder, has_folder := tab_folder(&pearuser.tabs[index]); has_folder {
+            return folder
         }
-        folder = shown_folder
     }
-    return path_resolve(path, folder), "", true
+    return pearuser.workspace
+}
+
+// A path in a line: a relative one is under line_folder. Temp-allocated.
+line_path_resolve :: proc(pearuser: ^Pearuser, path: string) -> string {
+    return path_resolve(path, line_folder(pearuser))
 }
 
 // ~ is home; a relative path is under folder. Temp-allocated.

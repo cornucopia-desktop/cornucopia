@@ -125,7 +125,7 @@ t0_output_take :: proc(pearuser: ^Pearuser) {
 
 // Starts work; the line waits until it ends.
 waiting_start :: proc(pearuser: ^Pearuser, line: ^lua.State, giving: Giving, text, input: string, work: Work) -> c.int {
-    run := new_clone(Step_Run{work = work, text = strings.clone(text), input = strings.clone(input), folder = strings.clone(pearuser.workspace)})
+    run := new_clone(Step_Run{work = work, text = strings.clone(text), input = strings.clone(input), folder = strings.clone(line_folder(pearuser))})
     step_run_start(run)
     append(&pearuser.waiting, new_clone(Waiting{line, run, giving}))
     return line_wait(line)

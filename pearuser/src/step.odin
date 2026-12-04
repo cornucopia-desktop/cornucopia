@@ -86,7 +86,7 @@ Work :: union #no_nil {
 Step_Run :: struct {
     work:           Work,
     text:           string,  // what runs, for problems
-    input, folder:  string,  // folder: where it runs, the workspace
+    input, folder:  string,  // folder: where it runs, line_folder's
     output, errors: []u8,
     exit_code:      int,
     problem:        os.Error,  // from starting it

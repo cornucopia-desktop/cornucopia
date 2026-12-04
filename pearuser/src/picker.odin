@@ -75,11 +75,15 @@ Picker_Row :: struct {
     shown: Picker_Shown,
 }
 
-// A line row is laid out as it is drawn, to the popup's width.
+// Line and given rows are laid out as they are drawn, to the popup's width.
 Picker_Shown :: union #no_nil {
     ui.Item,
     Line_Shown,
+    Given_Shown,
 }
+
+// A given row's label: its start is kept, as it leads with what matters most.
+Given_Shown :: distinct string
 
 // A file's line, trimmed: its text, the bytes of it matched or changed, and its number from 1.
 Line_Shown :: struct {
@@ -320,7 +324,7 @@ picker_given :: proc(picker: ^Picker, rows: Given_Rows, query: string) {
         labels[index] = each.label
     }
     for index in matched(query, labels, PICKER_FOUND) {
-        picker_row_add(picker, rows[index].value, ui.Item{label = rows[index].label})
+        picker_row_add(picker, rows[index].value, Given_Shown(rows[index].label))
     }
 }
 
@@ -379,6 +383,8 @@ picker_row_add :: proc(picker: ^Picker, value: string, shown: Picker_Shown) {
         }
     case Line_Shown:
         each.text = strings.clone(each.text, allocator)
+    case Given_Shown:
+        each = Given_Shown(strings.clone(string(each), allocator))
     }
     append(&picker.found, Picker_Row{strings.clone(value, allocator), shown})
 }
@@ -389,7 +395,8 @@ picker_columns :: proc(app: ^ui.App) -> i32 {
     return clamp(i32(app.screen.columns) - 6, 1, PICKER_COLUMNS)
 }
 
-// A line row keeps its path:line whole, then as much of the line as fits around its span.
+// A line row keeps its path:line whole, then as much of the line as fits around its span. A given
+// row is cut at its end.
 @(private = "file")
 picker_row :: proc(app: ^ui.App, picker: ^Picker, index: int) -> ui.Item {
     row := picker.found[index]
@@ -401,6 +408,9 @@ picker_row :: proc(app: ^ui.App, picker: ^Picker, index: int) -> ui.Item {
         room := int(picker_columns(app)) - 1 - ui.ICON_COLUMNS - 1 - int(ui.text_width(nil, prefix))  // the scrollbar, the icon and its space
         label := strings.concatenate({prefix, ui.label_around(shown.text, shown.match_start, shown.match_end, room)}, context.temp_allocator)
         return {icon = ui.Icon_File_Name(filepath.base(row.value)), label = label}
+    case Given_Shown:
+        room := int(picker_columns(app)) - 1  // the scrollbar
+        return {label = ui.label_around(string(shown), 0, 0, room)}
     }
     return {}
 }

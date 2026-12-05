@@ -30,9 +30,7 @@ helix-lsp = { path = "../vendor/helix/helix-lsp" }
 tokio = { version = "1", features = ["rt", "sync", "macros", "time", "process", "io-util"] }
 futures-util = "0.3"
 serde_json = "1"
-# libraster's model readers (models.rs): the mesh formats alone, read from memory, so a model's
-# references are never opened.
-polysmelt = { version = "=0.23.2", default-features = false, features = ["stl", "obj", "ply", "3mf", "amf", "gltf"] }
+raster-models = { path = "../../libs/libraster/models" } # libraster's model readers, in this staticlib
 
 # AVX2 and scalar backends only, by patches/frizbee/avx2-and-scalar-only.patch.
 [patch.crates-io]

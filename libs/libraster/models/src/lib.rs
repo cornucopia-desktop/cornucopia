@@ -1,12 +1,20 @@
 //! polysmelt's mesh readers behind a C ABI, for libraster's model.c: a model's bytes into flat
-//! positions and triangles, which libraster then holds to its own caps.
+//! positions and triangles, which libraster then holds to its own caps. Nothing unwinds into C.
 
 use std::ffi::{CStr, c_char};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use polysmelt::document::Pose;
 use polysmelt::{Keep, Loader};
 
-use crate::ffi::require;
+
+/// A caller that breaks the contract: says what, and aborts.
+fn require(holds: bool, what: &str) {
+    if !holds {
+        eprintln!("raster-models: {what}");
+        std::process::abort();
+    }
+}
 
 const TRIANGLES_MAXIMUM: usize = 4_000_000; // libraster's MODEL_TRIANGLES_MAXIMUM
 const VERTICES_MAXIMUM: usize = 12_000_000; // libraster's MODEL_VERTICES_MAXIMUM
@@ -44,7 +52,7 @@ fn mesh_read(bytes: &[u8], name: &str) -> Option<(Vec<f32>, Vec<u32>)> {
     Some((positions, corners))
 }
 
-// (hole models-panic-ends-pearuser :tags (pearuser raster pre-release) :sev gap) a panic in polysmelt on a hostile model ends pearuser under panic = "abort"; no catch_unwind can hold it, and no own process reads it.
+// (hole models-panic-ends-pearuser :tags (raster pre-release) :sev gap) a panic in polysmelt is caught here in figer and currant, but ends pearuser, whose rust-util-deps builds with panic = "abort".
 /// Reads length bytes as the model name names, by its extension; false when polysmelt refuses
 /// it or it is past the caps. A true read is released with raster_models_free.
 ///
@@ -60,7 +68,7 @@ pub unsafe extern "C" fn raster_models_read(
     require(!bytes.is_null() && !name.is_null() && !mesh.is_null(), "raster_models_read: a null pointer");
     let bytes = unsafe { std::slice::from_raw_parts(bytes, length) };
     let Ok(name) = unsafe { CStr::from_ptr(name) }.to_str() else { return false };
-    let Some((positions, corners)) = mesh_read(bytes, name) else { return false };
+    let Ok(Some((positions, corners))) = catch_unwind(AssertUnwindSafe(|| mesh_read(bytes, name))) else { return false };
     let (positions, corners) = (positions.into_boxed_slice(), corners.into_boxed_slice());
     let read = RasterModelsMesh {
         vertex_count: positions.len() / 3,

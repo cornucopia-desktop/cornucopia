@@ -1,7 +1,15 @@
 // Binding for raster.h.
 package raster
 
-foreign import library "../build/libraster.a"
+// A program with a Rust staticlib of its own takes raster-models into it (pearuser's rust-util-deps)
+// and builds with -define:RASTER_MODELS_FROM_APP=true; any other links raster-models' own.
+RASTER_MODELS_FROM_APP :: #config(RASTER_MODELS_FROM_APP, false)
+
+when RASTER_MODELS_FROM_APP {
+    foreign import library "../build/libraster.a"
+} else {
+    foreign import library {"../build/libraster.a", "../models/target/release/libraster_models.a", "system:gcc_s", "system:util", "system:rt"}
+}
 
 STACK_SHOWN :: 3
 STACK_SIZE_MINIMUM :: 16

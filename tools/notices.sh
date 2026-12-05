@@ -43,6 +43,7 @@ entry() {  # TITLE FILE
 			fff) entry "fff, under the MIT License" pearuser/vendor/fff/LICENSE ;;
 			ghostty) cat libs/libterminal/build/notices.txt ;;  # libterminal's build writes it
 			crates) cat pearuser/build/crate-notices.txt ;;     # pearuser's build writes it
+			raster-crates) cat libs/libraster/build/crate-notices.txt ;;  # libraster/models/build.sh writes it
 			*) echo "notices.sh: no library $library" >&2; exit 1 ;;
 		esac
 	done

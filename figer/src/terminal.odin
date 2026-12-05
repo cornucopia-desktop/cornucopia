@@ -24,6 +24,12 @@ terminal_draw :: proc(figer: ^Figer) {
     }
     keys, _ := strings.remove_all(terminal.keys(figer), "\t", context.temp_allocator)
     terminal.send_keys(&shell, figer, keys)
+    if bytes, arrived := terminal.pasted(&shell, figer); arrived {
+        if !terminal.paste(&shell, bytes) {
+            say(figer, "not pasted: it holds a line end, so it would run as typed")
+        }
+        delete(bytes)
+    }
     terminal.draw(&shell, figer, mu.layout_next(figer.ctx))
 }
 

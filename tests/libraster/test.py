@@ -3,7 +3,7 @@
 makes are ones other programs take, and it takes theirs, never one smaller than asked. Thumbnails are made from many threads at
 once, and a pipe named as an image is never opened. A tray application's own icon folder gives
 its icons, a file in it or a theme's folder under it of the size asked for. Usage: test.py. Needs odin."""
-import hashlib, io, json, os, shutil, struct, subprocess, sys, tempfile, urllib.parse, zipfile, zlib
+import hashlib, io, json, math, os, shutil, struct, subprocess, sys, tempfile, urllib.parse, zipfile, zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import headless
@@ -372,6 +372,56 @@ try:
 except subprocess.TimeoutExpired:
     blocked = True
 check(not blocked, "a pipe named as a model is refused and never waited on")
+
+
+def draw(name, size=64, azimuth=0.785, elevation=0.615, how="moving", chunk=1 << 40):
+    result = subprocess.run([helper, "draw", f"{models}/{name}", str(size), str(azimuth), str(elevation), how, str(chunk)],
+                            env=environment, capture_output=True, text=True, timeout=120)
+    if result.returncode not in (0, 1):
+        crashed.append("draw " + name)
+    if result.returncode != 0:
+        return None
+    painted, border, partial, colors, gray, hash = result.stdout.split()
+    return {"painted": int(painted), "border": int(border), "partial": int(partial), "colors": int(colors),
+            "gray": gray == "1", "hash": hash}
+
+
+def cube_corners():
+    corners = [(x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)]
+    faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    return [corners[a] + corners[b] + corners[c] for a, b, c, d in faces for a, b, c in ((a, b, c), (a, c, d))]
+
+
+write(f"{models}/cube.stl", binary_stl(cube_corners()), 0)
+home = draw("cube.stl")
+check(home is not None and home["painted"] > 64 * 64 // 8 and home["border"] == 0, "a model is drawn whole, inside the view, at home")
+turns = [draw("cube.stl", azimuth=azimuth, elevation=elevation) for azimuth in (0, 1, 2.5, 4, 5.5)
+         for elevation in (-1.5, -0.7, 0, 0.7, 1.5)]
+check(all(turn is not None and turn["painted"] > 0 and turn["border"] == 0 for turn in turns),
+      "turned any way at home's scale, a model stays inside the view")
+check(home is not None and home["gray"] and home["colors"] >= 3, "a white ink's faces are grays, each side to the light its own")
+still = draw("cube.stl", how="still")
+check(still is not None and still["partial"] > 0 and still["border"] == 0, "a still's edges are partly covered, smooth")
+check(still is not None and home is not None and abs(still["painted"] - home["painted"]) <= home["painted"] // 10,
+      "a still covers what the moving frame covers")
+check(draw("cube.stl", how="still", chunk=1) == still and draw("cube.stl", how="still", chunk=5) == still,
+      "a still drawn a few triangles at a time is the still drawn at once")
+check(all(draw("cube.stl", size=size) is None for size in (0, -1, 4097)), "a size outside 1 to 4096 is refused")
+check(draw("cube.stl", size=1) is not None, "a one pixel view is drawn")
+
+# A dome finer than a moving frame draws whole: the moving one is cut down, its shape kept.
+rings, segments = 260, 260
+points = [[(math.sin(math.pi / 2 * ring / rings) * math.cos(2 * math.pi * segment / segments),
+            math.cos(math.pi / 2 * ring / rings), math.sin(math.pi / 2 * ring / rings) * math.sin(2 * math.pi * segment / segments))
+           for segment in range(segments)] for ring in range(rings + 1)]
+dome = [points[ring][segment] + points[ring + 1][segment] + points[ring + 1][(segment + 1) % segments]
+        for ring in range(rings) for segment in range(segments)]
+dome += [points[ring][segment] + points[ring + 1][(segment + 1) % segments] + points[ring][(segment + 1) % segments]
+         for ring in range(rings) for segment in range(segments)]
+write(f"{models}/dome.stl", binary_stl(dome), 0)
+moving, settled = draw("dome.stl", size=128), draw("dome.stl", size=128, how="still")
+check(moving is not None and settled is not None and abs(moving["painted"] - settled["painted"]) <= settled["painted"] // 10,
+      f"a model past 100k triangles moves cut down, its outline kept ({len(dome)} triangles)")
 check(not crashed, "no model, however malformed, ends the program that opened it" +
       (": " + ", ".join(crashed) + " did" if crashed else ""))
 

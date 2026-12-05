@@ -41,6 +41,7 @@ entry() {  # TITLE FILE
 			helix) entry "helix, under the Mozilla Public License 2.0" pearuser/vendor/helix/LICENSE ;;
 			hatchzip) entry "hatchzip, under the MIT License" pearuser/vendor/hatchzip/LICENSE-MIT ;;
 			fff) entry "fff, under the MIT License" pearuser/vendor/fff/LICENSE ;;
+			flea) entry "flea's 3D preview, ported into libraster, under the MIT License" libs/libraster/LICENSE-flea ;;
 			ghostty) cat libs/libterminal/build/notices.txt ;;  # libterminal's build writes it
 			crates) cat pearuser/build/crate-notices.txt ;;     # pearuser's build writes it
 			raster-crates) cat libs/libraster/build/crate-notices.txt ;;  # libraster/models/build.sh writes it

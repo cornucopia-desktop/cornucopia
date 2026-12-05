@@ -42,4 +42,20 @@ bool mesh_vertex(Mesh *mesh, double x, double y, double z);
 bool mesh_triangle(Mesh *mesh, int64_t first, int64_t second, int64_t third);
 void mesh_free(Mesh *mesh);
 
+// A mesh with a unit normal a triangle, by its winding: what a view draws.
+typedef struct {
+    Mesh   mesh;
+    float *normals;  // x, y, z of each triangle's
+} Shape;
+enum { MOVING_TRIANGLES_MAXIMUM = 100000 };  // flea's: a moving frame near one 120 Hz frame on a CPU
+struct raster_model {
+    Shape        whole;
+    Shape        cut;     // whole clustered down to MOVING_TRIANGLES_MAXIMUM; made only when whole is past it
+    const Shape *moving;  // what a moving view draws: cut, or whole when whole is under the maximum
+    float        center[3], radius;  // the bounding box's center and half its diagonal
+};
+// whole's normals, the center and radius, and cut when whole needs one; false when memory is short.
+bool model_shapes_make(raster_model *model);
+void shape_free(Shape *shape);
+
 #endif

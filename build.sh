@@ -9,6 +9,7 @@ usage() {
 usage: $(basename "$0") [oranger|currant|figer|pearuser]
        $(basename "$0") --public [--notes "text"] [--prerelease]
        $(basename "$0") --act
+       $(basename "$0") --bump
 
   (no flag)        every piece into its folder's build/
   <piece>          that piece and only the libs it links
@@ -16,22 +17,26 @@ usage: $(basename "$0") [oranger|currant|figer|pearuser]
   --act            run release.yml here through act, on a copy of the working tree; it publishes nothing
   --notes <text>   release notes
   --prerelease     mark the release as a pre-release
+  --bump           raise the VERSION of each part changed since the last release, once
 
 The release tag is made of the VERSION files: the DE's own two digits (session/, the configs,
 install.sh, the pins), then figer, pearuser, oranger, currant and the ISO, as 01-f01.p01.o01.c01.d01.
-Bump the VERSION of each part that changed.
+A part's version goes up once a release, when its files changed: its folder, and the libs and tools
+its build steps take. --public refuses while a changed part still holds its released version.
 EOF
 }
 
 piece=all
 public=0
 act=0
+bump=0
 notes=""
 prerelease=false
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--public)     public=1; shift ;;
 		--act)        act=1; shift ;;
+		--bump)       bump=1; shift ;;
 		--notes)      notes="${2:-}"; shift 2 ;;
 		--prerelease) prerelease=true; shift ;;
 		-h|--help)    usage; exit 0 ;;
@@ -64,6 +69,85 @@ oranger_steps="sc2 wlroots libforms libbase16 libshapes libraster libpiece bake 
 currant_steps="$sc2_app currant"
 figer_steps="$sc2_app libterminal figer"
 pearuser_steps="$sc2_app libterminal libpearline bake pearuser"
+
+# part_paths PART: the files PART is built from. The pins and configs are the DE's own.
+part_paths() {
+	case "$1" in
+		.) echo "session global.conf actions.conf install.sh download-deps.sh patches" ;;
+		iso) echo iso ;;
+		*)
+			eval "part_steps=\$${1}_steps"
+			for name in $part_steps; do
+				case "$name" in
+					sc2 | wlroots | libforms | formjecter) ;;  # pinned: the DE's
+					bake) echo tools/bake ;;
+					lib*) echo "libs/$name" ;;
+					*) echo "$name" ;;
+				esac
+			done ;;
+	esac
+}
+
+# released_digits PART: PART's two digits in released_tag.
+released_digits() {
+	case "$1" in
+		.) echo "${released_tag%%-*}"; return ;;
+		figer) letter=f ;;
+		pearuser) letter=p ;;
+		oranger) letter=o ;;
+		currant) letter=c ;;
+		iso) letter=d ;;
+	esac
+	echo "$released_tag" | sed -n "s/.*[-.]$letter\([0-9][0-9]\).*/\1/p"
+}
+
+# versions_walk bump|check: each part changed since the last release, against its released
+# version. bump raises it by one, from the working tree; check refuses a pushed HEAD that holds it.
+versions_walk() {
+	released_tag=$(gh release list --limit 1 --exclude-drafts --json tagName -q '.[0].tagName')
+	if [ -z "$released_tag" ]; then
+		echo "==> nothing released yet; each part ships at its VERSION"
+		return 0
+	fi
+	released_commit=$(git ls-remote origin "refs/tags/$released_tag" "refs/tags/$released_tag^{}" | tail -n 1 | cut -f 1)
+	if ! git cat-file -e "$released_commit^{commit}" 2>/dev/null; then
+		echo "error: $released_tag's commit is not here; git fetch first" >&2
+		exit 1
+	fi
+	stale=""
+	for part in . figer pearuser oranger currant iso; do
+		# shellcheck disable=SC2046 # one path a word
+		if [ "$1" = bump ]; then
+			git diff --quiet "$released_commit" -- $(part_paths "$part") && continue
+		else
+			git diff --quiet "$released_commit" HEAD -- $(part_paths "$part") && continue
+		fi
+		released=$(released_digits "$part")
+		current=$(cat "$part/VERSION")
+		[ "${current#0}" -gt "${released#0}" ] && continue
+		if [ "$1" = check ]; then
+			stale="$stale $part"
+			continue
+		fi
+		next=$((${released#0} + 1))
+		if [ "$next" -gt 99 ]; then
+			echo "error: $part/VERSION is past 99" >&2
+			exit 1
+		fi
+		printf '%02d\n' "$next" > "$part/VERSION.new"
+		mv "$part/VERSION.new" "$part/VERSION"
+		printf '==> %s: %s to %02d\n' "$part" "$released" "$next"
+	done
+	if [ -n "$stale" ]; then
+		echo "error: changed since $released_tag with its version still held:$stale; run ./build.sh --bump" >&2
+		exit 1
+	fi
+}
+
+if [ "$bump" = 1 ]; then
+	versions_walk bump
+	exit 0
+fi
 
 if [ "$public" = 0 ] && [ "$act" = 0 ]; then
 	case "$piece" in
@@ -126,9 +210,10 @@ if [ -z "$repo" ]; then
 fi
 
 if gh release view "$version" >/dev/null 2>&1; then
-	echo "error: $version is released already; bump the VERSION of each part that changed" >&2
+	echo "error: $version is released already; run ./build.sh --bump" >&2
 	exit 1
 fi
+versions_walk check
 
 printf '==> trigger %s on %s (%s)\n' "$workflow" "$repo" "$version"
 old_id=$(gh run list --workflow="$workflow" --limit 1 \

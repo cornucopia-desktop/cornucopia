@@ -6,12 +6,12 @@ import "core:path/filepath"
 import "core:strings"
 import "core:sys/linux"
 import "core:unicode/utf8"
-import icons "libs:libicons/src"
+import raster "libs:libraster/src"
 import shapes "libs:libshapes/src"
 import mu "../../../vendor/microui"
 import "sc2"
 
-// An icon from libicons (decision 13); nil for none.
+// An icon from libraster (decision 13); nil for none.
 Icon :: union {
     Icon_Name,
     Icon_Name_In,
@@ -238,7 +238,7 @@ icon :: proc(app: ^App, shown: Icon, rect: mu.Rect, background: u32) {
     icon_draw(container_of(app.ctx, State, "ctx"), shown, rect, background)
 }
 
-// As large as fits rect. Looked up once per source and size, and kept as libicons gives it;
+// As large as fits rect. Looked up once per source and size, and kept as libraster gives it;
 // painted over each background it is drawn on.
 icon_draw :: proc(state: ^State, icon: Icon, rect: mu.Rect, background: u32) {
     images := &state.images
@@ -323,13 +323,13 @@ path_icon :: proc(state: ^State, path: string, size: i32) -> Path_Icon {
     return shown
 }
 
-// The name's mime type, kept by libicons; looked up once per name.
+// The name's mime type, kept by libraster; looked up once per name.
 @(private = "file")
 type_of_name :: proc(state: ^State, name: string) -> cstring {
     types := &state.images.types
     type, known := types[name]
     if !known {
-        type = icons.type_of_name(strings.clone_to_cstring(name, context.temp_allocator))
+        type = raster.type_of_name(strings.clone_to_cstring(name, context.temp_allocator))
         types[strings.clone(name)] = type
     }
     return type
@@ -340,25 +340,25 @@ icon_size :: proc(screen: ^sc2.Screen, rect: mu.Rect) -> i32 {
     return min(rect.w * i32(screen.cell_width), rect.h * i32(screen.cell_height))
 }
 
-// The icon at size, or nil when libicons finds nothing. A found thumbnail is put in the sources
+// The icon at size, or nil when libraster finds nothing. A found thumbnail is put in the sources
 // when its answer is taken, so a path here is its type's.
 @(private = "file")
-icon_load :: proc(state: ^State, icon: Icon, size: i32) -> Maybe(icons.Image) {
-    found: icons.Image
+icon_load :: proc(state: ^State, icon: Icon, size: i32) -> Maybe(raster.Image) {
+    found: raster.Image
     ok: bool
     switch source in icon {
     case Icon_Name:
-        ok = icons.by_name(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
+        ok = raster.icon_by_name(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
     case Icon_Name_In:
         name := strings.clone_to_cstring(source.name, context.temp_allocator)
-        ok = icons.by_name_in(strings.clone_to_cstring(source.folder, context.temp_allocator), name, size, &found) ||
-            icons.by_name(name, size, &found)
+        ok = raster.icon_by_name_in(strings.clone_to_cstring(source.folder, context.temp_allocator), name, size, &found) ||
+            raster.icon_by_name(name, size, &found)
     case Icon_App:
-        ok = icons.by_app(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
+        ok = raster.icon_by_app(strings.clone_to_cstring(string(source), context.temp_allocator), size, &found)
     case Icon_Path:
-        ok = icons.by_type(path_icon(state, string(source), size).type, size, &found)
+        ok = raster.icon_by_type(path_icon(state, string(source), size).type, size, &found)
     case Icon_File_Name:
-        ok = icons.by_type(type_of_name(state, string(source)), size, &found)
+        ok = raster.icon_by_type(type_of_name(state, string(source)), size, &found)
     }
     if !ok {
         return nil
@@ -374,7 +374,7 @@ icon_unknown_draw :: proc(state: ^State, app_id: string, rect: mu.Rect) {
 
 // found centered on rect's cells, over background; false when the pixel budget is spent.
 @(private = "file")
-icon_paint :: proc(state: ^State, found: icons.Image, background: u32, rect: mu.Rect) -> (image: Image, ok: bool) {
+icon_paint :: proc(state: ^State, found: raster.Image, background: u32, rect: mu.Rect) -> (image: Image, ok: bool) {
     screen := state.app.screen
     width, height := int(rect.w) * int(screen.cell_width), int(rect.h) * int(screen.cell_height)
     pixels: []u32

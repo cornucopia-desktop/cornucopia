@@ -41,7 +41,7 @@ static void over(uint8_t *target, const uint8_t *source) {
 }
 
 // image fitted inside box by box, its top left at left, top of stack.
-static bool image_place(icons_image *stack, const icons_image *image, int box, int left, int top) {
+static bool image_place(raster_image *stack, const raster_image *image, int box, int left, int top) {
     int width, height;
     image_fit(image->width, image->height, box, &width, &height);
     uint8_t *fitted = malloc((size_t)width * height * 4);
@@ -65,7 +65,7 @@ static int color_write(char *text, size_t room, const char *name, uint32_t color
 }
 
 // count in a pill at the bottom right corner of stack, height tall.
-static bool badge_place(icons_image *stack, int64_t count, uint32_t badge, uint32_t ink, int height) {
+static bool badge_place(raster_image *stack, int64_t count, uint32_t badge, uint32_t ink, int height) {
     char digits[16];
     int  length = count > SHOWN_COUNT_MAXIMUM ? snprintf(digits, sizeof digits, "%d+", SHOWN_COUNT_MAXIMUM)
                                               : snprintf(digits, sizeof digits, "%lld", (long long)count);
@@ -108,25 +108,25 @@ static bool badge_place(icons_image *stack, int64_t count, uint32_t badge, uint3
     return ok;
 }
 
-bool icons_stack(const icons_image *images, int32_t image_count, int64_t count, uint32_t badge, uint32_t ink,
-                 int32_t size, icons_image *stack) {
-    if (!images || image_count < 1 || count < image_count || size < ICONS_STACK_SIZE_MINIMUM
-        || size > ICONS_STACK_SIZE_MAXIMUM)
+bool raster_stack(const raster_image *images, int32_t image_count, int64_t count, uint32_t badge, uint32_t ink,
+                  int32_t size, raster_image *stack) {
+    if (!images || image_count < 1 || count < image_count || size < RASTER_STACK_SIZE_MINIMUM
+        || size > RASTER_STACK_SIZE_MAXIMUM)
         return false;
-    int shown = image_count < ICONS_STACK_SHOWN ? image_count : ICONS_STACK_SHOWN;
+    int shown = image_count < RASTER_STACK_SHOWN ? image_count : RASTER_STACK_SHOWN;
     for (int index = 0; index < shown; index++)
         if (!images[index].pixels || images[index].width < 1 || images[index].height < 1)
             return false;
-    *stack = (icons_image){size, size, calloc((size_t)size * size, 4)};
+    *stack = (raster_image){size, size, calloc((size_t)size * size, 4)};
     if (!stack->pixels)
         return false;
-    int step = size / 8, box = count > 1 ? size - step * (ICONS_STACK_SHOWN - 1) : size;
+    int step = size / 8, box = count > 1 ? size - step * (RASTER_STACK_SHOWN - 1) : size;
     bool ok = true;
     for (int index = shown - 1; index >= 0 && ok; index--)
         ok = image_place(stack, &images[index], box, index * step, index * step);
     if (ok && count > 1)
         ok = badge_place(stack, count, badge, ink, size * 2 / 5);
     if (!ok)
-        icons_free(stack);
+        raster_free(stack);
     return ok;
 }

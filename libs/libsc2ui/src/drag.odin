@@ -3,7 +3,7 @@ package ui
 import "core:fmt"
 import "core:slice"
 import "core:strings"
-import icons "libs:libicons/src"
+import raster "libs:libraster/src"
 import mu "../../../vendor/microui"
 import "sc2"
 
@@ -59,11 +59,11 @@ drag_paths_offer :: proc(app: ^App, paths: []string) -> bool {
 drag_icon_show :: proc(state: ^State, paths: []string) {
     screen := state.app.screen
     screen.drag_icon_shown = 0
-    size := min(int(screen.cell_height) * DRAG_ICON_ROWS, sc2.DRAG_ICON_CAPACITY, icons.STACK_SIZE_MAXIMUM)
-    if size < icons.STACK_SIZE_MINIMUM {
+    size := min(int(screen.cell_height) * DRAG_ICON_ROWS, sc2.DRAG_ICON_CAPACITY, raster.STACK_SIZE_MAXIMUM)
+    if size < raster.STACK_SIZE_MINIMUM {
         return
     }
-    shown := paths[:min(len(paths), icons.STACK_SHOWN)]
+    shown := paths[:min(len(paths), raster.STACK_SHOWN)]
     key := fmt.tprintf("drag %d %d %s", size, len(paths), strings.join(shown, "\x00", context.temp_allocator))
     image, found := picture_find(state.app, key)
     if !found {
@@ -81,9 +81,9 @@ drag_icon_show :: proc(state: ^State, paths: []string) {
 // Each shown path's thumbnail once found, else its type's icon.
 @(private = "file")
 drag_icon_paint :: proc(state: ^State, shown: []string, count, size: int, key: string) -> (image: Image, ok: bool) {
-    sources := make([dynamic]icons.Image, context.temp_allocator)
+    sources := make([dynamic]raster.Image, context.temp_allocator)
     defer for &source in sources {
-        icons.free(&source)
+        raster.free(&source)
     }
     screen := state.app.screen
     row_size := icon_size(screen, {0, 0, ICON_COLUMNS, 1})
@@ -92,9 +92,9 @@ drag_icon_paint :: proc(state: ^State, shown: []string, count, size: int, key: s
         icon := path_icon(state, path, row_size)
         tile, tile_known := state.images.paths[path_source(tile_size, path)]  // a grid's, not asked here
         thumbnailed := icon.thumbnail == .Found || tile_known && tile.thumbnail == .Found
-        found: icons.Image
+        found: raster.Image
         name := strings.clone_to_cstring(path, context.temp_allocator)
-        if thumbnailed && icons.thumbnail(name, i32(size), &found) || icons.by_type(icon.type, i32(size), &found) {
+        if thumbnailed && raster.thumbnail(name, i32(size), &found) || raster.icon_by_type(icon.type, i32(size), &found) {
             append(&sources, found)
         }
     }
@@ -102,9 +102,9 @@ drag_icon_paint :: proc(state: ^State, shown: []string, count, size: int, key: s
         return
     }
     colors := palette(state.app)
-    stack: icons.Image
-    icons.stack(raw_data(sources), i32(len(sources)), i64(count), pixel(colors[0xD]), pixel(colors[0]), i32(size), &stack) or_return
-    defer icons.free(&stack)
+    stack: raster.Image
+    raster.stack(raw_data(sources), i32(len(sources)), i64(count), pixel(colors[0xD]), pixel(colors[0]), i32(size), &stack) or_return
+    defer raster.free(&stack)
     pixels: []u8
     image, pixels = picture_store(state.app, key, int(stack.width), int(stack.height)) or_return
     copy(pixels, slice.to_bytes(stack.pixels[:stack.width * stack.height]))

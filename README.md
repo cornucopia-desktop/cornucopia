@@ -63,7 +63,7 @@ kippsrv and kippbus are static builds and need nothing.
 | `libs/libpiece/` | a standalone piece's `--version`, `--license`, `--readme`, `--install` and `--uninstall` |
 | `libs/libbase16/` | base16 scheme reader |
 | `libs/libshapes/` | the box shape and looks sc2 apps and oranger share |
-| `libs/libicons/` | freedesktop icons and thumbnails as RGBA |
+| `libs/libraster/` | pixels from files as RGBA: icons, images, thumbnails |
 | `libs/libterminal/` | a shell on a pty, read by libghostty-vt, for figer and pearuser |
 | `libs/libdrives/` | disks as lsblk gives them, for figer and pearuser |
 | `libs/libpearline/` | pearline, a command line that is bash plus Lua ops |

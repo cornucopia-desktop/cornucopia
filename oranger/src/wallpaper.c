@@ -34,7 +34,7 @@ static const char *const builtins[][2] = { [BuiltinOrangeSlices] = { orangeslice
 
 /* the region of the image, averaged into the box of the buffer: ARGB premultiplied */
 static void
-scaleinto(PixelBuffer *buffer, const icons_image *image, struct wlr_box region, struct wlr_box into)
+scaleinto(PixelBuffer *buffer, const raster_image *image, struct wlr_box region, struct wlr_box into)
 {
 	const uint8_t *pixel;
 	uint64_t sums[4], count;
@@ -65,7 +65,7 @@ scaleinto(PixelBuffer *buffer, const icons_image *image, struct wlr_box region, 
 
 /* the image into the buffer by :fit; what it leaves uncovered stays clear */
 static void
-compose(PixelBuffer *buffer, const icons_image *image, int fit)
+compose(PixelBuffer *buffer, const raster_image *image, int fit)
 {
 	int width = buffer->width, height = buffer->height, x, y;
 	struct wlr_box whole = { 0, 0, image->width, image->height }, all = { 0, 0, width, height }, part;
@@ -114,19 +114,19 @@ compose(PixelBuffer *buffer, const icons_image *image, int fit)
 
 /* the task's file, or the image built in */
 static int
-readimage(const Task *task, icons_image *image)
+readimage(const Task *task, raster_image *image)
 {
 	const char *const *bytes = builtins[task->form.builtin];
 
 	if (task->form.source != SourceBuiltin)
-		return icons_by_file(task->path, image);
-	return icons_by_memory((const unsigned char *)bytes[0], (size_t)(bytes[1] - bytes[0]), image);
+		return raster_image_by_file(task->path, image);
+	return raster_image_by_memory((const unsigned char *)bytes[0], (size_t)(bytes[1] - bytes[0]), image);
 }
 
 static void
 readtask(Task *task)
 {
-	icons_image image;
+	raster_image image;
 
 	if (task->form.source == SourceColor) {
 		fill(task->buffer, (struct wlr_box){ 0, 0, task->buffer->width, task->buffer->height }, task->form.color);
@@ -134,7 +134,7 @@ readtask(Task *task)
 	} else if ((task->read = readimage(task, &image))) {
 		/* (hole wallpaper-recolour :tags (oranger post-release-feature) :sev gap) an image of 16 colours or fewer is drawn as read; its colours should become the theme's base16 ones */
 		compose(task->buffer, &image, task->form.fit);
-		icons_free(&image);
+		raster_free(&image);
 	}
 }
 

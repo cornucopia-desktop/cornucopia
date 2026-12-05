@@ -42,27 +42,27 @@ typedef struct {
 	char *name;
 	int32_t size;
 	int found;
-	icons_image image;
+	raster_image image;
 } CachedIcon;
 
 static CachedIcon **icons; /* each its own, so an image stays where it is until forgeticons */
 static size_t iconcount, iconcapacity;
 
 static int
-findicon(IconKind kind, const char *name, int32_t size, icons_image *image)
+findicon(IconKind kind, const char *name, int32_t size, raster_image *image)
 {
 	switch (kind) {
 	case IconByApp:
-		return icons_by_app(name, size, image) || icons_by_name("application-x-executable", size, image);
+		return raster_icon_by_app(name, size, image) || raster_icon_by_name("application-x-executable", size, image);
 	case IconByPath:
-		return icons_by_path(name, size, image) || icons_by_name("text-x-generic", size, image);
+		return raster_icon_by_path(name, size, image) || raster_icon_by_name("text-x-generic", size, image);
 	case IconByName:
-		return icons_by_name(name, size, image);
+		return raster_icon_by_name(name, size, image);
 	}
 	return 0;
 }
 
-static const icons_image *
+static const raster_image *
 cachedicon(IconKind kind, const char *name, int32_t size)
 {
 	CachedIcon *icon, **grown;
@@ -91,19 +91,19 @@ cachedicon(IconKind kind, const char *name, int32_t size)
 	return icon->found ? &icon->image : NULL;
 }
 
-const icons_image *
+const raster_image *
 appicon(const char *appid, int32_t size)
 {
 	return cachedicon(IconByApp, appid, size);
 }
 
-const icons_image *
+const raster_image *
 pathicon(const char *path, int32_t size)
 {
 	return cachedicon(IconByPath, path, size);
 }
 
-const icons_image *
+const raster_image *
 namedicon(const char *name, int32_t size)
 {
 	return cachedicon(IconByName, name, size);
@@ -117,7 +117,7 @@ forgeticons(void)
 	for (index = 0; index < iconcount; index++) {
 		free(icons[index]->name);
 		if (icons[index]->found)
-			icons_free(&icons[index]->image);
+			raster_free(&icons[index]->image);
 		free(icons[index]);
 	}
 	free(icons);
@@ -170,7 +170,7 @@ createpixels(struct wlr_box box, float scale)
 
 /* the image alone, see-through where it is: ARGB premultiplied, as wlroots reads it */
 PixelBuffer *
-imagepixels(const icons_image *image)
+imagepixels(const raster_image *image)
 {
 	PixelBuffer *buffer = createpixels((struct wlr_box){ .width = image->width, .height = image->height }, 1);
 	uint32_t rgba, alpha;
@@ -238,7 +238,7 @@ drawglyph(PixelBuffer *buffer, const Font *font, int left, int top, uint32_t cod
 }
 
 void
-drawimage(PixelBuffer *buffer, const icons_image *image, int left, int top)
+drawimage(PixelBuffer *buffer, const raster_image *image, int left, int top)
 {
 	uint32_t rgba, *pixel;
 	int x, y;

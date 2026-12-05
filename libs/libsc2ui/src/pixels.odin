@@ -3,7 +3,7 @@ package ui
 import "core:math/bits"
 import "core:slice"
 import "core:strings"
-import libicons "libs:libicons/src"
+import raster "libs:libraster/src"
 import shapes "libs:libshapes/src"
 import mu "../../../vendor/microui"
 import "sc2"
@@ -56,8 +56,8 @@ Image :: struct {
 Images :: struct {
     stored:      map[Image_Key]Image,
     icons:       map[string]Image,  // an icon over a background, by icon_draw's key; and pictures
-    sources:     map[string]Maybe(libicons.Image),  // icons as libicons gives them, by icon_source; nil for none found
-    types:       map[string]cstring,  // each file name's mime type, which libicons keeps
+    sources:     map[string]Maybe(raster.Image),  // icons as libraster gives them, by icon_source; nil for none found
+    types:       map[string]cstring,  // each file name's mime type, which libraster keeps
     paths:       map[string]Path_Icon,  // by path_source
     thumbnails:  Thumbnails,
     used:        int,
@@ -69,7 +69,7 @@ Images :: struct {
 
 // A file's icon: its type's until its thumbnail is found.
 Path_Icon :: struct {
-    type:      cstring,  // kept by libicons
+    type:      cstring,  // kept by libraster
     thumbnail: Thumbnail_State,
 }
 
@@ -94,7 +94,7 @@ images_begin :: proc(images: ^Images, app: ^App) {
         for key, &found in images.sources {
             delete(key)
             if pixels, has_pixels := &found.?; has_pixels {
-                libicons.free(pixels)
+                raster.free(pixels)
             }
         }
         clear(&images.sources)

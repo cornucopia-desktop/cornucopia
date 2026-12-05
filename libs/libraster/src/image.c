@@ -79,7 +79,7 @@ static unsigned char *pixels_from_memory(const unsigned char *bytes, size_t leng
 }
 
 // Takes pixels, pixels_load's, and frees them.
-static bool pixels_fit(unsigned char *pixels, int source_width, int source_height, int32_t size, icons_image *image) {
+static bool pixels_fit(unsigned char *pixels, int source_width, int source_height, int32_t size, raster_image *image) {
     if (!pixels)
         return false;
     int width, height;
@@ -90,11 +90,11 @@ static bool pixels_fit(unsigned char *pixels, int source_width, int source_heigh
     free(pixels);
     if (!fitted)
         return false;
-    *image = (icons_image){width, height, fitted};
+    *image = (raster_image){width, height, fitted};
     return true;
 }
 
-static bool svg_load(const char *path, int32_t size, icons_image *image) {
+static bool svg_load(const char *path, int32_t size, raster_image *image) {
     NSVGimage *svg = nsvgParseFromFile(path, "px", 96);
     if (!svg)
         return false;
@@ -106,7 +106,7 @@ static bool svg_load(const char *path, int32_t size, icons_image *image) {
         uint32_t       *pixels = calloc((size_t)width * height, 4);
         if (rasterizer && pixels) {
             nsvgRasterize(rasterizer, svg, 0, 0, factor, (unsigned char *)pixels, width, height, width * 4);
-            *image = (icons_image){width, height, pixels};
+            *image = (raster_image){width, height, pixels};
             pixels = nullptr;
             ok = true;
         }
@@ -117,7 +117,7 @@ static bool svg_load(const char *path, int32_t size, icons_image *image) {
     return ok;
 }
 
-bool image_load(const char *path, int32_t size, icons_image *image) {
+bool image_load(const char *path, int32_t size, raster_image *image) {
     if (size <= 0)
         return false;
     const char *extension = strrchr(path, '.');
@@ -128,7 +128,7 @@ bool image_load(const char *path, int32_t size, icons_image *image) {
     return pixels_fit(pixels, width, height, size, image);
 }
 
-bool image_from_memory(const unsigned char *bytes, size_t length, int32_t size, icons_image *image) {
+bool image_from_memory(const unsigned char *bytes, size_t length, int32_t size, raster_image *image) {
     if (size <= 0)
         return false;
     int            width, height;
@@ -136,20 +136,20 @@ bool image_from_memory(const unsigned char *bytes, size_t length, int32_t size, 
     return pixels_fit(pixels, width, height, size, image);
 }
 
-static bool own_size(unsigned char *pixels, int width, int height, icons_image *image) {
+static bool own_size(unsigned char *pixels, int width, int height, raster_image *image) {
     if (!pixels)
         return false;
-    *image = (icons_image){width, height, (uint32_t *)pixels};  // freed with free, as icons_free does
+    *image = (raster_image){width, height, (uint32_t *)pixels};  // freed with free, as raster_free does
     return true;
 }
 
-bool icons_by_file(const char *path, icons_image *image) {
+bool raster_image_by_file(const char *path, raster_image *image) {
     int            width, height;
     unsigned char *pixels = pixels_load(path, &width, &height);  // before width and height are read
     return own_size(pixels, width, height, image);
 }
 
-bool icons_by_memory(const unsigned char *bytes, size_t length, icons_image *image) {
+bool raster_image_by_memory(const unsigned char *bytes, size_t length, raster_image *image) {
     int            width, height;
     unsigned char *pixels = pixels_from_memory(bytes, length, &width, &height);
     return own_size(pixels, width, height, image);

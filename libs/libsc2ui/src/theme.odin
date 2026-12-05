@@ -5,7 +5,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import forms "../../../vendor/forms/libforms/src"
-import icons "libs:libicons/src"
+import raster "libs:libraster/src"
 import shapes "libs:libshapes/src"
 import mu "../../../vendor/microui"
 
@@ -119,7 +119,7 @@ theme_load :: proc(theme: ^Theme) {
         value := look_value(theme, file, key)
         return value != nil && value.type != forms.LIST ? string(value.text) : ""
     }
-    icons.theme(strings.clone_to_cstring(look(theme, file, .ICONS), context.temp_allocator))
+    raster.icon_theme(strings.clone_to_cstring(look(theme, file, .ICONS), context.temp_allocator))
     if theme.app.config != nil {
         theme.app.config(theme.app, file)
     }

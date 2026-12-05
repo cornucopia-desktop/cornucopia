@@ -73,7 +73,7 @@
 
 #include "xdg-shell-protocol.h"
 #include "font.h"
-#include "icons.h"
+#include "raster.h"
 #include "shapes.h"
 #include "util.h"
 
@@ -506,18 +506,18 @@ typedef struct {
 	uint32_t *pixels; /* ARGB8888 */
 	int width, height;
 } PixelBuffer;
-const icons_image *appicon(const char *appid, int32_t size);
-const icons_image *pathicon(const char *path, int32_t size);
-const icons_image *namedicon(const char *name, int32_t size);
+const raster_image *appicon(const char *appid, int32_t size);
+const raster_image *pathicon(const char *path, int32_t size);
+const raster_image *namedicon(const char *name, int32_t size);
 void forgeticons(void);
 void loadfont(Monitor *monitor);
 PixelBuffer *createpixels(struct wlr_box box, float scale);
-PixelBuffer *imagepixels(const icons_image *image);
+PixelBuffer *imagepixels(const raster_image *image);
 void showpixels(struct wlr_scene_buffer *node, PixelBuffer *buffer, struct wlr_box box);
 void fill(PixelBuffer *buffer, struct wlr_box box, uint32_t rgba);
 void fillbox(PixelBuffer *buffer, struct wlr_box box, shapes_box look);
 void drawglyph(PixelBuffer *buffer, const Font *font, int left, int top, uint32_t codepoint, uint32_t rgba);
-void drawimage(PixelBuffer *buffer, const icons_image *image, int left, int top);
+void drawimage(PixelBuffer *buffer, const raster_image *image, int left, int top);
 int labellength(const char *label);
 void drawlabel(PixelBuffer *buffer, const Font *font, const char *label, int left, int top, int columns, uint32_t rgba);
 

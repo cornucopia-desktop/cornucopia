@@ -1,10 +1,10 @@
-// What libicons' files share; not part of the library's interface.
-#ifndef ICONS_COMMON_H
-#define ICONS_COMMON_H
+// What libraster's files share; not part of the library's interface.
+#ifndef RASTER_COMMON_H
+#define RASTER_COMMON_H
 
 #include <stddef.h>
 
-#include "icons.h"
+#include "raster.h"
 
 enum { PATH_CAPACITY = 4096, DIRECTORIES_MAXIMUM = 16 };
 
@@ -16,8 +16,8 @@ unsigned char *dds_from_memory(const unsigned char *bytes, size_t length, int *w
 // Its size, from its headers alone.
 bool           dds_info(const char *path, int *width, int *height);
 // An svg by its extension, else any image stb_image or dds.c reads, fit inside size by size.
-bool image_load(const char *path, int32_t size, icons_image *image);
-bool image_from_memory(const unsigned char *bytes, size_t length, int32_t size, icons_image *image);
+bool image_load(const char *path, int32_t size, raster_image *image);
+bool image_from_memory(const unsigned char *bytes, size_t length, int32_t size, raster_image *image);
 // width by height scaled to fit inside size by size; the scale it took.
 float image_fit(float width, float height, int32_t size, int *fitted_width, int *fitted_height);
 // RGBA bytes scaled into width by height, each pixel the average of those it covers.

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds build/oranger. Run ../build.sh once first: oranger links wlroots static from
-# vendor/wlroots/build, libforms, libbase16, libshapes, libicons and libpiece, and sc2's font and
+# vendor/wlroots/build, libforms, libbase16, libshapes, libraster and libpiece, and sc2's font and
 # FreeType objects, so its glyphs match sc2's.
 set -eu
 cd "$(dirname "$0")"
@@ -31,7 +31,7 @@ flags="-g $size -Wpedantic -Wall -Wextra -Wdeclaration-after-statement -Wno-unus
 	-Wunused-macros -Werror=strict-prototypes -Werror=implicit -Werror=return-type
 	-Werror=incompatible-pointer-types -Wfloat-conversion
 	-DWLR_USE_UNSTABLE -D_POSIX_C_SOURCE=200809L -DVERSION=\"$version\" -DXWAYLAND
-	-Isrc -Ibuild/wayland-gen -I../vendor/kipp -I../vendor/forms/libforms/src -I$libs/libbase16/src -I$libs/libshapes/src -I$libs/libicons/src -I$libs/libpiece/src
+	-Isrc -Ibuild/wayland-gen -I../vendor/kipp -I../vendor/forms/libforms/src -I$libs/libbase16/src -I$libs/libshapes/src -I$libs/libraster/src -I$libs/libpiece/src
 	-I$sc2/host -I$sc2/vendor/freetype/include $(pkg-config --cflags $packages)"
 
 objects="build/kipp.o"
@@ -53,4 +53,4 @@ for name in font ftsystem ftinit ftdebug ftbase ftbitmap ftsynth ftmm ftgzip sfn
 	objects="$objects $sc2/build/objects/$name.o"
 done
 ${CC:-cc} $objects ../vendor/forms/libforms/build/libforms.a $libs/libbase16/build/libbase16.a $libs/libshapes/build/libshapes.a \
-	$libs/libicons/build/libicons.a $libs/libpiece/build/libpiece.a -Wl,--gc-sections $(pkg-config --libs $packages) -lm -pthread -o build/oranger
+	$libs/libraster/build/libraster.a $libs/libpiece/build/libpiece.a -Wl,--gc-sections $(pkg-config --libs $packages) -lm -pthread -o build/oranger

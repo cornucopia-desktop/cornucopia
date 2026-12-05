@@ -8,7 +8,7 @@
 static void
 drawicon(PixelBuffer *buffer, const char *appid, int left)
 {
-	const icons_image *image = appicon(appid, buffer->height);
+	const raster_image *image = appicon(appid, buffer->height);
 	if (image)
 		drawimage(buffer, image, left + (buffer->height - image->width) / 2, (buffer->height - image->height) / 2);
 }

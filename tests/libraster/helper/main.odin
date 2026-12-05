@@ -6,7 +6,9 @@
 // its own thread at once; prints `width height` per path, `none` for one not found), or helper
 // stack <count> <size> <images> (red, green, blue squares; prints `width height`, then the
 // colors where only the first lies, where the second lies over the third, and in the badge), or
-// helper model <path> (prints its triangle count).
+// helper model <path> (prints its triangle count), or helper draw <path> <size> <azimuth> <elevation>
+// moving|still <chunk> (white ink, home's scale; prints how many pixels are painted, painted on the
+// border, partly covered, distinct opaque colors, 1 when every opaque one is a gray, and a hash).
 package main
 
 import "core:fmt"
@@ -40,6 +42,9 @@ main :: proc() {
         return
     case "stack":
         stack_run()
+        return
+    case "draw":
+        draw_run()
         return
     case "model":
         model := raster.model_open(strings.clone_to_cstring(os.args[2]))
@@ -133,4 +138,57 @@ stack_run :: proc() {
     }
     fmt.println(stack.width, stack.height, at(stack, step + 1, step + 1), at(stack, box + step / 2, step * 2 + 4), at(stack, size - 3, size - badge / 2))
     raster.free(&stack)
+}
+
+draw_run :: proc() {
+    model := raster.model_open(strings.clone_to_cstring(os.args[2]))
+    if model == nil {
+        os.exit(1)
+    }
+    size, _ := strconv.parse_int(os.args[3])
+    azimuth, _ := strconv.parse_f32(os.args[4])
+    elevation, _ := strconv.parse_f32(os.args[5])
+    chunk, _ := strconv.parse_i64(os.args[7])
+    view := raster.model_home(model, i32(size), i32(size))
+    view.azimuth, view.elevation = azimuth, elevation
+    pixels := make([]u32, max(size * size, 1))
+    INK :: 0xffffffff
+    drawn: bool
+    if os.args[6] == "moving" {
+        drawn = raster.model_draw_moving(model, view, INK, i32(size), i32(size), raw_data(pixels))
+    } else {
+        still := raster.still_begin(model, view, INK, i32(size), i32(size))
+        drawn = still != nil
+        for drawn && !raster.still_step(still, chunk) {}
+        drawn = drawn && raster.still_resolve(still, raw_data(pixels))
+        raster.still_end(still)
+    }
+    if !drawn {
+        os.exit(1)
+    }
+    painted, border, partial, gray := 0, 0, 0, 1
+    colors: map[u32]bool
+    hash: u64 = 14695981039346656037
+    for pixel, at in pixels {
+        hash = (hash ~ u64(pixel)) * 1099511628211
+        alpha := pixel >> 24
+        if alpha == 0 {
+            continue
+        }
+        painted += 1
+        column, row := at % size, at / size
+        if column == 0 || row == 0 || column == size - 1 || row == size - 1 {
+            border += 1
+        }
+        if alpha < 255 {
+            partial += 1
+            continue
+        }
+        colors[pixel] = true
+        if pixel & 0xff != (pixel >> 8) & 0xff || pixel & 0xff != (pixel >> 16) & 0xff {
+            gray = 0
+        }
+    }
+    fmt.println(painted, border, partial, len(colors), gray, hash)
+    raster.model_close(model)
 }

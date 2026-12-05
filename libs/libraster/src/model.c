@@ -11,17 +11,7 @@
 
 static const double COORDINATE_MAXIMUM = 1e9;  // flea's; past it a file is refused, not clipped
 
-struct raster_model {
-    Mesh  mesh;
-    float minimum[3], maximum[3];  // the bounds of every vertex
-};
 
-struct raster_still {
-    const raster_model *model;
-    raster_view         view;
-    uint32_t            ink;
-    int32_t             width, height;
-};
 
 // A regular file's bytes and a 0 after them, freed with free; nullptr for anything else, or one past
 // maximum bytes. Opened without waiting, so a pipe named as a model is never read.
@@ -99,17 +89,6 @@ void mesh_free(Mesh *mesh) {
     *mesh = (Mesh){0};
 }
 
-static void bounds_find(raster_model *model) {
-    const Mesh *mesh = &model->mesh;
-    for (int axis = 0; axis < 3; axis++)
-        model->minimum[axis] = model->maximum[axis] = mesh->positions[axis];
-    for (int64_t vertex = 1; vertex < mesh->vertex_count; vertex++)
-        for (int axis = 0; axis < 3; axis++) {
-            float value = mesh->positions[vertex * 3 + axis];
-            model->minimum[axis] = fminf(model->minimum[axis], value);
-            model->maximum[axis] = fmaxf(model->maximum[axis], value);
-        }
-}
 
 // polysmelt's, in ../models: its own staticlib, or inside a program's (pearuser's rust-util-deps).
 typedef struct {
@@ -158,65 +137,25 @@ raster_model *raster_model_open(const char *path) {
     ModelsMesh    read = {0};
     bool          parsed = raster_models_read(bytes, length, name, &read);
     raster_model *model = parsed ? calloc(1, sizeof *model) : nullptr;
-    bool          taken = model && mesh_take(&model->mesh, &read) && model->mesh.triangle_count > 0;
+    bool          taken = model && mesh_take(&model->whole.mesh, &read) && model->whole.mesh.triangle_count > 0;
     if (parsed)
         raster_models_free(&read);
     free(bytes);
-    if (!taken) {
+    if (!taken || !model_shapes_make(model)) {
         raster_model_close(model);
         return nullptr;
     }
-    bounds_find(model);
     return model;
 }
 
 int64_t raster_model_triangle_count(const raster_model *model) {
-    return model ? model->mesh.triangle_count : 0;
+    return model ? model->whole.mesh.triangle_count : 0;
 }
 
 void raster_model_close(raster_model *model) {
     if (!model)
         return;
-    mesh_free(&model->mesh);
+    shape_free(&model->whole);
+    shape_free(&model->cut);
     free(model);
-}
-
-// (hole raster-model-draw :tags (raster pre-release) :sev gap) no rasterizer: home, the moving frame and the still draw nothing; port flea's raster.rs and camera.rs.
-raster_view raster_model_home(const raster_model *model, int32_t width, int32_t height) {
-    (void)model;
-    return (raster_view){.scale = 1, .center_x = width / 2.0f, .center_y = height / 2.0f};
-}
-
-static bool side_fits(int32_t side) {
-    return side >= 1 && side <= RASTER_MODEL_SIDE_MAXIMUM;
-}
-
-bool raster_model_draw_moving(const raster_model *model, raster_view view, uint32_t ink, int32_t width,
-                              int32_t height, uint32_t *pixels) {
-    (void)model, (void)view, (void)ink, (void)width, (void)height, (void)pixels;
-    return false;
-}
-
-raster_still *raster_still_begin(const raster_model *model, raster_view view, uint32_t ink, int32_t width,
-                                 int32_t height) {
-    if (!model || !side_fits(width) || !side_fits(height))
-        return nullptr;
-    raster_still *still = malloc(sizeof *still);
-    if (still)
-        *still = (raster_still){model, view, ink, width, height};
-    return still;
-}
-
-bool raster_still_step(raster_still *still, int64_t triangle_count) {
-    (void)still, (void)triangle_count;
-    return true;
-}
-
-bool raster_still_resolve(const raster_still *still, uint32_t *pixels) {
-    (void)still, (void)pixels;
-    return false;
-}
-
-void raster_still_end(raster_still *still) {
-    free(still);
 }

@@ -2,8 +2,10 @@
 // gets and the cells drawn.
 package libterminal
 
+import "core:slice"
 import "core:strings"
 import ui "libs:libsc2ui/src"
+import "libs:libsc2ui/src/sc2"
 import mu "../../../vendor/microui"
 
 foreign import terminal_library {"../build/libterminal.a", "../vendor/ghostty/zig-out/lib/libghostty-vt.a"}
@@ -58,6 +60,10 @@ foreign terminal_library {
     select_release :: proc(handle: ^Handle, column, row: u16) ---
     selection_text :: proc(handle: ^Handle, text: ^[^]u8, length: ^uint) -> bool ---
     text_free :: proc(text: [^]u8, length: uint) ---
+    @(link_name = "terminal_paste")
+    paste_bytes :: proc(handle: ^Handle, bytes: [^]u8, length: uint) -> bool ---
+    @(link_name = "terminal_paste_unsafe")
+    paste_unsafe_bytes :: proc(handle: ^Handle, bytes: [^]u8, length: uint) ---
     @(link_name = "terminal_folder")
     folder_read :: proc(handle: ^Handle, path: [^]u8, size: uint) ---
     ended :: proc(handle: ^Handle) -> bool ---
@@ -67,13 +73,17 @@ foreign terminal_library {
 }
 
 Terminal :: struct {
-    folder:        string,  // where the shell starts; set before the first ready
-    handle:        ^Handle,
-    columns, rows: u16,
-    cells:         []Cell,
-    base16:        [16]u32,  // as last given to the vt
-    selecting:     bool,  // the left button went down over the screen and is held
+    folder:         string,  // where the shell starts; set before the first ready
+    handle:         ^Handle,
+    columns, rows:  u16,
+    cells:          []Cell,
+    base16:         [16]u32,  // as last given to the vt
+    selecting:      bool,  // the left button went down over the screen and is held
+    paste_asked:    bool,  // PASTE_CHORD asked for the clipboard; its answer is this terminal's
+    paste_sequence: u32,  // the screen's, as last looked at
 }
+
+PASTE_CHORD :: ui.Chord{{.Ctrl, .Shift}, 47}  // ctrl+shift+v
 
 // What the navigation keys send; return, escape, backspace and ctrl's codes come as text.
 NAVIGATION_SEQUENCES := [ui.Navigation]string {
@@ -132,7 +142,11 @@ close :: proc(terminal: ^Terminal) {
 keys :: proc(app: ^ui.App) -> string {
     made := strings.builder_make(context.temp_allocator)
     shift := .SHIFT in app.ctx.key_down_bits
+    pasting := ui.chord_presses(app, PASTE_CHORD) > 0
     for codepoint in ui.text_typed(app) {
+        if codepoint == 0x16 && pasting {
+            continue  // ctrl+v's code, which PASTE_CHORD types too
+        }
         if codepoint == 0x08 {
             strings.write_byte(&made, 0x7f)
         } else if codepoint == '\r' && shift {
@@ -155,9 +169,12 @@ keys :: proc(app: ^ui.App) -> string {
 }
 
 // keys, as made by keys and kept by the app, to the shell; shift with page up or down moves the
-// view a screen through the history.
+// view a screen through the history, and PASTE_CHORD asks for the clipboard; see pasted.
 send_keys :: proc(terminal: ^Terminal, app: ^ui.App, keys: string) {
     send(terminal, keys)
+    if ui.chord_presses(app, PASTE_CHORD) > 0 && ui.clipboard_request(app) {
+        terminal.paste_asked, terminal.paste_sequence = true, app.screen.paste_sequence
+    }
     if .SHIFT not_in app.ctx.key_down_bits {
         return
     }
@@ -227,6 +244,30 @@ send :: proc(terminal: ^Terminal, bytes: string) {
         scroll_bottom(terminal.handle)
         send_bytes(terminal.handle, raw_data(bytes), uint(len(bytes)))
     }
+}
+
+// The clipboard's text, once the ask send_keys made is answered; the caller's, for paste.
+pasted :: proc(terminal: ^Terminal, app: ^ui.App) -> (bytes: []u8, ok: bool) {
+    screen := app.screen
+    if !terminal.paste_asked || screen.paste_sequence == terminal.paste_sequence {
+        return
+    }
+    terminal.paste_sequence = screen.paste_sequence
+    if screen.paste_source != sc2.PASTE_CLIPBOARD || screen.paste_data != sc2.DATA_TEXT {
+        return  // a drop came first
+    }
+    terminal.paste_asked = false
+    return slice.clone(screen.paste[:screen.paste_length]), true
+}
+
+// bytes as a paste; see terminal_paste. false, with nothing sent, when they would run as typed.
+paste :: proc(terminal: ^Terminal, bytes: []u8) -> bool {
+    return paste_bytes(terminal.handle, raw_data(bytes), len(bytes))
+}
+
+// bytes as a paste, though they would run as typed.
+paste_unsafe :: proc(terminal: ^Terminal, bytes: []u8) {
+    paste_unsafe_bytes(terminal.handle, raw_data(bytes), len(bytes))
 }
 
 // bytes on the screen in place of the prompt's line, and the prompt drawn again below.

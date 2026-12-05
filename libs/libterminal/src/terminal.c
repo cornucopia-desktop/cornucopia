@@ -384,6 +384,39 @@ void terminal_text_free(uint8_t *text, size_t length) {
     ghostty_free(nullptr, text, length);
 }
 
+static bool paste_bracketed(terminal *terminal) {
+    GhosttyTerminalModeConfig bracketed = {.mode = GHOSTTY_MODE_BRACKETED_PASTE};
+    pthread_mutex_lock(&terminal->lock);
+    ghostty_terminal_get(terminal->vt, GHOSTTY_TERMINAL_DATA_MODE, &bracketed);
+    pthread_mutex_unlock(&terminal->lock);
+    return bracketed.value;
+}
+
+// Outside the lock, as terminal_wheel's send.
+static void paste_send(terminal *terminal, char *bytes, size_t length, bool bracketed) {
+    size_t needed = 0;
+    if (ghostty_paste_encode(bytes, length, bracketed, nullptr, 0, &needed) != GHOSTTY_OUT_OF_SPACE)
+        return;  // nothing to send
+    uint8_t *encoded = malloc(needed);
+    if (encoded && ghostty_paste_encode(bytes, length, bracketed, encoded, needed, &needed) == GHOSTTY_SUCCESS) {
+        terminal_scroll_bottom(terminal);
+        terminal_send(terminal, (const char *)encoded, needed);
+    }
+    free(encoded);
+}
+
+bool terminal_paste(terminal *terminal, char *bytes, size_t length) {
+    bool bracketed = paste_bracketed(terminal);
+    if (!bracketed && !ghostty_paste_is_safe(bytes, length))
+        return false;
+    paste_send(terminal, bytes, length, bracketed);
+    return true;
+}
+
+void terminal_paste_unsafe(terminal *terminal, char *bytes, size_t length) {
+    paste_send(terminal, bytes, length, paste_bracketed(terminal));
+}
+
 static uint32_t word(GhosttyColorRgb color) {
     return (uint32_t)color.r << 24 | (uint32_t)color.g << 16 | (uint32_t)color.b << 8 | 0xff;
 }

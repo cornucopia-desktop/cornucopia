@@ -65,6 +65,11 @@ void      terminal_select_release(terminal *terminal, uint16_t column, uint16_t 
 // freed with terminal_text_free.
 bool      terminal_selection_text(terminal *terminal, uint8_t **text, size_t *length);
 void      terminal_text_free(uint8_t *text, size_t length);
+// bytes as a paste, its control bytes as spaces, between bracketed paste's marks when the program
+// has them on. Without them, a line end would run what comes before it: false, and nothing sent.
+// terminal_paste_unsafe sends those too. bytes are changed in place.
+bool      terminal_paste(terminal *terminal, char *bytes, size_t length);
+void      terminal_paste_unsafe(terminal *terminal, char *bytes, size_t length);
 // The shell's working folder as last seen when it wrote, so still there once it has ended.
 void      terminal_folder(terminal *terminal, char *path, size_t size);
 bool      terminal_ended(terminal *terminal);

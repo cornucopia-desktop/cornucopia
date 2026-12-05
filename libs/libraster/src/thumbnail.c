@@ -1,7 +1,5 @@
 #include <errno.h>
 #include <fcntl.h>
-#include <fnmatch.h>
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,23 +12,13 @@
 
 #include "common.h"
 
-enum { GLOB_CAPACITY = 512, THUMBNAIL_SOURCE_PIXELS_MAXIMUM = 1 << 26 };  // 256 MiB decoded
+enum { THUMBNAIL_SOURCE_PIXELS_MAXIMUM = 1 << 26 };  // 256 MiB decoded
 
 static const struct {
     const char *folder;
     int32_t     size;
 } folders[] = {{"normal", 128}, {"large", 256}, {"x-large", 512}, {"xx-large", 1024}};
 enum { FOLDER_COUNT = sizeof folders / sizeof folders[0] };
-
-typedef struct {
-    int32_t weight;
-    bool    case_sensitive;
-    char   *type, *pattern;
-} Glob;
-
-static Glob          *globs;
-static int            glob_count;
-static pthread_once_t globs_once = PTHREAD_ONCE_INIT;  // read once, then only looked at, from any thread
 
 // MD5 (RFC 1321) of text, as 32 hex digits; the thumbnail spec names files by it.
 static void md5_hex(const char *text, char hex[33]) {
@@ -279,112 +267,17 @@ static bool thumbnail_make(const char *path, const char *uri, int64_t mtime, int
     return ok;
 }
 
-static void globs_load(void) {
-    char data[DIRECTORIES_MAXIMUM][PATH_CAPACITY], path[PATH_CAPACITY + 16], line[GLOB_CAPACITY];
-    int  count = data_directories(data);
-    for (int index = 0; index < count; index++) {
-        snprintf(path, sizeof path, "%s/mime/globs2", data[index]);
-        FILE *file = fopen(path, "r");
-        while (file && fgets(line, sizeof line, file)) {
-            line[strcspn(line, "\r\n")] = 0;
-            char *type = strchr(line, ':'), *pattern = type ? strchr(type + 1, ':') : nullptr;
-            if (line[0] == '#' || !pattern || strcmp(pattern + 1, "__NOGLOBS__") == 0)
-                continue;
-            *type++ = 0, *pattern++ = 0;
-            char *flags = strchr(pattern, ':');
-            if (flags)
-                *flags++ = 0;
-            Glob *grown = realloc(globs, (glob_count + 1) * sizeof *globs);
-            if (!grown)
-                break;
-            globs = grown;
-            globs[glob_count++] = (Glob){
-                .weight = atoi(line), .case_sensitive = flags && strstr(flags, "cs"),
-                .type = strdup(type), .pattern = strdup(pattern)};
-        }
-        if (file)
-            fclose(file);
-    }
-}
-
-// shared-mime-info by name only: the heaviest glob that matches, the longest on a tie.
-static const char *mime_type(const char *path) {
-    pthread_once(&globs_once, globs_load);
-    const char *name = strrchr(path, '/') ? strrchr(path, '/') + 1 : path, *type = "application/octet-stream";
-    int32_t     weight = -1;
-    size_t      length = 0;
-    for (int index = 0; index < glob_count; index++) {
-        const Glob *glob = &globs[index];
-        if (!glob->type || !glob->pattern || glob->weight < weight ||
-            (glob->weight == weight && strlen(glob->pattern) <= length))
-            continue;
-        if (fnmatch(glob->pattern, name, glob->case_sensitive ? 0 : FNM_CASEFOLD) == 0)
-            type = glob->type, weight = glob->weight, length = strlen(glob->pattern);
-    }
-    return type;
-}
-
-// key's value in a `key:value` file of the mime database, or false.
-static bool mime_pair(const char *file_name, const char *key, char *value, size_t capacity) {
-    char data[DIRECTORIES_MAXIMUM][PATH_CAPACITY], path[PATH_CAPACITY + 32], line[GLOB_CAPACITY];
-    int  count = data_directories(data);
-    size_t key_length = strlen(key);
-    for (int index = 0; index < count; index++) {
-        snprintf(path, sizeof path, "%s/mime/%s", data[index], file_name);
-        FILE *file = fopen(path, "r");
-        bool  found = false;
-        while (file && !found && fgets(line, sizeof line, file))
-            if ((found = strncmp(line, key, key_length) == 0 && line[key_length] == ':'))
-                snprintf(value, capacity, "%.*s", (int)strcspn(line + key_length + 1, "\r\n"), line + key_length + 1);
-        if (file)
-            fclose(file);
-        if (found)
-            return true;
-    }
-    return false;
-}
-
-// The mime database's icon for the type, then the type's own name, its generic icon, then
-// <media>-x-generic.
-bool raster_icon_by_type(const char *type, int32_t size, raster_image *image) {
-    char name[GLOB_CAPACITY];
-    if (mime_pair("icons", type, name, sizeof name) && raster_icon_by_name(name, size, image))
-        return true;
-    snprintf(name, sizeof name, "%s", type);
-    for (char *slash = strchr(name, '/'); slash; slash = strchr(slash, '/'))
-        *slash = '-';
-    if (raster_icon_by_name(name, size, image))
-        return true;
-    if (mime_pair("generic-icons", type, name, sizeof name) && raster_icon_by_name(name, size, image))
-        return true;
-    snprintf(name, sizeof name, "%.*s-x-generic", (int)strcspn(type, "/"), type);
-    return raster_icon_by_name(name, size, image);
-}
-
-const char *raster_type_of_name(const char *name) {
-    return mime_type(name);
-}
-
 // A thumbnail for a regular file whose stat is status.
-static bool thumbnail_of(const char *path, const struct stat *status, int32_t size, raster_image *image) {
+bool thumbnail_of(const char *path, const struct stat *status, int32_t size, raster_image *image) {
     if (size <= 0 || !S_ISREG(status->st_mode))
         return false;
     char uri[PATH_CAPACITY * 3];
     path_uri(path, uri, sizeof uri);
     return thumbnail_read(uri, status->st_mtime, size, image) ||
-           (strncmp(mime_type(path), "image/", 6) == 0 && thumbnail_make(path, uri, status->st_mtime, size, image));
+           (strncmp(raster_type_of_name(path), "image/", 6) == 0 && thumbnail_make(path, uri, status->st_mtime, size, image));
 }
 
 bool raster_thumbnail(const char *path, int32_t size, raster_image *image) {
     struct stat status;
     return stat(path, &status) == 0 && thumbnail_of(path, &status, size, image);
-}
-
-bool raster_icon_by_path(const char *path, int32_t size, raster_image *image) {
-    struct stat status;
-    if (size <= 0 || stat(path, &status) != 0)
-        return false;
-    if (S_ISDIR(status.st_mode))
-        return raster_icon_by_type("inode/directory", size, image);
-    return thumbnail_of(path, &status, size, image) || raster_icon_by_type(mime_type(path), size, image);
 }

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <strings.h>
 #include <unistd.h>
 
@@ -370,7 +371,28 @@ bool raster_icon_by_app(const char *app_id, int32_t size, raster_image *image) {
     return raster_icon_by_name(app_id, size, image) || raster_icon_by_name(lower, size, image);
 }
 
-void raster_free(raster_image *image) {
-    free(image->pixels);
-    image->pixels = nullptr;
+// The mime database's icon for the type, then the type's own name, its generic icon, then
+// <media>-x-generic.
+bool raster_icon_by_type(const char *type, int32_t size, raster_image *image) {
+    char name[GLOB_CAPACITY];
+    if (mime_pair("icons", type, name, sizeof name) && raster_icon_by_name(name, size, image))
+        return true;
+    snprintf(name, sizeof name, "%s", type);
+    for (char *slash = strchr(name, '/'); slash; slash = strchr(slash, '/'))
+        *slash = '-';
+    if (raster_icon_by_name(name, size, image))
+        return true;
+    if (mime_pair("generic-icons", type, name, sizeof name) && raster_icon_by_name(name, size, image))
+        return true;
+    snprintf(name, sizeof name, "%.*s-x-generic", (int)strcspn(type, "/"), type);
+    return raster_icon_by_name(name, size, image);
+}
+
+bool raster_icon_by_path(const char *path, int32_t size, raster_image *image) {
+    struct stat status;
+    if (size <= 0 || stat(path, &status) != 0)
+        return false;
+    if (S_ISDIR(status.st_mode))
+        return raster_icon_by_type("inode/directory", size, image);
+    return thumbnail_of(path, &status, size, image) || raster_icon_by_type(raster_type_of_name(path), size, image);
 }

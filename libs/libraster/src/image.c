@@ -154,3 +154,8 @@ bool raster_image_by_memory(const unsigned char *bytes, size_t length, raster_im
     unsigned char *pixels = pixels_from_memory(bytes, length, &width, &height);
     return own_size(pixels, width, height, image);
 }
+
+void raster_free(raster_image *image) {
+    free(image->pixels);
+    image->pixels = nullptr;
+}

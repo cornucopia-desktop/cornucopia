@@ -238,27 +238,20 @@ static void thumbnail_write(const char *path, const char *uri, const char *folde
         unlink(temporary);
 }
 
-// From the image, at its folder's size or its own when smaller (never scaled up), and stored in
-// the shared cache with Thumb::URI and Thumb::MTime so other programs take it too. None for an
-// image too large to decode.
-static bool thumbnail_make(const char *path, const char *uri, int64_t mtime, int32_t size, raster_image *image) {
-    int     folder = folder_for(size), width, height, channels;
-    int32_t made_size = folders[folder].size;
-    if (stbi_info(path, &width, &height, &channels) || dds_info(path, &width, &height)) {
-        if ((int64_t)width * height > THUMBNAIL_SOURCE_PIXELS_MAXIMUM)
-            return false;
-        if ((width > height ? width : height) < made_size)
-            made_size = width > height ? width : height;
-    }
-    raster_image made;
-    if (!image_load(path, made_size, &made))
-        return false;
-    char mtime_text[32];
-    snprintf(mtime_text, sizeof mtime_text, "%lld", (long long)mtime);
+int32_t thumbnail_made_size(int32_t size) {
+    return folders[folder_for(size)].size;
+}
+
+bool thumbnail_store(const char *path, const struct stat *status, int32_t size, raster_image *made,
+                     raster_image *image) {
+    char uri[PATH_CAPACITY * 3], mtime_text[32];
+    path_uri(path, uri, sizeof uri);
+    snprintf(mtime_text, sizeof mtime_text, "%lld", (long long)status->st_mtime);
     const char *const text[][2] = {{"Thumb::URI", uri}, {"Thumb::MTime", mtime_text}};
     size_t            length;
-    unsigned char    *png = png_with_text(&made, text, 2, &length);
-    raster_free(&made);
+    unsigned char    *png = png_with_text(made, text, 2, &length);
+    int               folder = folder_for(size);  // where a read at size looks first
+    raster_free(made);
     if (!png)
         return false;
     thumbnail_write(path, uri, folders[folder].folder, png, length);
@@ -267,18 +260,26 @@ static bool thumbnail_make(const char *path, const char *uri, int64_t mtime, int
     return ok;
 }
 
-// (hole raster-model-thumbnail :tags (raster pre-release) :sev gap) only image files get a thumbnail made; a model under 100 MB should get its home view.
-// A thumbnail for a regular file whose stat is status.
+// From the image, at its folder's size or its own when smaller (never scaled up). None for an
+// image too large to decode.
+static bool thumbnail_make(const char *path, const struct stat *status, int32_t size, raster_image *image) {
+    int     width, height, channels;
+    int32_t made_size = thumbnail_made_size(size);
+    if (stbi_info(path, &width, &height, &channels) || dds_info(path, &width, &height)) {
+        if ((int64_t)width * height > THUMBNAIL_SOURCE_PIXELS_MAXIMUM)
+            return false;
+        if ((width > height ? width : height) < made_size)
+            made_size = width > height ? width : height;
+    }
+    raster_image made;
+    return image_load(path, made_size, &made) && thumbnail_store(path, status, size, &made, image);
+}
+
 bool thumbnail_of(const char *path, const struct stat *status, int32_t size, raster_image *image) {
     if (size <= 0 || !S_ISREG(status->st_mode))
         return false;
     char uri[PATH_CAPACITY * 3];
     path_uri(path, uri, sizeof uri);
     return thumbnail_read(uri, status->st_mtime, size, image) ||
-           (strncmp(raster_type_of_name(path), "image/", 6) == 0 && thumbnail_make(path, uri, status->st_mtime, size, image));
-}
-
-bool raster_thumbnail(const char *path, int32_t size, raster_image *image) {
-    struct stat status;
-    return stat(path, &status) == 0 && thumbnail_of(path, &status, size, image);
+           (strncmp(raster_type_of_name(path), "image/", 6) == 0 && thumbnail_make(path, status, size, image));
 }

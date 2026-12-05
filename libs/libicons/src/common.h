@@ -10,7 +10,12 @@ enum { PATH_CAPACITY = 4096, DIRECTORIES_MAXIMUM = 16 };
 
 // $XDG_DATA_HOME, then each of $XDG_DATA_DIRS; returns how many.
 int  data_directories(char directories[DIRECTORIES_MAXIMUM][PATH_CAPACITY]);
-// An svg by its extension, else any image stb_image reads, fit inside size by size.
+// A DDS file's first image, RGBA, freed with free; nullptr when it is none dds.c reads.
+unsigned char *dds_load(const char *path, int *width, int *height);
+unsigned char *dds_from_memory(const unsigned char *bytes, size_t length, int *width, int *height);
+// Its size, from its headers alone.
+bool           dds_info(const char *path, int *width, int *height);
+// An svg by its extension, else any image stb_image or dds.c reads, fit inside size by size.
 bool image_load(const char *path, int32_t size, icons_image *image);
 bool image_from_memory(const unsigned char *bytes, size_t length, int32_t size, icons_image *image);
 // width by height scaled to fit inside size by size; the scale it took.

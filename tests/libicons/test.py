@@ -157,6 +157,76 @@ except subprocess.TimeoutExpired:
     blocked = True
 check(not blocked, "a pipe named as an image gets no thumbnail and is never read")
 
+# DDS: a texture's first image, from its block compressed or masked pixels; anything else is refused.
+def dds(width, height, flags, code=b"\0\0\0\0", bits=0, masks=(0, 0, 0, 0), dx10=None, data=b""):
+    header = (b"DDS " + struct.pack("<7I", 124, 0x1007, height, width, 0, 0, 1) + b"\0" * 44 +
+              struct.pack("<2I4s5I", 32, flags, code, bits, *masks) + struct.pack("<5I", 0x1000, 0, 0, 0, 0))
+    if dx10 is not None:
+        header += struct.pack("<5I", dx10, 3, 0, 1, 0)
+    return header + data
+
+
+FOUR_CHARACTER_CODE, RGB, ALPHA_PIXELS, LUMINANCE = 0x4, 0x40, 0x1, 0x20000
+red_block = struct.pack("<HHI", 0xF800, 0xF800, 0)  # BC1: both ends red, every pixel the first
+green_half_block = bytes([128, 128, 0, 0, 0, 0, 0, 0]) + struct.pack("<HHI", 0x07E0, 0x07E0, 0)  # BC3
+textures = scratch + "/textures"
+os.makedirs(textures)
+kinds = {
+    "bc1": dds(8, 4, FOUR_CHARACTER_CODE, b"DXT1", data=red_block * 2),
+    "bc3": dds(4, 4, FOUR_CHARACTER_CODE, b"DXT5", data=green_half_block),
+    "odd": dds(5, 3, FOUR_CHARACTER_CODE, b"DXT1", data=red_block * 2),
+    "argb": dds(2, 1, RGB | ALPHA_PIXELS, bits=32, masks=(0xFF0000, 0xFF00, 0xFF, 0xFF000000),
+                data=bytes([0x30, 0x20, 0x10, 0xFF]) * 2),
+    "gray": dds(1, 1, LUMINANCE, bits=8, masks=(0xFF, 0, 0, 0), data=bytes([0x80])),
+    "dx10": dds(1, 1, FOUR_CHARACTER_CODE, b"DX10", dx10=28, data=bytes([1, 2, 3, 4])),
+    "dx10 bc1": dds(4, 4, FOUR_CHARACTER_CODE, b"DX10", dx10=71, data=red_block),
+}
+for name, contents in kinds.items():
+    write(f"{textures}/{name}.dds", contents, 0)
+
+
+def whole(name, column=0, row=0, how="file"):
+    return found(how, f"{textures}/{name}.dds", str(column), str(row))
+
+
+check(whole("bc1", 7, 3) == ["8", "4", "ff0000ff"] and whole("dx10 bc1", 3, 3) == ["4", "4", "ff0000ff"],
+      "a DXT1 texture opens at its size, in its colors, by its code or its DXGI format")
+check(whole("bc3") == ["4", "4", "00ff0080"], "a DXT5 texture keeps its alpha")
+check(whole("odd", 4, 2) == ["5", "3", "ff0000ff"], "a size that is no multiple of 4 is cut from its blocks")
+check(whole("argb", 1) == ["2", "1", "102030ff"] and whole("gray") == ["1", "1", "808080ff"] and
+      whole("dx10") == ["1", "1", "01020304"], "pixels by masks, luminance and DXGI's RGBA come out as RGBA")
+check(whole("bc1", 7, 3, "memory") == ["8", "4", "ff0000ff"], "a texture's bytes open as its file does")
+
+with open(scratch + "/data/mime/globs2", "a") as file:
+    file.write("50:image/x-dds:*.dds\n")
+check(thumbnail_of(f"{textures}/bc1.dds", 64) == ["64", "32"] and
+      stored_facts(thumbnail(f"{textures}/bc1.dds")[1])[0] == (8, 4),
+      "a texture gets a thumbnail, not scaled up in the cache")
+
+whole_bc1 = kinds["bc1"]
+hostile = {
+    "empty": b"",
+    "cut header": whole_bc1[:100],
+    "cut data": whole_bc1[:-1],
+    "cut dx10 header": kinds["dx10"][:140],
+    "no width": dds(0, 4, FOUR_CHARACTER_CODE, b"DXT1", data=red_block),
+    "too wide": dds(16385, 4, FOUR_CHARACTER_CODE, b"DXT1", data=red_block),
+    "too many pixels": dds(16384, 16384, FOUR_CHARACTER_CODE, b"DXT1", data=red_block),
+    "unknown code": dds(4, 4, FOUR_CHARACTER_CODE, b"ABCD", data=red_block),
+    "unknown format": dds(4, 4, FOUR_CHARACTER_CODE, b"DX10", dx10=2, data=red_block * 4),
+    "odd bits": dds(1, 1, RGB, bits=7, masks=(0x7F, 0, 0, 0), data=b"\1"),
+    "no pixel format": dds(1, 1, 0, bits=32, masks=(0xFF, 0, 0, 0), data=b"\1\2\3\4"),
+    "wrong magic": b"DDT " + whole_bc1[4:],
+}
+answers = {}
+for name, contents in hostile.items():
+    write(f"{textures}/{name}.dds", contents, 0)
+    for how in ("file", "memory"):
+        result = subprocess.run([helper, how, f"{textures}/{name}.dds", "0", "0"], env=environment, capture_output=True)
+        answers[name, how] = result.returncode
+check(all(code == 1 for code in answers.values()),
+      "empty, cut, too large, unknown and malformed textures are refused, from a file and from bytes")
+
 # A tray icon's IconThemePath: Electron's hold the files themselves; others a theme's folders.
 os.makedirs(scratch + "/data/icons/hicolor")
 with open(scratch + "/data/icons/hicolor/index.theme", "w") as file:

@@ -65,7 +65,20 @@ void image_scale(const unsigned char *source, int source_width, int source_heigh
     }
 }
 
-// Takes pixels, stb_image's, and frees them.
+// stb_image's formats, else a DDS file. RGBA, freed with free, as stbi_image_free does.
+static unsigned char *pixels_load(const char *path, int *width, int *height) {
+    int            channels;
+    unsigned char *pixels = stbi_load(path, width, height, &channels, 4);
+    return pixels ? pixels : dds_load(path, width, height);
+}
+
+static unsigned char *pixels_from_memory(const unsigned char *bytes, size_t length, int *width, int *height) {
+    int            channels;
+    unsigned char *pixels = stbi_load_from_memory(bytes, (int)length, width, height, &channels, 4);
+    return pixels ? pixels : dds_from_memory(bytes, length, width, height);
+}
+
+// Takes pixels, pixels_load's, and frees them.
 static bool pixels_fit(unsigned char *pixels, int source_width, int source_height, int32_t size, icons_image *image) {
     if (!pixels)
         return false;
@@ -74,7 +87,7 @@ static bool pixels_fit(unsigned char *pixels, int source_width, int source_heigh
     uint32_t *fitted = malloc((size_t)width * height * 4);
     if (fitted)
         image_scale(pixels, source_width, source_height, (unsigned char *)fitted, width, height);
-    stbi_image_free(pixels);
+    free(pixels);
     if (!fitted)
         return false;
     *image = (icons_image){width, height, fitted};
@@ -110,34 +123,34 @@ bool image_load(const char *path, int32_t size, icons_image *image) {
     const char *extension = strrchr(path, '.');
     if (extension && strcasecmp(extension, ".svg") == 0)
         return svg_load(path, size, image);
-    int            width, height, channels;
-    unsigned char *pixels = stbi_load(path, &width, &height, &channels, 4);  // before width and height are read
+    int            width, height;
+    unsigned char *pixels = pixels_load(path, &width, &height);  // before width and height are read
     return pixels_fit(pixels, width, height, size, image);
 }
 
 bool image_from_memory(const unsigned char *bytes, size_t length, int32_t size, icons_image *image) {
     if (size <= 0)
         return false;
-    int            width, height, channels;
-    unsigned char *pixels = stbi_load_from_memory(bytes, (int)length, &width, &height, &channels, 4);
+    int            width, height;
+    unsigned char *pixels = pixels_from_memory(bytes, length, &width, &height);
     return pixels_fit(pixels, width, height, size, image);
 }
 
 static bool own_size(unsigned char *pixels, int width, int height, icons_image *image) {
     if (!pixels)
         return false;
-    *image = (icons_image){width, height, (uint32_t *)pixels};  // stb_image's free is free, as icons_free's
+    *image = (icons_image){width, height, (uint32_t *)pixels};  // freed with free, as icons_free does
     return true;
 }
 
 bool icons_by_file(const char *path, icons_image *image) {
-    int            width, height, channels;
-    unsigned char *pixels = stbi_load(path, &width, &height, &channels, 4);  // before width and height are read
+    int            width, height;
+    unsigned char *pixels = pixels_load(path, &width, &height);  // before width and height are read
     return own_size(pixels, width, height, image);
 }
 
 bool icons_by_memory(const unsigned char *bytes, size_t length, icons_image *image) {
-    int            width, height, channels;
-    unsigned char *pixels = stbi_load_from_memory(bytes, (int)length, &width, &height, &channels, 4);
+    int            width, height;
+    unsigned char *pixels = pixels_from_memory(bytes, length, &width, &height);
     return own_size(pixels, width, height, image);
 }

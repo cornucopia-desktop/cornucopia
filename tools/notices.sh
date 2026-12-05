@@ -24,6 +24,7 @@ entry() {  # TITLE FILE
 			go-mono) entry "Go Mono, sc2's built-in font, under a BSD license" vendor/sc2/host/fonts/LICENSE ;;
 			microui) entry "microui, under the MIT License" vendor/microui/LICENSE ;;
 			stb) entry "stb, in the public domain or under the MIT License" vendor/stb/LICENSE ;;
+			bcdec) entry "bcdec, by Sergii Kudlai, under the MIT License or the Unlicense" vendor/bcdec/LICENSE ;;
 			kipp) entry "kipp, under the MIT License" vendor/kipp/LICENSE ;;
 			wlroots) entry "wlroots, under the MIT License" vendor/wlroots/LICENSE ;;
 			dwl)

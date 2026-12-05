@@ -1,5 +1,6 @@
 package ui
 
+import "core:fmt"
 import "core:math/bits"
 import "core:slice"
 import "core:strings"
@@ -203,7 +204,6 @@ image_draw :: proc(state: ^State, rect: mu.Rect, key: Image_Key, paint: proc(pix
     mu.draw_image(&state.ctx, rect, u32(len(images.drawn) - 1))
 }
 
-// (hole sc2ui-picture-rewrite :tags (ui raster pre-release) :sev gap) a stored picture cannot be written again in place with a new sequence; a model view drawn each drag frame would spend PIXEL_BUDGET.
 // An image the app paints itself, stored under key until the cache starts over.
 picture_find :: proc(app: ^App, key: string) -> (image: Image, found: bool) {
     images := &container_of(app.ctx, State, "ctx").images
@@ -223,11 +223,63 @@ picture_store :: proc(app: ^App, key: string, width, height: int) -> (image: Ima
     return image, slice.to_bytes(words), true
 }
 
+// Room for key's next frame, width × height, as a turning model's view is painted again and again:
+// two rooms, each frame in the one not drawn last, so the host never reads a picture while it is
+// written. Its pixels, RGBA bytes row by row, are the app's to fill. A new size or the cache starting
+// over makes new rooms. False when the budget is spent.
+picture_next_frame :: proc(app: ^App, key: string, width, height: int) -> (image: Image, pixels: []u8, ok: bool) {
+    images := &container_of(app.ctx, State, "ctx").images
+    names := [2]string{fmt.tprintf("picture %s 0", key), fmt.tprintf("picture %s 1", key)}
+    rooms: [2]Image
+    fits: [2]bool
+    for name, index in names {
+        rooms[index], fits[index] = images.icons[name]
+        fits[index] = fits[index] && rooms[index].width == width && rooms[index].height == height
+    }
+    older := 0 if !fits[0] || (fits[1] && rooms[0].sequence < rooms[1].sequence) else 1
+    if fits[older] {
+        images.sequence += 1
+        image = rooms[older]
+        image.sequence = images.sequence
+        images.icons[names[older]] = image
+        return image, screen_pixels(app.screen, image), true
+    }
+    words: []u32
+    image, words, ok = image_store(images, app.screen, width, height)
+    if !ok {
+        return
+    }
+    if name := names[older]; name in images.icons {
+        images.icons[name] = image
+    } else {
+        images.icons[strings.clone(name)] = image
+    }
+    return image, slice.to_bytes(words), true
+}
+
+// The newer of key's frames from picture_next_frame, while it is still stored at width × height.
+picture_last_frame :: proc(app: ^App, key: string, width, height: int) -> (image: Image, found: bool) {
+    images := &container_of(app.ctx, State, "ctx").images
+    for index in 0 ..< 2 {
+        name := fmt.tprintf("picture %s %d", key, index)
+        room, stored := images.icons[name]
+        if stored && room.width == width && room.height == height && (!found || room.sequence > image.sequence) {
+            image, found = room, true
+        }
+    }
+    return
+}
+
 // Draws it over rect this frame, scaled by the host to fit.
 picture_draw :: proc(app: ^App, rect: mu.Rect, image: Image) {
     images := &container_of(app.ctx, State, "ctx").images
     append(&images.drawn, image)
     mu.draw_image(app.ctx, rect, u32(len(images.drawn) - 1))
+}
+
+// A stored image's own bytes in sc2's pixel area.
+screen_pixels :: proc(screen: ^sc2.Screen, image: Image) -> []u8 {
+    return screen.pixels[image.offset:][:image.width * image.height * 4]
 }
 
 // Room for a new image in sc2's pixel area; false when the budget is spent.

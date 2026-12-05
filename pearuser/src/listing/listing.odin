@@ -18,6 +18,7 @@ import "../text"
 Entry :: struct {
     name:         string,
     is_directory: bool,
+    size:         Maybe(u64),  // a file's bytes; none for a folder, a pipe, or what cannot be looked at
 }
 
 Listing :: struct {
@@ -256,6 +257,7 @@ draw :: proc(app: ^ui.App, listing: ^Listing, unsaved: []string) -> (file: strin
         return
     }
     listing.list.selects = true
+    listing.list.sizes = true
     if renaming, is_renaming := listing.renaming.?; is_renaming {
         listing.list.keys = .Never
         focus := ctx.focus_id
@@ -318,6 +320,7 @@ draw_still :: proc(app: ^ui.App, listing: ^Listing, unsaved: []string, rect: mu.
         return
     }
     resize(&listing.list.selected, len(listing.entries))  // ui.list sizes it only when drawn
+    listing.list.sizes = true
     ui.list_draw(app, &listing.list, len(listing.entries), Rows{listing, unsaved}, row, rect, false)
 }
 
@@ -346,13 +349,13 @@ row :: proc(app: ^ui.App, rows: Rows, index: int) -> ui.Item {
         if named, typed_in := renaming.by_name[entry.name]; typed_in {
             name := &renaming.texts[named]
             anchor, head := text.primary_ends(name)
-            return {icon = icon(listing, entry), label = text.contents(name, context.temp_allocator), edit = ui.Item_Edit{anchor, head}}
+            return {icon = icon(listing, entry), label = text.contents(name, context.temp_allocator), edit = ui.Item_Edit{anchor, head}, size = entry.size}
         }
     }
     if _, inside := in_archive(listing); !inside && slice.contains(rows.unsaved, path_of(listing, entry.name)) {
-        return {icon = icon(listing, entry), label = fmt.tprintf("%s*", entry.name), tone = .Warning}
+        return {icon = icon(listing, entry), label = fmt.tprintf("%s*", entry.name), tone = .Warning, size = entry.size}
     }
-    return {icon = icon(listing, entry), label = entry.name}
+    return {icon = icon(listing, entry), label = entry.name, size = entry.size}
 }
 
 // Inside an archive there is no file on disk to look at.
@@ -587,23 +590,29 @@ folder_read :: proc(entries: ^[dynamic]Entry, directory: string) -> os.Error {
         for entry in linux.dirent_iterate_buf(buffer[:length], &offset) {
             name := linux.dirent_name(entry)
             if name != "." && name != ".." {
-                append(entries, Entry{strings.clone(name), entry_is_directory(folder, name, entry.type)})
+                append(entries, entry_read(folder, name, entry.type))
             }
         }
     }
 }
 
-// A symlink is a folder when its target is. Not os.stat, which opens it and waits forever on a pipe.
+// A symlink is what its target is. Not os.stat, which opens it and waits forever on a pipe.
 @(private = "file")
-entry_is_directory :: proc(folder: linux.Fd, name: string, type: linux.Dirent_Type) -> bool {
-    #partial switch type {
-    case .DIR:
-        return true
-    case .LNK, .UNKNOWN:
-        status: linux.Stat
-        return linux.fstatat(folder, cstring(raw_data(name)), &status, {}) == .NONE && linux.S_ISDIR(status.mode)  // name ends in a 0 in the buffer
+entry_read :: proc(folder: linux.Fd, name: string, type: linux.Dirent_Type) -> Entry {
+    entry := Entry{name = strings.clone(name)}
+    if type == .DIR {
+        entry.is_directory = true
+        return entry
     }
-    return false
+    status: linux.Stat
+    if linux.fstatat(folder, cstring(raw_data(name)), &status, {}) != .NONE {  // name ends in a 0 in the buffer
+        return entry
+    }
+    entry.is_directory = linux.S_ISDIR(status.mode)
+    if linux.S_ISREG(status.mode) {
+        entry.size = u64(status.size)
+    }
+    return entry
 }
 
 // The items right under the shown folder. A folder the archive only implies, by a deeper path,
@@ -625,6 +634,10 @@ archive_read :: proc(listing: ^Listing, contents: Archive_Contents) {
             continue
         }
         seen[name] = true
-        append(&listing.entries, Entry{strings.clone(name), item.is_directory || deeper != ""})
+        entry := Entry{name = strings.clone(name), is_directory = item.is_directory || deeper != ""}
+        if !entry.is_directory {
+            entry.size = item.size
+        }
+        append(&listing.entries, entry)
     }
 }

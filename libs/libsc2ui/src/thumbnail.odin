@@ -3,7 +3,7 @@ package ui
 import "core:strings"
 import "core:sync"
 import "core:thread"
-import libicons "libs:libicons/src"
+import raster "libs:libraster/src"
 
 // Thumbnails are read from the shared cache, or made, off the frame, newest asked first: rows just
 // scrolled to come before rows scrolled past. Each answer wakes a tick, which takes it.
@@ -25,7 +25,7 @@ Thumbnail_Request :: struct {
 
 Thumbnail_Answer :: struct {
     request: Thumbnail_Request,
-    image:   Maybe(libicons.Image),  // nil when the file has none
+    image:   Maybe(raster.Image),  // nil when the file has none
 }
 
 thumbnail_ask :: proc(thumbnails: ^Thumbnails, path: string, size: i32) {
@@ -50,7 +50,7 @@ thumbnail_answers_take :: proc(thumbnails: ^Thumbnails) -> [dynamic]Thumbnail_An
 thumbnail_answer_free :: proc(answer: ^Thumbnail_Answer) {
     delete(answer.request.path)
     if image, has_image := &answer.image.?; has_image {
-        libicons.free(image)
+        raster.free(image)
     }
 }
 
@@ -98,8 +98,8 @@ thumbnail_work :: proc(thumbnails: ^Thumbnails) {
         answer := Thumbnail_Answer{request = pop(&thumbnails.requests)}
         sync.mutex_unlock(&thumbnails.mutex)
 
-        image: libicons.Image
-        if libicons.thumbnail(answer.request.path, answer.request.size, &image) {
+        image: raster.Image
+        if raster.thumbnail(answer.request.path, answer.request.size, &image) {
             answer.image = image
         }
         sync.mutex_lock(&thumbnails.mutex)

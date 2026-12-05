@@ -260,7 +260,7 @@ static bool icon_find(const char *name, int32_t size, char path[PATH_CAPACITY]) 
            file_find("/usr/share/pixmaps", name, path);
 }
 
-void icons_theme(const char *name) {
+void raster_icon_theme(const char *name) {
     name = name && name[0] ? name : nullptr;
     if (name && state.name && strcmp(name, state.name) == 0)
         return;
@@ -271,14 +271,14 @@ void icons_theme(const char *name) {
     themes_free();
 }
 
-bool icons_by_name(const char *name, int32_t size, icons_image *image) {
+bool raster_icon_by_name(const char *name, int32_t size, raster_image *image) {
     char path[PATH_CAPACITY];
     return name[0] && !strchr(name, '/') && icon_find(name, size, path) && image_load(path, size, image);
 }
 
 // An application's own icon folder, as a tray icon's IconThemePath is: name.png or name.svg in it,
 // as Electron's are, else every theme's folders under it, as GTK takes it.
-bool icons_by_name_in(const char *folder, const char *name, int32_t size, icons_image *image) {
+bool raster_icon_by_name_in(const char *folder, const char *name, int32_t size, raster_image *image) {
     char path[PATH_CAPACITY];
     if (!name[0] || strchr(name, '/'))
         return false;
@@ -357,20 +357,20 @@ static bool app_icon(const char *app_id, char icon[PATH_CAPACITY]) {
     return false;
 }
 
-bool icons_by_app(const char *app_id, int32_t size, icons_image *image) {
+bool raster_icon_by_app(const char *app_id, int32_t size, raster_image *image) {
     if (!app_id[0] || strchr(app_id, '/'))
         return false;
     char icon[PATH_CAPACITY];
-    if (app_icon(app_id, icon) && (icon[0] == '/' ? image_load(icon, size, image) : icons_by_name(icon, size, image)))
+    if (app_icon(app_id, icon) && (icon[0] == '/' ? image_load(icon, size, image) : raster_icon_by_name(icon, size, image)))
         return true;
     char lower[PATH_CAPACITY];
     snprintf(lower, sizeof lower, "%s", app_id);
     for (char *character = lower; *character; character++)
         *character = (char)tolower((unsigned char)*character);
-    return icons_by_name(app_id, size, image) || icons_by_name(lower, size, image);
+    return raster_icon_by_name(app_id, size, image) || raster_icon_by_name(lower, size, image);
 }
 
-void icons_free(icons_image *image) {
+void raster_free(raster_image *image) {
     free(image->pixels);
     image->pixels = nullptr;
 }

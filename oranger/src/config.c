@@ -10,7 +10,7 @@
 #include "oranger.h"
 #include "base16.h"
 #include "forms.h"
-#include "icons.h"
+#include "raster.h"
 
 /* a file built into the binary, \0 ended; the path is from the Makefile's folder */
 /* written out when the user has none, and the value of every key the user leaves out: src/oranger.conf
@@ -1112,7 +1112,7 @@ takeconfig(void)
 	borderpixels = (unsigned int)integer("look", "border", 0, INT_MAX);
 	takefont();
 	cellheight = (uint32_t)integer("look", "cells", 6, 200);
-	icons_theme(text("look", "icons"));
+	raster_icon_theme(text("look", "icons"));
 
 	traywidths[TrayLeft] = traywidth("left");
 	traywidths[TrayRight] = traywidth("right");

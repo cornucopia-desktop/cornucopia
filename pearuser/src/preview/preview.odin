@@ -10,7 +10,7 @@ import "core:strings"
 import "core:sync"
 import "core:sys/linux"
 import "core:thread"
-import icons "libs:libicons/src"
+import raster "libs:libraster/src"
 import ui "libs:libsc2ui/src"
 import mu "../../../vendor/microui"
 import "../image"
@@ -38,7 +38,7 @@ Request :: struct {
 Shown :: struct {
     path:  string,
     bytes: i64,
-    type:  cstring,  // kept by libicons
+    type:  cstring,  // kept by libraster
     body:  Body,
 }
 
@@ -241,7 +241,7 @@ work :: proc(preview: ^Preview) {
 // Takes request's path. Not os.stat, which opens the file and waits forever on a pipe.
 @(private = "file")
 load :: proc(request: Request) -> Shown {
-    shown := Shown{path = request.path, type = icons.type_of_name(strings.clone_to_cstring(filepath.base(request.path), context.temp_allocator))}
+    shown := Shown{path = request.path, type = raster.type_of_name(strings.clone_to_cstring(filepath.base(request.path), context.temp_allocator))}
     path := strings.clone_to_cstring(request.path, context.temp_allocator)
     status: linux.Stat
     if problem := linux.stat(path, &status); problem != .NONE {

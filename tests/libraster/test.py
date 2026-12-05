@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""libicons and the shared thumbnail cache, as the freedesktop thumbnail spec has it: thumbnails it
+"""libraster and the shared thumbnail cache, as the freedesktop thumbnail spec has it: thumbnails it
 makes are ones other programs take, and it takes theirs, never one smaller than asked. Thumbnails are made from many threads at
 once, and a pipe named as an image is never opened. A tray application's own icon folder gives
 its icons, a file in it or a theme's folder under it of the size asked for. Usage: test.py. Needs odin."""
@@ -17,8 +17,8 @@ with open(scratch + "/data/mime/globs2", "w") as file:
     file.write("50:image/png:*.png\n")
 
 helper = scratch + "/helper"
-subprocess.run([f"{repository}/libs/libicons/build.sh"], check=True)
-subprocess.run(["odin", "build", f"{repository}/tests/libicons/helper", f"-collection:libs={repository}/libs", "-out:" + helper], check=True)
+subprocess.run([f"{repository}/libs/libraster/build.sh"], check=True)
+subprocess.run(["odin", "build", f"{repository}/tests/libraster/helper", f"-collection:libs={repository}/libs", "-out:" + helper], check=True)
 environment = dict(os.environ, HOME=scratch, XDG_CACHE_HOME=cache, XDG_DATA_HOME=scratch + "/data",
                    XDG_DATA_DIRS=scratch + "/none")
 

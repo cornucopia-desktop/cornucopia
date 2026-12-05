@@ -9,7 +9,7 @@ monitors, with sway's rules. Left and right trays hold files and links.
 
 wlroots 0.20, built static from `../vendor/wlroots`; wayland, xkbcommon, libinput, and xcb for
 XWayland; from the cornucopia tree, sc2's font and FreeType objects and libforms, libbase16, libshapes
-and libicons.
+and libraster.
 
     ../build.sh     # once, for wlroots, sc2 and the libs
     ./build.sh      # builds build/oranger

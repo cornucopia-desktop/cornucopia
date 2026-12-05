@@ -135,7 +135,7 @@ static void big_endian(unsigned char *at, uint32_t value) {
 }
 
 // image as PNG bytes with a tEXt chunk for each key and value, right after IHDR; free() them.
-static unsigned char *png_with_text(const icons_image *image, const char *const text[][2], int text_count,
+static unsigned char *png_with_text(const raster_image *image, const char *const text[][2], int text_count,
                                     size_t *length) {
     enum { HEADER_END = 8 + 12 + 13 };  // the signature, then IHDR
     int            encoded_length;
@@ -196,7 +196,7 @@ static int folder_for(int32_t size) {
 
 // From the shared cache: the folder at or above size first, then larger, never smaller, which would
 // show blurred; only a thumbnail whose Thumb::MTime is the file's.
-static bool thumbnail_read(const char *uri, int64_t mtime, int32_t size, icons_image *image) {
+static bool thumbnail_read(const char *uri, int64_t mtime, int32_t size, raster_image *image) {
     char cache[PATH_CAPACITY];
     if (!cache_home(cache))
         return false;
@@ -253,7 +253,7 @@ static void thumbnail_write(const char *path, const char *uri, const char *folde
 // From the image, at its folder's size or its own when smaller (never scaled up), and stored in
 // the shared cache with Thumb::URI and Thumb::MTime so other programs take it too. None for an
 // image too large to decode.
-static bool thumbnail_make(const char *path, const char *uri, int64_t mtime, int32_t size, icons_image *image) {
+static bool thumbnail_make(const char *path, const char *uri, int64_t mtime, int32_t size, raster_image *image) {
     int     folder = folder_for(size), width, height, channels;
     int32_t made_size = folders[folder].size;
     if (stbi_info(path, &width, &height, &channels) || dds_info(path, &width, &height)) {
@@ -262,7 +262,7 @@ static bool thumbnail_make(const char *path, const char *uri, int64_t mtime, int
         if ((width > height ? width : height) < made_size)
             made_size = width > height ? width : height;
     }
-    icons_image made;
+    raster_image made;
     if (!image_load(path, made_size, &made))
         return false;
     char mtime_text[32];
@@ -270,7 +270,7 @@ static bool thumbnail_make(const char *path, const char *uri, int64_t mtime, int
     const char *const text[][2] = {{"Thumb::URI", uri}, {"Thumb::MTime", mtime_text}};
     size_t            length;
     unsigned char    *png = png_with_text(&made, text, 2, &length);
-    icons_free(&made);
+    raster_free(&made);
     if (!png)
         return false;
     thumbnail_write(path, uri, folders[folder].folder, png, length);
@@ -346,27 +346,27 @@ static bool mime_pair(const char *file_name, const char *key, char *value, size_
 
 // The mime database's icon for the type, then the type's own name, its generic icon, then
 // <media>-x-generic.
-bool icons_by_type(const char *type, int32_t size, icons_image *image) {
+bool raster_icon_by_type(const char *type, int32_t size, raster_image *image) {
     char name[GLOB_CAPACITY];
-    if (mime_pair("icons", type, name, sizeof name) && icons_by_name(name, size, image))
+    if (mime_pair("icons", type, name, sizeof name) && raster_icon_by_name(name, size, image))
         return true;
     snprintf(name, sizeof name, "%s", type);
     for (char *slash = strchr(name, '/'); slash; slash = strchr(slash, '/'))
         *slash = '-';
-    if (icons_by_name(name, size, image))
+    if (raster_icon_by_name(name, size, image))
         return true;
-    if (mime_pair("generic-icons", type, name, sizeof name) && icons_by_name(name, size, image))
+    if (mime_pair("generic-icons", type, name, sizeof name) && raster_icon_by_name(name, size, image))
         return true;
     snprintf(name, sizeof name, "%.*s-x-generic", (int)strcspn(type, "/"), type);
-    return icons_by_name(name, size, image);
+    return raster_icon_by_name(name, size, image);
 }
 
-const char *icons_type_of_name(const char *name) {
+const char *raster_type_of_name(const char *name) {
     return mime_type(name);
 }
 
 // A thumbnail for a regular file whose stat is status.
-static bool thumbnail_of(const char *path, const struct stat *status, int32_t size, icons_image *image) {
+static bool thumbnail_of(const char *path, const struct stat *status, int32_t size, raster_image *image) {
     if (size <= 0 || !S_ISREG(status->st_mode))
         return false;
     char uri[PATH_CAPACITY * 3];
@@ -375,16 +375,16 @@ static bool thumbnail_of(const char *path, const struct stat *status, int32_t si
            (strncmp(mime_type(path), "image/", 6) == 0 && thumbnail_make(path, uri, status->st_mtime, size, image));
 }
 
-bool icons_thumbnail(const char *path, int32_t size, icons_image *image) {
+bool raster_thumbnail(const char *path, int32_t size, raster_image *image) {
     struct stat status;
     return stat(path, &status) == 0 && thumbnail_of(path, &status, size, image);
 }
 
-bool icons_by_path(const char *path, int32_t size, icons_image *image) {
+bool raster_icon_by_path(const char *path, int32_t size, raster_image *image) {
     struct stat status;
     if (size <= 0 || stat(path, &status) != 0)
         return false;
     if (S_ISDIR(status.st_mode))
-        return icons_by_type("inode/directory", size, image);
-    return thumbnail_of(path, &status, size, image) || icons_by_type(mime_type(path), size, image);
+        return raster_icon_by_type("inode/directory", size, image);
+    return thumbnail_of(path, &status, size, image) || raster_icon_by_type(mime_type(path), size, image);
 }

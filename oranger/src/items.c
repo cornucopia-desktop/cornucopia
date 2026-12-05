@@ -249,7 +249,7 @@ void
 drawitems(Monitor *monitor, int side, PixelBuffer *buffer)
 {
 	ItemList *list = &itemlists[side];
-	const icons_image *image;
+	const raster_image *image;
 	const Item *item;
 	struct wlr_box box;
 	int size, columns, cellwidth, length;
@@ -434,7 +434,7 @@ static PixelBuffer *
 itempicture(Monitor *monitor, const Item *item)
 {
 	int size = itempixels(monitor);
-	const icons_image *image = item->kind == ItemPath ? pathicon(item->path, size) : namedicon("text-html", size);
+	const raster_image *image = item->kind == ItemPath ? pathicon(item->path, size) : namedicon("text-html", size);
 	return image ? imagepixels(image) : NULL;
 }
 

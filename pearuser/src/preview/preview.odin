@@ -31,8 +31,9 @@ Preview :: struct {
 }
 
 Request :: struct {
-    path: string,
-    size: i32,  // pixels an image's thumbnail fits
+    path:          string,
+    size:          i32,   // pixels an image's thumbnail fits
+    large_allowed: bool,  // a model past MODEL_ASK_BYTES is read
 }
 
 Shown :: struct {
@@ -47,6 +48,8 @@ Body :: union #no_nil {
     Unreadable,
     listing.Listing,
     image.Image,
+    Model_View,
+    Large_Model,
     Text,
 }
 
@@ -72,7 +75,24 @@ follow :: proc(preview: ^Preview, path: string, size: i32) {
     if preview.worker == nil {
         preview.worker = thread.create_and_start_with_poly_data(preview, work)
     }
-    preview.wanted = Request{strings.clone(path), size}
+    preview.wanted = Request{strings.clone(path), size, false}
+    sync.cond_signal(&preview.asked)
+}
+
+// Asks again for the path followed, a large model read this time.
+follow_large :: proc(preview: ^Preview, size: i32) {
+    following, has := preview.following.?
+    if !has {
+        return
+    }
+    sync.guard(&preview.mutex)
+    if preview.worker == nil {
+        preview.worker = thread.create_and_start_with_poly_data(preview, work)
+    }
+    if wanted, has_wanted := preview.wanted.?; has_wanted {
+        delete(wanted.path)
+    }
+    preview.wanted = Request{strings.clone(following), size, true}
     sync.cond_signal(&preview.asked)
 }
 
@@ -149,12 +169,12 @@ draw :: proc(app: ^ui.App, preview: ^Preview, unsaved: []string, rect: mu.Rect) 
     if !has_shown || shown.path != following || inner.h < 3 {
         return
     }
-    body_draw(app, shown, unsaved, {inner.x, inner.y + 1, inner.w, inner.h - 2})
+    body_draw(app, preview, shown, unsaved, {inner.x, inner.y + 1, inner.w, inner.h - 2})
     mu.draw_text(ctx, nil, ui.label_cut(footer(shown), int(inner.w)), {inner.x, inner.y + inner.h - 1}, text_color)
 }
 
 @(private = "file")
-body_draw :: proc(app: ^ui.App, shown: ^Shown, unsaved: []string, rect: mu.Rect) {
+body_draw :: proc(app: ^ui.App, preview: ^Preview, shown: ^Shown, unsaved: []string, rect: mu.Rect) {
     ctx := app.ctx
     switch &body in shown.body {
     case Unshown:
@@ -166,6 +186,17 @@ body_draw :: proc(app: ^ui.App, shown: ^Shown, unsaved: []string, rect: mu.Rect)
         mu.layout_set_next(ctx, rect, false)
         mu.layout_begin_column(ctx)
         image.draw(app, &body)
+        mu.layout_end_column(ctx)
+    case Model_View:
+        model_view_draw(app, &body, rect)
+    case Large_Model:
+        mu.draw_text(ctx, nil, ui.label_cut("a 3D model past 100 MB", int(rect.w)), {rect.x, rect.y}, ctx.style.colors[.TEXT])
+        mu.layout_set_next(ctx, {rect.x, rect.y + 2, min(rect.w, 12), 1}, false)
+        mu.layout_begin_column(ctx)
+        mu.layout_row(ctx, {-1}, 1)
+        if .SUBMIT in ui.text_button(app, "read it") {
+            follow_large(preview, i32(max(rect.w * i32(app.screen.cell_width), rect.h * i32(app.screen.cell_height))))
+        }
         mu.layout_end_column(ctx)
     case Text:
         text_draw(ctx, body, rect)
@@ -192,6 +223,8 @@ footer :: proc(shown: ^Shown) -> string {
         return listing.status(&body)
     case Unreadable:
         return string(shown.type)
+    case Model_View:
+        return fmt.tprintf("%s  %s  %s", bytes_text(shown.bytes), shown.type, model_view_status(&body))
     }
     return fmt.tprintf("%s  %s", bytes_text(shown.bytes), shown.type)
 }
@@ -256,7 +289,14 @@ load :: proc(request: Request) -> Shown {
         listing.open(&folder, request.path)
         shown.body = folder
     case !linux.S_ISREG(status.mode):
-    // (hole preview-model :tags (pearuser raster pre-release) :sev gap) a 3D model shows its head as text or nothing; after raster-model-draw and sc2ui-picture-rewrite it should open on the worker and turn on drag, and past 100 MB ask in place first.
+    case raster.model_named(path):
+        if i64(status.size) > MODEL_ASK_BYTES && !request.large_allowed {
+            shown.body = Large_Model{}
+        } else if model, opened := model_view_open(request.path); opened {
+            shown.body = model
+        } else {
+            shown.body = head_read(path)
+        }
     case strings.has_prefix(string(shown.type), "image/"):
         picture: image.Image
         if image.open_thumbnail(&picture, request.path, request.size) {
@@ -304,6 +344,9 @@ shown_free :: proc(shown: ^Shown) {
         listing.close(&body)
     case image.Image:
         image.close(&body)
+    case Model_View:
+        model_view_close(&body)
+    case Large_Model:
     case Text:
         delete(body.head)
     }

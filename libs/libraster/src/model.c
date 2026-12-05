@@ -103,8 +103,8 @@ void raster_models_free(ModelsMesh *mesh);
 // (hole raster-model-gcode :tags (raster pre-release) :sev gap) no G-code: polysmelt reads none; flea's gcode.rs (MIT) draws a toolpath as lines.
 static const char *const extensions[] = {".stl", ".obj", ".ply", ".3mf", ".amf", ".gltf", ".glb"};
 
-static bool extension_read(const char *path) {
-    const char *extension = strrchr(path, '.');
+bool raster_model_named(const char *name) {
+    const char *extension = name ? strrchr(name, '.') : nullptr;
     for (size_t index = 0; extension && index < sizeof extensions / sizeof extensions[0]; index++)
         if (strcasecmp(extension, extensions[index]) == 0)
             return true;
@@ -127,7 +127,7 @@ static bool mesh_take(Mesh *mesh, const ModelsMesh *read) {
 }
 
 raster_model *raster_model_open(const char *path) {
-    if (!path || !extension_read(path))
+    if (!path || !raster_model_named(path))
         return nullptr;
     size_t         length;
     unsigned char *bytes = file_read(path, MODEL_BYTES_MAXIMUM, &length);

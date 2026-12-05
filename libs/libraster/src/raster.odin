@@ -43,6 +43,7 @@ foreign library {
     stack :: proc(images: [^]Image, image_count: i32, count: i64, badge, ink: u32, size: i32, stack: ^Image) -> bool ---
     free :: proc(image: ^Image) ---
     model_open :: proc(path: cstring) -> ^Model ---
+    model_named :: proc(name: cstring) -> bool ---
     model_close :: proc(model: ^Model) ---
     model_triangle_count :: proc(model: ^Model) -> i64 ---
     model_home :: proc(model: ^Model, width, height: i32) -> View ---

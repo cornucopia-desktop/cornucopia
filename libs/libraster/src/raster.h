@@ -63,6 +63,8 @@ typedef struct raster_still raster_still;
 // is none of those, no regular file, holds no triangle, or is past the caps: 256 MiB, 4M triangles,
 // 12M vertices, coordinates finite and within 1e9.
 raster_model *raster_model_open(const char *path);
+// Whether name's extension is one raster_model_open reads.
+bool          raster_model_named(const char *name);
 void          raster_model_close(raster_model *model);
 // How many triangles it holds; a model has at least one, so 0 is only for no model.
 int64_t       raster_model_triangle_count(const raster_model *model);

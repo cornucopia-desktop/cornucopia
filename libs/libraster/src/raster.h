@@ -24,9 +24,11 @@ void raster_icon_theme(const char *name);
 // Each fills image and returns true, or returns false when nothing is found.
 bool raster_icon_by_name(const char *name, int32_t size, raster_image *image);
 bool raster_icon_by_app(const char *app_id, int32_t size, raster_image *image);
-// Its thumbnail, else its type's icon.
+// Its thumbnail, else its type's icon. A 3D model's thumbnail only once the shared cache holds one,
+// so this never reads a model, nor links raster-models.
 bool raster_icon_by_path(const char *path, int32_t size, raster_image *image);
-// A regular file's thumbnail from the shared cache, else made and stored for an image file.
+// A regular file's thumbnail from the shared cache, else made and stored for an image file, or a
+// 3D model under 100 MB: its home view, light gray on clear, which suits any theme.
 bool raster_thumbnail(const char *path, int32_t size, raster_image *image);
 // A mime type's icon, as "inode/directory" or what raster_type_of_name gives.
 bool raster_icon_by_type(const char *type, int32_t size, raster_image *image);

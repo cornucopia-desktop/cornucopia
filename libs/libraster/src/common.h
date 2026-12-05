@@ -25,9 +25,16 @@ void  image_scale(const unsigned char *source, int source_width, int source_heig
                   int height);
 // key's value in a `key:value` file of the mime database, or false.
 bool  mime_pair(const char *file_name, const char *key, char *value, size_t capacity);
-// A regular file's thumbnail from the shared cache, else made and stored for an image file.
+// A regular file's thumbnail from the shared cache, else made and stored for an image file; a 3D
+// model's is made by raster_thumbnail alone (thumbnail_model.c), so a program that never asks for
+// one never links raster-models.
 struct stat;
-bool  thumbnail_of(const char *path, const struct stat *status, int32_t size, raster_image *image);
+bool    thumbnail_of(const char *path, const struct stat *status, int32_t size, raster_image *image);
+// The shared cache's side for a thumbnail asked at size: its folder's, at or above size.
+int32_t thumbnail_made_size(int32_t size);
+// made, path's thumbnail, stored in the shared cache and fit into image at size; made is freed.
+bool    thumbnail_store(const char *path, const struct stat *status, int32_t size, raster_image *made,
+                        raster_image *image);
 
 // A model's triangles as a reader adds them, held inside the caps.
 enum { MODEL_BYTES_MAXIMUM = 256 << 20, MODEL_TRIANGLES_MAXIMUM = 4000000, MODEL_VERTICES_MAXIMUM = 12000000 };

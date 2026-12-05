@@ -422,6 +422,22 @@ write(f"{models}/dome.stl", binary_stl(dome), 0)
 moving, settled = draw("dome.stl", size=128), draw("dome.stl", size=128, how="still")
 check(moving is not None and settled is not None and abs(moving["painted"] - settled["painted"]) <= settled["painted"] // 10,
       f"a model past 100k triangles moves cut down, its outline kept ({len(dome)} triangles)")
+
+# A model's thumbnail: its home view, made by a thumbnail call alone, then shared as any other.
+write(f"{models}/thumbnailed cube.stl", binary_stl(cube_corners()), 1700000200)
+check(found("path", f"{models}/thumbnailed cube.stl", "64") is None,
+      "by path alone, a model with no thumbnail stored is never read (oranger draws paths on its own thread)")
+check(found("thumbnail", f"{models}/thumbnailed cube.stl", "64") == ["64", "64"], "a model's thumbnail is made, square")
+uri, stored = thumbnail(f"{models}/thumbnailed cube.stl")
+size, text, crcs_right = stored_facts(stored)
+check(size == (128, 128) and text.get("Thumb::URI") == uri and text.get("Thumb::MTime") == "1700000200" and crcs_right,
+      "a model's thumbnail is stored in the shared cache as the spec has it")
+check(found("path", f"{models}/thumbnailed cube.stl", "64") == ["64", "64"], "once stored, a model's thumbnail is found by path too")
+with open(f"{models}/large.stl", "wb") as file:
+    file.write(binary_stl(cube_corners()))
+    file.truncate(100 * 1000 * 1000 + 1)
+check(found("thumbnail", f"{models}/large.stl", "64") is None and not os.path.exists(thumbnail(f"{models}/large.stl")[1]),
+      "a model past 100 MB gets no thumbnail")
 check(not crashed, "no model, however malformed, ends the program that opened it" +
       (": " + ", ".join(crashed) + " did" if crashed else ""))
 

@@ -26,6 +26,7 @@ List :: struct {
     selects:       bool,
     fixed_rows:    int,
     keys:          List_Keys,
+    sizes:         bool,  // as lines, each item's size before its icon
     clicked:       Click,
     right_clicked: Click,
     right_doubled: Maybe(int),  // the row a double right click was on, this frame
@@ -348,7 +349,16 @@ list_draw :: proc(app: ^App, list: ^List, count: int, data: $T, row: proc(app: ^
                 if list.selected[index] {
                     mu.draw_rect(ctx, {slot.x, slot.y, 1, 1}, color(palette[accents[index % len(accents)]]))
                 }
-                item_draw(state, row(app, data, index), {slot.x + 1, slot.y, slot.w - 1, 1}, colors[.TEXT], shade)
+                shown := row(app, data, index)
+                line := mu.Rect{slot.x + 1, slot.y, slot.w - 1, 1}
+                if list.sizes && line.w > SIZE_COLUMNS {
+                    if bytes, has_size := shown.size.?; has_size {
+                        mu.draw_text(ctx, ctx.style.font, size_text(bytes), {line.x, line.y}, color(palette[4]))
+                    }
+                    line.x += SIZE_COLUMNS + 1
+                    line.w -= SIZE_COLUMNS + 1
+                }
+                item_draw(state, shown, line, colors[.TEXT], shade)
             case .Grid:
                 tile_draw(state, row(app, data, index), slot, colors[.TEXT], shade)
             }

@@ -35,6 +35,7 @@ Item :: struct {
     edit:   Maybe(Item_Edit),  // while the label is typed in
     tone:   Tone,
     indent: int,  // columns before it in a line, as a tree's depth; none in a tile
+    size:   Maybe(u64),  // bytes, shown where its list shows sizes; none for a folder
 }
 
 Tone :: enum {
@@ -48,6 +49,23 @@ Item_Edit :: struct {
 }
 
 ICON_COLUMNS :: 2  // two cells wide and one tall: about square
+SIZE_COLUMNS :: 4
+
+SIZE_UNITS := [?]rune{'B', 'K', 'M', 'G', 'T', 'P', 'E'}
+
+// bytes in SIZE_COLUMNS, right-aligned: "880B", " 12M", "4.2K". Temp-allocated.
+size_text :: proc(bytes: u64) -> string {
+    value := f64(bytes)
+    unit := 0
+    for value >= 999.5 && unit < len(SIZE_UNITS) - 1 {
+        value /= 1024
+        unit += 1
+    }
+    if unit > 0 && value < 9.95 {
+        return fmt.tprintf("%.1f%c", value, SIZE_UNITS[unit])
+    }
+    return fmt.tprintf("%3d%c", u64(value + 0.5), SIZE_UNITS[unit])
+}
 
 // Draws one item in the next layout rect.
 item :: proc(app: ^App, shown: Item) {

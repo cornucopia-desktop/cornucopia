@@ -267,7 +267,7 @@ static bool thumbnail_make(const char *path, const char *uri, int64_t mtime, int
     return ok;
 }
 
-// (hole raster-model-thumbnail :tags (raster pre-release) :sev gap :needs (raster-model-read raster-model-draw)) only image files get a thumbnail made; a model under 100 MB should get its home view.
+// (hole raster-model-thumbnail :tags (raster pre-release) :sev gap :needs (raster-model-draw)) only image files get a thumbnail made; a model under 100 MB should get its home view.
 // A thumbnail for a regular file whose stat is status.
 bool thumbnail_of(const char *path, const struct stat *status, int32_t size, raster_image *image) {
     if (size <= 0 || !S_ISREG(status->st_mode))

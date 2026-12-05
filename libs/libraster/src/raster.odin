@@ -36,6 +36,7 @@ foreign library {
     free :: proc(image: ^Image) ---
     model_open :: proc(path: cstring) -> ^Model ---
     model_close :: proc(model: ^Model) ---
+    model_triangle_count :: proc(model: ^Model) -> i64 ---
     model_home :: proc(model: ^Model, width, height: i32) -> View ---
     model_draw_moving :: proc(model: ^Model, view: View, ink: u32, width, height: i32, pixels: [^]u32) -> bool ---
     still_begin :: proc(model: ^Model, view: View, ink: u32, width, height: i32) -> ^Still ---

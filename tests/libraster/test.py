@@ -241,4 +241,79 @@ check(found("name-in", application, "flat", "16") == ["16", "16"], "a file in th
 check(found("name-in", application, "themed", "16") == ["16", "8"] and found("name-in", application, "themed", "48") == ["48", "48"],
       "a theme's folders under the application's folder give the icon of the size asked for")
 
+# 3D models: a file a slicer or a scanner wrote opens; anything else is refused, never read past its caps.
+models = scratch + "/models"
+os.makedirs(models)
+
+
+def binary_stl(triangles, count=None):
+    facets = b"".join(struct.pack("<3f", 0, 0, 1) + struct.pack("<9f", *corners) + b"\0\0" for corners in triangles)
+    return b"\0" * 80 + struct.pack("<I", len(triangles) if count is None else count) + facets
+
+
+def text_stl(*solids):
+    facet = "facet normal 0 0 1\n outer loop\n  vertex {} {} {}\n  vertex 1 0 0\n  vertex 0 1 0\n endloop\nendfacet\n"
+    return "".join(f"solid {name}\n" + "".join(facet.format(*corner) for corner in corners) + f"endsolid {name}\n"
+                   for name, corners in solids).encode()
+
+
+def model(name, contents):
+    path = f"{models}/{name}"
+    if contents is not None:
+        write(path, contents, 0)
+    result = subprocess.run([helper, "model", path], env=environment, capture_output=True, text=True, timeout=30)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+square = [(0, 0, 0, 1, 0, 0, 0, 1, 0), (1, 0, 0, 1, 1, 0, 0, 1, 0)]
+check(model("square.stl", binary_stl(square)) == "2", "a binary STL opens with every triangle")
+check(model("loud.STL", binary_stl(square)) == "2", "the extension is taken in any case")
+check(model("solid.stl", b"solid" + binary_stl(square)[5:]) == "2", "a binary STL whose header starts with solid is still binary")
+check(model("text.stl", text_stl(("part", [(0, 0, 0)]))) == "1", "a text STL opens")
+check(model("two.stl", text_stl(("one", [(0, 0, 0)]), ("two", [(0, 0, 1), (0, 0, 2)]))) == "3", "a text STL's every solid is read")
+check(model("tidy.stl", b"  solid\r\n" + text_stl(("", [(1e-3, -2.5e2, 0)]))[6:].replace(b"\n", b"\r\n")) == "1",
+      "CRLF lines, an unnamed solid and exponents are read")
+refused = {
+    "empty.stl": b"",
+    "spaces.stl": b" \n\t\n",
+    "no facets.stl": binary_stl([]),
+    "no facets text.stl": b"solid nothing\nendsolid nothing\n",
+    "lying count.stl": binary_stl(square, count=3),
+    "short count.stl": binary_stl(square, count=1),
+    "cut binary.stl": binary_stl(square)[:-7],
+    "nan.stl": binary_stl([(0, 0, float("nan"), 1, 0, 0, 0, 1, 0)]),
+    "infinite.stl": binary_stl([(0, 0, float("inf"), 1, 0, 0, 0, 1, 0)]),
+    "far.stl": binary_stl([(0, 0, 2e9, 1, 0, 0, 0, 1, 0)]),
+    "no endsolid.stl": text_stl(("part", [(0, 0, 0)])).replace(b"endsolid part\n", b""),
+    "cut facet.stl": text_stl(("part", [(0, 0, 0)]))[:60],
+    "two corners.stl": text_stl(("part", [(0, 0, 0)])).replace(b"  vertex 0 1 0\n", b""),
+    "nan text.stl": text_stl(("part", [("nan", 0, 0)])),
+    "inf text.stl": text_stl(("part", [("inf", 0, 0)])),
+    "far text.stl": text_stl(("part", [("1e10", 0, 0)])),
+    "word text.stl": text_stl(("part", [("zero", 0, 0)])),
+    "glued text.stl": text_stl(("part", [(0, 0, 0)])).replace(b"endloop", b"endloopx"),
+    "zero byte.stl": text_stl(("part", [(0, 0, 0)])).replace(b"outer", b"out\0er"),
+    "unknown.obj": b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+    "no extension": binary_stl(square),
+}
+answers = {name: model(name, contents) for name, contents in refused.items()}
+opened = [name for name, answer in answers.items() if answer is not None]
+check(not opened, "empty, cut, lying, NaN, infinite, far, malformed and unknown models are refused" +
+      (": " + ", ".join(opened) + " opened" if opened else ""))
+with open(f"{models}/huge.stl", "wb") as file:
+    file.truncate(256 * 1024 * 1024 + 1)
+check(model("huge.stl", None) is None, "a model past 256 MiB is refused before it is read")
+with open(f"{models}/many.stl", "wb") as file:
+    file.write(binary_stl([], count=4_000_001))
+    file.truncate(84 + 50 * 4_000_001)
+check(model("many.stl", None) is None, "a model past 4M triangles is refused")
+os.makedirs(f"{models}/folder.stl")
+check(model("folder.stl", None) is None, "a folder named as a model is refused")
+os.mkfifo(f"{models}/pipe.stl")
+try:
+    blocked = model("pipe.stl", None) is not None
+except subprocess.TimeoutExpired:
+    blocked = True
+check(not blocked, "a pipe named as a model is refused and never waited on")
+
 sys.exit(1 if headless.failures else 0)

@@ -16,6 +16,13 @@ import "core:strings"
 import "core:thread"
 import raster "libs:libraster/src"
 
+// libraster's model reader, polysmelt, is pearuser's; built by test.py.
+foreign import rust_util_deps {"../../../pearuser/rust-util-deps/target/release/libpearuser_rust_util_deps.a", "system:z", "system:gcc_s", "system:util", "system:rt"}
+@(default_calling_convention = "c")
+foreign rust_util_deps {
+    raster_models_free :: proc(mesh: rawptr) ---
+}
+
 main :: proc() {
     image: raster.Image
     found: bool
@@ -42,6 +49,7 @@ main :: proc() {
         stack_run()
         return
     case "model":
+        _ = raster_models_free  // links rust_util_deps, which libraster's models need
         model := raster.model_open(strings.clone_to_cstring(os.args[2]))
         if model == nil {
             os.exit(1)

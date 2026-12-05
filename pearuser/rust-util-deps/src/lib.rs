@@ -8,4 +8,5 @@ pub mod helix_language;
 pub mod helix_lsp;
 pub mod helix_syntax;
 mod hz;
+mod models;
 pub use fff_c;

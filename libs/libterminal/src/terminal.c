@@ -8,6 +8,7 @@
 #include <signal.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <ghostty/vt.h>
@@ -17,6 +18,7 @@
 extern char **environ;
 
 enum { HISTORY_LINES = 10000 };
+static const uint64_t DOUBLE_CLICK_NS = 400000000;  // as libsc2ui's DOUBLE_CLICK
 
 static void terminal_free(terminal *opened);
 
@@ -27,6 +29,8 @@ struct terminal {
     GhosttyRenderState render;
     GhosttyMouseEncoder mouse_encoder;
     GhosttyMouseEvent  mouse_event;
+    GhosttySelectionGesture      gesture;  // under lock, as it reads the vt
+    GhosttySelectionGestureEvent press, drag, release;
     pthread_mutex_t    lock;  // the vt: the waiting thread writes it, the frame reads it
     uint16_t           columns, rows;
     bool               ended, closed;  // under lock: the shell has ended, the app let go
@@ -70,6 +74,15 @@ terminal *terminal_open(uint16_t columns, uint16_t rows, const char *folder) {
         goto failed;
     if (ghostty_mouse_event_new(nullptr, &opened->mouse_event) != GHOSTTY_SUCCESS)
         goto failed;
+    if (ghostty_selection_gesture_new(nullptr, &opened->gesture) != GHOSTTY_SUCCESS)
+        goto failed;
+    if (ghostty_selection_gesture_event_new(nullptr, &opened->press, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_PRESS) != GHOSTTY_SUCCESS)
+        goto failed;
+    if (ghostty_selection_gesture_event_new(nullptr, &opened->drag, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_DRAG) != GHOSTTY_SUCCESS)
+        goto failed;
+    if (ghostty_selection_gesture_event_new(nullptr, &opened->release, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_RELEASE) != GHOSTTY_SUCCESS)
+        goto failed;
+    ghostty_selection_gesture_event_set(opened->press, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_INTERVAL_NS, &DOUBLE_CLICK_NS);
     ghostty_terminal_set(opened->vt, GHOSTTY_TERMINAL_OPT_USERDATA, opened);
     ghostty_terminal_set(opened->vt, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)answer);
     size_t history_bytes = SIZE_MAX, history_lines = HISTORY_LINES;  // its byte default holds one page
@@ -122,6 +135,14 @@ void terminal_close(terminal *terminal) {
 }
 
 static void terminal_free(terminal *opened) {
+    if (opened && opened->release)
+        ghostty_selection_gesture_event_free(opened->release);
+    if (opened && opened->drag)
+        ghostty_selection_gesture_event_free(opened->drag);
+    if (opened && opened->press)
+        ghostty_selection_gesture_event_free(opened->press);
+    if (opened && opened->gesture)
+        ghostty_selection_gesture_free(opened->gesture, opened->vt);
     if (opened && opened->mouse_event)
         ghostty_mouse_event_free(opened->mouse_event);
     if (opened && opened->mouse_encoder)
@@ -274,6 +295,95 @@ void terminal_wheel(terminal *terminal, int32_t lines, uint16_t column, uint16_t
     terminal_send(terminal, (const char *)bytes, length);  // outside the lock: a full pty waits on the reader, which takes it
 }
 
+bool terminal_mouse_tracked(terminal *terminal) {
+    bool tracking = false;
+    pthread_mutex_lock(&terminal->lock);
+    ghostty_terminal_get(terminal->vt, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &tracking);
+    pthread_mutex_unlock(&terminal->lock);
+    return tracking;
+}
+
+// Under lock: the cell at a column and row of the view.
+static GhosttyResult view_ref(terminal *terminal, uint16_t column, uint16_t row, GhosttyGridRef *ref) {
+    GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_VIEWPORT, .value.coordinate = {.x = column, .y = row}};
+    return ghostty_terminal_grid_ref(terminal->vt, point, ref);
+}
+
+// The gesture's positions are in cells, as the pointer's are.
+void terminal_select_press(terminal *terminal, uint16_t column, uint16_t row) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    uint64_t               time = (uint64_t)now.tv_sec * 1000000000 + (uint64_t)now.tv_nsec;
+    GhosttySurfacePosition position = {.x = column, .y = row};
+    GhosttyGridRef         ref;
+    GhosttySelection       selection;
+    pthread_mutex_lock(&terminal->lock);
+    if (view_ref(terminal, column, row, &ref) == GHOSTTY_SUCCESS) {
+        ghostty_selection_gesture_event_set(terminal->press, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, &ref);
+        ghostty_selection_gesture_event_set(terminal->press, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_POSITION, &position);
+        ghostty_selection_gesture_event_set(terminal->press, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_TIME_NS, &time);
+        // a single press selects nothing yet, and lets go of the last selection
+        if (ghostty_selection_gesture_event(terminal->gesture, terminal->vt, terminal->press, &selection) == GHOSTTY_SUCCESS)
+            ghostty_terminal_set(terminal->vt, GHOSTTY_TERMINAL_OPT_SELECTION, &selection);
+        else
+            ghostty_terminal_set(terminal->vt, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
+    }
+    pthread_mutex_unlock(&terminal->lock);
+}
+
+void terminal_select_drag(terminal *terminal, uint16_t column, uint16_t row) {
+    GhosttySurfacePosition          position = {.x = column, .y = row};
+    GhosttySelectionGestureGeometry geometry = {.columns = terminal->columns, .cell_width = 1, .screen_height = terminal->rows};
+    GhosttySelectionGestureBehavior behavior = GHOSTTY_SELECTION_GESTURE_BEHAVIOR_CELL;
+    GhosttyGridRef                  ref;
+    GhosttySelection                selection;
+    pthread_mutex_lock(&terminal->lock);
+    if (view_ref(terminal, column, row, &ref) == GHOSTTY_SUCCESS) {
+        ghostty_selection_gesture_event_set(terminal->drag, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, &ref);
+        ghostty_selection_gesture_event_set(terminal->drag, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_POSITION, &position);
+        ghostty_selection_gesture_event_set(terminal->drag, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_GEOMETRY, &geometry);
+        GhosttyResult made = ghostty_selection_gesture_event(terminal->gesture, terminal->vt, terminal->drag, &selection);
+        ghostty_selection_gesture_get(terminal->gesture, terminal->vt, GHOSTTY_SELECTION_GESTURE_DATA_BEHAVIOR, &behavior);
+        // ghostty keeps an end cell by which half of it the pointer is on; ours has no halves
+        if (behavior == GHOSTTY_SELECTION_GESTURE_BEHAVIOR_CELL) {
+            selection = (GhosttySelection){.end = ref};
+            made = ghostty_selection_gesture_get(terminal->gesture, terminal->vt, GHOSTTY_SELECTION_GESTURE_DATA_ANCHOR, &selection.start);
+        }
+        if (made == GHOSTTY_SUCCESS)
+            ghostty_terminal_set(terminal->vt, GHOSTTY_TERMINAL_OPT_SELECTION, &selection);
+    }
+    pthread_mutex_unlock(&terminal->lock);
+}
+
+void terminal_select_release(terminal *terminal, uint16_t column, uint16_t row) {
+    GhosttyGridRef ref;
+    pthread_mutex_lock(&terminal->lock);
+    bool found = view_ref(terminal, column, row, &ref) == GHOSTTY_SUCCESS;
+    ghostty_selection_gesture_event_set(terminal->release, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, found ? &ref : nullptr);
+    ghostty_selection_gesture_event(terminal->gesture, terminal->vt, terminal->release, nullptr);
+    pthread_mutex_unlock(&terminal->lock);
+}
+
+bool terminal_selection_text(terminal *terminal, uint8_t **text, size_t *length) {
+    GhosttyFormatter formatter = nullptr;
+    GhosttySelection selection;
+    bool             unwrap = true, taken = false;
+    pthread_mutex_lock(&terminal->lock);
+    if (ghostty_terminal_get(terminal->vt, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS &&
+        ghostty_formatter_terminal_new(nullptr, &formatter, terminal->vt) == GHOSTTY_SUCCESS) {
+        ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap);
+        ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_SELECTION, &selection);
+        taken = ghostty_formatter_format_alloc(formatter, nullptr, text, length) == GHOSTTY_SUCCESS;
+        ghostty_formatter_free(formatter);
+    }
+    pthread_mutex_unlock(&terminal->lock);
+    return taken;
+}
+
+void terminal_text_free(uint8_t *text, size_t length) {
+    ghostty_free(nullptr, text, length);
+}
+
 static uint32_t word(GhosttyColorRgb color) {
     return (uint32_t)color.r << 24 | (uint32_t)color.g << 16 | (uint32_t)color.b << 8 | 0xff;
 }
@@ -359,6 +469,10 @@ void terminal_view_take(terminal *terminal, terminal_view *view) {
         ghostty_render_state_row_get(rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &cells);
         for (uint16_t column = 0; column < terminal->columns && ghostty_render_state_row_cells_next(cells); column++)
             view->cells[row * terminal->columns + column] = cell_take(cells, &colors);
+        GhosttyRenderStateRowSelection selected = GHOSTTY_INIT_SIZED(GhosttyRenderStateRowSelection);
+        if (ghostty_render_state_row_get(rows, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &selected) == GHOSTTY_SUCCESS)
+            for (uint16_t column = selected.start_x; column <= selected.end_x && column < terminal->columns; column++)
+                view->cells[row * terminal->columns + column].flags |= TERMINAL_SELECTED;
     }
     view->cursor_shown = cursor.visible && cursor.viewport_has_value;
     view->cursor_column = cursor.viewport_x, view->cursor_row = cursor.viewport_y;

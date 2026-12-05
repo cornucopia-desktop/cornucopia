@@ -256,6 +256,7 @@ load :: proc(request: Request) -> Shown {
         listing.open(&folder, request.path)
         shown.body = folder
     case !linux.S_ISREG(status.mode):
+    // (hole preview-model :tags (pearuser raster pre-release) :sev gap) a 3D model shows its head as text or nothing; after raster-model-draw and sc2ui-picture-rewrite it should open on the worker and turn on drag, and past 100 MB ask in place first.
     case strings.has_prefix(string(shown.type), "image/"):
         picture: image.Image
         if image.open_thumbnail(&picture, request.path, request.size) {

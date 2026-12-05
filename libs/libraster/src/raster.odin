@@ -6,10 +6,18 @@ foreign import library "../build/libraster.a"
 STACK_SHOWN :: 3
 STACK_SIZE_MINIMUM :: 16
 STACK_SIZE_MAXIMUM :: 1024
+MODEL_SIDE_MAXIMUM :: 4096
 
 Image :: struct {
     width, height: i32,
     pixels:        [^]u32,  // R, G, B, A bytes, unpremultiplied, as sc2's pixels
+}
+
+Model :: struct {}
+Still :: struct {}
+
+View :: struct {
+    azimuth, elevation, scale, center_x, center_y: f32,
 }
 
 @(default_calling_convention = "c", link_prefix = "raster_")
@@ -26,4 +34,12 @@ foreign library {
     image_by_memory :: proc(bytes: [^]u8, length: uint, image: ^Image) -> bool ---
     stack :: proc(images: [^]Image, image_count: i32, count: i64, badge, ink: u32, size: i32, stack: ^Image) -> bool ---
     free :: proc(image: ^Image) ---
+    model_open :: proc(path: cstring) -> ^Model ---
+    model_close :: proc(model: ^Model) ---
+    model_home :: proc(model: ^Model, width, height: i32) -> View ---
+    model_draw_moving :: proc(model: ^Model, view: View, ink: u32, width, height: i32, pixels: [^]u32) -> bool ---
+    still_begin :: proc(model: ^Model, view: View, ink: u32, width, height: i32) -> ^Still ---
+    still_step :: proc(still: ^Still, triangle_count: i64) -> bool ---
+    still_resolve :: proc(still: ^Still, pixels: [^]u32) -> bool ---
+    still_end :: proc(still: ^Still) ---
 }

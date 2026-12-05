@@ -203,6 +203,7 @@ image_draw :: proc(state: ^State, rect: mu.Rect, key: Image_Key, paint: proc(pix
     mu.draw_image(&state.ctx, rect, u32(len(images.drawn) - 1))
 }
 
+// (hole sc2ui-picture-rewrite :tags (ui raster pre-release) :sev gap) a stored picture cannot be written again in place with a new sequence; a model view drawn each drag frame would spend PIXEL_BUDGET.
 // An image the app paints itself, stored under key until the cache starts over.
 picture_find :: proc(app: ^App, key: string) -> (image: Image, found: bool) {
     images := &container_of(app.ctx, State, "ctx").images

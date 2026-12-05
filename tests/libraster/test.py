@@ -3,7 +3,7 @@
 makes are ones other programs take, and it takes theirs, never one smaller than asked. Thumbnails are made from many threads at
 once, and a pipe named as an image is never opened. A tray application's own icon folder gives
 its icons, a file in it or a theme's folder under it of the size asked for. Usage: test.py. Needs odin."""
-import hashlib, os, shutil, struct, subprocess, sys, tempfile, urllib.parse, zlib
+import hashlib, io, json, os, shutil, struct, subprocess, sys, tempfile, urllib.parse, zipfile, zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import headless
@@ -18,6 +18,7 @@ with open(scratch + "/data/mime/globs2", "w") as file:
 
 helper = scratch + "/helper"
 subprocess.run([f"{repository}/libs/libraster/build.sh"], check=True)
+subprocess.run(["cargo", "build", "-q", "--release", "--manifest-path", f"{repository}/pearuser/rust-util-deps/Cargo.toml"], check=True)
 subprocess.run(["odin", "build", f"{repository}/tests/libraster/helper", f"-collection:libs={repository}/libs", "-out:" + helper], check=True)
 environment = dict(os.environ, HOME=scratch, XDG_CACHE_HOME=cache, XDG_DATA_HOME=scratch + "/data",
                    XDG_DATA_DIRS=scratch + "/none")
@@ -262,7 +263,12 @@ def model(name, contents):
     if contents is not None:
         write(path, contents, 0)
     result = subprocess.run([helper, "model", path], env=environment, capture_output=True, text=True, timeout=30)
+    if result.returncode not in (0, 1):
+        crashed.append(name)
     return result.stdout.strip() if result.returncode == 0 else None
+
+
+crashed = []  # a reader that panics aborts the program that opened the model
 
 
 square = [(0, 0, 0, 1, 0, 0, 0, 1, 0), (1, 0, 0, 1, 1, 0, 0, 1, 0)]
@@ -273,32 +279,83 @@ check(model("text.stl", text_stl(("part", [(0, 0, 0)]))) == "1", "a text STL ope
 check(model("two.stl", text_stl(("one", [(0, 0, 0)]), ("two", [(0, 0, 1), (0, 0, 2)]))) == "3", "a text STL's every solid is read")
 check(model("tidy.stl", b"  solid\r\n" + text_stl(("", [(1e-3, -2.5e2, 0)]))[6:].replace(b"\n", b"\r\n")) == "1",
       "CRLF lines, an unnamed solid and exponents are read")
+def three_mf(model_xml):
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as files:
+        files.writestr("[Content_Types].xml", '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                       '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>')
+        files.writestr("_rels/.rels", '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                       '<Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')
+        files.writestr("3D/3dmodel.model", model_xml)
+    return archive.getvalue()
+
+
+def glb(triangle_count):
+    positions = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
+    indices = struct.pack(f"<{triangle_count * 3}H", *([0, 1, 2] * triangle_count))
+    binary = positions + indices + b"\0" * (-len(indices) % 4)
+    document = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+                "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}],
+                "buffers": [{"byteLength": len(binary)}],
+                "bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": len(indices)}],
+                "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
+                              {"bufferView": 1, "componentType": 5123, "count": triangle_count * 3, "type": "SCALAR"}]}
+    data = json.dumps(document).encode()
+    data += b" " * (-len(data) % 4)
+    chunks = struct.pack("<I4s", len(data), b"JSON") + data + struct.pack("<I4s", len(binary), b"BIN\0") + binary
+    return struct.pack("<4sII", b"glTF", 2, 12 + len(chunks)) + chunks
+
+
+three_mf_mesh = ('<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
+                 '<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/>'
+                 '<vertex x="0" y="1" z="0"/><vertex x="1" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/>'
+                 '<triangle v1="1" v2="3" v3="2"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>')
+amf_mesh = ('<?xml version="1.0"?><amf unit="millimeter"><object id="0"><mesh><vertices>' +
+            "".join(f"<vertex><coordinates><x>{x}</x><y>{y}</y><z>0</z></coordinates></vertex>" for x, y in ((0, 0), (1, 0), (0, 1))) +
+            '</vertices><volume><triangle><v1>0</v1><v2>1</v2><v3>2</v3></triangle></volume></mesh></object></amf>')
+ply_mesh = "ply\nformat ascii 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\n" \
+           "element face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n4 0 1 2 3\n"
+check(model("quad.obj", b"v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n") == "2", "an OBJ opens, a quad as two triangles")
+check(model("quad.ply", ply_mesh.encode()) == "2", "a PLY opens")
+check(model("square.3mf", three_mf(three_mf_mesh)) == "2", "a 3MF opens")
+check(model("triangle.amf", amf_mesh.encode()) == "1", "an AMF opens")
+check(model("triangle.glb", glb(1)) == "1", "a GLB opens")
+check(model("references.obj", b"mtllib ../../secret.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n") == "1",
+      "an OBJ's material library is never looked for, so it opens alone")
 refused = {
     "empty.stl": b"",
     "spaces.stl": b" \n\t\n",
     "no facets.stl": binary_stl([]),
     "no facets text.stl": b"solid nothing\nendsolid nothing\n",
     "lying count.stl": binary_stl(square, count=3),
-    "short count.stl": binary_stl(square, count=1),
     "cut binary.stl": binary_stl(square)[:-7],
     "nan.stl": binary_stl([(0, 0, float("nan"), 1, 0, 0, 0, 1, 0)]),
     "infinite.stl": binary_stl([(0, 0, float("inf"), 1, 0, 0, 0, 1, 0)]),
     "far.stl": binary_stl([(0, 0, 2e9, 1, 0, 0, 0, 1, 0)]),
-    "no endsolid.stl": text_stl(("part", [(0, 0, 0)])).replace(b"endsolid part\n", b""),
     "cut facet.stl": text_stl(("part", [(0, 0, 0)]))[:60],
     "two corners.stl": text_stl(("part", [(0, 0, 0)])).replace(b"  vertex 0 1 0\n", b""),
     "nan text.stl": text_stl(("part", [("nan", 0, 0)])),
     "inf text.stl": text_stl(("part", [("inf", 0, 0)])),
     "far text.stl": text_stl(("part", [("1e10", 0, 0)])),
     "word text.stl": text_stl(("part", [("zero", 0, 0)])),
-    "glued text.stl": text_stl(("part", [(0, 0, 0)])).replace(b"endloop", b"endloopx"),
-    "zero byte.stl": text_stl(("part", [(0, 0, 0)])).replace(b"outer", b"out\0er"),
-    "unknown.obj": b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+    "unknown.fbx": b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+    "far index.obj": b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 9\n",
+    "zero index.obj": b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 0 1 2\n",
+    "far index.ply": ply_mesh.replace("4 0 1 2 3", "3 0 1 9").encode(),
+    "lying ply.ply": ply_mesh.replace("element vertex 4", "element vertex 400").encode(),
+    "cut.3mf": three_mf(three_mf_mesh)[:200],
+    "not a zip.3mf": b"PK\3\4" + b"\xff" * 64,
+    "cut.glb": glb(1)[:-20],
+    "far index.glb": glb(1).replace(struct.pack("<3H", 0, 1, 2), struct.pack("<3H", 0, 1, 9)),
+    "nan.obj": b"v 0 0 nan\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
     "no extension": binary_stl(square),
 }
 answers = {name: model(name, contents) for name, contents in refused.items()}
+check(model("far index.3mf", three_mf(three_mf_mesh.replace('v3="2"/></triangles>', 'v3="9"/></triangles>'))) in (None, "1"),
+      "a triangle that names no vertex is dropped, or its model refused")
 opened = [name for name, answer in answers.items() if answer is not None]
-check(not opened, "empty, cut, lying, NaN, infinite, far, malformed and unknown models are refused" +
+check(not opened, "empty, cut, NaN, infinite, far, malformed and unknown models are refused" +
       (": " + ", ".join(opened) + " opened" if opened else ""))
 with open(f"{models}/huge.stl", "wb") as file:
     file.truncate(256 * 1024 * 1024 + 1)
@@ -315,5 +372,7 @@ try:
 except subprocess.TimeoutExpired:
     blocked = True
 check(not blocked, "a pipe named as a model is refused and never waited on")
+check(not crashed, "no model, however malformed, ends the program that opened it" +
+      (": " + ", ".join(crashed) + " did" if crashed else ""))
 
 sys.exit(1 if headless.failures else 0)

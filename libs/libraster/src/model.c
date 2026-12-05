@@ -1,8 +1,6 @@
 #include <errno.h>
 #include <fcntl.h>
-#include <locale.h>
 #include <math.h>
-#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -101,25 +99,6 @@ void mesh_free(Mesh *mesh) {
     *mesh = (Mesh){0};
 }
 
-static locale_t       c_locale;
-static pthread_once_t c_locale_once = PTHREAD_ONCE_INIT;
-
-static void c_locale_make(void) {
-    c_locale = newlocale(LC_NUMERIC_MASK, "C", (locale_t)0);
-}
-
-bool number_read(const char **at, double *value) {
-    pthread_once(&c_locale_once, c_locale_make);
-    if (!c_locale)
-        return false;
-    char *end;
-    *value = strtod_l(*at, &end, c_locale);
-    if (end == *at || !isfinite(*value))
-        return false;
-    *at = end;
-    return true;
-}
-
 static void bounds_find(raster_model *model) {
     const Mesh *mesh = &model->mesh;
     for (int axis = 0; axis < 3; axis++)
@@ -132,19 +111,58 @@ static void bounds_find(raster_model *model) {
         }
 }
 
-// (hole raster-model-formats :tags (raster pre-release) :sev gap) STL alone is read; OBJ, PLY, 3MF, AMF and G-code to come, then glTF/glb.
+// polysmelt's, through pearuser's rust-util-deps (models.rs), which a program that opens models links.
+typedef struct {
+    float    *positions;  // x, y, z of each vertex
+    size_t    vertex_count;
+    uint32_t *corners;  // three vertex indexes a triangle
+    size_t    triangle_count;
+} ModelsMesh;
+bool raster_models_read(const unsigned char *bytes, size_t length, const char *name, ModelsMesh *mesh);
+void raster_models_free(ModelsMesh *mesh);
+
+// (hole raster-model-gcode :tags (raster pre-release) :sev gap) no G-code: polysmelt reads none; flea's gcode.rs (MIT) draws a toolpath as lines.
+static const char *const extensions[] = {".stl", ".obj", ".ply", ".3mf", ".amf", ".gltf", ".glb"};
+
+static bool extension_read(const char *path) {
+    const char *extension = strrchr(path, '.');
+    for (size_t index = 0; extension && index < sizeof extensions / sizeof extensions[0]; index++)
+        if (strcasecmp(extension, extensions[index]) == 0)
+            return true;
+    return false;
+}
+
+// Each vertex and triangle polysmelt read, held to the caps.
+static bool mesh_take(Mesh *mesh, const ModelsMesh *read) {
+    for (size_t vertex = 0; vertex < read->vertex_count; vertex++) {
+        const float *position = read->positions + vertex * 3;
+        if (!mesh_vertex(mesh, position[0], position[1], position[2]))
+            return false;
+    }
+    for (size_t triangle = 0; triangle < read->triangle_count; triangle++) {
+        const uint32_t *corners = read->corners + triangle * 3;
+        if (!mesh_triangle(mesh, corners[0], corners[1], corners[2]))
+            return false;
+    }
+    return true;
+}
+
 raster_model *raster_model_open(const char *path) {
-    const char *extension = path ? strrchr(path, '.') : nullptr;
-    if (!extension || strcasecmp(extension, ".stl") != 0)
+    if (!path || !extension_read(path))
         return nullptr;
     size_t         length;
     unsigned char *bytes = file_read(path, MODEL_BYTES_MAXIMUM, &length);
     if (!bytes)
         return nullptr;
-    raster_model *model = calloc(1, sizeof *model);
-    bool          read = model && stl_read(bytes, length, &model->mesh) && model->mesh.triangle_count > 0;
+    const char   *name = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
+    ModelsMesh    read = {0};
+    bool          parsed = raster_models_read(bytes, length, name, &read);
+    raster_model *model = parsed ? calloc(1, sizeof *model) : nullptr;
+    bool          taken = model && mesh_take(&model->mesh, &read) && model->mesh.triangle_count > 0;
+    if (parsed)
+        raster_models_free(&read);
     free(bytes);
-    if (!read) {
+    if (!taken) {
         raster_model_close(model);
         return nullptr;
     }

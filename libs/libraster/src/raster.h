@@ -58,9 +58,10 @@ typedef struct {
 // A settled view's drawing of the whole mesh at 2×2 samples, done a few triangles at a time.
 typedef struct raster_still raster_still;
 
-// The model in a 3D file, by its extension: .stl so far. nullptr when it is no format libraster
-// reads, is no regular file, holds no triangle, or is past the caps: 256 MiB, 4M triangles, 12M
-// vertices, coordinates finite and within 1e9.
+// The model in a 3D file, by its extension: .stl, .obj, .ply, .3mf, .amf, .gltf or .glb, read by
+// polysmelt, which a program that opens models links (pearuser's rust-util-deps). nullptr when it
+// is none of those, no regular file, holds no triangle, or is past the caps: 256 MiB, 4M triangles,
+// 12M vertices, coordinates finite and within 1e9.
 raster_model *raster_model_open(const char *path);
 void          raster_model_close(raster_model *model);
 // How many triangles it holds; a model has at least one, so 0 is only for no model.

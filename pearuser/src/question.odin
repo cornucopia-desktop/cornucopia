@@ -5,11 +5,13 @@ import "core:fmt"
 import "core:path/filepath"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
+import "terminal"
 
 Question :: union {
     Password_Question,
     Size_Question,
     Index_Question,
+    Paste_Question,
 }
 
 // An archive's password; once given, what asked is tried again.
@@ -52,7 +54,28 @@ Index_Question :: struct {
     picker: ^Picker,
 }
 
+// A paste a terminal held back, as it would run as typed; yes sends it.
+Paste_Question :: struct {
+    place: Terminal_Place,
+    bytes: []u8,
+}
+
+// A terminal by what holds it, since tabs move while the question is up.
+Terminal_Place :: union #no_nil {
+    T0,
+    Tab_Number,
+}
+
 QUESTION_COLUMNS :: 40
+
+// Asks before bytes are pasted; they are the question's.
+paste_ask :: proc(pearuser: ^Pearuser, place: Terminal_Place, bytes: []u8) {
+    if popup_refused(pearuser) {
+        delete(bytes)
+        return
+    }
+    pearuser.question = Paste_Question{place, bytes}
+}
 
 // A question or the picker; one at a time.
 popup_up :: proc(pearuser: ^Pearuser) -> bool {
@@ -77,6 +100,8 @@ question_draw :: proc(pearuser: ^Pearuser) {
         size_question_draw(pearuser, &question)
     case Index_Question:
         index_question_draw(pearuser, &question)
+    case Paste_Question:
+        paste_question_draw(pearuser, &question)
     case:
         return
     }
@@ -141,6 +166,35 @@ index_question_draw :: proc(pearuser: ^Pearuser, question: ^Index_Question) {
 }
 
 @(private = "file")
+paste_question_draw :: proc(pearuser: ^Pearuser, question: ^Paste_Question) {
+    switch yes_no_draw(pearuser, "the paste holds a line end, so it would run as typed. Paste it?") {
+    case .Yes:
+        shell, open := terminal_placed(pearuser, question.place)
+        if !open {
+            say(pearuser, "not pasted: its terminal has closed")
+        } else if refusal, refused := terminal.paste_unsafe(shell, question.bytes).?; refused {
+            say(pearuser, fmt.tprintf("not pasted: %s", terminal.REFUSAL_TEXTS[refusal]))
+        }
+        question_end(pearuser)
+    case .No:
+        question_end(pearuser)
+    case .Unanswered:
+    }
+}
+
+@(private = "file")
+terminal_placed :: proc(pearuser: ^Pearuser, place: Terminal_Place) -> (shell: ^terminal.Terminal, open: bool) {
+    switch number in place {
+    case T0:
+        return &pearuser.t0, true
+    case Tab_Number:
+        index := tab_numbered(pearuser, number) or_return
+        shell, open = &pearuser.tabs[index].body.(terminal.Terminal)
+    }
+    return
+}
+
+@(private = "file")
 Answer :: enum {
     Unanswered,
     Yes,
@@ -184,6 +238,8 @@ question_end :: proc(pearuser: ^Pearuser) {
     case Size_Question:
         delete(question.archive)
         delete(question.path)
+    case Paste_Question:
+        delete(question.bytes)
     case Index_Question:
         delete(question.folder)
         if question.picker != nil {

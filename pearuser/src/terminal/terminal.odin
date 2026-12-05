@@ -108,9 +108,19 @@ busy :: proc(terminal: ^Terminal) -> bool {
     return terminal.shell.handle != nil && libterminal.busy(terminal.shell.handle)
 }
 
+// bytes as a paste though they would run as typed, once the user says so; see draw.
+paste_unsafe :: proc(terminal: ^Terminal, bytes: []u8) -> Maybe(Refusal) {
+    if terminal.shell.handle == nil {
+        return .Not_Started
+    }
+    libterminal.paste_unsafe(&terminal.shell, bytes)
+    return nil
+}
+
 // The shell starts the first time it shows. It gets the keys while nothing else has them,
-// except with alt held: those are pearuser's.
-draw :: proc(app: ^ui.App, terminal: ^Terminal) {
+// except with alt held: those are pearuser's. A paste that would run as typed is not sent but
+// given back, for the user to say yes to.
+draw :: proc(app: ^ui.App, terminal: ^Terminal) -> (unsafe_paste: []u8, refused: bool) {
     ctx := app.ctx
     mu.layout_row(ctx, {-1}, -1)
     area := mu.layout_next(ctx)
@@ -126,5 +136,13 @@ draw :: proc(app: ^ui.App, terminal: ^Terminal) {
     if ctx.focus_id == 0 && .ALT not_in ctx.key_down_bits {
         libterminal.send_keys(&terminal.shell, app, libterminal.keys(app))
     }
+    if bytes, arrived := libterminal.pasted(&terminal.shell, app); arrived {
+        if !libterminal.paste(&terminal.shell, bytes) {
+            unsafe_paste, refused = bytes, true
+        } else {
+            delete(bytes)
+        }
+    }
     libterminal.draw(&terminal.shell, app, area)
+    return
 }

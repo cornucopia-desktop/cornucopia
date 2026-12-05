@@ -211,7 +211,9 @@ column_begin :: proc(ctx: ^mu.Context, rect: mu.Rect) {
 area_draw :: proc(pearuser: ^Pearuser) {
     switch index in pearuser.shown {
     case T0:
-        terminal.draw(pearuser, &pearuser.t0)
+        if bytes, refused := terminal.draw(pearuser, &pearuser.t0); refused {
+            paste_ask(pearuser, T0{}, bytes)
+        }
     case Tab_Index:
         tab_draw(pearuser, index)
     }

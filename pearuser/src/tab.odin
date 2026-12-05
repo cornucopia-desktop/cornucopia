@@ -372,7 +372,9 @@ tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
     case image.Image:
         image.draw(pearuser, &body)
     case terminal.Terminal:
-        terminal.draw(pearuser, &body)
+        if bytes, refused := terminal.draw(pearuser, &body); refused {
+            paste_ask(pearuser, pearuser.tabs[index].number, bytes)
+        }
     case grammar.Grammar:
         if language, chosen := grammar.draw(pearuser, &body, pearuser.grammar_builds[:]); chosen {
             grammar_build(pearuser, language)

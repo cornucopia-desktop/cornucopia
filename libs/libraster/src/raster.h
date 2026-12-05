@@ -58,9 +58,13 @@ typedef struct {
 // A settled view's drawing of the whole mesh at 2×2 samples, done a few triangles at a time.
 typedef struct raster_still raster_still;
 
-// The model in a 3D file; nullptr when it is no format libraster reads, or past its caps.
+// The model in a 3D file, by its extension: .stl so far. nullptr when it is no format libraster
+// reads, is no regular file, holds no triangle, or is past the caps: 256 MiB, 4M triangles, 12M
+// vertices, coordinates finite and within 1e9.
 raster_model *raster_model_open(const char *path);
 void          raster_model_close(raster_model *model);
+// How many triangles it holds; a model has at least one, so 0 is only for no model.
+int64_t       raster_model_triangle_count(const raster_model *model);
 // Isometric, the whole model inside width by height.
 raster_view   raster_model_home(const raster_model *model, int32_t width, int32_t height);
 // A moving view's frame: the cut-down mesh at one sample a pixel, in ink's shades on a clear ground,

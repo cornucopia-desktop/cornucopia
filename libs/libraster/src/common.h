@@ -29,4 +29,22 @@ bool  mime_pair(const char *file_name, const char *key, char *value, size_t capa
 struct stat;
 bool  thumbnail_of(const char *path, const struct stat *status, int32_t size, raster_image *image);
 
+// A model's triangles as a reader adds them, held inside the caps.
+enum { MODEL_BYTES_MAXIMUM = 256 << 20, MODEL_TRIANGLES_MAXIMUM = 4000000, MODEL_VERTICES_MAXIMUM = 12000000 };
+typedef struct {
+    float    *positions;  // x, y, z of each vertex
+    uint32_t *corners;    // a triangle's three vertex indexes
+    int64_t   vertex_count, vertex_capacity, triangle_count, triangle_capacity;
+} Mesh;
+// False for a coordinate that is not finite or past 1e9, or past the caps; the reader then refuses.
+bool mesh_vertex(Mesh *mesh, double x, double y, double z);
+// False for an index that names no vertex, or past the caps.
+bool mesh_triangle(Mesh *mesh, int64_t first, int64_t second, int64_t third);
+void mesh_free(Mesh *mesh);
+// A text format's next number, in the C locale whatever the program's; false for none or one not finite.
+// bytes end in a 0, which stops it.
+bool number_read(const char **at, double *value);
+// Each reader adds a whole file's triangles to mesh, or returns false; bytes end in a 0 past length.
+bool stl_read(const unsigned char *bytes, size_t length, Mesh *mesh);
+
 #endif

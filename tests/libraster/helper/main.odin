@@ -5,7 +5,8 @@
 // helper type <name> (prints the type), or helper threads <size> <path>... (each path's thumbnail on
 // its own thread at once; prints `width height` per path, `none` for one not found), or helper
 // stack <count> <size> <images> (red, green, blue squares; prints `width height`, then the
-// colors where only the first lies, where the second lies over the third, and in the badge).
+// colors where only the first lies, where the second lies over the third, and in the badge), or
+// helper model <path> (prints its triangle count).
 package main
 
 import "core:fmt"
@@ -39,6 +40,14 @@ main :: proc() {
         return
     case "stack":
         stack_run()
+        return
+    case "model":
+        model := raster.model_open(strings.clone_to_cstring(os.args[2]))
+        if model == nil {
+            os.exit(1)
+        }
+        fmt.println(raster.model_triangle_count(model))
+        raster.model_close(model)
         return
     }
     if !found {

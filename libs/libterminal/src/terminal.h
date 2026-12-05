@@ -17,6 +17,7 @@ enum {
     TERMINAL_BOLD = 1 << 4,
     TERMINAL_ITALIC = 1 << 5,
     TERMINAL_UNDERLINE = 1 << 6,
+    TERMINAL_SELECTED = 1 << 7,
 };
 
 typedef struct {
@@ -52,6 +53,18 @@ void      terminal_scroll_bottom(terminal *terminal);
 // that takes the mouse as wheel buttons, on the alternate screen as arrow keys, else through the
 // history.
 void      terminal_wheel(terminal *terminal, int32_t lines, uint16_t column, uint16_t row);
+// Whether the program takes the mouse, so a press is its, not a selection's.
+bool      terminal_mouse_tracked(terminal *terminal);
+// The left button at a cell of the view, as ghostty's selection gesture takes it: a press starts a
+// selection, a second and third on the same cell select its word and line, a drag carries it on,
+// and a release ends it. A cell drag selects both end cells, as the pointer holds no half cell.
+void      terminal_select_press(terminal *terminal, uint16_t column, uint16_t row);
+void      terminal_select_drag(terminal *terminal, uint16_t column, uint16_t row);
+void      terminal_select_release(terminal *terminal, uint16_t column, uint16_t row);
+// The selection as plain text, lines unwrapped; false when nothing is selected. The text is
+// freed with terminal_text_free.
+bool      terminal_selection_text(terminal *terminal, uint8_t **text, size_t *length);
+void      terminal_text_free(uint8_t *text, size_t length);
 // The shell's working folder as last seen when it wrote, so still there once it has ended.
 void      terminal_folder(terminal *terminal, char *path, size_t size);
 bool      terminal_ended(terminal *terminal);

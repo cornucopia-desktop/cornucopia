@@ -17,6 +17,7 @@ SPACER :: 1 << 3
 BOLD :: 1 << 4
 ITALIC :: 1 << 5
 UNDERLINE :: 1 << 6
+SELECTED :: 1 << 7
 
 FACE_FLAGS := [ui.Face_Mark]u32 {
     .Bold      = BOLD,
@@ -51,6 +52,12 @@ foreign terminal_library {
     scroll_bottom :: proc(handle: ^Handle) ---
     @(link_name = "terminal_wheel")
     wheel_at :: proc(handle: ^Handle, lines: i32, column, row: u16) ---
+    mouse_tracked :: proc(handle: ^Handle) -> bool ---
+    select_press :: proc(handle: ^Handle, column, row: u16) ---
+    select_drag :: proc(handle: ^Handle, column, row: u16) ---
+    select_release :: proc(handle: ^Handle, column, row: u16) ---
+    selection_text :: proc(handle: ^Handle, text: ^[^]u8, length: ^uint) -> bool ---
+    text_free :: proc(text: [^]u8, length: uint) ---
     @(link_name = "terminal_folder")
     folder_read :: proc(handle: ^Handle, path: [^]u8, size: uint) ---
     ended :: proc(handle: ^Handle) -> bool ---
@@ -65,6 +72,7 @@ Terminal :: struct {
     columns, rows: u16,
     cells:         []Cell,
     base16:        [16]u32,  // as last given to the vt
+    selecting:     bool,  // the left button went down over the screen and is held
 }
 
 // What the navigation keys send; return, escape, backspace and ctrl's codes come as text.
@@ -174,6 +182,34 @@ wheel :: proc(terminal: ^Terminal, app: ^ui.App, area: mu.Rect) {
     }
 }
 
+// The left button over area selects, unless the program takes the mouse and shift is up; see
+// terminal_select_press. A drag off the screen holds at its edge. The release copies the selection.
+@(private = "file")
+select :: proc(terminal: ^Terminal, app: ^ui.App, area: mu.Rect) {
+    ctx := app.ctx
+    column := u16(clamp(ctx.mouse_pos.x - area.x, 0, area.w - 1))
+    row := u16(clamp(ctx.mouse_pos.y - area.y, 0, area.h - 1))
+    if .LEFT in ctx.mouse_pressed_bits {
+        terminal.selecting = mu.mouse_over(ctx, area) && (.SHIFT in ctx.key_down_bits || !mouse_tracked(terminal.handle))
+        if terminal.selecting {
+            select_press(terminal.handle, column, row)
+        }
+    } else if terminal.selecting && .LEFT in ctx.mouse_down_bits {
+        if ctx.mouse_delta != {} {
+            select_drag(terminal.handle, column, row)
+        }
+    } else if terminal.selecting {
+        select_release(terminal.handle, column, row)
+        terminal.selecting = false
+        text: [^]u8
+        length: uint
+        if selection_text(terminal.handle, &text, &length) {
+            ui.clipboard_set(app, string(text[:length]))
+            text_free(text, length)
+        }
+    }
+}
+
 // The shell's working folder as last seen, after it has ended too; none before it starts.
 // Temp-allocated.
 folder :: proc(terminal: ^Terminal) -> (path: string, ok: bool) {
@@ -206,12 +242,13 @@ Paint :: struct {
     face:       ui.Face,
 }
 
-// The wheel over area, then the screen as it stands, from area's top left: a rect per run of one
+// The wheel and the left button over area, then the screen as it stands, from area's top left: a rect per run of one
 // background, a text per run of one ink and face, since microui's command list holds far fewer
 // commands than a screen has cells. A wide cell is a run of its own, so the grid holds whatever
 // width its font gives it.
 draw :: proc(terminal: ^Terminal, app: ^ui.App, area: mu.Rect) {
     wheel(terminal, app, area)
+    select(terminal, app, area)
     view := View{cells = raw_data(terminal.cells)}
     view_take(terminal.handle, &view)
     ctx := app.ctx
@@ -259,6 +296,9 @@ paint_of :: proc(ctx: ^mu.Context, cell: Cell, cursor: bool) -> Paint {
         background = ui.color(cell.background),
         painted    = cell.flags & OWN_BACKGROUND != 0,
         ink        = cell.flags & OWN_FOREGROUND != 0 ? ui.color(cell.foreground) : ctx.style.colors[.TEXT],
+    }
+    if cell.flags & SELECTED != 0 {
+        paint.background, paint.painted = ctx.style.colors[.SELECTION_BG], true
     }
     if cursor {
         paint.background, paint.painted, paint.ink = ctx.style.colors[.TEXT], true, ctx.style.colors[.WINDOW_BG]

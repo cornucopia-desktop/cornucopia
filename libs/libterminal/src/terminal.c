@@ -263,16 +263,29 @@ static size_t wheel_reports(terminal *terminal, int32_t lines, uint16_t column, 
     return length;
 }
 
-// Under lock: an arrow key a line, in the cursor key mode the program set.
-static size_t wheel_arrows(terminal *terminal, int32_t lines, uint8_t *bytes, size_t size) {
+// Under lock: whether the program set the cursor keys to application mode (DECCKM).
+static bool cursor_keys_application(terminal *terminal) {
     GhosttyTerminalModeConfig cursor_keys = {.mode = GHOSTTY_MODE_CURSOR_KEYS};
     ghostty_terminal_get(terminal->vt, GHOSTTY_TERMINAL_DATA_MODE, &cursor_keys);
+    return cursor_keys.value;
+}
+
+// Under lock: an arrow key a line, in the cursor key mode the program set.
+static size_t wheel_arrows(terminal *terminal, int32_t lines, uint8_t *bytes, size_t size) {
+    bool   application = cursor_keys_application(terminal);
     char   final = lines < 0 ? 'A' : 'B';
     size_t length = 0;
     for (int32_t line = 0; line < abs(lines) && length + 3 <= size; line++) {
-        bytes[length++] = '\x1b', bytes[length++] = cursor_keys.value ? 'O' : '[', bytes[length++] = final;
+        bytes[length++] = '\x1b', bytes[length++] = application ? 'O' : '[', bytes[length++] = final;
     }
     return length;
+}
+
+bool terminal_cursor_keys_application(terminal *terminal) {
+    pthread_mutex_lock(&terminal->lock);
+    bool application = cursor_keys_application(terminal);
+    pthread_mutex_unlock(&terminal->lock);
+    return application;
 }
 
 void terminal_wheel(terminal *terminal, int32_t lines, uint16_t column, uint16_t row) {

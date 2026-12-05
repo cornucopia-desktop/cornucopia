@@ -134,7 +134,7 @@ draw :: proc(app: ^ui.App, terminal: ^Terminal) -> (unsafe_paste: []u8, refused:
         terminal.starting = nil
     }
     if ctx.focus_id == 0 && .ALT not_in ctx.key_down_bits {
-        libterminal.send_keys(&terminal.shell, app, libterminal.keys(app))
+        libterminal.send_keys(&terminal.shell, app, libterminal.keys(&terminal.shell, app))
     }
     if bytes, arrived := libterminal.pasted(&terminal.shell, app); arrived {
         if !libterminal.paste(&terminal.shell, bytes) {

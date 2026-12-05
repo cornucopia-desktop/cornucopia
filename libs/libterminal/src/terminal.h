@@ -53,6 +53,8 @@ void      terminal_scroll_bottom(terminal *terminal);
 // that takes the mouse as wheel buttons, on the alternate screen as arrow keys, else through the
 // history.
 void      terminal_wheel(terminal *terminal, int32_t lines, uint16_t column, uint16_t row);
+// Whether the program set the cursor keys to application mode: arrows, home and end as ESC O.
+bool      terminal_cursor_keys_application(terminal *terminal);
 // Whether the program takes the mouse, so a press is its, not a selection's.
 bool      terminal_mouse_tracked(terminal *terminal);
 // The left button at a cell of the view, as ghostty's selection gesture takes it: a press starts a

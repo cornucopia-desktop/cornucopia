@@ -55,6 +55,7 @@ foreign terminal_library {
     @(link_name = "terminal_wheel")
     wheel_at :: proc(handle: ^Handle, lines: i32, column, row: u16) ---
     mouse_tracked :: proc(handle: ^Handle) -> bool ---
+    cursor_keys_application :: proc(handle: ^Handle) -> bool ---
     select_press :: proc(handle: ^Handle, column, row: u16) ---
     select_drag :: proc(handle: ^Handle, column, row: u16) ---
     select_release :: proc(handle: ^Handle, column, row: u16) ---
@@ -101,6 +102,22 @@ NAVIGATION_SEQUENCES := [ui.Navigation]string {
     .TAB       = "",
 }
 
+// The same, while the program has set the cursor keys to application mode.
+APPLICATION_SEQUENCES := [ui.Navigation]string {
+    .UP        = "\x1bOA",
+    .DOWN      = "\x1bOB",
+    .RIGHT     = "\x1bOC",
+    .LEFT      = "\x1bOD",
+    .HOME      = "\x1bOH",
+    .END       = "\x1bOF",
+    .PAGE_UP   = "\x1b[5~",
+    .PAGE_DOWN = "\x1b[6~",
+    .ENTER     = "",
+    .SPACE     = "",
+    .ESCAPE    = "",
+    .TAB       = "",
+}
+
 // Starts the shell the first time, then keeps it at this size and in the theme's colors; false
 // when no shell starts.
 ready :: proc(terminal: ^Terminal, app: ^ui.App, columns, rows: u16) -> bool {
@@ -137,9 +154,9 @@ close :: proc(terminal: ^Terminal) {
     terminal^ = {folder = terminal.folder}
 }
 
-// The bytes this tick's keys make, as a shell takes them; page up and down with shift are
-// send_keys'. Temp-allocated.
-keys :: proc(app: ^ui.App) -> string {
+// The bytes this tick's keys make, as terminal's program takes them; page up and down with shift
+// are send_keys'. Temp-allocated.
+keys :: proc(terminal: ^Terminal, app: ^ui.App) -> string {
     made := strings.builder_make(context.temp_allocator)
     shift := .SHIFT in app.ctx.key_down_bits
     pasting := ui.chord_presses(app, PASTE_CHORD) > 0
@@ -160,7 +177,8 @@ keys :: proc(app: ^ui.App) -> string {
     if shift {
         presses[.PAGE_UP], presses[.PAGE_DOWN] = 0, 0
     }
-    for sequence, key in NAVIGATION_SEQUENCES {
+    sequences := cursor_keys_application(terminal.handle) ? &APPLICATION_SEQUENCES : &NAVIGATION_SEQUENCES
+    for sequence, key in sequences {
         for _ in 0 ..< presses[key] {
             strings.write_string(&made, sequence)
         }

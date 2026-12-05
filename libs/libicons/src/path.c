@@ -256,7 +256,7 @@ static void thumbnail_write(const char *path, const char *uri, const char *folde
 static bool thumbnail_make(const char *path, const char *uri, int64_t mtime, int32_t size, icons_image *image) {
     int     folder = folder_for(size), width, height, channels;
     int32_t made_size = folders[folder].size;
-    if (stbi_info(path, &width, &height, &channels)) {
+    if (stbi_info(path, &width, &height, &channels) || dds_info(path, &width, &height)) {
         if ((int64_t)width * height > THUMBNAIL_SOURCE_PIXELS_MAXIMUM)
             return false;
         if ((width > height ? width : height) < made_size)

@@ -1,5 +1,7 @@
 // Prints `width height` of the image libicons finds, or exits 1 when it finds nothing.
 // Usage: helper path <path> <size>, helper thumbnail <path> <size>, helper name-in <folder> <name> <size>,
+// helper file <path> <column> <row> or helper memory <path> <column> <row> (the file at its own size,
+// read by libicons or from its bytes; prints `width height rrggbbaa` of that pixel),
 // helper type <name> (prints the type), or helper threads <size> <path>... (each path's thumbnail on
 // its own thread at once; prints `width height` per path, `none` for one not found), or helper
 // stack <count> <size> <images> (red, green, blue squares; prints `width height`, then the
@@ -26,6 +28,9 @@ main :: proc() {
     case "name-in":
         size, _ := strconv.parse_int(os.args[4])
         found = icons.by_name_in(strings.clone_to_cstring(os.args[2]), strings.clone_to_cstring(os.args[3]), i32(size), &image)
+    case "file", "memory":
+        whole_run()
+        return
     case "type":
         fmt.println(icons.type_of_name(strings.clone_to_cstring(os.args[2])))
         return
@@ -40,6 +45,25 @@ main :: proc() {
         os.exit(1)
     }
     fmt.println(image.width, image.height)
+    icons.free(&image)
+}
+
+whole_run :: proc() {
+    image: icons.Image
+    found: bool
+    if os.args[1] == "file" {
+        found = icons.by_file(strings.clone_to_cstring(os.args[2]), &image)
+    } else {
+        bytes, problem := os.read_entire_file_from_path(os.args[2], context.allocator)
+        found = problem == nil && icons.by_memory(raw_data(bytes), uint(len(bytes)), &image)
+    }
+    if !found {
+        os.exit(1)
+    }
+    column, _ := strconv.parse_int(os.args[3])
+    row, _ := strconv.parse_int(os.args[4])
+    bytes := transmute([4]u8)image.pixels[row * int(image.width) + column]
+    fmt.printfln("%d %d %02x%02x%02x%02x", image.width, image.height, bytes[0], bytes[1], bytes[2], bytes[3])
     icons.free(&image)
 }
 

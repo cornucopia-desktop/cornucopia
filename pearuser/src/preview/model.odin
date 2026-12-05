@@ -5,6 +5,7 @@ package preview
 import "core:fmt"
 import "core:math"
 import "core:math/bits"
+import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:thread"
@@ -114,7 +115,7 @@ model_view_draw :: proc(app: ^ui.App, view: ^Model_View, rect: mu.Rect) {
     if (painter.count != view.shown || !stored) && len(painter.frame) > 0 {
         pixels: []u8
         if image, pixels, stored = ui.picture_next_frame(app, key, int(painter.frame_paint.width), int(painter.frame_paint.height)); stored {
-            copy(pixels, transmute([]u8)painter.frame)
+            copy(pixels, slice.to_bytes(painter.frame))
             view.shown = painter.count
         }
     }

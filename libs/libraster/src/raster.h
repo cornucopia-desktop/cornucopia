@@ -59,7 +59,7 @@ typedef struct {
 typedef struct raster_still raster_still;
 
 // The model in a 3D file, by its extension: .stl, .obj, .ply, .3mf, .amf, .gltf or .glb, read by
-// polysmelt, which a program that opens models links (pearuser's rust-util-deps). nullptr when it
+// polysmelt (../models, a Rust staticlib a C program links beside this). nullptr when it
 // is none of those, no regular file, holds no triangle, or is past the caps: 256 MiB, 4M triangles,
 // 12M vertices, coordinates finite and within 1e9.
 raster_model *raster_model_open(const char *path);

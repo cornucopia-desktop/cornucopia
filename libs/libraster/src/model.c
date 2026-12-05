@@ -111,7 +111,7 @@ static void bounds_find(raster_model *model) {
         }
 }
 
-// polysmelt's, through pearuser's rust-util-deps (models.rs), which a program that opens models links.
+// polysmelt's, in ../models: its own staticlib, or inside a program's (pearuser's rust-util-deps).
 typedef struct {
     float    *positions;  // x, y, z of each vertex
     size_t    vertex_count;

@@ -18,7 +18,7 @@ with open(scratch + "/data/mime/globs2", "w") as file:
 
 helper = scratch + "/helper"
 subprocess.run([f"{repository}/libs/libraster/build.sh"], check=True)
-subprocess.run(["cargo", "build", "-q", "--release", "--manifest-path", f"{repository}/pearuser/rust-util-deps/Cargo.toml"], check=True)
+subprocess.run([f"{repository}/libs/libraster/models/build.sh"], check=True)
 subprocess.run(["odin", "build", f"{repository}/tests/libraster/helper", f"-collection:libs={repository}/libs", "-out:" + helper], check=True)
 environment = dict(os.environ, HOME=scratch, XDG_CACHE_HOME=cache, XDG_DATA_HOME=scratch + "/data",
                    XDG_DATA_DIRS=scratch + "/none")

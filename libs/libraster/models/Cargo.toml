@@ -1,0 +1,18 @@
+[package]
+name = "raster-models"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# A program links one Rust staticlib, so the Rust std is in it once: figer and currant link this
+# one; pearuser's rust-util-deps takes the rlib and re-exports it.
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+# The mesh formats alone, read from memory, so a model's references are never opened.
+[dependencies]
+polysmelt = { version = "=0.23.2", default-features = false, features = ["stl", "obj", "ply", "3mf", "amf", "gltf"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

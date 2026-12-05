@@ -47,6 +47,37 @@ bool raster_stack(const raster_image *images, int32_t image_count, int64_t count
                   int32_t size, raster_image *stack);
 void raster_free(raster_image *image);
 
+// A 3D model's triangles, whole and cut down for a moving view. Nothing changes it once open, so
+// any thread may draw it.
+typedef struct raster_model raster_model;
+// Where a model is seen from: turned by azimuth and elevation (radians), scale pixels to a model
+// unit, the model's center at center_x, center_y pixels. Orthographic.
+typedef struct {
+    float azimuth, elevation, scale, center_x, center_y;
+} raster_view;
+// A settled view's drawing of the whole mesh at 2×2 samples, done a few triangles at a time.
+typedef struct raster_still raster_still;
+
+// The model in a 3D file; nullptr when it is no format libraster reads, or past its caps.
+raster_model *raster_model_open(const char *path);
+void          raster_model_close(raster_model *model);
+// Isometric, the whole model inside width by height.
+raster_view   raster_model_home(const raster_model *model, int32_t width, int32_t height);
+// A moving view's frame: the cut-down mesh at one sample a pixel, in ink's shades on a clear ground,
+// into pixels, width × height RGBA. False for no model or pixels, or a size outside 1 to
+// RASTER_MODEL_SIDE_MAXIMUM.
+enum { RASTER_MODEL_SIDE_MAXIMUM = 4096 };
+bool          raster_model_draw_moving(const raster_model *model, raster_view view, uint32_t ink, int32_t width,
+                                       int32_t height, uint32_t *pixels);
+// Holds the model, which must outlive it; nullptr when the size is refused or memory is short.
+raster_still *raster_still_begin(const raster_model *model, raster_view view, uint32_t ink, int32_t width,
+                                 int32_t height);
+// Draws up to triangle_count more; true once every triangle is drawn.
+bool          raster_still_step(raster_still *still, int64_t triangle_count);
+// What is drawn so far, into pixels at the still's width × height.
+bool          raster_still_resolve(const raster_still *still, uint32_t *pixels);
+void          raster_still_end(raster_still *still);
+
 #ifdef __cplusplus
 }
 #endif

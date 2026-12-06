@@ -966,7 +966,7 @@ listmonitor(FILE *stream, struct wlr_output *output)
 void
 listmonitors(void)
 {
-	char *old = readwhole(configpath), *begin, *end, *listing = NULL, *new;
+	char *old = piece_text_read(configpath, TEXTMAXIMUM), *begin, *end, *listing = NULL, *new;
 	size_t listinglength = 0, before, after;
 	Monitor *monitor, **sorted;
 	FILE *stream;
@@ -995,7 +995,7 @@ listmonitors(void)
 		memcpy(new, old, before);
 		memcpy(new + before, listing, listinglength);
 		memcpy(new + before + listinglength, end, after);
-		if (replacefile(configpath, new)) {
+		if (piece_file_replace(configpath, new, before + listinglength + after)) {
 			free(configwritten);
 			configwritten = new;
 		} else {
@@ -1018,8 +1018,8 @@ locateconfig(void)
 	}
 	if (access(configpath, F_OK) == 0)
 		return;
-	makeparents(configpath);
-	if (!replacefile(configpath, defaultconfig))
+	piece_parents_make(configpath, 0755);
+	if (!piece_file_replace(configpath, defaultconfig, (size_t)(defaultconfigend - defaultconfig)))
 		problem(NULL, "cannot write the default config");
 }
 
@@ -1244,7 +1244,7 @@ watchedchange(const struct inotify_event *event)
 	for (file = watchedfiles; file < watchedfiles + watchedcount; file++) {
 		if (file->watch != event->wd || strcmp(strrchr(file->path, '/') + 1, event->name))
 			continue;
-		if (!file->isconfig || !configwritten || !(text = readwhole(file->path)))
+		if (!file->isconfig || !configwritten || !(text = piece_text_read(file->path, TEXTMAXIMUM)))
 			return 1;
 		own = !strcmp(text, configwritten);
 		free(text);

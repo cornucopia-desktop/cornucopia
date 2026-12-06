@@ -148,9 +148,7 @@ waiting_take :: proc(pearuser: ^Pearuser) {
 @(private = "file")
 waiting_finish :: proc(pearuser: ^Pearuser, waiting: ^Waiting) {
     run := waiting.run
-    if waiting.giving == .Paths {
-        listings_refresh(pearuser)
-    }
+    listings_refresh(pearuser)
     if lock, locked := run.archive_locked.?; locked && !popup_up(pearuser) {
         password_ask(pearuser, lock.archive, lock.problem, Step_Retry{waiting})
         return

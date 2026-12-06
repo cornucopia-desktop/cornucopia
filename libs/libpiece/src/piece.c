@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
+#include <sys/sendfile.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -14,17 +16,6 @@
 enum { STAGED_CAPACITY = PATH_MAX + 16 };
 
 static const char BINARIES[] = "~/.local/bin";
-
-// Each folder above path, made when missing; a failure shows when the file is written.
-static void parents_make(const char *path) {
-    char folder[PATH_MAX];
-    snprintf(folder, sizeof folder, "%s", path);
-    for (char *slash = strchr(folder + 1, '/'); slash; slash = strchr(slash + 1, '/')) {
-        *slash = '\0';
-        mkdir(folder, 0755);
-        *slash = '/';
-    }
-}
 
 static bool all_write(int descriptor, const char *bytes, size_t length) {
     while (length > 0) {
@@ -39,16 +30,27 @@ static bool all_write(int descriptor, const char *bytes, size_t length) {
     return true;
 }
 
+static bool all_read(int descriptor, char *bytes, size_t length) {
+    while (length > 0) {
+        ssize_t count = read(descriptor, bytes, length);
+        if (count < 0 && errno == EINTR)
+            continue;
+        if (count <= 0)
+            return false;
+        bytes += count;
+        length -= (size_t)count;
+    }
+    return true;
+}
+
+// All of source into descriptor, by the kernel.
 static bool all_copy(int descriptor, int source) {
-    char chunk[64 * 1024];
     for (;;) {
-        ssize_t count = read(source, chunk, sizeof chunk);
+        ssize_t count = sendfile(descriptor, source, nullptr, 1 << 30);
         if (count < 0 && errno == EINTR)
             continue;
         if (count <= 0)
             return count == 0;
-        if (!all_write(descriptor, chunk, (size_t)count))
-            return false;
     }
 }
 
@@ -76,12 +78,6 @@ static bool staged_publish(int descriptor, const char *staged, const char *targe
     return published;
 }
 
-static bool text_publish(const char *target, const char *text) {
-    char staged[STAGED_CAPACITY];
-    int  descriptor = staged_open(target, staged);
-    return descriptor >= 0 && staged_publish(descriptor, staged, target, 0644, all_write(descriptor, text, strlen(text)));
-}
-
 static bool binary_publish(const char *target) {
     int source = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
     if (source < 0)
@@ -93,6 +89,63 @@ static bool binary_publish(const char *target) {
     close(source);
     errno = problem;
     return published;
+}
+
+char *piece_file_read(const char *path, size_t maximum, size_t *length) {
+    if (!path || !length)
+        return nullptr;
+    int descriptor = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);  // a fifo is refused, not waited on
+    if (descriptor < 0)
+        return nullptr;
+    struct stat status;
+    char       *bytes = nullptr;
+    if (fstat(descriptor, &status) == 0 && S_ISREG(status.st_mode) && (uintmax_t)status.st_size <= maximum &&
+        (bytes = malloc((size_t)status.st_size + 1)) && all_read(descriptor, bytes, (size_t)status.st_size)) {
+        bytes[status.st_size] = '\0';
+        *length = (size_t)status.st_size;
+    } else {
+        free(bytes);
+        bytes = nullptr;
+    }
+    close(descriptor);
+    return bytes;
+}
+
+char *piece_text_read(const char *path, size_t maximum) {
+    size_t length;
+    return piece_file_read(path, maximum, &length);
+}
+
+void piece_parents_make(const char *path, mode_t mode) {
+    char folder[PATH_MAX];
+    if (!path || snprintf(folder, sizeof folder, "%s", path) >= (int)sizeof folder)
+        return;
+    for (char *slash = strchr(folder + 1, '/'); slash; slash = strchr(slash + 1, '/')) {
+        *slash = '\0';
+        mkdir(folder, mode);
+        *slash = '/';
+    }
+}
+
+bool piece_file_publish(const char *path, const void *bytes, size_t length, mode_t mode) {
+    char staged[STAGED_CAPACITY];
+    if (!path || (length > 0 && !bytes))
+        return false;
+    int descriptor = staged_open(path, staged);
+    return descriptor >= 0 && staged_publish(descriptor, staged, path, mode, all_write(descriptor, bytes, length));
+}
+
+bool piece_file_replace(const char *path, const void *bytes, size_t length) {
+    char        target[PATH_MAX];
+    struct stat status;
+    mode_t      mode = 0644;
+    if (!path)
+        return false;
+    if (!realpath(path, target))
+        snprintf(target, sizeof target, "%s", path);  // a new file
+    else if (stat(target, &status) == 0)
+        mode = status.st_mode & 07777;
+    return piece_file_publish(target, bytes, length, mode);
 }
 
 static bool on_path(const char *folder) {
@@ -145,7 +198,7 @@ bool piece_install_binary(const char *name) {
         fprintf(stderr, "%s: %s/%s is too long a path.\n", name, binaries, name);
         return false;
     }
-    parents_make(target);
+    piece_parents_make(target, 0755);
     bool installed = realpath("/proc/self/exe", running) && strcmp(running, target) == 0;
     if (!installed && !binary_publish(target)) {
         fprintf(stderr, "%s: cannot write %s (%s).\n", name, target, strerror(errno));
@@ -166,8 +219,8 @@ bool piece_install_file(const char *name, const char *path, const char *text) {
         fprintf(stderr, "%s: %s does not expand; is $HOME set?\n", name, path);
         return false;
     }
-    parents_make(target);
-    if (!text_publish(target, text)) {
+    piece_parents_make(target, 0755);
+    if (!piece_file_publish(target, text, strlen(text), 0644)) {
         fprintf(stderr, "%s: cannot write %s (%s).\n", name, target, strerror(errno));
         return false;
     }

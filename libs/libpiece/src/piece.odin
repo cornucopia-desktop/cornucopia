@@ -5,7 +5,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 
-foreign import library "../build/libpiece.a"
+foreign import library {"../build/libpiece.a", "../../../vendor/forms/libforms/build/libforms.a"}
 
 @(default_calling_convention = "c", private = "file")
 foreign library {

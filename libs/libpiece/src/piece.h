@@ -1,5 +1,6 @@
 // libpiece: a standalone piece's own command line, for oranger and the Odin pieces alike. Each path
-// is printed as it is written or removed, as kippsrv's are; one starting with ~/ takes $HOME.
+// is printed as it is written or removed, as kippsrv's are; one starting with ~/ is expanded
+// as forms_path does it, XDG folders included.
 #ifndef PIECE_H
 #define PIECE_H
 

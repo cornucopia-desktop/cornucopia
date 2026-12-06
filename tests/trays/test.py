@@ -12,8 +12,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import headless
 from headless import check
 
-# monitors made 1920 wide, trays 0.125 each: shown, the tab row is 240 to 1680 and two tabs split at 960;
-# with the left one hidden it is 0 to 1680, split at 840; with the right one hidden, 240 to 1920, split at 1080
+# monitors made 1920 by 1080 under a 20 pixel tab row, so a 72:53 window area is 1440 by 1060 and each
+# side 240: shown, the tab row is 240 to 1680 and two tabs split at 960; with the left one hidden it is
+# 0 to 1680, split at 840; with the right one hidden, 240 to 1920, split at 1080
+sides = "(windows :aspect 72:53)\n"
+screen = '(monitor :match "HEADLESS-1" :mode "1920x1080")\n' + sides
 point = headless.pointer_helper()
 
 
@@ -32,7 +35,7 @@ def toggle(oranger, side):
     oranger.read(0.5)
 
 
-oranger = headless.Oranger(sys.argv[1], outputs=1, config='(monitor :match "HEADLESS-1" :mode "1920x1080")\n')
+oranger = headless.Oranger(sys.argv[1], outputs=1, config=screen)
 try:
     oranger.read(1)
     open_tabs(oranger, "HEADLESS-1", ["one", "two"])
@@ -59,6 +62,7 @@ monitors = """
 (monitor :match "HEADLESS-1" :mode "1920x1080" :x 0 :y 0 :tags (1))
 (monitor :match "HEADLESS-2" :mode "1920x1080" :x 1920 :y 0 :tags (2))
 """
+monitors += sides
 
 
 def two_monitors(scope):
@@ -131,7 +135,7 @@ def apart(placed):
     return all(abs(first[1] - second[1]) >= across - 0.01 or abs(first[2] - second[2]) >= down - 0.01
                for index, first in enumerate(placed) for second in placed[index + 1:])
 
-oranger = headless.Oranger(sys.argv[1], outputs=1, config='(monitor :match "HEADLESS-1" :mode "1920x1080")\n')
+oranger = headless.Oranger(sys.argv[1], outputs=1, config=screen)
 try:
     oranger.read(1)
     folder = oranger.scratch + "/state/oranger"
@@ -175,7 +179,7 @@ def opened_now(timeout=3):
     return []
 
 
-oranger = headless.Oranger(sys.argv[1], outputs=1, config='(monitor :match "HEADLESS-1" :mode "1920x1080")\n')
+oranger = headless.Oranger(sys.argv[1], outputs=1, config=screen)
 try:
     oranger.read(1)
     left = oranger.scratch + "/state/oranger/tray-left.conf"
@@ -240,7 +244,7 @@ finally:
     oranger.stop()
 
 # out: the left tray at 0 to 240 across, the right at 1680 to 1920, a window between
-oranger = headless.Oranger(sys.argv[1], outputs=1, config='(monitor :match "HEADLESS-1" :mode "1920x1080")\n')
+oranger = headless.Oranger(sys.argv[1], outputs=1, config=screen)
 try:
     oranger.read(1)
     folder = oranger.scratch + "/state/oranger"
@@ -310,7 +314,7 @@ finally:
     oranger.stop()
 
 # a URI's broken percent escape, at its end, stays as typed: the item still names its file
-oranger = headless.Oranger(sys.argv[1], outputs=1, config='(monitor :match "HEADLESS-1" :mode "1920x1080")\n')
+oranger = headless.Oranger(sys.argv[1], outputs=1, config=screen)
 try:
     oranger.read(1)
     left = oranger.scratch + "/state/oranger/tray-left.conf"
@@ -330,7 +334,7 @@ finally:
 
 os.remove(opened)
 oranger = headless.Oranger(sys.argv[1], outputs=1,
-                           config='(monitor :match "HEADLESS-1" :mode "1920x1080")\n(tray :click request)\n')
+                           config=screen + "(tray :click request)\n")
 try:
     oranger.read(1)
     left = oranger.scratch + "/state/oranger/tray-left.conf"

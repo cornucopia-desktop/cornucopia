@@ -1,18 +1,18 @@
-#include <errno.h>
-#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <unistd.h>
 
 #include "stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
 #include "common.h"
+#include "forms.h"
+#include "piece.h"
 
 enum { THUMBNAIL_SOURCE_PIXELS_MAXIMUM = 1 << 26 };  // 256 MiB decoded
+enum { THUMBNAIL_FILE_MAXIMUM = 64 << 20 };  // bytes of a cached thumbnail read
 
 static const struct {
     const char *folder;
@@ -20,6 +20,7 @@ static const struct {
 } folders[] = {{"normal", 128}, {"large", 256}, {"x-large", 512}, {"xx-large", 1024}};
 enum { FOLDER_COUNT = sizeof folders / sizeof folders[0] };
 
+// (hole raster-md5-by-hand :tags (raster reuse pre-release) :sev polish) MD5 written by hand; RustCrypto's md-5 in raster-models does it.
 // MD5 (RFC 1321) of text, as 32 hex digits; the thumbnail spec names files by it.
 static void md5_hex(const char *text, char hex[33]) {
     static const uint32_t constants[64] = {
@@ -100,23 +101,6 @@ static const char *png_text(const unsigned char *bytes, size_t length, const cha
     return nullptr;
 }
 
-static unsigned char *file_load(const char *path, size_t *length) {
-    FILE *file = fopen(path, "rb");
-    if (!file)
-        return nullptr;
-    unsigned char *bytes = nullptr;
-    long           size;
-    if (fseek(file, 0, SEEK_END) == 0 && (size = ftell(file)) > 0 && fseek(file, 0, SEEK_SET) == 0 &&
-        (bytes = malloc(size)) && fread(bytes, 1, size, file) == (size_t)size) {
-        *length = size;
-    } else {
-        free(bytes);
-        bytes = nullptr;
-    }
-    fclose(file);
-    return bytes;
-}
-
 static void big_endian(unsigned char *at, uint32_t value) {
     for (int byte = 0; byte < 4; byte++)
         at[byte] = (unsigned char)(value >> (24 - byte * 8));
@@ -155,23 +139,16 @@ static unsigned char *png_with_text(const raster_image *image, const char *const
     return bytes;
 }
 
-// $XDG_CACHE_HOME, else ~/.cache; false with neither.
-static bool cache_home(char cache[PATH_CAPACITY]) {
-    const char *xdg = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
-    if (xdg && xdg[0])
-        snprintf(cache, PATH_CAPACITY, "%s", xdg);
-    else if (home)
-        snprintf(cache, PATH_CAPACITY, "%s/.cache", home);
-    else
-        return false;
-    return true;
+// <cache>/thumbnails, from forms_path; false with no HOME.
+static bool thumbnails_home(char thumbnails[PATH_CAPACITY]) {
+    return forms_path("~/.cache/thumbnails", thumbnails, PATH_CAPACITY);
 }
 
 // The spec's name: <cache>/thumbnails/<folder>/<md5 of uri>.png.
-static void thumbnail_path(const char *cache, const char *folder, const char *uri, char path[PATH_CAPACITY * 2]) {
+static void thumbnail_path(const char *thumbnails, const char *folder, const char *uri, char path[PATH_CAPACITY * 2]) {
     char hex[33];
     md5_hex(uri, hex);
-    snprintf(path, PATH_CAPACITY * 2, "%s/thumbnails/%s/%s.png", cache, folder, hex);
+    snprintf(path, PATH_CAPACITY * 2, "%s/%s/%s.png", thumbnails, folder, hex);
 }
 
 // The first folder at or above size, else the largest.
@@ -185,14 +162,14 @@ static int folder_for(int32_t size) {
 // From the shared cache: the folder at or above size first, then larger, never smaller, which would
 // show blurred; only a thumbnail whose Thumb::MTime is the file's.
 static bool thumbnail_read(const char *uri, int64_t mtime, int32_t size, raster_image *image) {
-    char cache[PATH_CAPACITY];
-    if (!cache_home(cache))
+    char thumbnails[PATH_CAPACITY];
+    if (!thumbnails_home(thumbnails))
         return false;
     for (int index = folder_for(size); index < FOLDER_COUNT; index++) {
         char thumbnail[PATH_CAPACITY * 2], text[32];
-        thumbnail_path(cache, folders[index].folder, uri, thumbnail);
+        thumbnail_path(thumbnails, folders[index].folder, uri, thumbnail);
         size_t         length;
-        unsigned char *bytes = file_load(thumbnail, &length);
+        unsigned char *bytes = (unsigned char *)piece_file_read(thumbnail, THUMBNAIL_FILE_MAXIMUM, &length);
         if (!bytes)
             continue;
         bool fresh = png_text(bytes, length, "Thumb::MTime", text, sizeof text) && strtoll(text, nullptr, 10) == mtime;
@@ -204,38 +181,20 @@ static bool thumbnail_read(const char *uri, int64_t mtime, int32_t size, raster_
     return false;
 }
 
-// Through a temporary file and a rename, so no reader sees half a thumbnail. Not for relative
-// paths (the URI would be wrong) or files inside the cache (thumbnails of thumbnails pile up).
+// Through a temporary file and a rename, so no reader sees half a thumbnail; 0600 in 0700 folders,
+// as the spec has it. Not for relative paths (the URI would be wrong) or files inside the cache
+// (thumbnails of thumbnails pile up).
 static void thumbnail_write(const char *path, const char *uri, const char *folder, const unsigned char *png,
                             size_t length) {
-    char cache[PATH_CAPACITY], target[PATH_CAPACITY * 2], temporary[PATH_CAPACITY * 2];
-    if (path[0] != '/' || !cache_home(cache))
+    char thumbnails[PATH_CAPACITY], target[PATH_CAPACITY * 2];
+    if (path[0] != '/' || !thumbnails_home(thumbnails))
         return;
-    thumbnail_path(cache, folder, uri, target);
-    size_t root = strlen(cache) + sizeof "/thumbnails/" - 1;
-    if (strncmp(path, target, root) == 0)
+    size_t root = strlen(thumbnails);
+    if (strncmp(path, thumbnails, root) == 0 && path[root] == '/')
         return;
-    for (char *slash = target + strlen(cache); slash; slash = strchr(slash + 1, '/')) {
-        *slash = 0;
-        mkdir(target, 0700);
-        *slash = '/';
-    }
-    snprintf(temporary, sizeof temporary, "%.*s/.cornucopia-XXXXXX", (int)(strrchr(target, '/') - target), target);
-    int descriptor = mkstemp(temporary);
-    if (descriptor < 0)
-        return;
-    fcntl(descriptor, F_SETFD, FD_CLOEXEC);
-    size_t written = 0;
-    while (written < length) {
-        ssize_t count = write(descriptor, png + written, length - written);
-        if (count > 0)
-            written += (size_t)count;
-        else if (count == 0 || errno != EINTR)
-            break;
-    }
-    close(descriptor);
-    if (written != length || rename(temporary, target) != 0)
-        unlink(temporary);
+    thumbnail_path(thumbnails, folder, uri, target);
+    piece_parents_make(target, 0700);
+    piece_file_publish(target, png, length, 0600);
 }
 
 int32_t thumbnail_made_size(int32_t size) {

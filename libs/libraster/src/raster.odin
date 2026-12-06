@@ -6,9 +6,9 @@ package raster
 RASTER_MODELS_FROM_APP :: #config(RASTER_MODELS_FROM_APP, false)
 
 when RASTER_MODELS_FROM_APP {
-    foreign import library "../build/libraster.a"
+    foreign import library {"../build/libraster.a", "../../libpiece/build/libpiece.a", "../../../vendor/forms/libforms/build/libforms.a"}
 } else {
-    foreign import library {"../build/libraster.a", "../models/target/release/libraster_models.a", "system:gcc_s", "system:util", "system:rt"}
+    foreign import library {"../build/libraster.a", "../../libpiece/build/libpiece.a", "../../../vendor/forms/libforms/build/libforms.a", "../models/target/release/libraster_models.a", "system:gcc_s", "system:util", "system:rt"}
 }
 
 STACK_SHOWN :: 3

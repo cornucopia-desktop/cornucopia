@@ -1,11 +1,12 @@
 #!/bin/sh
 # Builds build/libraster.a, with vendored stb_image, nanosvg and bcdec; their warnings stay quiet as system headers.
+# A program that links it links libpiece and libforms too.
 set -eu
 cd "$(dirname "$0")"
 mkdir -p build
 for name in icon type thumbnail image dds stack model shape draw thumbnail_model; do
     ${CC:-clang} -std=c23 -D_GNU_SOURCE -O2 -Wall -Wextra -isystem ../../vendor/stb -isystem ../../vendor/nanosvg -isystem ../../vendor/bcdec \
-        -c src/$name.c -o build/$name.o
+        -I../../vendor/forms/libforms/src -I../libpiece/src -c src/$name.c -o build/$name.o
 done
 rm -f build/libraster.a
 ar rcs build/libraster.a build/icon.o build/type.o build/thumbnail.o build/image.o build/dds.o build/stack.o build/model.o build/shape.o build/draw.o build/thumbnail_model.o

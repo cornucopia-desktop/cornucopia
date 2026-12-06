@@ -12,14 +12,15 @@
 #include "nanosvgrast.h"
 
 #include "common.h"
+#include "forms.h"
 
 int data_directories(char directories[DIRECTORIES_MAXIMUM][PATH_CAPACITY]) {
-    const char *home = getenv("HOME"), *data_home = getenv("XDG_DATA_HOME"), *data = getenv("XDG_DATA_DIRS");
+    const char *data = getenv("XDG_DATA_DIRS");
     int         count = 0;
-    if (data_home && data_home[0])
-        snprintf(directories[count++], PATH_CAPACITY, "%s", data_home);
-    else if (home)
-        snprintf(directories[count++], PATH_CAPACITY, "%s/.local/share", home);
+    if (forms_path("~/.local/share/", directories[count], PATH_CAPACITY)) {
+        directories[count][strlen(directories[count]) - 1] = 0;  // the / forms_path needs after the folder
+        count++;
+    }
     data = data && data[0] ? data : "/usr/local/share:/usr/share";
     while (*data && count < DIRECTORIES_MAXIMUM) {
         size_t length = strcspn(data, ":");

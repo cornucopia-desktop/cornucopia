@@ -3,17 +3,6 @@ package ui
 import "core:strings"
 import "core:sys/posix"
 
-// Runs a shell command and waits for it; true when it exits 0.
-shell_wait :: proc(command: string) -> bool {
-    process := shell_start(strings.clone_to_cstring(command, context.temp_allocator))
-    if process < 0 {
-        return false
-    }
-    status: i32
-    posix.waitpid(process, &status, {})
-    return posix.WIFEXITED(status) && posix.WEXITSTATUS(status) == 0
-}
-
 // Runs a shell command on its own: its parent exits at once, so it is never the app's child and
 // never waited for.
 shell_detach :: proc(command: string) {
@@ -27,13 +16,6 @@ shell_detach :: proc(command: string) {
     if parent > 0 {
         posix.waitpid(parent, nil, {})
     }
-}
-
-// Starts a program with its arguments, no shell between, as the app's child, which it reaps with
-// posix.waitpid.
-program_start :: proc(arguments: []string) -> (process: posix.pid_t, started: bool) {
-    process = program_fork(argv_make(arguments))
-    return process, process > 0
 }
 
 // Starts a program with its arguments, no shell between, on its own, as shell_detach does.

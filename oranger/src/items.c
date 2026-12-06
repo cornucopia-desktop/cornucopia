@@ -205,7 +205,7 @@ step(void *data)
 	loadfont(mainmonitor);
 	for (side = TrayLeft; side <= TrayRight; side++) {
 		box = &mainmonitor->trays[side].box;
-		if (!box->width || !box->height)
+		if (sideforms[side].holds != HoldsTray || !box->width || !box->height)
 			continue;
 		halfwidth = itempixels(mainmonitor) / (box->width * mainmonitor->wlr_output->scale);
 		halfheight = (itempixels(mainmonitor) + labelpixels(mainmonitor)) / 2.0

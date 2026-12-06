@@ -3,7 +3,7 @@
 The window manager of the cornucopia desktop. A hard fork of [dwl] (9b11a49) on wlroots 0.20, with
 `dwl.c` split by job into `src/`. A window with no parent is a tab and fills the area under
 oranger's tab row; a window with a parent floats in its root's tab. Tags 1 to 9 are shared by all
-monitors, with sway's rules. Left and right trays hold files and links.
+monitors, with sway's rules. Left and right sides hold a tray of files and links, or an app.
 
 ## Build
 

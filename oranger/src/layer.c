@@ -1,8 +1,9 @@
 /* See LICENSE file for copyright and license details. */
+#include <fnmatch.h>
 #include "oranger.h"
 
 static void arrangelayer(Monitor *monitor, struct wl_list *list,
-		struct wlr_box *usable_area, int exclusive);
+		struct wlr_box *usable_area, int exclusive, LayerSurface *const apps[2]);
 static void commitlayersurfacenotify(struct wl_listener *listener, void *data);
 static void destroylayersurfacenotify(struct wl_listener *listener, void *data);
 static void setlayerborder(LayerSurface *layer);
@@ -11,8 +12,28 @@ static void unmaplayersurfacenotify(struct wl_listener *listener, void *data);
 /* Map from ZWLR_LAYER_SHELL_* constants to Lyr* enum */
 static const int layermap[] = { LyrBg, LyrBottom, LyrTop, LyrOverlay };
 
+/* the first layer surface on the monitor whose namespace a side's :holds matches, not one the other side took */
+static LayerSurface *
+sideapp(Monitor *monitor, int side, const LayerSurface *taken)
+{
+	LayerSurface *layer;
+	int index;
+
+	if (sideforms[side].holds != HoldsApp)
+		return NULL;
+	for (index = 0; index < (int)LENGTH(monitor->layers); index++) {
+		wl_list_for_each(layer, &monitor->layers[index], link) {
+			if (layer != taken && layer->layer_surface->initialized
+					&& !fnmatch(sideforms[side].app, layer->layer_surface->namespace, 0))
+				return layer;
+		}
+	}
+	return NULL;
+}
+
 void
-arrangelayer(Monitor *monitor, struct wl_list *list, struct wlr_box *usable_area, int exclusive)
+arrangelayer(Monitor *monitor, struct wl_list *list, struct wlr_box *usable_area, int exclusive,
+		LayerSurface *const apps[2])
 {
 	LayerSurface *layer;
 	struct wlr_box full_area = monitor->geometry;
@@ -20,7 +41,7 @@ arrangelayer(Monitor *monitor, struct wl_list *list, struct wlr_box *usable_area
 	wl_list_for_each(layer, list, link) {
 		struct wlr_layer_surface_v1 *layer_surface = layer->layer_surface;
 
-		if (!layer_surface->initialized)
+		if (!layer_surface->initialized || layer == apps[TrayLeft] || layer == apps[TrayRight])
 			continue;
 
 		if (exclusive != (layer_surface->current.exclusive_zone > 0))
@@ -37,20 +58,22 @@ arrangelayers(Monitor *monitor)
 {
 	int index;
 	struct wlr_box usable_area = monitor->geometry, layer_area;
-	LayerSurface *layer;
+	LayerSurface *layer, *apps[2];
 	uint32_t layers_above_shell[] = {
 		ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY,
 		ZWLR_LAYER_SHELL_V1_LAYER_TOP,
 	};
 	if (!monitor->wlr_output->enabled)
 		return;
+	apps[TrayLeft] = sideapp(monitor, TrayLeft, NULL);
+	apps[TrayRight] = sideapp(monitor, TrayRight, apps[TrayLeft]);
 
 	/* Arrange exclusive surfaces from top->bottom */
 	for (index = 3; index >= 0; index--)
-		arrangelayer(monitor, &monitor->layers[index], &usable_area, 1);
+		arrangelayer(monitor, &monitor->layers[index], &usable_area, 1, apps);
 
 	layer_area = usable_area;
-	placetrays(monitor, &usable_area);
+	placetrays(monitor, &usable_area, apps);
 	/* the tab row takes the top cell of what the bar and the trays leave */
 	monitor->tabrow = usable_area;
 	monitor->tabrow.height = MIN((int)cellheight, usable_area.height);
@@ -68,7 +91,7 @@ arrangelayers(Monitor *monitor)
 
 	/* Arrange non-exlusive surfaces from top->bottom */
 	for (index = 3; index >= 0; index--)
-		arrangelayer(monitor, &monitor->layers[index], &layer_area, 0);
+		arrangelayer(monitor, &monitor->layers[index], &layer_area, 0, apps);
 
 	/* Find topmost exclusive keyboard layer, if such a layer exists */
 	for (index = 0; index < (int)LENGTH(layers_above_shell); index++) {
@@ -200,6 +223,17 @@ keyboardfocusnotify(struct wl_listener *listener, void *data)
 				setlayerborder(layer);
 		}
 	}
+}
+
+/* a side's app fills the side, whatever size it asked */
+void
+placesideapp(LayerSurface *layer, struct wlr_box box, int shown)
+{
+	wlr_scene_node_set_enabled(&layer->scene->node, shown && layer->mapped);
+	wlr_scene_node_set_position(&layer->scene->node, box.x, box.y);
+	wlr_scene_node_set_position(&layer->popups->node, box.x, box.y);
+	wlr_layer_surface_v1_configure(layer->layer_surface, (uint32_t)box.width, (uint32_t)box.height);
+	setlayerborder(layer);
 }
 
 /* a layer a (border ...) form names is framed outside its surface, which the protocol places and sizes */

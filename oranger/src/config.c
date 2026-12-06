@@ -1,5 +1,6 @@
 /* See LICENSE file for copyright and license details. */
 #define _XOPEN_SOURCE 700 /* realpath */
+#include <ctype.h>
 #include <float.h>
 #include <fnmatch.h>
 #include <limits.h>
@@ -59,7 +60,10 @@ static const char *const knownkeys[][14] = {
 		"disable-while-typing", "left-handed", "middle-emulation", "scroll", "click",
 		"acceleration", "speed", "events" },
 	{ "monitor", "match", "x", "y", "scale", "mode", "transform", "tags", "mm", "wallpaper" },
-	{ "tray", "left", "right", "toggle", "friction", "click", "opacity" },
+	{ "left", "holds" },
+	{ "right", "holds" },
+	{ "windows", "aspect", "least-side" },
+	{ "tray", "toggle", "friction", "click", "opacity" },
 	{ "opacity", "value", "apps" },
 	{ "border", "apps" },
 	{ "nightlight", "temperature" },
@@ -83,6 +87,7 @@ const Choice nightlights[] = {
 	{ "on", NightlightOn }, { "off", NightlightOff }, { "toggle", NightlightToggle }, { NULL, 0 } };
 static const Choice *const argumentchoices[] = {
 	[ArgumentSide] = sides, [ArgumentTray] = traysides, [ArgumentNightlight] = nightlights, [ArgumentDrag] = drags };
+static const Choice holdings[] = { { "tray", HoldsTray }, { "nothing", HoldsNothing }, { NULL, 0 } };
 static const Choice toggles[] = { { "focused", ToggleFocused }, { "all", ToggleAll }, { NULL, 0 } };
 static const Choice trayclicks[] = {
 	{ "open", ClickOpen }, { "request", ClickRequest }, { "both", ClickOpen | ClickRequest }, { NULL, 0 } };
@@ -125,7 +130,9 @@ unsigned int borderpixels;
 uint32_t scheme[16];
 FontSource fontsource;
 uint32_t cellheight;
-double traywidths[2];
+SideForm sideforms[2];
+double windowaspect;
+int leastsidecells;
 int traytoggle;
 double trayfriction;
 int trayclick;
@@ -283,16 +290,67 @@ integer(const char *kind, const char *key, int low, int high)
 	return (int)result;
 }
 
-/* (tray :left W): the user's when a fraction above 0 and below 0.5, else the built-in one */
-static double
-traywidth(const char *key)
+/* (left :holds ...): tray or nothing bare, or an app's namespace glob in quotes */
+static int
+readholds(const forms_value *value, SideForm *form)
 {
-	double width = number("tray", key);
-	if (width > 0 && width < 0.5)
-		return width;
-	problem(NULL, "(tray :%s ...) needs a fraction above 0 and below 0.5", key);
-	forms_decimal(field(defaults, "tray", key), &width);
-	return width;
+	const Choice *choice;
+	if (value->type == FORMS_TEXT && value->length && value->length < sizeof(form->app)) {
+		form->holds = HoldsApp;
+		memcpy(form->app, value->text, value->length + 1);
+		return 1;
+	}
+	if (value->type != FORMS_SYMBOL || !(choice = findchoice(holdings, value->text)))
+		return 0;
+	form->holds = choice->value;
+	return 1;
+}
+
+/* the user's :holds of the side, else the built-in one */
+static void
+readside(int side)
+{
+	const char *kind = traysides[side].name;
+	const forms_value *value = field(userconfig, kind, "holds");
+	if (value && readholds(value, &sideforms[side]))
+		return;
+	if (value)
+		problem(NULL, "(%s :holds ...) needs tray, nothing, or an app id in quotes", kind);
+	readholds(field(defaults, kind, "holds"), &sideforms[side]);
+}
+
+/* "W:H", two whole numbers above 0, as W over H */
+static int
+readratio(const forms_value *value, double *ratio)
+{
+	const char *text = value->text;
+	char *end;
+	unsigned long width, height;
+
+	if (value->type == FORMS_LIST || !isdigit((unsigned char)text[0]))
+		return 0;
+	width = strtoul(text, &end, 10);
+	if (*end != ':' || !isdigit((unsigned char)end[1]))
+		return 0;
+	height = strtoul(end + 1, &end, 10);
+	if (*end || !width || !height)
+		return 0;
+	*ratio = (double)width / (double)height;
+	return 1;
+}
+
+/* (windows :aspect W:H): the user's when a ratio, else the built-in one */
+static double
+aspect(void)
+{
+	const forms_value *value = field(userconfig, "windows", "aspect");
+	double ratio;
+	if (value && readratio(value, &ratio))
+		return ratio;
+	if (value)
+		problem(NULL, "(windows :aspect ...) needs a width and a height above 0, like 4:3");
+	readratio(field(defaults, "windows", "aspect"), &ratio);
+	return ratio;
 }
 
 /* the user's text, else the built-in one; NULL when neither has the key */
@@ -1114,8 +1172,10 @@ takeconfig(void)
 	cellheight = (uint32_t)integer("look", "cells", 6, 200);
 	raster_icon_theme(text("look", "icons"));
 
-	traywidths[TrayLeft] = traywidth("left");
-	traywidths[TrayRight] = traywidth("right");
+	readside(TrayLeft);
+	readside(TrayRight);
+	windowaspect = aspect();
+	leastsidecells = integer("windows", "least-side", 0, 200);
 	traytoggle = choose("tray", "toggle", toggles);
 	trayfriction = MIN(1, MAX(0, number("tray", "friction")));
 	trayclick = choose("tray", "click", trayclicks);

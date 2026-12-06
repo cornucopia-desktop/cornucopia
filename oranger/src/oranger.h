@@ -192,6 +192,7 @@ typedef struct {
 } LayerSurface;
 
 enum { TrayLeft, TrayRight };
+enum { HoldsTray, HoldsApp, HoldsNothing }; /* what a side's :holds names */
 enum { ToggleFocused, ToggleAll };
 enum { ClickOpen = 1, ClickRequest = 2 }; /* what a click on a tray item does; both may */
 enum { NightlightOn, NightlightOff, NightlightToggle };
@@ -202,8 +203,14 @@ typedef struct {
 	int value;
 } Choice;
 
+/* a (left ...) or (right ...) form */
 typedef struct {
-	struct wlr_box box; /* layout-relative; kept while hidden */
+	int holds;
+	char app[256]; /* a namespace glob, for HoldsApp */
+} SideForm;
+
+typedef struct {
+	struct wlr_box box; /* layout-relative; placed while hidden too */
 	struct wlr_scene_buffer *buffer;
 	int hidden;
 } Tray;
@@ -329,7 +336,9 @@ extern unsigned int borderpixels;
 extern uint32_t scheme[16]; /* RGBA, base00 to base0F */
 extern FontSource fontsource; /* :font, else sc2's built-in Go Mono */
 extern uint32_t cellheight; /* logical pixels; sc2's font size */
-extern double traywidths[2]; /* fractions of the monitor's width */
+extern SideForm sideforms[2];
+extern double windowaspect; /* (windows :aspect), width over height */
+extern int leastsidecells; /* (windows :least-side) */
 extern int traytoggle;
 extern double trayfriction; /* the share of an item's speed lost each step */
 extern int trayclick; /* ClickOpen, ClickRequest or both */
@@ -423,6 +432,7 @@ void arrangelayers(Monitor *monitor);
 void createlayersurface(struct wl_listener *listener, void *data);
 void focuslayer(LayerSurface *layer);
 void keyboardfocusnotify(struct wl_listener *listener, void *data);
+void placesideapp(LayerSurface *layer, struct wlr_box box, int shown);
 void unfocuslayer(void);
 
 /* layout.c */
@@ -541,7 +551,7 @@ int rightpressitem(Monitor *monitor, int side, double x, double y, uint32_t time
 
 /* tray.c */
 void drawtrays(void);
-void placetrays(Monitor *monitor, struct wlr_box *area);
+void placetrays(Monitor *monitor, struct wlr_box *area, LayerSurface *const apps[2]);
 int trayat(Monitor *monitor, double x, double y, int *side);
 void toggletray(const Arg *argument);
 

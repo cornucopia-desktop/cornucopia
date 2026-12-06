@@ -80,14 +80,25 @@ config_find :: proc(config_path: string) -> string {
     if path, ok := path_expand(fmt.tprintf("~/.config/%s", config_path)); ok && os.exists(path) {
         return path
     }
-    data := os.get_env("XDG_DATA_DIRS", context.temp_allocator)
-    for directory in strings.split(data != "" ? data : "/usr/local/share:/usr/share", ":", context.temp_allocator) {
-        path := strings.concatenate({directory, "/", config_path}, context.temp_allocator)
-        if directory != "" && os.exists(path) {
+    for folder in system_data_folders() {
+        path := strings.concatenate({folder, "/", config_path}, context.temp_allocator)
+        if os.exists(path) {
             return path
         }
     }
     return ""
+}
+
+// Each of $XDG_DATA_DIRS, else the spec's /usr/local/share and /usr/share. Temp-allocated.
+system_data_folders :: proc() -> []string {
+    data := os.get_env("XDG_DATA_DIRS", context.temp_allocator)
+    folders := make([dynamic]string, context.temp_allocator)
+    for folder in strings.split(data != "" ? data : "/usr/local/share:/usr/share", ":", context.temp_allocator) {
+        if folder != "" {
+            append(&folders, folder)
+        }
+    }
+    return folders[:]
 }
 
 // Reloads when the watcher saw a change since the last tick.

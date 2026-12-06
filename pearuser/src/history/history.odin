@@ -6,6 +6,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:unicode/utf8"
+import ui "libs:libsc2ui/src"
 
 LINES :: 1000
 LINE_BYTES :: 1023  // what the command line's field holds
@@ -13,15 +14,7 @@ FILE_BYTES :: LINES * (LINE_BYTES + 1)
 
 // XDG_STATE_HOME/pearuser/history, else ~/.local/state/pearuser/history. Temp-allocated.
 path :: proc() -> (path: string, found: bool) {
-    state_home := os.get_env("XDG_STATE_HOME", context.temp_allocator)
-    if !strings.has_prefix(state_home, "/") {
-        home := os.get_env("HOME", context.temp_allocator)
-        if !strings.has_prefix(home, "/") {
-            return "", false
-        }
-        state_home = strings.concatenate({home, "/.local/state"}, context.temp_allocator)
-    }
-    return strings.concatenate({state_home, "/pearuser/history"}, context.temp_allocator), true
+    return ui.path_expand("~/.local/state/pearuser/history")
 }
 
 // The file's lines that add keeps, from its last FILE_BYTES only. No file is no lines; a path that

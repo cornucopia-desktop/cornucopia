@@ -6,6 +6,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
+import ui "libs:libsc2ui/src"
 
 // An app's desktop entry; id is its file name without .desktop.
 Desktop_Entry :: struct {
@@ -26,8 +27,8 @@ desktop_entries_read :: proc() {
     desktop_entries_read_done = true
     seen: map[string]bool
     defer delete(seen)
-    for folder in data_folders() {
-        paths, _ := filepath.glob(strings.concatenate({folder, "/applications/*.desktop"}, context.temp_allocator), context.temp_allocator)
+    for folder in application_folders() {
+        paths, _ := filepath.glob(strings.concatenate({folder, "/*.desktop"}, context.temp_allocator), context.temp_allocator)
         for path in paths {
             id := strings.trim_suffix(filepath.base(path), ".desktop")
             if id in seen {
@@ -44,20 +45,14 @@ desktop_entries_read :: proc() {
     })
 }
 
-// $XDG_DATA_HOME, then each of $XDG_DATA_DIRS, with the spec's defaults.
-data_folders :: proc() -> []string {
+// applications/ under $XDG_DATA_HOME, then under each of $XDG_DATA_DIRS.
+application_folders :: proc() -> []string {
     folders := make([dynamic]string, context.temp_allocator)
-    home := os.get_env("XDG_DATA_HOME", context.temp_allocator)
-    if home == "" {
-        home = strings.concatenate({os.get_env("HOME", context.temp_allocator), "/.local/share"}, context.temp_allocator)
+    if home, ok := ui.path_expand("~/.local/share/applications"); ok {
+        append(&folders, home)
     }
-    append(&folders, home)
-    shared := os.get_env("XDG_DATA_DIRS", context.temp_allocator)
-    if shared == "" {
-        shared = "/usr/local/share:/usr/share"
-    }
-    for folder in strings.split(shared, ":", context.temp_allocator) {
-        append(&folders, folder)
+    for folder in ui.system_data_folders() {
+        append(&folders, strings.concatenate({folder, "/applications"}, context.temp_allocator))
     }
     return folders[:]
 }

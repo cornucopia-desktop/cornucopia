@@ -22,7 +22,7 @@ terminal_draw :: proc(figer: ^Figer) {
     if !terminal_ready(figer) {
         return
     }
-    keys, _ := strings.remove_all(terminal.keys(figer), "\t", context.temp_allocator)
+    keys, _ := strings.remove_all(terminal.keys(&shell, figer), "\t", context.temp_allocator)
     terminal.send_keys(&shell, figer, keys)
     if bytes, arrived := terminal.pasted(&shell, figer); arrived {
         if !terminal.paste(&shell, bytes) {

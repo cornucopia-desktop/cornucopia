@@ -4,6 +4,7 @@
 # tarball, or from this tree built the same way; tty1 starts cornucopia-session.
 #     build-iso.sh --release X.Y.Z    the release's tarball, from GitHub
 #     build-iso.sh --tree             this tree, built and installed in the container
+# (hole iso-test-full :tags (distro post-release-feature) :sev gap) no --test or --full: every ISO carries all of Void's firmware, the test skel (mod alt, the mod+g bind) and rc.local's check and save shares.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)

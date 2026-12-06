@@ -91,7 +91,7 @@ saveimage(void)
 	/* main refuses to start without XDG_RUNTIME_DIR */
 	snprintf(path, sizeof(path), "%s/oranger/drops/drop-%lld-%u.png", getenv("XDG_RUNTIME_DIR"),
 			(long long)time(NULL), saved++);
-	makeparents(path);
+	piece_parents_make(path, 0755);
 	if ((descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644)) >= 0) {
 		while (written < drop.image.length) {
 			count = write(descriptor, drop.image.bytes + written, drop.image.length - written);

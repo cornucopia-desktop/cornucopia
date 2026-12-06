@@ -275,7 +275,7 @@ listfolder(Wallpaper *wallpaper)
 static void
 listfile(Wallpaper *wallpaper)
 {
-	char *text = readwhole(wallpaper->form.path), *line, *next, path[4096];
+	char *text = piece_text_read(wallpaper->form.path, TEXTMAXIMUM), *line, *next, path[4096];
 
 	if (!text) {
 		fprintf(stderr, "oranger: cannot read the wallpaper list %s\n", wallpaper->form.path);

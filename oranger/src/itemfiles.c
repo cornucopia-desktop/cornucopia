@@ -43,7 +43,7 @@ static void
 readitems(int side)
 {
 	ItemList *list = &itemlists[side];
-	char *text = readwhole(list->path);
+	char *text = piece_text_read(list->path, TEXTMAXIMUM);
 	const forms_value *all, *form;
 	forms_file *file;
 	const char *uri;
@@ -107,7 +107,7 @@ writeitems(int side)
 	}
 	fclose(stream);
 
-	if (!replacefile(list->path, text)) {
+	if (!piece_file_replace(list->path, text, length)) {
 		fprintf(stderr, "oranger: cannot write %s\n", list->path);
 		free(text);
 		return;
@@ -263,7 +263,7 @@ openitems(void)
 	}
 	for (side = TrayLeft; side <= TrayRight; side++)
 		snprintf(itemlists[side].path, sizeof(itemlists[side].path), "%s/tray-%s.conf", folder, sidenames[side]);
-	makeparents(itemlists[TrayLeft].path);
+	piece_parents_make(itemlists[TrayLeft].path, 0755);
 
 	watchdescriptor = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
 	if (watchdescriptor >= 0 && (statewatch = inotify_add_watch(watchdescriptor, folder, IN_CLOSE_WRITE | IN_MOVED_TO)) >= 0)

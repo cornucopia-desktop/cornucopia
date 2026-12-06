@@ -11,6 +11,9 @@
 #include <unistd.h>
 
 #include "forms.h"
+#include "piece.h"
+
+enum { SOURCE_MAXIMUM = 16 << 20 };  // bytes of a config baked
 
 static const char *const homes[] = {"~/.config/cornucopia/", "/usr/share/cornucopia/"};
 
@@ -19,23 +22,6 @@ typedef struct {
     char        spliced[16][PATH_MAX];  // files whose forms were written already
     int         spliced_count;
 } Bake;
-
-static char *file_load(const char *path) {
-    FILE *stream = fopen(path, "rb");
-    char *text = nullptr;
-    long  size;
-    if (!stream)
-        return nullptr;
-    if (fseek(stream, 0, SEEK_END) == 0 && (size = ftell(stream)) >= 0 && fseek(stream, 0, SEEK_SET) == 0 &&
-        (text = malloc(size + 1)) && fread(text, 1, size, stream) == (size_t)size) {
-        text[size] = '\0';
-    } else {
-        free(text);
-        text = nullptr;
-    }
-    fclose(stream);
-    return text;
-}
 
 static void value_write(FILE *output, const forms_value *value) {
     switch (value->type) {
@@ -192,20 +178,21 @@ int main(int argument_count, char **arguments) {
         return 2;
     }
     Bake  bake = {.root = arguments[1]};
-    char *text = file_load(arguments[2]);
+    char *text = piece_text_read(arguments[2], SOURCE_MAXIMUM);
     if (!text) {
         fprintf(stderr, "bake: cannot read %s\n", arguments[2]);
         return 1;
     }
-    char staged[PATH_MAX];
-    snprintf(staged, sizeof staged, "%s.partial", arguments[3]);
-    FILE *output = fopen(staged, "wb");
-    bool  baked = output && bake_write(&bake, output, text);
+    char  *baked_text = nullptr;
+    size_t baked_length = 0;
+    FILE  *output = open_memstream(&baked_text, &baked_length);
+    bool   baked = output && bake_write(&bake, output, text);
     baked = output && fclose(output) == 0 && baked;
+    baked = baked && piece_file_publish(arguments[3], baked_text, baked_length, 0644);
     free(text);
-    if (!baked || rename(staged, arguments[3]) != 0) {
+    free(baked_text);
+    if (!baked) {
         fprintf(stderr, "bake: cannot write %s\n", arguments[3]);
-        remove(staged);
         return 1;
     }
     return 0;

@@ -17,6 +17,7 @@ base16   https://github.com/tinted-theming/schemes  dc265204c014922f11e2cbea72b8
 nanosvg  https://github.com/memononen/nanosvg       239e102ec2c691f2902e20ace2ed36ee4a35cfe6  src
 stb      https://github.com/nothings/stb            6b5799bae8a1fe3792691ef4b72ae26434c3e799
 bcdec    https://github.com/iOrange/bcdec           80859ed3b7afb1c527a2a99d70c61457bea72d0c
+libmd    https://git.hadrons.org/git/libmd.git      d4296223222fb7f58dbcb05c3616c461f166a46b
 xdg-terminal-exec  https://github.com/Vladimir-csp/xdg-terminal-exec  80d6ea72054089b59356919e0391a1395460788d
 wlroots  https://gitlab.freedesktop.org/wlroots/wlroots.git  d783533489e1f75d6886c2ab5c5960090ef268f8
 '

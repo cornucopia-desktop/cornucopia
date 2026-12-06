@@ -13,8 +13,10 @@ repository = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__f
 subprocess.run([f"{repository}/libs/libpiece/build.sh"], check=True)
 scratch = os.path.realpath(tempfile.mkdtemp())
 helper = scratch + "/helper"
+subprocess.run([f"{repository}/vendor/forms/libforms/build.sh"], check=True)
 subprocess.run(["clang", "-std=c23", "-Wall", "-Wextra", f"-I{repository}/libs/libpiece/src",
-                f"{repository}/tests/libpiece/helper/main.c", f"{repository}/libs/libpiece/build/libpiece.a", "-o", helper],
+                f"{repository}/tests/libpiece/helper/main.c", f"{repository}/libs/libpiece/build/libpiece.a",
+                f"{repository}/vendor/forms/libforms/build/libforms.a", "-o", helper],
                check=True)
 home = scratch + "/home"
 binaries = home + "/.local/bin"
@@ -23,8 +25,9 @@ os.makedirs(home)
 os.makedirs(outside)
 
 
-def run(*words, program=helper, path="/usr/bin:/bin", unset_home=False):
-    environment = dict(os.environ, HOME=home, PATH=path)
+def run(*words, program=helper, path="/usr/bin:/bin", unset_home=False, xdg={}):
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("XDG_")}
+    environment.update(xdg, HOME=home, PATH=path)
     if unset_home:
         del environment["HOME"]
     done = subprocess.run([program, *words], env=environment, capture_output=True, text=True)
@@ -82,6 +85,11 @@ check(os.path.exists(kept) and open(kept).read() == "kept", "a link inside an ow
 check("uninstalled." in said, "an uninstall says it is done")
 check(run("uninstall", "probe", "~/.config/probe")[1].strip() == "nothing of probe is here to remove.",
       "with nothing there it says so")
+
+elsewhere = scratch + "/elsewhere"
+check(run("file", "probe", "~/.config/probe/probe.conf", "x\n", xdg={"XDG_CONFIG_HOME": elsewhere})[0] == 0 and
+      run("uninstall", "probe", "~/.config/probe", xdg={"XDG_CONFIG_HOME": elsewhere})[0] == 0 and
+      not os.path.lexists(elsewhere + "/probe"), "with XDG_CONFIG_HOME set, uninstall takes what install put there")
 
 locked = home + "/locked"
 os.makedirs(locked + "/inside")

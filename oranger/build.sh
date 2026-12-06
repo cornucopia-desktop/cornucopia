@@ -52,5 +52,5 @@ for name in font ftsystem ftinit ftdebug ftbase ftbitmap ftsynth ftmm ftgzip sfn
 	pshinter autofit smooth; do
 	objects="$objects $sc2/build/objects/$name.o"
 done
-${CC:-cc} $objects ../vendor/forms/libforms/build/libforms.a $libs/libbase16/build/libbase16.a $libs/libshapes/build/libshapes.a \
-	$libs/libraster/build/libraster.a $libs/libpiece/build/libpiece.a -Wl,--gc-sections $(pkg-config --libs $packages) -lm -pthread -o build/oranger
+${CC:-cc} $objects $libs/libbase16/build/libbase16.a $libs/libshapes/build/libshapes.a \
+	$libs/libraster/build/libraster.a $libs/libpiece/build/libpiece.a ../vendor/forms/libforms/build/libforms.a -Wl,--gc-sections $(pkg-config --libs $packages) -lm -pthread -o build/oranger

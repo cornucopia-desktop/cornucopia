@@ -8,25 +8,12 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "forms.h"
 #include "piece.h"
 
 enum { STAGED_CAPACITY = PATH_MAX + 16 };
 
 static const char BINARIES[] = "~/.local/bin";
-
-// path with a leading ~/ as $HOME's; false when $HOME is unset or it does not fit.
-static bool expand(const char *path, char expanded[PATH_MAX]) {
-    int length;
-    if (strncmp(path, "~/", 2) != 0) {
-        length = snprintf(expanded, PATH_MAX, "%s", path);
-    } else {
-        const char *home = getenv("HOME");
-        if (!home || !*home)
-            return false;
-        length = snprintf(expanded, PATH_MAX, "%s/%s", home, path + 2);
-    }
-    return length >= 0 && length < PATH_MAX;
-}
 
 // Each folder above path, made when missing; a failure shows when the file is written.
 static void parents_make(const char *path) {
@@ -149,7 +136,7 @@ bool piece_install_binary(const char *name) {
     char binaries[PATH_MAX], target[PATH_MAX], running[PATH_MAX];
     if (!name)
         return false;
-    if (!expand(BINARIES, binaries)) {
+    if (!forms_path(BINARIES, binaries, sizeof binaries)) {
         fprintf(stderr, "%s: no $HOME, so there is nowhere to install to.\n", name);
         return false;
     }
@@ -175,7 +162,7 @@ bool piece_install_file(const char *name, const char *path, const char *text) {
     char target[PATH_MAX];
     if (!name || !path || !text)
         return false;
-    if (!expand(path, target)) {
+    if (!forms_path(path, target, sizeof target)) {
         fprintf(stderr, "%s: %s does not expand; is $HOME set?\n", name, path);
         return false;
     }
@@ -196,7 +183,7 @@ bool piece_uninstall(const char *name, const char *const paths[], size_t count) 
     for (size_t index = 0; index < count; index++) {
         char        path[PATH_MAX];
         struct stat status;
-        if (!paths[index] || !expand(paths[index], path)) {
+        if (!paths[index] || !forms_path(paths[index], path, sizeof path)) {
             fprintf(stderr, "  cannot remove %s (no $HOME)\n", paths[index] ? paths[index] : "(none)");
             failed++;
             continue;

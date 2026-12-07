@@ -10,9 +10,10 @@ program on libsc2ui.
 
 A folder opens as a listing, an image in the image view, an archive as a listing, read by
 hatchzip, and any other file as text, on helix's core with its language servers. A terminal tab
-is a shell on a pty; t0's sets the workspace. The preview panel (alt+v) shows the entry under the listing's cursor,
-alt+p finds a file with fff, ctrl+f finds in the shown text or listing, and alt+1 to 9 shows a
-tab.
+is a shell on a pty; terminal 1's sets the workspace. The tab row groups tabs by kind: files,
+editor, terminal. alt+f, alt+e and alt+t show a kind, alt+1 to 9 a tab of the shown kind. The
+preview panel (alt+v) shows the entry under the listing's cursor, alt+p finds a file with fff,
+and ctrl+f finds in the shown text or listing.
 
 The command line and every bind and button run pearline: bash, plus Lua ops into pearuser's
 state, as in `../libs/libpearline/README.md`. `open_tab %w`, `pick | open_tab`.

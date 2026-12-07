@@ -16,10 +16,10 @@ Sidebar_Tab :: enum {
     Workspace,
 }
 
-// t0's cwd, once t0 has started. When it moves, each unlocked listing goes there and each unlocked
-// terminal not running a job cds there.
+// The workspace terminal's cwd, once it has started. When it moves, each unlocked listing goes
+// there and each unlocked terminal not running a job cds there.
 workspace_follow :: proc(pearuser: ^Pearuser) {
-    folder, ok := terminal.folder(&pearuser.t0)
+    folder, ok := terminal.folder(&pearuser.workspace_terminal)
     if !ok || folder == pearuser.workspace {
         return
     }
@@ -70,7 +70,6 @@ corner_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
         {'\U000f0054', "forward", false},
         {'\U000f0570', "toggle_grid", is_listing && shown.list.shape == .Grid},
         {'\U000f06fd', "toggle_sidebar", pearuser.sidebar_shown},
-        {'\U000f04e9', "toggle_mode", pearuser.tab_mode == .Single},
     }
     for button, index in corner_buttons {
         mu.layout_set_next(ctx, {rect.x + 3 * i32(index), rect.y, 2, 1}, false)
@@ -121,8 +120,8 @@ area_focus :: proc(pearuser: ^Pearuser) {
 // Places: home, the bookmarks, then the drives under a separator; one entered takes the shown
 // listing there, else opens a tab, and a drive is mounted or unlocked first. A bookmark pressed
 // and let go over another bookmark moves there. A click on a drive
-// says what it is; a double right click ejects it. Workspace: t0's cwd as a tree; a folder entered
-// opens in place, and nothing cds; a file entered opens a tab. The shown one takes the keys while the sidebar is the pane that has them;
+// says what it is; a double right click ejects it. Workspace: the workspace terminal's cwd as a
+// tree; a folder entered opens in place, and nothing cds; a file entered opens a tab. The shown one takes the keys while the sidebar is the pane that has them;
 // a click on it makes it so. Nothing in it is selected: it is pure navigation. Right, or escape,
 // gives the keys to the area.
 sidebar_body_draw :: proc(pearuser: ^Pearuser) {

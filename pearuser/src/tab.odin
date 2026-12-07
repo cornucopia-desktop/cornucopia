@@ -26,6 +26,32 @@ View_Kind :: enum {
     Terminal,
 }
 
+// A tab's ring in the tab row, in the row's order.
+Tab_Kind :: enum {
+    Files,
+    Editor,
+    Terminal,
+    Grammar,
+    Overlay,
+}
+
+KIND_NAMES := [Tab_Kind]string {
+    .Files    = "files",
+    .Editor   = "editor",
+    .Terminal = "terminal",
+    .Grammar  = "grammar",
+    .Overlay  = "overlay",
+}
+
+// base16 slots, never 0A (unsaved) or 08 (problems).
+KIND_COLORS := [Tab_Kind]int {
+    .Files    = 0xD,
+    .Editor   = 0xB,
+    .Terminal = 0xE,
+    .Grammar  = 0xC,
+    .Overlay  = 0xF,
+}
+
 Tab :: struct {
     number:     Tab_Number,
     locked:     bool,  // an unlocked listing or terminal follows the workspace
@@ -60,9 +86,8 @@ view_for_path :: proc(configuration: ^Configuration, path: string) -> View_Kind 
     return .Text
 }
 
-// Makes the tab and shows it, unless a tab has the file open already: that one is shown. In
-// single mode a folder or an archive opens in the listing shown last, when one is open. New tabs start
-// locked or not as config says.
+// Shows the tab that has the file open already, else the files tab shown last goes to a folder or
+// an archive, else tab_make.
 tab_open :: proc(pearuser: ^Pearuser, given: string) {
     path, _ := filepath.clean(path_resolve(given, pearuser.workspace), context.temp_allocator)
     if index, open := file_tab(pearuser, path); open {
@@ -70,17 +95,34 @@ tab_open :: proc(pearuser: ^Pearuser, given: string) {
         return
     }
     view := view_for_path(&pearuser.configuration, path)
-    if index, has_listing := tab_latest(pearuser, LISTING_VIEWS); has_listing && pearuser.tab_mode == .Single && view in LISTING_VIEWS {
-        shown := &pearuser.tabs[index].body.(listing.Listing)
-        pearuser.shown = index
-        if view == .Listing {
-            listing.go(shown, path)
-            return
-        }
-        listing.go_at(shown, filepath.dir(path), filepath.base(path))
-        archive_open(pearuser, pearuser.tabs[index].number, shown.directory, path)
+    index, has_files := tab_latest(pearuser, {.Files})
+    if !has_files || view not_in LISTING_VIEWS {
+        tab_make(pearuser, path, view)
         return
     }
+    shown := &pearuser.tabs[index].body.(listing.Listing)
+    pearuser.shown = index
+    if view == .Listing {
+        listing.go(shown, path)
+        return
+    }
+    listing.go_at(shown, filepath.dir(path), filepath.base(path))
+    archive_open(pearuser, pearuser.tabs[index].number, shown.directory, path)
+}
+
+// Shows the tab that has the file open already, else tab_make: a folder gets a tab of its own.
+tab_open_new :: proc(pearuser: ^Pearuser, given: string) {
+    path, _ := filepath.clean(path_resolve(given, pearuser.workspace), context.temp_allocator)
+    if index, open := file_tab(pearuser, path); open {
+        pearuser.shown = index
+        return
+    }
+    tab_make(pearuser, path, view_for_path(&pearuser.configuration, path))
+}
+
+// Makes the tab and shows it. New tabs start locked or not as config says.
+@(private = "file")
+tab_make :: proc(pearuser: ^Pearuser, path: string, view: View_Kind) {
     #partial switch view {
     case .Listing:
         shown: listing.Listing
@@ -160,8 +202,9 @@ editor_tab_open :: proc(pearuser: ^Pearuser, editor: Terminal_Editor, path: stri
     tab_add(pearuser, shell)
 }
 
-// The tab to its left is shown if it was, else the first, else t0.
+// If it was shown, its kind's tab shown last is, else any tab's, else the workspace terminal.
 tab_close :: proc(pearuser: ^Pearuser, index: Tab_Index) {
+    kind := tab_kind(&pearuser.tabs[index])
     tab_body_close(&pearuser.tabs[index].body)
     delete(pearuser.tabs[index].find_query)
     ordered_remove(&pearuser.tabs, int(index))
@@ -169,13 +212,20 @@ tab_close :: proc(pearuser: ^Pearuser, index: Tab_Index) {
     shown, is_tab := pearuser.shown.(Tab_Index)
     switch {
     case !is_tab || shown < index:
-    case shown > index || index > 0:
+    case shown > index:
         pearuser.shown = shown - 1
-    case len(pearuser.tabs) > 0:
-        pearuser.shown = Tab_Index(0)
     case:
-        pearuser.shown = T0{}
+        pearuser.shown = kind_latest(pearuser, kind) or_else tab_latest_shown(pearuser)
     }
+}
+
+// Any kind's tab shown last, else the workspace terminal.
+@(private = "file")
+tab_latest_shown :: proc(pearuser: ^Pearuser) -> Shown {
+    if index, found := tab_latest(pearuser, ~bit_set[Tab_Kind]{}); found {
+        return index
+    }
+    return Workspace_Terminal{}
 }
 
 // The tab becomes a shell in folder.
@@ -196,9 +246,9 @@ tab_listing :: proc(tab: ^Tab, folder: string) {
 
 // A shell that has ended leaves a listing of its last folder; t0's starts again in the workspace.
 shells_ended_take :: proc(pearuser: ^Pearuser) {
-    if terminal.ended(&pearuser.t0) {
-        terminal.close(&pearuser.t0)
-        terminal.open(&pearuser.t0, pearuser.workspace)
+    if terminal.ended(&pearuser.workspace_terminal) {
+        terminal.close(&pearuser.workspace_terminal)
+        terminal.open(&pearuser.workspace_terminal, pearuser.workspace)
     }
     for &tab in pearuser.tabs {
         if shell, is_terminal := &tab.body.(terminal.Terminal); is_terminal && terminal.ended(shell) {
@@ -268,10 +318,10 @@ grammar_tab_index :: proc(pearuser: ^Pearuser) -> Tab_Index {
     return Tab_Index(len(pearuser.tabs) - 1)
 }
 
-// t0 is a terminal; the grammar tab has no view.
+// The workspace terminal is a terminal; the grammar tab has no view.
 shown_view :: proc(pearuser: ^Pearuser) -> (view: View_Kind, ok: bool) {
     switch index in pearuser.shown {
-    case T0:
+    case Workspace_Terminal:
         return .Terminal, true
     case Tab_Index:
         return tab_view(&pearuser.tabs[index])
@@ -281,25 +331,74 @@ shown_view :: proc(pearuser: ^Pearuser) -> (view: View_Kind, ok: bool) {
 
 // Each frame, after the steps that may show another tab.
 tab_shown_mark :: proc(pearuser: ^Pearuser) {
-    if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
+    switch index in pearuser.shown {
+    case Workspace_Terminal:
+        pearuser.workspace_terminal_shown_last = time.tick_now()
+    case Tab_Index:
         pearuser.tabs[index].shown_last = time.tick_now()
     }
 }
 
 LISTING_VIEWS :: bit_set[View_Kind]{.Listing, .Archive, .Rename}  // a listing tab's
 
-// The tab in one of views shown last; of those never shown, the first.
-tab_latest :: proc(pearuser: ^Pearuser, views: bit_set[View_Kind]) -> (latest: Tab_Index, found: bool) {
+// The tab of one of kinds shown last; of those never shown, the first.
+tab_latest :: proc(pearuser: ^Pearuser, kinds: bit_set[Tab_Kind]) -> (latest: Tab_Index, found: bool) {
     for &tab, index in pearuser.tabs {
-        tab_kind, has_view := tab_view(&tab)
-        if !has_view || tab_kind not_in views {
-            continue
-        }
-        if !found || time.tick_diff(pearuser.tabs[latest].shown_last, tab.shown_last) > 0 {
+        if tab_kind(&tab) in kinds && (!found || time.tick_diff(pearuser.tabs[latest].shown_last, tab.shown_last) > 0) {
             latest, found = Tab_Index(index), true
         }
     }
     return
+}
+
+// The ring's tab shown last; the workspace terminal is the terminal ring's first.
+kind_latest :: proc(pearuser: ^Pearuser, kind: Tab_Kind) -> (latest: Shown, found: bool) {
+    index, has_tab := tab_latest(pearuser, {kind})
+    if kind == .Terminal && (!has_tab || time.tick_diff(pearuser.tabs[index].shown_last, pearuser.workspace_terminal_shown_last) >= 0) {
+        return Workspace_Terminal{}, true
+    }
+    return index, has_tab
+}
+
+tab_kind :: proc(tab: ^Tab) -> Tab_Kind {
+    switch _ in tab.body {
+    case listing.Listing:
+        return .Files
+    case text.Text, conf.Conf, image.Image:
+        return .Editor
+    case terminal.Terminal:
+        return .Terminal
+    case grammar.Grammar:
+        return .Grammar
+    case Lua_Overlay:
+        return .Overlay
+    }
+    return .Files
+}
+
+shown_kind :: proc(pearuser: ^Pearuser) -> Tab_Kind {
+    switch index in pearuser.shown {
+    case Workspace_Terminal:
+        return .Terminal
+    case Tab_Index:
+        return tab_kind(&pearuser.tabs[index])
+    }
+    return .Terminal
+}
+
+// Its tabs in the order they were opened, the workspace terminal first in the terminal ring.
+// Temp-allocated.
+ring :: proc(pearuser: ^Pearuser, kind: Tab_Kind) -> []Shown {
+    members := make([dynamic]Shown, context.temp_allocator)
+    if kind == .Terminal {
+        append(&members, Workspace_Terminal{})
+    }
+    for &tab, index in pearuser.tabs {
+        if tab_kind(&tab) == kind {
+            append(&members, Tab_Index(index))
+        }
+    }
+    return members[:]
 }
 
 // The grammar tab has no view rule, so none of these.
@@ -447,62 +546,75 @@ unsaved_paths :: proc(pearuser: ^Pearuser) -> []string {
     return paths[:]
 }
 
-// Tabs from the left, each with its alt digit; t0 pinned at the right end. A click shows one.
-// An unlocked tab, which follows the workspace, is marked ↻. When they do not all fit, the row
-// starts as far left as still shows the shown tab. In single mode, the shown tab alone.
+// Every ring in Tab_Kind's order, each in its kind's color. A click shows a tab. When they do not
+// all fit, the row starts as far left as still shows the shown tab.
 tab_row_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     ctx := pearuser.ctx
-    if pearuser.tab_mode == .Single {
-        shown_tab_draw(pearuser, rect)
-        return
+    Row_Tab :: struct {
+        member: Shown,
+        kind:   Tab_Kind,
+        label:  string,
     }
-    t0_columns := ui.text_width(nil, "t0") + 2
-    t0_rect := mu.Rect{rect.x + rect.w - t0_columns, rect.y, t0_columns, 1}
-    mu.layout_set_next(ctx, t0_rect, false)
-    if .SUBMIT in ui.text_button(pearuser, "t0", lit = pearuser.shown == T0{}) {
-        pearuser.shown = T0{}
-    }
-    labels := make([]string, len(pearuser.tabs), context.temp_allocator)
-    for &tab, index in pearuser.tabs {
-        labels[index] = tab_label(&tab, Tab_Index(index))
-    }
-    clear(&pearuser.tab_buttons)
-    room := t0_rect.x - 1 - rect.x
-    first := 0
-    if shown, is_tab := pearuser.shown.(Tab_Index); is_tab {
-        used := i32(0)
-        for first = int(shown); first >= 0; first -= 1 {
-            used += ui.text_width(nil, labels[first]) + 3
-            if used > room {
-                break
+    shown_ring := shown_kind(pearuser)
+    row := make([dynamic]Row_Tab, context.temp_allocator)
+    shown_at := 0
+    for kind in Tab_Kind {
+        for member, position in ring(pearuser, kind) {
+            if member == pearuser.shown {
+                shown_at = len(row)
             }
+            append(&row, Row_Tab{member, kind, ring_label(pearuser, member, position + 1, kind == shown_ring)})
         }
-        first = min(first + 1, int(shown))
     }
-    left := rect.x
-    for label, index in labels[first:] {
-        columns := ui.text_width(nil, label) + 2
-        if left + columns > t0_rect.x - 1 {
+    first := shown_at
+    used := i32(0)
+    for ; first >= 0; first -= 1 {
+        used += ui.text_width(nil, row[first].label) + 3
+        if used > rect.w {
             break
         }
-        mu.layout_set_next(ctx, {left, rect.y, columns, 1}, false)
-        append(&pearuser.tab_buttons, Tab_Button{{left, rect.y, columns, 1}, Tab_Index(first + index)})
+    }
+    first = min(first + 1, shown_at)
+    clear(&pearuser.tab_buttons)
+    text_color := ctx.style.colors[.TEXT]
+    defer ctx.style.colors[.TEXT] = text_color
+    left := rect.x
+    for entry, index in row[first:] {
+        columns := ui.text_width(nil, entry.label) + 2
+        if left + columns > rect.x + rect.w {
+            break
+        }
+        button := mu.Rect{left, rect.y, columns, 1}
+        if tab, is_tab := entry.member.(Tab_Index); is_tab {
+            append(&pearuser.tab_buttons, Tab_Button{button, tab})
+        }
+        ctx.style.colors[.TEXT] = ui.color(ui.palette(pearuser)[KIND_COLORS[entry.kind]])
+        mu.layout_set_next(ctx, button, false)
         mu.push_id(ctx, uintptr(first + index))
-        if .SUBMIT in ui.text_button(pearuser, label, lit = pearuser.shown == Tab_Index(first + index)) {
-            pearuser.shown = Tab_Index(first + index)
+        if .SUBMIT in ui.text_button(pearuser, entry.label, lit = entry.member == pearuser.shown) {
+            pearuser.shown = entry.member
         }
         mu.pop_id(ctx)
         left += columns + 1
     }
 }
 
-// Its name, after its alt digit; ↻ when it follows the workspace.
+// Wide, in the shown ring: its number and name, ↻ when it follows the workspace. Narrow: its
+// number, * when unsaved.
 @(private = "file")
-tab_label :: proc(tab: ^Tab, index: Tab_Index) -> string {
-    label := tab_name(tab)
-    if index < 9 {
-        label = fmt.tprintf("%d %s", index + 1, label)
+ring_label :: proc(pearuser: ^Pearuser, member: Shown, number: int, wide: bool) -> string {
+    index, is_tab := member.(Tab_Index)
+    switch {
+    case !is_tab && wide:
+        return fmt.tprintf("%d workspace", number)
+    case !is_tab:
+        return fmt.tprintf("%d", number)
     }
+    tab := &pearuser.tabs[index]
+    if !wide {
+        return fmt.tprintf("%d%s", number, tab_unsaved(tab) ? "*" : "")
+    }
+    label := fmt.tprintf("%d %s", number, tab_name(tab))
     if !tab.locked {
         label = fmt.tprintf("%s ↻", label)
     }
@@ -510,14 +622,9 @@ tab_label :: proc(tab: ^Tab, index: Tab_Index) -> string {
 }
 
 @(private = "file")
-shown_tab_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
-    label := "t0"
-    if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
-        label = tab_label(&pearuser.tabs[index], index)
-    }
-    clear(&pearuser.tab_buttons)
-    mu.layout_set_next(pearuser.ctx, {rect.x, rect.y, min(ui.text_width(nil, label) + 2, rect.w), 1}, false)
-    ui.text_button(pearuser, label, lit = true)
+tab_unsaved :: proc(tab: ^Tab) -> bool {
+    shown, is_text := tab_text(tab)
+    return is_text && text.modified(shown)
 }
 
 shown_listing :: proc(pearuser: ^Pearuser) -> (shown: ^listing.Listing, problem: string, ok: bool) {

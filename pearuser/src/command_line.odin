@@ -139,27 +139,27 @@ command_line_completion_fill :: proc(pearuser: ^Pearuser, text: string, word_sta
 
 BASH_SHOW_AFTER :: 500 * time.Millisecond
 
-// A pearline line or bash, as config says. Bash runs in t0; if t0 is still busy after
-// BASH_SHOW_AFTER, t0 is shown.
+// A pearline line or bash, as config says. Bash runs in the workspace terminal; if it is still
+// busy after BASH_SHOW_AFTER, it is shown.
 command_line_run :: proc(pearuser: ^Pearuser, line: string) {
     switch pearuser.configuration.language {
     case .Pearline:
         line_start(pearuser, line)
     case .Bash:
-        if refusal, refused := terminal.run(&pearuser.t0, line).?; refused {
-            say(pearuser, fmt.tprintf("t0 cannot run it: %s", terminal.REFUSAL_TEXTS[refusal]))
+        if refusal, refused := terminal.run(&pearuser.workspace_terminal, line).?; refused {
+            say(pearuser, fmt.tprintf("the workspace terminal cannot run it: %s", terminal.REFUSAL_TEXTS[refusal]))
             return
         }
         ui.timer_set(&pearuser.bash_check, BASH_SHOW_AFTER)
     }
 }
 
-// Once the bash run has had its time, t0 is shown if it is still busy.
+// Once the bash run has had its time, the workspace terminal is shown if it is still busy.
 bash_check_take :: proc(pearuser: ^Pearuser) {
     if !ui.timer_take(&pearuser.bash_check) {
         return
     }
-    if terminal.busy(&pearuser.t0) {
-        pearuser.shown = T0{}
+    if terminal.busy(&pearuser.workspace_terminal) {
+        pearuser.shown = Workspace_Terminal{}
     }
 }

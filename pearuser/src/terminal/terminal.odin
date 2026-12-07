@@ -1,4 +1,5 @@
-// A shell on a pty, through libterminal. t0 sets the workspace; any tab can be another.
+// A shell on a pty, through libterminal. The workspace terminal sets the workspace; any tab can
+// be another.
 package terminal
 
 import "core:fmt"

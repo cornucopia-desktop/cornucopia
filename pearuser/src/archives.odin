@@ -167,7 +167,7 @@ extractions_take :: proc(pearuser: ^Pearuser) {
     }
 }
 
-// Each extraction's folder that no tab, t0 included, is in any more is removed.
+// Each extraction's folder that no tab, the workspace terminal included, is in any more is removed.
 extracted_release :: proc(pearuser: ^Pearuser) {
     #reverse for folder, index in pearuser.extracted {
         if !extracted_in_use(pearuser, folder) {
@@ -183,7 +183,7 @@ extracted_in_use :: proc(pearuser: ^Pearuser, folder: string) -> bool {
     inside :: proc(path, folder: string) -> bool {
         return path == folder || strings.has_prefix(path, folder) && strings.has_prefix(path[len(folder):], "/")
     }
-    if cwd, known := terminal.folder(&pearuser.t0); known && inside(cwd, folder) {
+    if cwd, known := terminal.folder(&pearuser.workspace_terminal); known && inside(cwd, folder) {
         return true
     }
     for &tab in pearuser.tabs {

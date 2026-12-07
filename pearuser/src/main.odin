@@ -4,6 +4,7 @@ package pearuser
 import "core:fmt"
 import "core:os"
 import "core:strings"
+import "core:time"
 import "core:unicode/utf8"
 import piece "libs:libpiece/src"
 import ui "libs:libsc2ui/src"
@@ -29,7 +30,8 @@ Pearuser :: struct {
     tabs:              [dynamic]Tab,
     tabs_numbered:     Tab_Number,  // the numbers given so far
     shown:             Shown,
-    t0:                terminal.Terminal,  // alt+0; its cwd is the workspace
+    workspace_terminal_shown_last: time.Tick,
+    workspace_terminal: terminal.Terminal,  // terminal 1, pinned; its cwd is the workspace
     workspace:         string,
     sidebar:           Sidebar_Tab,
     pane:              Pane,  // which takes the keys when no field or popup has them
@@ -40,7 +42,6 @@ Pearuser :: struct {
     preview:           preview.Preview,
     preview_shown:     bool,  // the panel right of the area
     sidebar_shown:     bool,  // below the corner, which stays
-    tab_mode:          Tab_Mode,
     opening:           [dynamic]string,  // paths the next frame opens, once the config is read
     message:           Maybe(string),  // the bottom strip until the next key or click, over the shown tab's status
     command_line:      Field,  // the bottom strip, while typed in
@@ -49,7 +50,7 @@ Pearuser :: struct {
     history_path:      Maybe(string),  // none when there is no home for it, or its file could not be read
     lua:               ^lua.State,  // where lines run
     waiting:           [dynamic]^Waiting,  // lines waiting on a run off the frame
-    t0_output:         strings.Builder,  // lines' last output, until t0 is at its prompt
+    workspace_terminal_output: strings.Builder,  // lines' last output, until its terminal is at its prompt
     bash_check:        ui.Timer,  // due when bash from the command line has had its time
     drives:            Drives,  // in places
     archive_reads:     [dynamic]Archive_Read,
@@ -76,19 +77,13 @@ Pane :: enum {
     Sidebar,
 }
 
-// Single: the tab row holds the shown tab alone, and a folder opens in the listing shown last.
-Tab_Mode :: enum {
-    Many,
-    Single,
-}
-
 // What the area holds.
 Shown :: union #no_nil {
-    T0,
+    Workspace_Terminal,
     Tab_Index,
 }
 
-T0 :: struct {}
+Workspace_Terminal :: struct {}
 Tab_Index :: distinct int  // into tabs
 Tab_Number :: distinct u64  // a tab's own, which no other tab is given
 NOTICES :: #load("../build/NOTICES", cstring)  // tools/notices.sh writes it
@@ -103,9 +98,9 @@ main :: proc() {
     command_line_history_open(&pearuser)
     pearuser.workspace = os.get_working_directory(context.allocator) or_else strings.clone("/")
     listing.tree_open(&pearuser.workspace_tree, pearuser.workspace)
-    terminal.open(&pearuser.t0, pearuser.workspace)
+    terminal.open(&pearuser.workspace_terminal, pearuser.workspace)
     if !ui.timer_open(&pearuser.bash_check) {
-        say(&pearuser, "no timer for bash runs, so a slow one does not show t0 by itself")
+        say(&pearuser, "no timer for bash runs, so a slow one does not show the workspace terminal by itself")
     }
     if folder, problem := temp_folder.make(); problem == nil {
         pearuser.temp_folder = folder
@@ -138,7 +133,7 @@ frame :: proc(app: ^ui.App) {
         message_clear(pearuser)  // a message stays until the next input
     }
     waiting_take(pearuser)
-    t0_output_take(pearuser)
+    workspace_terminal_output_take(pearuser)
     bash_check_take(pearuser)
     drives_take(pearuser)
     archive_reads_take(pearuser)
@@ -212,9 +207,9 @@ column_begin :: proc(ctx: ^mu.Context, rect: mu.Rect) {
 
 area_draw :: proc(pearuser: ^Pearuser) {
     switch index in pearuser.shown {
-    case T0:
-        if bytes, refused := terminal.draw(pearuser, &pearuser.t0); refused {
-            paste_ask(pearuser, T0{}, bytes)
+    case Workspace_Terminal:
+        if bytes, refused := terminal.draw(pearuser, &pearuser.workspace_terminal); refused {
+            paste_ask(pearuser, Workspace_Terminal{}, bytes)
         }
     case Tab_Index:
         tab_draw(pearuser, index)
@@ -267,7 +262,7 @@ message_clear :: proc(pearuser: ^Pearuser) {
 shown_status :: proc(pearuser: ^Pearuser) -> string {
     index, is_tab := pearuser.shown.(Tab_Index)
     if !is_tab {
-        return terminal.status(&pearuser.t0)
+        return terminal.status(&pearuser.workspace_terminal)
     }
     switch &body in pearuser.tabs[index].body {
     case listing.Listing:

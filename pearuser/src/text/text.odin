@@ -6,6 +6,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:time"
+import shapes "libs:libshapes/src"
 import ui "libs:libsc2ui/src"
 import mu "../../../vendor/microui"
 import "../conf"
@@ -30,6 +31,7 @@ Text :: struct {
     hovering:  bool,  // what its servers say of the name the mouse rests on shows
     hover:     Maybe(Hover),
     one_line:  bool,  // a name: a line break typed or put in is dropped
+    found:     [dynamic]helix.Range,  // a find's matches, lit while it is up
 }
 
 // Where a text op takes the caret, by its name in an op's line.
@@ -286,7 +288,7 @@ diagnostic_previous :: proc(text: ^Text) -> bool {
     return caret_put(text, char_of(text.document, {last.line, last.column}))
 }
 
-@(private = "file")
+@(private)
 caret_put :: proc(text: ^Text, at: int) -> bool {
     helix.commit(text.document)
     helix.select(text.document, at, at)
@@ -330,6 +332,7 @@ close :: proc(text: ^Text) {
     }
     helix.close(text.document)
     delete(text.path)
+    delete(text.found)
 }
 
 // Colored by helix's syntax of the language from now on, in place of any before. Temp-allocated.
@@ -715,7 +718,7 @@ Shown_Range :: struct {
     start, end, head: Position,
 }
 
-@(private = "file")
+@(private)
 shown_ranges :: proc(document: ^helix.Document) -> []Shown_Range {
     shown := make([]Shown_Range, helix.range_count(document), context.temp_allocator)
     for &range, index in shown {
@@ -725,8 +728,8 @@ shown_ranges :: proc(document: ^helix.Document) -> []Shown_Range {
     return shown
 }
 
-// Line numbers in the gutter, then each shown line, colored by its grammar, with its selections and
-// carets.
+// Line numbers in the gutter, then each shown line, colored by its grammar, with a find's lit
+// matches, its selections and carets.
 // (hole tab-width-shown :tags editor :sev gap) a tab character shows as one cell, not up to the next stop of :indent-width columns; a column is a char.
 @(private = "file")
 lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) {
@@ -734,6 +737,7 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
     document := text.document
     colors := ctx.style.colors
     dim := ui.color(ui.palette(app)[3])
+    lit := ui.color(shapes.mix(ui.palette(app)[0], ui.palette(app)[0xA], 1, 3))
     spans := helix.spans(document, text.top_line, text.top_line + int(body.h))
     ranges := shown_ranges(document)
     worst := worst_severities(text, int(body.h))
@@ -751,6 +755,14 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
         }
         mu.draw_text(ctx, nil, fmt.tprintf("%*d", gutter - 1, line + 1), {area.x, y}, number_color)
         runes := line_runes(document, line)
+        line_start := helix.line_start(document, line)
+        for match in found_between(text, line_start, line_start + len(runes)) {
+            first := max(int(match.anchor) - line_start, 0) - text.left_cell
+            last := min(int(match.head) - line_start, len(runes)) - text.left_cell
+            if last > max(first, 0) {
+                mu.draw_rect(ctx, {body.x + i32(max(first, 0)), y, i32(last - max(first, 0)), 1}, lit)
+            }
+        }
         for range in ranges {
             if range.start == range.end || line < range.start.line || line > range.end.line {
                 continue
@@ -762,7 +774,7 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
                 mu.draw_rect(ctx, {body.x + i32(shown_first), y, i32(shown_last - shown_first), 1}, colors[.SELECTION_BG])
             }
         }
-        cell_colors := line_colors(app, len(runes), helix.line_start(document, line), spans)
+        cell_colors := line_colors(app, len(runes), line_start, spans)
         for start := min(text.left_cell, len(runes)); start < len(runes); {
             end := start + 1
             for end < len(runes) && cell_colors[end] == cell_colors[start] {

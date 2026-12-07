@@ -335,6 +335,11 @@ function pearline.complete()
     pearuser.text.complete(pearuser.tabs.shown())
 end
 
+-- Find in the shown text or listing: a popup on the right, all then each match.
+function pearline.find()
+    pearuser.find.open(pearuser.tabs.shown())
+end
+
 -- Select the whole text.
 function pearline.select_all()
     pearuser.text.select_all(pearuser.tabs.shown())

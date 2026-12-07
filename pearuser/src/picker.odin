@@ -307,7 +307,6 @@ picker_grep :: proc(picker: ^Picker, finder: fff.Finder, query: string, offset: 
 }
 
 // text trimmed of its spaces, the span from..to kept on the same characters.
-@(private = "file")
 line_shown :: proc(text: string, from, to, number: int) -> Line_Shown {
     trimmed := strings.trim_left_space(text)
     cut := len(text) - len(trimmed)

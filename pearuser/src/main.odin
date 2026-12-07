@@ -61,6 +61,7 @@ Pearuser :: struct {
     question:          Question,  // the popup, while one is up
     finder:            Maybe(Finder),  // fff's index, of the folder the last pick was from
     picker:            ^Picker,  // while a pick is asked
+    find:              ^Find,  // while ctrl+f's popup is up
     language_servers:  ^helix.Language_Servers,
     places_asked:      Maybe(Places_Asked),
     formatting_asked:  Maybe(Formatting_Asked),
@@ -147,6 +148,7 @@ frame :: proc(app: ^ui.App) {
     language_servers_take(pearuser)
     question_draw(pearuser)
     picker_draw(pearuser)
+    find_popup_draw(pearuser)
     completion_keys_take(pearuser)
     binds_take(pearuser)
     shells_ended_take(pearuser)

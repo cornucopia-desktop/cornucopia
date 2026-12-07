@@ -62,7 +62,7 @@ Paste_Question :: struct {
 
 // A terminal by what holds it, since tabs move while the question is up.
 Terminal_Place :: union #no_nil {
-    T0,
+    Workspace_Terminal,
     Tab_Number,
 }
 
@@ -185,8 +185,8 @@ paste_question_draw :: proc(pearuser: ^Pearuser, question: ^Paste_Question) {
 @(private = "file")
 terminal_placed :: proc(pearuser: ^Pearuser, place: Terminal_Place) -> (shell: ^terminal.Terminal, open: bool) {
     switch number in place {
-    case T0:
-        return &pearuser.t0, true
+    case Workspace_Terminal:
+        return &pearuser.workspace_terminal, true
     case Tab_Number:
         index := tab_numbered(pearuser, number) or_return
         shell, open = &pearuser.tabs[index].body.(terminal.Terminal)

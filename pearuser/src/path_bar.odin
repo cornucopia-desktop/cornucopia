@@ -15,7 +15,7 @@ Path_Bar :: struct {
     completion: Completion,
 }
 
-// The shown tab's path as text, each folder in it a button under the mouse; t0's is the workspace.
+// The shown tab's path as text, each folder in it a button under the mouse; the workspace terminal's is the workspace.
 // Longer than the bar, it shows its end and scrolls. An unsaved file's name is in the warning tone,
 // a * after it.
 path_bar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
@@ -143,7 +143,7 @@ path_go :: proc(pearuser: ^Pearuser, path: string) {
 @(private = "file")
 shown_path :: proc(pearuser: ^Pearuser) -> string {
     switch index in pearuser.shown {
-    case T0:
+    case Workspace_Terminal:
         return pearuser.workspace
     case Tab_Index:
         path, _ := tab_path(&pearuser.tabs[index])

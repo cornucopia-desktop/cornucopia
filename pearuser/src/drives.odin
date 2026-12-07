@@ -1,5 +1,5 @@
 // Drives in places: lsblk read again whenever udisksctl monitor says something changed, judged by
-// libdrives as figer's are. What polkit may ask a password for runs in t0.
+// libdrives as figer's are. What polkit may ask a password for runs in the workspace terminal.
 package pearuser
 
 import "core:fmt"
@@ -138,13 +138,13 @@ drive_enter :: proc(pearuser: ^Pearuser, index: int) {
     started := true
     switch enter in libdrives.enter(drives.devices, index) {
     case libdrives.Unlock:
-        problem, started = drives_in_t0(pearuser, "udisksctl unlock -b ", enter.path)
+        problem, started = drives_in_workspace_terminal(pearuser, "udisksctl unlock -b ", enter.path)
     case libdrives.Mount_Quietly:
         if problem, started = drives_quietly(pearuser, "mount", enter.path); started {
             drives_opening_set(drives, enter.path)
         }
     case libdrives.Mount_In_Terminal:
-        if problem, started = drives_in_t0(pearuser, "udisksctl mount -b ", enter.path); started {
+        if problem, started = drives_in_workspace_terminal(pearuser, "udisksctl mount -b ", enter.path); started {
             drives_opening_set(drives, enter.path)
         }
     case libdrives.Open:
@@ -188,15 +188,15 @@ drive_find :: proc(drives: ^Drives, path: string) -> (index: int, found: bool) {
 }
 
 @(private = "file")
-drives_in_t0 :: proc(pearuser: ^Pearuser, command, path: string) -> (problem: string, ok: bool) {
+drives_in_workspace_terminal :: proc(pearuser: ^Pearuser, command, path: string) -> (problem: string, ok: bool) {
     quoted, quotable := libterminal.quote(path)
     if !quotable {
-        return "this path holds a control character, so it cannot be typed in t0", false
+        return "this path holds a control character, so it cannot be typed in the workspace terminal", false
     }
-    if refusal, refused := terminal.run(&pearuser.t0, strings.concatenate({command, quoted}, context.temp_allocator)).?; refused {
-        return fmt.tprintf("t0 cannot run it: %s", terminal.REFUSAL_TEXTS[refusal]), false
+    if refusal, refused := terminal.run(&pearuser.workspace_terminal, strings.concatenate({command, quoted}, context.temp_allocator)).?; refused {
+        return fmt.tprintf("the workspace terminal cannot run it: %s", terminal.REFUSAL_TEXTS[refusal]), false
     }
-    pearuser.shown = T0{}
+    pearuser.shown = Workspace_Terminal{}
     return "", true
 }
 

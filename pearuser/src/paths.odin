@@ -22,8 +22,8 @@ home_shorten :: proc(path: string) -> string {
     return path
 }
 
-// Where a line's bash runs and its relative paths start: the shown tab's folder. t0's, and that of
-// the grammar tab, which has none, is the workspace. Temp-allocated.
+// Where a line's bash runs and its relative paths start: the shown tab's folder. The workspace
+// terminal's, and that of the grammar tab, which has none, is the workspace. Temp-allocated.
 line_folder :: proc(pearuser: ^Pearuser) -> string {
     if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
         if folder, has_folder := tab_folder(&pearuser.tabs[index]); has_folder {

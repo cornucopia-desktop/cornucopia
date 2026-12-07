@@ -67,7 +67,7 @@ function pearline.selection()
     return pearuser.listing.selection(shown)
 end
 
--- The workspace: t0's folder.
+-- The workspace: the workspace terminal's folder.
 function pearline.workspace()
     return pearuser.workspace.folder()
 end
@@ -75,25 +75,46 @@ end
 defshorthand("s", pearline.selection)
 defshorthand("w", pearline.workspace)
 
--- Show tab NUMBER; 0 is t0.
+-- Show tab NUMBER of the shown tab's kind, counted from 1.
 function pearline.show_tab(word)
-    pearuser.tabs.show(helpers.number(word))
+    local number = helpers.number(word)
+    local ring = pearuser.tabs.ring(pearuser.tabs.kind(pearuser.tabs.shown()))
+    if ring[number] == nil then error(string.format("no tab %d of this kind", number), 0) end
+    pearuser.tabs.show(ring[number])
 end
 
--- Show the tab after the shown one.
+-- STEP tabs on round the shown tab's kind, back for a negative STEP.
+function helpers.ring_step(step)
+    local shown = pearuser.tabs.shown()
+    local ring = pearuser.tabs.ring(pearuser.tabs.kind(shown))
+    for position, tab in ipairs(ring) do
+        if tab == shown then return pearuser.tabs.show(ring[(position - 1 + step) % #ring + 1]) end
+    end
+end
+
+-- Show the next tab of the shown tab's kind, the first again after the last.
 function pearline.next_tab()
-    pearuser.tabs.show(math.min(pearuser.tabs.shown() + 1, pearuser.tabs.count()))
+    helpers.ring_step(1)
 end
 
--- Show the tab before the shown one.
+-- Show the tab before the shown one of its kind, the last again before the first.
 function pearline.previous_tab()
-    pearuser.tabs.show(math.max(pearuser.tabs.shown() - 1, 0))
+    helpers.ring_step(-1)
 end
 
--- Open each PATH, or each line of the input, in a new tab; a file open already shows its tab.
--- PATH:LINE opens a file with the caret on LINE; PATH:LINE:COLUMN, on that column of it. In single
--- mode a folder opens in the listing shown last.
-function pearline.open_tab(...)
+-- Show the KIND tab shown last. KIND is files, editor, terminal, grammar or overlay.
+function pearline.show_kind(kind)
+    pearuser.tabs.show(pearuser.tabs.latest(kind))
+end
+
+-- Show the workspace terminal, terminal 1.
+function pearline.show_workspace_terminal()
+    pearuser.tabs.show(0)
+end
+
+-- Each path given, or each line of the input, through open; PATH:LINE and PATH:LINE:COLUMN put
+-- a file's caret there.
+function helpers.open_each(open, ...)
     for _, path in ipairs(helpers.given(...)) do
         local resolved = pearuser.paths.resolve(path)
         local file, line, column = resolved:match("^(.*):(%d+):(%d+)$")
@@ -101,29 +122,26 @@ function pearline.open_tab(...)
         if file and not pearuser.paths.exists(resolved) then
             pearuser.tabs.open_at(file, helpers.number(line), column and helpers.number(column) or 1)
         else
-            pearuser.tabs.open(resolved)
+            open(resolved)
         end
     end
 end
 
--- Show the next VIEW tab after the shown one, from the first again after the last; from a tab of
--- another view, the VIEW tab shown last. VIEW is listing, archive, text, conf, image or terminal.
-function pearline.show_next(view)
-    local shown, count = pearuser.tabs.shown(), pearuser.tabs.count()
-    local has_shown_view, shown_view = pcall(pearuser.tabs.view, shown)
-    if not has_shown_view or shown_view ~= view then return pearuser.tabs.show(pearuser.tabs.latest(view)) end
-    for step = 1, count do
-        local tab = (shown + step - 1) % count + 1
-        local has_view, tab_view = pcall(pearuser.tabs.view, tab)
-        if has_view and tab_view == view then return pearuser.tabs.show(tab) end
-    end
-    error("no " .. view .. " tab is open", 0)
+-- Open each PATH, or each line of the input; a file open already shows its tab, a folder opens
+-- in the files tab shown last. PATH:LINE opens a file with the caret on LINE; PATH:LINE:COLUMN,
+-- on that column of it.
+function pearline.open_tab(...)
+    helpers.open_each(pearuser.tabs.open, ...)
 end
 
--- Switch between many tabs in the tab row and single mode: the shown tab alone, a folder opened
--- in the listing shown last.
-function pearline.toggle_mode()
-    pearuser.tabs.set_mode(pearuser.tabs.mode() == "single" and "many" or "single")
+-- Open each PATH, or each line of the input, as open_tab does, but a folder in a new tab.
+function pearline.new_tab(...)
+    helpers.open_each(pearuser.tabs.open_new, ...)
+end
+
+-- Open a terminal tab in the workspace.
+function pearline.new_terminal()
+    pearuser.tabs.open_terminal(pearuser.workspace.folder())
 end
 
 -- Close tab NUMBER, or the shown one.
@@ -173,7 +191,7 @@ function pearline.make_listing()
     pearuser.tabs.make_listing(shown, pearuser.tabs.folder(shown))
 end
 
--- Make FOLDER, or the shown tab's folder, the workspace: t0 cds there.
+-- Make FOLDER, or the shown tab's folder, the workspace: the workspace terminal cds there.
 function pearline.make_workspace(folder)
     pearuser.workspace.go(folder and pearuser.paths.resolve(folder) or pearuser.tabs.folder(pearuser.tabs.shown()))
 end

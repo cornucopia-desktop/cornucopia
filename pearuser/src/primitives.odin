@@ -1,5 +1,5 @@
 // The Lua table pearuser: primitives into pearuser's state, each doing one thing and choosing
-// nothing; the ops in pearline.lua hold the choices. A tab is its number, counted from 1; t0 is 0.
+// nothing; the ops in pearline.lua hold the choices. A tab is its number, counted from 1 in the order tabs were opened; the workspace terminal is 0.
 // A problem is a Lua error. files, pick and programs wait, so they run only in a line.
 package pearuser
 
@@ -29,20 +29,22 @@ PRIMITIVES := [?]Primitive {
     {"tabs", "count", tabs_count},
     {"tabs", "show", tabs_show},
     {"tabs", "open", tabs_open},
+    {"tabs", "open_new", tabs_open_new},
     {"tabs", "open_at", tabs_open_at},
     {"tabs", "close", tabs_close},
     {"tabs", "view", tabs_view},
+    {"tabs", "kind", tabs_kind},
+    {"tabs", "ring", tabs_ring},
     {"tabs", "latest", tabs_latest},
     {"tabs", "folder", tabs_folder},
     {"tabs", "locked", tabs_locked},
     {"tabs", "lock", tabs_lock},
     {"tabs", "unlock", tabs_unlock},
     {"tabs", "make_terminal", tabs_make_terminal},
+    {"tabs", "open_terminal", tabs_open_terminal},
     {"tabs", "make_listing", tabs_make_listing},
     {"tabs", "grammars", tabs_grammars},
     {"tabs", "save", tabs_save},
-    {"tabs", "mode", tabs_mode},
-    {"tabs", "set_mode", tabs_set_mode},
     {"binds", "rows", binds_rows},
     {"listing", "go", listing_go},
     {"listing", "selection", listing_selection},
@@ -222,20 +224,20 @@ tab_argument :: proc(state: ^lua.State, pearuser: ^Pearuser, position: c.int) ->
     number := int(lua.L_checkinteger(state, position))
     switch {
     case number == 0:
-        return T0{}
+        return Workspace_Terminal{}
     case number >= 1 && number <= len(pearuser.tabs):
         return Tab_Index(number - 1)
     }
     fail(state, fmt.tprintf("no tab %d", number))
-    return T0{}
+    return Workspace_Terminal{}
 }
 
-// Not t0, which has no lock, never closes and stays a terminal.
+// Not the workspace terminal, which has no lock, never closes and stays a terminal.
 @(private = "file")
 own_tab_argument :: proc(state: ^lua.State, pearuser: ^Pearuser, position: c.int) -> Tab_Index {
     index, is_tab := tab_argument(state, pearuser, position).(Tab_Index)
     if !is_tab {
-        fail(state, "t0 has no lock, never closes and stays a terminal")
+        fail(state, "the workspace terminal has no lock, never closes and stays a terminal")
     }
     return index
 }
@@ -321,7 +323,7 @@ waits_check :: proc(state: ^lua.State, pearuser: ^Pearuser, name: string, popup:
 @(private = "file")
 tab_number :: proc(shown: Shown) -> int {
     switch index in shown {
-    case T0:
+    case Workspace_Terminal:
         return 0
     case Tab_Index:
         return int(index) + 1
@@ -355,17 +357,43 @@ tabs_open :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     pearuser := pearuser_of(state)
     path := text_argument(state, 1)
-    if file, _, inside := archive.path_split(path); inside {
-        if problem, opened := archive_path_open(pearuser, file, path); !opened {
-            return fail(state, problem)
-        }
-        return 0
+    if !archive_path_take(state, pearuser, path) {
+        tab_open(pearuser, existing_path(state, path))
     }
-    if !os.exists(path) {
-        return fail(state, fmt.tprintf("no such file %s", path))
-    }
-    tab_open(pearuser, path)
     return 0
+}
+
+// A folder gets a tab of its own, not the files tab shown last.
+@(private = "file")
+tabs_open_new :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    path := text_argument(state, 1)
+    if !archive_path_take(state, pearuser, path) {
+        tab_open_new(pearuser, existing_path(state, path))
+    }
+    return 0
+}
+
+// Whether path is inside an archive, which opens it.
+@(private = "file")
+archive_path_take :: proc(state: ^lua.State, pearuser: ^Pearuser, path: string) -> bool {
+    file, _, inside := archive.path_split(path)
+    if !inside {
+        return false
+    }
+    if problem, opened := archive_path_open(pearuser, file, path); !opened {
+        fail(state, problem)
+    }
+    return true
+}
+
+@(private = "file")
+existing_path :: proc(state: ^lua.State, path: string) -> string {
+    if !os.exists(path) {
+        fail(state, fmt.tprintf("no such file %s", path))
+    }
+    return path
 }
 
 // (path, line, column): the caret on line and column, counted from 1, when path opens as text;
@@ -377,10 +405,7 @@ tabs_open_at :: proc "c" (state: ^lua.State) -> c.int {
     path := text_argument(state, 1)
     line := int(lua.L_checkinteger(state, 2))
     column := int(lua.L_optinteger(state, 3, 1))
-    if !os.exists(path) {
-        return fail(state, fmt.tprintf("no such file %s", path))
-    }
-    tab_open(pearuser, path)
+    tab_open(pearuser, existing_path(state, path))
     if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
         if shown, is_text := &pearuser.tabs[index].body.(text.Text); is_text && shown.path == path {
             text.go_to(shown, {line - 1, column - 1})
@@ -403,7 +428,7 @@ tabs_view :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     pearuser := pearuser_of(state)
     switch index in tab_argument(state, pearuser, 1) {
-    case T0:
+    case Workspace_Terminal:
         return give(state, VIEW_NAMES[.Terminal])
     case Tab_Index:
         if view, has_view := tab_view(&pearuser.tabs[index]); has_view {
@@ -413,29 +438,62 @@ tabs_view :: proc "c" (state: ^lua.State) -> c.int {
     return fail(state, "the grammar tab has no view")
 }
 
-// (view): the number of the tab of view shown last.
+// files, editor, terminal, grammar or overlay.
+@(private = "file")
+tabs_kind :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    switch index in tab_argument(state, pearuser, 1) {
+    case Workspace_Terminal:
+        return give(state, KIND_NAMES[.Terminal])
+    case Tab_Index:
+        return give(state, KIND_NAMES[tab_kind(&pearuser.tabs[index])])
+    }
+    return 0
+}
+
+// (kind): its tabs' numbers, in the row's order.
+@(private = "file")
+tabs_ring :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    members := ring(pearuser_of(state), kind_argument(state, 1))
+    lua.createtable(state, c.int(len(members)), 0)
+    for member, position in members {
+        lua_value_push(state, tab_number(member))
+        lua.rawseti(state, -2, lua.Integer(position + 1))
+    }
+    return 1
+}
+
+// (kind): the number of its tab shown last.
 @(private = "file")
 tabs_latest :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    name := text_argument(state, 1)
-    view, known := choice_read(name, VIEW_NAMES)
-    if !known {
-        return fail(state, fmt.tprintf("%q is no view", name))
-    }
-    latest, found := tab_latest(pearuser_of(state), {view})
+    kind := kind_argument(state, 1)
+    latest, found := kind_latest(pearuser_of(state), kind)
     if !found {
-        return fail(state, fmt.tprintf("no %s tab is open", name))
+        return fail(state, fmt.tprintf("no %s tab is open", KIND_NAMES[kind]))
     }
     return give(state, tab_number(latest))
 }
 
-// A listing's own, a file's, a terminal's cwd; t0's is the workspace.
+@(private = "file")
+kind_argument :: proc(state: ^lua.State, position: c.int) -> Tab_Kind {
+    name := text_argument(state, position)
+    kind, known := choice_read(name, KIND_NAMES)
+    if !known {
+        fail(state, fmt.tprintf("%q is not files, editor, terminal, grammar or overlay", name))
+    }
+    return kind
+}
+
+// A listing's own, a file's, a terminal's cwd; the workspace terminal's is the workspace.
 @(private = "file")
 tabs_folder :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     pearuser := pearuser_of(state)
     switch index in tab_argument(state, pearuser, 1) {
-    case T0:
+    case Workspace_Terminal:
         return give(state, pearuser.workspace)
     case Tab_Index:
         if folder, has_folder := tab_folder(&pearuser.tabs[index]); has_folder {
@@ -474,6 +532,16 @@ tabs_make_terminal :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     pearuser := pearuser_of(state)
     tab_terminal(&pearuser.tabs[own_tab_argument(state, pearuser, 1)], folder_argument(state, 2))
+    return 0
+}
+
+// (folder): a new terminal tab there.
+@(private = "file")
+tabs_open_terminal :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    shell: terminal.Terminal
+    terminal.open(&shell, folder_argument(state, 1))
+    tab_add(pearuser_of(state), shell)
     return 0
 }
 
@@ -1015,13 +1083,13 @@ workspace_folder :: proc "c" (state: ^lua.State) -> c.int {
     return give(state, pearuser_of(state).workspace)
 }
 
-// t0 cds there, which makes it the workspace.
+// The workspace terminal cds there, which makes it the workspace.
 @(private = "file")
 workspace_go :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     pearuser := pearuser_of(state)
-    if refusal, refused := terminal.go(&pearuser.t0, folder_argument(state, 1)).?; refused {
-        return fail(state, fmt.tprintf("t0 cannot cd: %s", terminal.REFUSAL_TEXTS[refusal]))
+    if refusal, refused := terminal.go(&pearuser.workspace_terminal, folder_argument(state, 1)).?; refused {
+        return fail(state, fmt.tprintf("the workspace terminal cannot cd: %s", terminal.REFUSAL_TEXTS[refusal]))
     }
     return 0
 }
@@ -1448,28 +1516,7 @@ config_file :: proc(pearuser: ^Pearuser) -> string {
     return ui.path_expand(fmt.tprintf("~/.config/%s", pearuser.config_path))
 }
 
-// many or single.
-@(private = "file")
-tabs_mode :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
-    return give(state, TAB_MODE_NAMES[pearuser_of(state).tab_mode])
-}
-
-// (mode): many or single.
-@(private = "file")
-tabs_set_mode :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
-    name := text_argument(state, 1)
-    for mode_name, mode in TAB_MODE_NAMES {
-        if mode_name == name {
-            pearuser_of(state).tab_mode = mode
-            return 0
-        }
-    }
-    return fail(state, fmt.tprintf("%q is not many or single", name))
-}
-
-// The binds that count in the shown view and tab mode, as pick.row takes them: a label of the
+// The binds that count in the shown view, as pick.row takes them: a label of the
 // keys, the line and its first word's op's description, and the line as the value.
 @(private = "file")
 binds_rows :: proc "c" (state: ^lua.State) -> c.int {
@@ -1479,7 +1526,7 @@ binds_rows :: proc "c" (state: ^lua.State) -> c.int {
     counting := make([dynamic]Bind, context.temp_allocator)
     keys_width, line_width := 0, 0
     for bind in pearuser.configuration.binds {
-        if bind_in_scope(pearuser, bind, shown, has_view) {
+        if bind_in_scope(bind, shown, has_view) {
             append(&counting, bind)
             keys_width, line_width = max(keys_width, len(bind.keys)), max(line_width, len(bind.line))
         }

@@ -1619,6 +1619,7 @@ dependencies = [
  "libc",
  "neo_frizbee",
  "raster-models",
+ "regex-syntax",
  "serde_json",
  "tokio",
 ]

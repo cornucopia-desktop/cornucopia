@@ -250,3 +250,49 @@ fn a_comment_toggles_back_with_no_language() {
     unsafe { helix_document_comment_toggle(document.0) };
     assert_eq!(document.text(), "a\nb");
 }
+
+fn found(document: &Document, query: &str) -> Vec<(usize, usize)> {
+    let ranges = unsafe { helix_document_find(document.0, query.as_ptr(), query.len()) };
+    if ranges.length == 0 {
+        return Vec::new();
+    }
+    unsafe { std::slice::from_raw_parts(ranges.pointer, ranges.length) }.iter().map(|range| (range.anchor, range.head)).collect()
+}
+
+#[test]
+fn find_takes_the_query_as_exact_text() {
+    let document = Document::open("a.b axb (a.b)");
+    assert_eq!(found(&document, "a.b"), vec![(0, 3), (9, 12)], "a period is a period, not any char");
+    assert_eq!(found(&document, "(a"), vec![(8, 10)], "an open paren alone is text");
+    assert_eq!(found(&document, ""), vec![]);
+}
+
+#[test]
+fn find_ignores_case_until_the_query_has_a_capital() {
+    let document = Document::open("Name name NAME");
+    assert_eq!(found(&document, "name"), vec![(0, 4), (5, 9), (10, 14)]);
+    assert_eq!(found(&document, "Name"), vec![(0, 4)]);
+}
+
+#[test]
+fn find_counts_chars_not_bytes() {
+    let document = Document::open("ää\nöä");
+    assert_eq!(found(&document, "ä"), vec![(0, 1), (1, 2), (4, 5)]);
+}
+
+#[test]
+fn find_on_a_query_not_utf8_finds_nothing() {
+    let document = Document::open("abc");
+    let bytes = [0xFFu8, 0xFE];
+    let ranges = unsafe { helix_document_find(document.0, bytes.as_ptr(), bytes.len()) };
+    assert_eq!(ranges.length, 0);
+}
+
+#[test]
+fn selected_ranges_are_held_inside_the_text_and_keep_their_primary() {
+    let document = Document::open("abcdef");
+    let ranges = [HelixRange { anchor: 0, head: 1 }, HelixRange { anchor: 4, head: 99 }];
+    unsafe { helix_document_select_ranges(document.0, ranges.as_ptr(), ranges.len(), 1) };
+    assert_eq!(unsafe { helix_document_range_count(document.0) }, 2);
+    assert_eq!(document.range(), (4, 6), "the primary, its head held at the end");
+}

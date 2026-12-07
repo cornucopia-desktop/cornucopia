@@ -50,9 +50,13 @@ overlay_end :: proc(app: ^App) {
 // margin around them. Its widgets go between this and popup_end; called each frame it shows.
 popup_begin :: proc(app: ^App, name: string, columns, rows: i32) {
     width, height := columns + 2, rows + 2
-    rect := mu.Rect{(i32(app.screen.columns) - width) / 2, (i32(app.screen.rows) - height) / 2, width, height}
+    popup_begin_at(app, name, {(i32(app.screen.columns) - width) / 2, (i32(app.screen.rows) - height) / 2, width, height})
+}
+
+// The same box at rect, margin included; its shadow falls past rect's bottom and right.
+popup_begin_at :: proc(app: ^App, name: string, rect: mu.Rect) {
     overlay_begin(app, name, rect, .Below)
-    mu.layout_set_next(app.ctx, {rect.x + 1, rect.y + 1, columns, rows}, false)
+    mu.layout_set_next(app.ctx, {rect.x + 1, rect.y + 1, max(rect.w - 2, 1), max(rect.h - 2, 1)}, false)
     mu.layout_begin_column(app.ctx)
 }
 

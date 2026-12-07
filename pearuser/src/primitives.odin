@@ -104,6 +104,7 @@ PRIMITIVES := [?]Primitive {
     {"pick", "grep", pick_grep},
     {"pick", "line", pick_line},
     {"pick", "row", pick_row},
+    {"find", "open", find_open},
     {"programs", "run", programs_run},
     {"programs", "shell", programs_shell},
     {"programs", "test", programs_test},
@@ -1086,6 +1087,24 @@ files_rename :: proc "c" (state: ^lua.State) -> c.int {
 @(private = "file")
 file_operation_start :: proc(state: ^lua.State, pearuser: ^Pearuser, name: string, paths: []string, work: Work) -> c.int {
     return waiting_start(pearuser, state, .Paths, name, strings.join(paths, "\n", context.temp_allocator), work)
+}
+
+// (tab): ctrl+f's popup over it, the shown text or listing tab. It does not wait.
+@(private = "file")
+find_open :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pearuser := pearuser_of(state)
+    index := own_tab_argument(state, pearuser, 1)
+    if shown, is_tab := pearuser.shown.(Tab_Index); !is_tab || shown != index {
+        return fail(state, "a find works on the shown tab")
+    }
+    if popup_up(pearuser) {
+        return fail(state, "answer the popup first")
+    }
+    if problem, opened := find_popup_open(pearuser, index); !opened {
+        return fail(state, problem)
+    }
+    return 0
 }
 
 // (folder): a file under it, by fuzzy match.

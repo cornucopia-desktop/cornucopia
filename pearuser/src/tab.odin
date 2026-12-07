@@ -31,6 +31,7 @@ Tab :: struct {
     locked:     bool,  // an unlocked listing or terminal follows the workspace
     body:       Tab_Body,
     shown_last: time.Tick,  // the last frame it was the shown tab
+    find_query: string,  // its last find's
 }
 
 Tab_Body :: union #no_nil {
@@ -162,6 +163,7 @@ editor_tab_open :: proc(pearuser: ^Pearuser, editor: Terminal_Editor, path: stri
 // The tab to its left is shown if it was, else the first, else t0.
 tab_close :: proc(pearuser: ^Pearuser, index: Tab_Index) {
     tab_body_close(&pearuser.tabs[index].body)
+    delete(pearuser.tabs[index].find_query)
     ordered_remove(&pearuser.tabs, int(index))
     extracted_release(pearuser)
     shown, is_tab := pearuser.shown.(Tab_Index)

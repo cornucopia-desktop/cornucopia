@@ -89,6 +89,7 @@ Configuration :: struct {
     locked:    bool,  // a new tab starts locked
     language:  Language,
     pick_warning: int,  // MB fff's index of a folder may take before a popup asks
+    find_start: Find_Start,
     folders_first: bool,  // completions list folders before files
     ops_first: bool,  // a step's first word lists ops before programs
     indent:    helix.Indent,  // for a text with no indent of its own yet
@@ -128,6 +129,17 @@ TAB_MODE_NAMES := [Tab_Mode]string {
     .Single = "single",
 }
 
+// Where a find's first down goes: the first match past the caret, or the first in the file.
+Find_Start :: enum {
+    Cursor,
+    File,
+}
+
+FIND_START_NAMES := [Find_Start]string {
+    .Cursor = "cursor",
+    .File   = "file",
+}
+
 LANGUAGE_NAMES := [Language]string {
     .Pearline = "pearline",
     .Bash     = "bash",
@@ -157,6 +169,7 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
         forms.integer(setting_value(configuration, configuration.built_in, "pick", "warning"), 1, i64(max(int)), &warning)
     }
     configuration.pick_warning = int(warning)
+    configuration.find_start, _ = choice_read(setting_text(configuration, file, "find", "start"), FIND_START_NAMES)
     configuration.folders_first = setting_text(configuration, file, "complete", "folders-first") == "true"
     configuration.ops_first = setting_text(configuration, file, "complete", "ops-first") == "true"
     configuration.indent.kind, _ = choice_read(setting_text(configuration, file, "text", "indent"), INDENT_NAMES)

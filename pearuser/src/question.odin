@@ -79,7 +79,7 @@ paste_ask :: proc(pearuser: ^Pearuser, place: Terminal_Place, bytes: []u8) {
 
 // A question or the picker; one at a time.
 popup_up :: proc(pearuser: ^Pearuser) -> bool {
-    return pearuser.question != nil || pearuser.picker != nil
+    return pearuser.question != nil || pearuser.picker != nil || pearuser.find != nil
 }
 
 // popup_up, and the status says so.

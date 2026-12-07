@@ -91,6 +91,13 @@ C_Text :: struct {
     length:  uint,
 }
 
+// Valid until the next call that finds.
+@(private)
+C_Ranges :: struct {
+    pointer: [^]Range,
+    length:  uint,
+}
+
 // Valid until the next call that hands out spans.
 @(private)
 C_Spans :: struct {
@@ -115,6 +122,8 @@ foreign rust_util_deps {
     helix_document_selected_text :: proc(document: ^Document) -> C_Text ---
     helix_document_select :: proc(document: ^Document, anchor, head: uint) ---
     helix_document_select_all :: proc(document: ^Document) ---
+    helix_document_select_ranges :: proc(document: ^Document, ranges: [^]Range, count, primary: uint) ---
+    helix_document_find :: proc(document: ^Document, query: [^]u8, length: uint) -> C_Ranges ---
     helix_document_select_word :: proc(document: ^Document, position: uint) ---
     helix_document_syntax_step :: proc(document: ^Document, step: Syntax_Step) -> Selecting ---
     helix_document_select_object :: proc(document: ^Document, object: Object, part: Object_Part) -> Selecting ---
@@ -212,6 +221,20 @@ select :: proc(document: ^Document, anchor, head: int) {
 
 select_all :: proc(document: ^Document) {
     helix_document_select_all(document)
+}
+
+// ranges in place of the selection, ends held inside the text; ranges that touch merge. None is
+// a caller's mistake.
+select_ranges :: proc(document: ^Document, ranges: []Range, primary: int) {
+    assert(len(ranges) > 0 && primary >= 0 && primary < len(ranges))
+    helix_document_select_ranges(document, raw_data(ranges), uint(len(ranges)), uint(primary))
+}
+
+// Where query is, in order, as its exact text; case is ignored when query has no capital. Each
+// range's anchor is its start. Temp-allocated.
+find :: proc(document: ^Document, query: string) -> []Range {
+    given := helix_document_find(document, raw_data(query), uint(len(query)))
+    return slice.clone(given.pointer[:given.length], context.temp_allocator)
 }
 
 // The word the char at position is in.

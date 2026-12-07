@@ -8,6 +8,7 @@ use std::ffi::{CStr, c_char};
 use crate::ffi::require;
 use crate::helix_language::handed_out;
 use crate::helix_syntax::{self, HelixSpan};
+use helix_stdx::rope::{self, RopeSliceExt};
 use helix_core::syntax::{Loader, Syntax, config::LanguageConfiguration};
 use helix_core::{
     Change, ChangeSet, Range, Rope, RopeSlice, Selection, Tendril, Transaction,
@@ -33,6 +34,7 @@ pub struct HelixDocument {
     expansions: Vec<Selection>, // the selection before each expand, for shrink to go back to
     handed_out: String, // the last text handed out, valid until the next call that hands out text
     handed_out_spans: Vec<HelixSpan>, // likewise for spans
+    handed_out_ranges: Vec<HelixRange>, // likewise for found ranges
     served: Option<Served>,
 }
 
@@ -69,6 +71,12 @@ pub struct HelixRange {
 #[repr(C)]
 pub struct HelixText {
     pub pointer: *const u8,
+    pub length: usize,
+}
+
+#[repr(C)]
+pub struct HelixRanges {
+    pub pointer: *const HelixRange,
     pub length: usize,
 }
 
@@ -396,6 +404,7 @@ pub unsafe extern "C" fn helix_document_open(text: *const u8, length: usize) -> 
         expansions: Vec::new(),
         handed_out: String::new(),
         handed_out_spans: Vec::new(),
+        handed_out_ranges: Vec::new(),
         served: None,
     }))
 }
@@ -511,6 +520,39 @@ pub unsafe extern "C" fn helix_document_select_word(document: *mut HelixDocument
     }
     let word = textobject::textobject_word(slice, Range::point(position), TextObject::Inside, 1, false);
     document.selection = Selection::single(word.anchor, word.head);
+}
+
+/// Ranges in place of the selection, primary the one the view follows; ends held inside the text.
+/// Ranges that touch merge, as helix's do.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_select_ranges(document: *mut HelixDocument, ranges: *const HelixRange, count: usize, primary: usize) {
+    let document = unsafe { self::document(document) };
+    require(!ranges.is_null() && count > 0, "no ranges to select");
+    require(primary < count, "a primary past the last range");
+    let end = document.text.len_chars();
+    let given = unsafe { std::slice::from_raw_parts(ranges, count) };
+    let ranges = given.iter().map(|range| Range::new(range.anchor.min(end), range.head.min(end))).collect();
+    document.selection = Selection::new(ranges, primary);
+}
+
+/// Where query (UTF-8) is in the text, in order, as its exact characters; case is ignored when
+/// query has no capital, as helix's smart case. None for an empty query.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_find(document: *mut HelixDocument, query: *const u8, length: usize) -> HelixRanges {
+    let document = unsafe { self::document(document) };
+    let query = unsafe { self::text(query, length) };
+    document.handed_out_ranges.clear();
+    if !query.is_empty() {
+        let syntax = rope::Config::new().case_insensitive(!query.chars().any(char::is_uppercase));
+        let built = rope::RegexBuilder::new().syntax(syntax).build(&regex_syntax::escape(query));
+        require(built.is_ok(), "an escaped query that does not build");
+        let text = document.text.slice(..);
+        for found in built.unwrap().find_iter(text.regex_input()) {
+            let (from, to) = (text.byte_to_char(found.start()), text.byte_to_char(found.end()));
+            document.handed_out_ranges.push(HelixRange { anchor: from, head: to });
+        }
+    }
+    HelixRanges { pointer: document.handed_out_ranges.as_ptr(), length: document.handed_out_ranges.len() }
 }
 
 /// Each range takes a step through the syntax tree, as helix's expand, shrink and sibling

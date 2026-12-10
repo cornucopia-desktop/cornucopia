@@ -131,6 +131,7 @@ PRIMITIVES := [?]Primitive {
     {"clipboard", "paste", clipboard_paste},
     {"command_line", "stage", command_line_stage},
     {"command_line", "clear", command_line_clear},
+    // (hole dialog-answer :tags pearuser :sev gap :needs dialog-request) no answer or cancel_answer: nothing writes the chosen paths to stdout and quits.
     {"command_line", "type", command_line_type},
     {"path_bar", "type", path_bar_type_primitive},
     {"overlay", "open", overlay_open},

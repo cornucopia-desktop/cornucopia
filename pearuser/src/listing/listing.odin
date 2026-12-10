@@ -30,6 +30,7 @@ Listing :: struct {
     back:      [dynamic]string,  // folders left, the nearest last
     forward:   [dynamic]string,  // folders gone back from, the nearest last
     renaming:  Maybe(Renaming),
+    globs:     Maybe([]string),  // a file matching none is left out; folders always show. Borrowed
 }
 
 // Names typed in at once, each its own one-line text, which every text op acts on together.
@@ -211,6 +212,17 @@ archive_holding :: proc(listing: ^Listing, directory: string) -> (contents: Arch
     contents = listing.archive.? or_return
     rest := strings.trim_prefix(directory, contents.file)
     return contents, len(rest) < len(directory) && (rest == "" || rest[0] == '/')
+}
+
+// Leaves out the files matching none of globs, from now on; read again when they changed.
+globs_set :: proc(listing: ^Listing, globs: Maybe([]string)) {
+    held, holds := listing.globs.?
+    given, gives := globs.?
+    if holds == gives && raw_data(held) == raw_data(given) && len(held) == len(given) {
+        return
+    }
+    listing.globs = globs
+    refresh(listing)
 }
 
 // Read again, the cursor and scroll kept while its entry is there.
@@ -485,7 +497,6 @@ history_step :: proc(listing: ^Listing, from, to: ^[dynamic]string) -> bool {
     return true
 }
 
-// (hole dialog-filters :tags pearuser :sev gap :needs dialog-request) a request's filters hide nothing; every file shows.
 // A rename ends when the folder shown changes, and the rows take no click for a moment. The spot
 // left is kept, and the cursor lands on directory's.
 @(private = "file")
@@ -508,9 +519,38 @@ entries_read :: proc(listing: ^Listing, directory: string) {
         archive_read(listing, contents)
     } else {
         listing.problem = folder_read(&listing.entries, listing.directory)
+        if globs, filtered := listing.globs.?; filtered {
+            globs_keep(&listing.entries, globs)
+        }
     }
     slice.sort_by(listing.entries[:], entry_less)
     spot_land(listing)
+}
+
+// Folders, and the files whose name matches a glob; case is not looked at.
+@(private = "file")
+globs_keep :: proc(entries: ^[dynamic]Entry, globs: []string) {
+    kept := 0
+    for entry in entries {
+        if entry.is_directory || name_matches(entry.name, globs) {
+            entries[kept] = entry
+            kept += 1
+        } else {
+            delete(entry.name)
+        }
+    }
+    resize(entries, kept)
+}
+
+@(private = "file")
+name_matches :: proc(name: string, globs: []string) -> bool {
+    lower := strings.to_lower(name, context.temp_allocator)
+    for glob in globs {
+        if matched, _ := filepath.match(strings.to_lower(glob, context.temp_allocator), lower); matched {
+            return true
+        }
+    }
+    return false
 }
 
 // The shown folder's spot, and each folder above it with none the child on the way down.

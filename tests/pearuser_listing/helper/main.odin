@@ -5,7 +5,9 @@
 // each step `go:PATH`, `up`, `back`, `forward`, `cursor:NAME`, `refresh` or `new:PATH` (a listing of
 // its own, as a new tab's), which prints the entry at the cursor after each. Or helper tree <folder>
 // <step>..., each step `toggle:PATH`, `cursor:PATH` or `refresh`, which prints after each the
-// root, each row its depth in spaces then its name and any problem, and `cursor NAME`.
+// root, each row its depth in spaces then its name and any problem, and `cursor NAME`. Or helper
+// globs <folder> <glob>..., which prints the entries as entries does, those globs set and then
+// none set, a `none` line between.
 package main
 
 import "core:fmt"
@@ -14,6 +16,12 @@ import "core:path/filepath"
 import "core:strings"
 import ui "libs:libsc2ui/src"
 import "../../../pearuser/src/listing"
+
+entries_print :: proc(shown: ^listing.Listing) {
+    for entry in shown.entries {
+        fmt.println(entry.is_directory ? "folder" : "file", entry.name)
+    }
+}
 
 main :: proc() {
     if os.args[1] == "tree" {
@@ -31,14 +39,18 @@ main :: proc() {
         }
         fmt.println("ok")
         fmt.println(strings.join(listing.selected_paths(&shown), "\n"))
+    case "globs":
+        listing.globs_set(&shown, os.args[3:])
+        entries_print(&shown)
+        fmt.println("none")
+        listing.globs_set(&shown, nil)
+        entries_print(&shown)
     case "entries":
         if shown.problem != nil {
             fmt.println("problem", os.error_string(shown.problem))
             return
         }
-        for entry in shown.entries {
-            fmt.println(entry.is_directory ? "folder" : "file", entry.name)
-        }
+        entries_print(&shown)
     case "spots":
         for step in os.args[3:] {
             switch {

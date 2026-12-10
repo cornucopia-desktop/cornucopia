@@ -131,9 +131,12 @@ PRIMITIVES := [?]Primitive {
     {"clipboard", "paste", clipboard_paste},
     {"command_line", "stage", command_line_stage},
     {"command_line", "clear", command_line_clear},
-    // (hole dialog-answer :tags pearuser :sev gap :needs dialog-request) no answer or cancel_answer: nothing writes the chosen paths to stdout and quits.
     {"command_line", "type", command_line_type},
     {"path_bar", "type", path_bar_type_primitive},
+    {"request", "answer", request_answer_primitive},
+    {"request", "cancel", request_cancel_primitive},
+    {"request", "type_name", request_type_name_primitive},
+    {"request", "next_filter", request_next_filter_primitive},
     {"overlay", "open", overlay_open},
     {"overlay", "toggle", overlay_toggle},
     {"paths", "resolve", paths_resolve},
@@ -1527,7 +1530,7 @@ binds_rows :: proc "c" (state: ^lua.State) -> c.int {
     counting := make([dynamic]Bind, context.temp_allocator)
     keys_width, line_width := 0, 0
     for bind in pearuser.configuration.binds {
-        if bind_in_scope(bind, shown, has_view) {
+        if bind_in_scope(pearuser, bind, shown, has_view) {
             append(&counting, bind)
             keys_width, line_width = max(keys_width, len(bind.keys)), max(line_width, len(bind.line))
         }
@@ -1643,6 +1646,43 @@ command_line_stage :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     pearuser := pearuser_of(state)
     field_open(pearuser, &pearuser.command_line, strings.concatenate({text_argument(state, 1), " "}, context.temp_allocator))
+    return 0
+}
+
+// (paths): the file dialog's answer.
+@(private = "file")
+request_answer_primitive :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    if problem, answered := request_answer(pearuser_of(state), texts_argument(state, 1)); !answered {
+        return fail(state, problem)
+    }
+    return 0
+}
+
+@(private = "file")
+request_cancel_primitive :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    if problem, cancelled := request_cancel(pearuser_of(state)); !cancelled {
+        return fail(state, problem)
+    }
+    return 0
+}
+
+@(private = "file")
+request_type_name_primitive :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    if problem, typing := request_name_type(pearuser_of(state)); !typing {
+        return fail(state, problem)
+    }
+    return 0
+}
+
+@(private = "file")
+request_next_filter_primitive :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    if problem, moved := request_filter_next(pearuser_of(state)); !moved {
+        return fail(state, problem)
+    }
     return 0
 }
 

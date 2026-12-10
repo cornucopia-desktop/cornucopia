@@ -534,6 +534,29 @@ function pearline.cancel_rename()
     pearuser.listing.rename_end(pearuser.tabs.shown())
 end
 
+-- Answer the file dialog with each PATH, or the input's lines; a relative one is in the shown
+-- tab's folder.
+function pearline.answer(...)
+    local paths = {}
+    for index, path in ipairs(helpers.given(...)) do paths[index] = pearuser.paths.resolve(path) end
+    pearuser.request.answer(paths)
+end
+
+-- Close the file dialog with no answer.
+function pearline.cancel_answer()
+    pearuser.request.cancel()
+end
+
+-- Type in a save dialog's name row.
+function pearline.type_name()
+    pearuser.request.type_name()
+end
+
+-- Show the file dialog's next filter.
+function pearline.next_filter()
+    pearuser.request.next_filter()
+end
+
 -- Stage extract for the selection, each into a folder named as the archive without its suffix.
 function pearline.stage_extract()
     local staged = {}

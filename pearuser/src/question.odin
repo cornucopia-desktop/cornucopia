@@ -12,6 +12,7 @@ Question :: union {
     Size_Question,
     Index_Question,
     Paste_Question,
+    Replace_Question,
 }
 
 // An archive's password; once given, what asked is tried again.
@@ -60,6 +61,11 @@ Paste_Question :: struct {
     bytes: []u8,
 }
 
+// A file dialog's save over a file that is there; yes answers it.
+Replace_Question :: struct {
+    path: string,
+}
+
 // A terminal by what holds it, since tabs move while the question is up.
 Terminal_Place :: union #no_nil {
     Workspace_Terminal,
@@ -102,6 +108,8 @@ question_draw :: proc(pearuser: ^Pearuser) {
         index_question_draw(pearuser, &question)
     case Paste_Question:
         paste_question_draw(pearuser, &question)
+    case Replace_Question:
+        replace_question_draw(pearuser, &question)
     case:
         return
     }
@@ -158,6 +166,20 @@ index_question_draw :: proc(pearuser: ^Pearuser, question: ^Index_Question) {
     case .Yes:
         picker_show(pearuser, question.picker, question.folder)
         question.picker = nil  // shown or freed by picker_show
+        question_end(pearuser)
+    case .No:
+        question_end(pearuser)
+    case .Unanswered:
+    }
+}
+
+@(private = "file")
+replace_question_draw :: proc(pearuser: ^Pearuser, question: ^Replace_Question) {
+    switch yes_no_draw(pearuser, fmt.tprintf("%s is there. Replace it?", filepath.base(question.path))) {
+    case .Yes:
+        if problem, answered := request_publish(pearuser, {question.path}); !answered {
+            say(pearuser, problem)
+        }
         question_end(pearuser)
     case .No:
         question_end(pearuser)
@@ -240,6 +262,8 @@ question_end :: proc(pearuser: ^Pearuser) {
         delete(question.path)
     case Paste_Question:
         delete(question.bytes)
+    case Replace_Question:
+        delete(question.path)
     case Index_Question:
         delete(question.folder)
         if question.picker != nil {

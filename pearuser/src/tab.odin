@@ -461,9 +461,11 @@ tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
     switch &body in pearuser.tabs[index].body {
     case listing.Listing:
         body.list.shape = folder_shape(&pearuser.configuration, body.directory)
+        listing.globs_set(&body, request_globs(pearuser))
         if file, opened := listing.draw(pearuser, &body, unsaved_paths(pearuser)); opened {
             listing_file_open(pearuser, index, &body, file)
         }
+        request_name_take(pearuser, &body)
     case text.Text:
         text.draw(pearuser, &body)
     case Lua_Overlay:
@@ -483,10 +485,16 @@ tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
     }
 }
 
-// In an archive, a file is extracted first. An archive is gone into, as a folder is.
+// In an archive, a file is extracted first. An archive is gone into, as a folder is. In an open or
+// save file dialog, a file entered is the answer.
 @(private = "file")
 listing_file_open :: proc(pearuser: ^Pearuser, index: Tab_Index, shown: ^listing.Listing, file: string) {
-    if contents, inside := listing.in_archive(shown); inside {
+    contents, inside := listing.in_archive(shown)
+    if request, answering := pearuser.request.?; answering && request.ask.kind != .Open_Folder && !inside {
+        if problem, answered := request_answer(pearuser, {file}); !answered {
+            say(pearuser, problem)
+        }
+    } else if inside {
         extraction_ask(pearuser, contents, file)
     } else if view_for_path(&pearuser.configuration, file) == .Archive {
         archive_open(pearuser, pearuser.tabs[index].number, shown.directory, file)

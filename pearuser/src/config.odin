@@ -6,6 +6,7 @@ import "core:path/filepath"
 import "core:strings"
 import forms "../../vendor/forms/libforms/src"
 import ui "libs:libsc2ui/src"
+import "dialog"
 import "helix"
 
 BUILT_IN :: #load("../build/pearuser.conf", string)
@@ -41,10 +42,10 @@ Everywhere :: struct {}
 Bind :: struct {
     keys:  string,  // as written
     chord: ui.Chord,
-    // (hole dialog-bind-scope :tags pearuser :sev gap :needs dialog-request) no :request scope, so in a dialog enter on a file opens a tab instead of answering it.
     scope: union #no_nil {
         Everywhere,
         View_Kind,
+        dialog.Kind,  // while answering that kind of file dialog
     },
     line:  string,
 }
@@ -234,6 +235,8 @@ binds_read :: proc(source: ^forms.File) -> []Bind {
         bind := Bind{keys = strings.clone(keys), chord = chord, scope = Everywhere{}}
         if forms.field(source, &form, "view") != nil {
             bind.scope = choice_read(string(forms.field_text(source, &form, "view")), VIEW_NAMES) or_continue
+        } else if forms.field(source, &form, "request") != nil {
+            bind.scope = choice_read(string(forms.field_text(source, &form, "request")), dialog.KIND_NAMES) or_continue
         }
         bind.line = strings.clone(string(forms.field_text(source, &form, "line")))
         append(&binds, bind)

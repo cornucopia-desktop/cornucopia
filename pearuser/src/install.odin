@@ -1,5 +1,6 @@
 // `pearuser --install` and `--uninstall`, shaped like kippsrv's: the binary into ~/.local/bin,
-// the default config, built into the binary, into the config folder.
+// the default config, built into the binary, into the config folder, and the kippsrv source file
+// that starts it for file dialogs.
 package pearuser
 
 import "core:fmt"
@@ -12,7 +13,9 @@ import "history"
 
 // A config already there is the user's and stays.
 install :: proc(pearuser: ^Pearuser) -> int {
-    if !piece.install_binary("pearuser") || !piece.install_file("pearuser", DESKTOP_ENTRY_PATH, DESKTOP_ENTRY) {
+    installed := piece.install_binary("pearuser") && piece.install_file("pearuser", DESKTOP_ENTRY_PATH, DESKTOP_ENTRY)
+    installed &&= piece.install_file("pearuser", DIALOG_SOURCE_PATH, DIALOG_SOURCE)
+    if !installed {
         return 1
     }
     ui.config_write(pearuser, ui.path_expand(fmt.tprintf("~/.config/%s", pearuser.config_path)))
@@ -25,7 +28,7 @@ install :: proc(pearuser: ^Pearuser) -> int {
 // user says so.
 uninstall :: proc() -> int {
     paths := make([dynamic]string, context.temp_allocator)
-    append(&paths, "~/.local/bin/pearuser", DESKTOP_ENTRY_PATH, "~/.config/pearuser", "~/.local/share/pearuser")
+    append(&paths, "~/.local/bin/pearuser", DESKTOP_ENTRY_PATH, DIALOG_SOURCE_PATH, "~/.config/pearuser", "~/.local/share/pearuser")
     if history_path, found := history.path(); found {
         append(&paths, os.dir(history_path))
     }
@@ -38,6 +41,10 @@ uninstall :: proc() -> int {
 // Launchers list it; figer hands an Exec starting with sc2 into its own window.
 DESKTOP_ENTRY :: #load("pearuser.desktop", string)
 DESKTOP_ENTRY_PATH :: "~/.local/share/applications/pearuser.desktop"
+
+// kippsrv runs it: each file dialog asked over kipp starts a pearuser to answer it.
+DIALOG_SOURCE :: #load("filechooser-pearuser.lua", string)
+DIALOG_SOURCE_PATH :: "~/.local/share/kippsrv/sources.d/filechooser-pearuser.lua"
 
 // A yes typed in answer to question.
 @(private = "file")

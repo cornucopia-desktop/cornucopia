@@ -1,6 +1,7 @@
 package pearuser
 
 import ui "libs:libsc2ui/src"
+import "dialog"
 import "grammar"
 
 // The first bind whose chord was pressed this tick, where it counts, runs its line once a press,
@@ -42,14 +43,14 @@ bind_run :: proc(pearuser: ^Pearuser, bind: Bind, shown: View_Kind, has_view: bo
 // that types no character, while the area has the keys.
 @(private = "file")
 bind_counts :: proc(pearuser: ^Pearuser, bind: Bind, shown: View_Kind, has_view: bool) -> bool {
-    if !bind_in_scope(bind, shown, has_view) {
+    if !bind_in_scope(pearuser, bind, shown, has_view) {
         return false
     }
     _, scoped := bind.scope.(View_Kind)
     switch {
     case bind.chord.modifiers & {.Alt, .Ctrl} != {}:
         return true
-    case pearuser.path_bar.field.typing || pearuser.command_line.typing:
+    case pearuser.path_bar.field.typing || pearuser.command_line.typing || request_name_typing(pearuser):
         return false
     case !area_typed(pearuser):
         return true
@@ -59,10 +60,18 @@ bind_counts :: proc(pearuser: ^Pearuser, bind: Bind, shown: View_Kind, has_view:
     return scoped && !ui.key_is_character(bind.chord.scancode)
 }
 
-// Whether its view, if it names one, is the shown one.
-bind_in_scope :: proc(bind: Bind, shown: View_Kind, has_view: bool) -> bool {
-    view, scoped := bind.scope.(View_Kind)
-    return !scoped || (has_view && shown == view)
+// Whether its view or file dialog, if it names one, is the shown one or the one being answered.
+bind_in_scope :: proc(pearuser: ^Pearuser, bind: Bind, shown: View_Kind, has_view: bool) -> bool {
+    switch scope in bind.scope {
+    case Everywhere:
+        return true
+    case View_Kind:
+        return has_view && shown == scope
+    case dialog.Kind:
+        request, answering := pearuser.request.?
+        return answering && request.ask.kind == scope
+    }
+    return false
 }
 
 // Whether the area shows something that takes typed text: text, a .conf file, a terminal, names

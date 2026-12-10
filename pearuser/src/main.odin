@@ -13,6 +13,7 @@ import mu "../../vendor/microui"
 import lua "vendor:lua/5.4"
 import "archive"
 import "conf"
+import "dialog"
 import "grammar"
 import "helix"
 import "image"
@@ -70,6 +71,7 @@ Pearuser :: struct {
     tab_buttons:       [dynamic]Tab_Button,  // as last drawn, for a drag over the tab row
     area_drawn:        mu.Rect,  // as last drawn, for a drag over it
     drop_preference:   ui.Drop_Action,  // what a drop was last said to do, to tell the compositor's keys apart
+    request:           Maybe(Request),  // the file dialog pearuser answers, when started with --answer
 }
 
 Pane :: enum {
@@ -91,7 +93,6 @@ README :: #load("../README.md", cstring)
 
 main :: proc() {
     piece.information_flags("pearuser", VERSION, NOTICES, README)
-    // (hole dialog-parent :tags pearuser :sev gap :needs dialog-request) sc2 takes no xdg-foreign parent, so a dialog opens as a tab of its own, not a child over the asking app; an sc2 change, talked through first.
     pearuser := Pearuser{app = {app_id = "pearuser", config_path = "pearuser/pearuser.conf", frame = frame, config = config_read, config_built_in = BUILT_IN}}
     if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install(&pearuser))
     if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())
@@ -110,10 +111,18 @@ main :: proc() {
     }
     drives_start(&pearuser)
     language_servers_start(&pearuser)
-    // (hole dialog-request :tags pearuser :sev gap) every argument is a path to open; --open, --open-folder and --save NAME start no request (decision 39).
-    append(&pearuser.opening, ..os.args[1:])
-    if len(os.args) == 1 {
-        append(&pearuser.opening, pearuser.workspace)
+    if len(os.args) == 3 && os.args[1] == "--answer" {
+        ask, problem, found := dialog.read(os.args[2], kippsrv_socket())
+        if !found {
+            fmt.eprintln("pearuser:", problem)
+            os.exit(1)
+        }
+        request_start(&pearuser, ask)
+    } else {
+        append(&pearuser.opening, ..os.args[1:])
+        if len(os.args) == 1 {
+            append(&pearuser.opening, pearuser.workspace)
+        }
     }
     code := ui.run(&pearuser)
     helix.language_servers_stop(pearuser.language_servers)
@@ -161,13 +170,14 @@ frame :: proc(app: ^ui.App) {
     path := mu.Rect{SIDEBAR_COLUMNS, 0, max(columns - SIDEBAR_COLUMNS, 1), 1}
     buttons := mu.Rect{left, 1, width, 1}
     tabs := mu.Rect{left, 2, width, 1}
-    area := mu.Rect{left, 3, width, max(rows - 4, 1)}
+    request_rows: i32 = request_row_shown(pearuser) ? 1 : 0
+    area := mu.Rect{left, 3, width, max(rows - 4 - request_rows, 1)}
     preview_rect: mu.Rect
     if pearuser.preview_shown {
         area, preview_rect = preview_split(pearuser, area)
     }
-    // (hole dialog-save-row :tags pearuser :sev gap :needs (dialog-request dialog-answer)) a save request has no name row above the strip.
     strip := mu.Rect{0, rows - 1, columns, 1}
+    request_row := mu.Rect{0, rows - 2, columns, 1}
     if .LEFT in ctx.mouse_pressed_bits && ctx.mouse_pos.x >= left {
         pearuser.pane = .Area  // a click right of the sidebar
     }
@@ -175,9 +185,12 @@ frame :: proc(app: ^ui.App) {
     band(pearuser, buttons, 1)
     band(pearuser, tabs, 2)
     band(pearuser, strip, 2)
+    if request_rows > 0 {
+        band(pearuser, request_row, 1)
+    }
     corner_draw(pearuser, {0, 0, SIDEBAR_COLUMNS, 1})
     if pearuser.sidebar_shown {
-        sidebar_draw(pearuser, {0, 1, left, rows - 2})
+        sidebar_draw(pearuser, {0, 1, left, rows - 2 - request_rows})
     }
     path_bar_draw(pearuser, path)
     if hovered, is_hovered := button_row(pearuser, buttons).?; is_hovered {
@@ -193,6 +206,9 @@ frame :: proc(app: ^ui.App) {
     mu.layout_end_column(ctx)
     if pearuser.preview_shown {
         preview_draw(pearuser, preview_rect)  // after the area, which moves the cursor it shows
+    }
+    if request_rows > 0 {
+        request_row_draw(pearuser, request_row)
     }
     bottom_strip_draw(pearuser, strip)
 }
@@ -225,11 +241,12 @@ bottom_strip_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
         command_line_draw(pearuser, rect)
         return
     }
+    left := request_row_shown(pearuser) ? rect : request_filter_draw(pearuser, rect)  // a save's is on its row
     if percent, extracting := extraction_percent_shown(pearuser); extracting {
-        progress_draw(pearuser, rect, percent)
+        progress_draw(pearuser, left, percent)
     }
     status := pearuser.message.? or_else shown_status(pearuser)
-    mu.draw_text(pearuser.ctx, nil, ui.label_cut(status, int(rect.w)), {rect.x, rect.y}, pearuser.ctx.style.colors[.TEXT])
+    mu.draw_text(pearuser.ctx, nil, ui.label_cut(status, int(left.w)), {left.x, left.y}, pearuser.ctx.style.colors[.TEXT])
 }
 
 PROGRESS_EIGHTHS := [7]string{"▏", "▎", "▍", "▌", "▋", "▊", "▉"}

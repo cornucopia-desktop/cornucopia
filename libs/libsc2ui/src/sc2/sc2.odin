@@ -135,6 +135,7 @@ Screen :: struct {
 
     title:                   [256]u8,
     app_id:                  [64]u8,
+    parent:                  [128]u8,  // an xdg-foreign v2 handle; empty sets none
     surface_columns:         u16,
     surface_rows:            u16,
     surface_kind:            u8,
@@ -167,7 +168,7 @@ Screen :: struct {
 }
 
 MAGIC :: 0x322a6373
-VERSION :: 11
+VERSION :: 12
 
 Header :: struct {
     magic, version:  u32,

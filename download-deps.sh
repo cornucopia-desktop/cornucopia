@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 
 # vendor/<name>  repo  commit  path in the repo
 pins='
-sc2      https://github.com/cornucopia-desktop/sc2    cba0fe66a76a649888982461c1cdf5eeee9da72c
+sc2      https://github.com/cornucopia-desktop/sc2    3b44e7c6fbd41e4b148ea1d6f36f5cec54460602
 forms    https://github.com/cornucopia-desktop/forms  b1983e2ec336d366dd36f187c1a932183317241a
 kipp     https://github.com/ItsNotPaths/kipp     2c0e3f3be8e6d4dae18b4d63b1855d8e57c0dcf2
 microui  https://github.com/odin-lang/Odin       84bc3fc2100b0f7880a3af37f71bccdcda41c6f9  vendor/microui
@@ -50,7 +50,7 @@ echo "$pins" | while read -r name repo commit path; do
 done
 
 # Built programs, from a GitHub release. `vendor/kippsrv/bin/kippsrv --install` installs it.
-kippsrv=2.3.0
+kippsrv=2.4.0
 rm -rf vendor/kippsrv
 mkdir -p vendor/kippsrv
 curl -fsSL "https://github.com/ItsNotPaths/kippsrv/releases/download/$kippsrv/kippsrv-$kippsrv-linux-x86_64.tar.gz" |

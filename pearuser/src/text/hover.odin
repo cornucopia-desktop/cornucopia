@@ -83,7 +83,7 @@ hover_draw :: proc(app: ^ui.App, text: ^Text, body: mu.Rect) {
     hovered := position_of(text.document, held.at)
     line_y := body.y + i32(hovered.line - text.top_line)
     above := line_y - i32(rows) - 1  // its shadow's row between it and the line
-    x := clamp(body.x + i32(hovered.column - text.left_cell), body.x, body.x + body.w - i32(width))
+    x := clamp(body.x + i32(cell_of(text.document, hovered) - text.left_cell), body.x, body.x + body.w - i32(width))
     y := above >= body.y ? above : line_y + 1
     box := mu.Rect{x, y, i32(width), i32(rows)}
     ui.overlay_begin(app, "text hover", box, .Below)
@@ -106,10 +106,15 @@ said_forget :: proc(held: ^Hover) {
 char_at :: proc(text: ^Text, body: mu.Rect, mouse: mu.Vec2) -> (at: int, ok: bool) {
     line := text.top_line + int(mouse.y - body.y)
     cell := text.left_cell + int(mouse.x - body.x)
-    if line < 0 || line >= helix.line_count(text.document) || cell < 0 || cell >= len(line_runes(text.document, line)) {
+    if line < 0 || line >= helix.line_count(text.document) || cell < 0 {
         return
     }
-    return char_of(text.document, {line, cell}), true
+    runes := line_runes(text.document, line)
+    column := column_at(runes, cell)
+    if column >= len(runes) {
+        return
+    }
+    return char_of(text.document, {line, column}), true
 }
 
 // Each line of said cut into lines of at most width chars, at a space when one is. Temp-allocated.

@@ -670,8 +670,8 @@ mouse_take :: proc(app: ^ui.App, text: ^Text, body: mu.Rect) -> (moved: bool) {
 @(private = "file")
 char_under :: proc(text: ^Text, body: mu.Rect, mouse: mu.Vec2) -> int {
     line := text.top_line + int(mouse.y - body.y)
-    cell := max(text.left_cell + int(mouse.x - body.x), 0)
-    return char_of(text.document, {line, cell})
+    cell := text.left_cell + int(mouse.x - body.x)
+    return char_of(text.document, {line, column_at(line_runes(text.document, line), cell)})
 }
 
 LINES_ABOVE :: 3  // shown above a line gone to
@@ -703,8 +703,9 @@ uncenter_caret :: proc(text: ^Text) {
 @(private = "file")
 follow :: proc(text: ^Text, rows, columns: int) {
     head := caret(text)
+    cell := cell_of(text.document, head)
     text.top_line = clamp(text.top_line, head.line - rows + 1, head.line)
-    text.left_cell = clamp(text.left_cell, head.column - columns + 1, head.column)
+    text.left_cell = clamp(text.left_cell, cell - columns + 1, cell)
 }
 
 @(private = "file")
@@ -730,7 +731,6 @@ shown_ranges :: proc(document: ^helix.Document) -> []Shown_Range {
 
 // Line numbers in the gutter, then each shown line, colored by its grammar, with a find's lit
 // matches, its selections and carets.
-// (hole tab-width-shown :tags editor :sev gap) a tab character shows as one cell, not up to the next stop of :indent-width columns; a column is a char.
 @(private = "file")
 lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) {
     ctx := app.ctx
@@ -755,10 +755,11 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
         }
         mu.draw_text(ctx, nil, fmt.tprintf("%*d", gutter - 1, line + 1), {area.x, y}, number_color)
         runes := line_runes(document, line)
+        starts := cell_starts(runes)
         line_start := helix.line_start(document, line)
         for match in found_between(text, line_start, line_start + len(runes)) {
-            first := max(int(match.anchor) - line_start, 0) - text.left_cell
-            last := min(int(match.head) - line_start, len(runes)) - text.left_cell
+            first := starts[clamp(int(match.anchor) - line_start, 0, len(runes))] - text.left_cell
+            last := starts[clamp(int(match.head) - line_start, 0, len(runes))] - text.left_cell
             if last > max(first, 0) {
                 mu.draw_rect(ctx, {body.x + i32(max(first, 0)), y, i32(last - max(first, 0)), 1}, lit)
             }
@@ -767,35 +768,41 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
             if range.start == range.end || line < range.start.line || line > range.end.line {
                 continue
             }
-            first := line == range.start.line ? range.start.column : 0
-            last := line == range.end.line ? range.end.column : len(runes) + 1  // the line ending shows as a cell
+            first := line == range.start.line ? starts[range.start.column] : 0
+            last := line == range.end.line ? starts[range.end.column] : starts[len(runes)] + 1  // the line ending shows as a cell
             shown_first := max(first - text.left_cell, 0)
             if shown_last := last - text.left_cell; shown_last > shown_first {
                 mu.draw_rect(ctx, {body.x + i32(shown_first), y, i32(shown_last - shown_first), 1}, colors[.SELECTION_BG])
             }
         }
         cell_colors := line_colors(app, len(runes), line_start, spans)
-        for start := min(text.left_cell, len(runes)); start < len(runes); {
+        start := 0  // the first column wholly shown
+        for start < len(runes) && starts[start] < text.left_cell {
+            start += 1
+        }
+        for start < len(runes) {
             end := start + 1
             for end < len(runes) && cell_colors[end] == cell_colors[start] {
                 end += 1
             }
             run := strings.builder_make(context.temp_allocator)
-            for character in runes[start:end] {
-                strings.write_rune(&run, character < ' ' ? ' ' : character)
+            for column in start ..< end {
+                for _ in starts[column] ..< starts[column + 1] {
+                    strings.write_rune(&run, runes[column] < ' ' ? ' ' : runes[column])
+                }
             }
-            mu.draw_text(ctx, nil, strings.to_string(run), {body.x + i32(start - text.left_cell), y}, cell_colors[start])
+            mu.draw_text(ctx, nil, strings.to_string(run), {body.x + i32(starts[start] - text.left_cell), y}, cell_colors[start])
             start = end
         }
         for range in ranges {
-            cell := range.head.column
-            if range.head.line != line || cell < text.left_cell {
+            column := range.head.column
+            if range.head.line != line || starts[column] < text.left_cell {
                 continue
             }
-            at := mu.Rect{body.x + i32(cell - text.left_cell), y, 1, 1}
+            at := mu.Rect{body.x + i32(starts[column] - text.left_cell), y, 1, 1}
             mu.draw_rect(ctx, at, colors[.TEXT])
-            if cell < len(runes) && runes[cell] >= ' ' {
-                mu.draw_text(ctx, nil, fmt.tprint(runes[cell]), {at.x, y}, colors[.WINDOW_BG])
+            if column < len(runes) && runes[column] >= ' ' {
+                mu.draw_text(ctx, nil, fmt.tprint(runes[column]), {at.x, y}, colors[.WINDOW_BG])
             }
         }
     }

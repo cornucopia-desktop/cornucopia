@@ -3,7 +3,8 @@ package text
 import "core:unicode/utf8"
 import "../helix"
 
-// A line and a char column. The text is helix's (../helix), in chars; one cell per char.
+// A line and a char column. The text is helix's (../helix), in chars; one cell per char, but a
+// tab reaches the next stop of TAB_CELLS.
 Position :: struct {
     line, column: int,
 }
@@ -19,9 +20,35 @@ char_of :: proc(document: ^helix.Document, position: Position) -> int {
     return helix.line_start(document, line) + clamp(position.column, 0, utf8.rune_count(helix.line(document, line)))
 }
 
-// One cell per rune. Temp-allocated.
+// Temp-allocated.
 line_runes :: proc(document: ^helix.Document, line: int) -> []rune {
     return utf8.string_to_runes(helix.line(document, line), context.temp_allocator)
+}
+
+// The cell each column of runes starts at, then the cell past the last. Temp-allocated.
+cell_starts :: proc(runes: []rune) -> []int {
+    starts := make([]int, len(runes) + 1, context.temp_allocator)
+    for character, column in runes {
+        starts[column + 1] = character == '\t' ? (starts[column] / helix.TAB_CELLS + 1) * helix.TAB_CELLS : starts[column] + 1
+    }
+    return starts
+}
+
+// The cell position's column starts at.
+cell_of :: proc(document: ^helix.Document, position: Position) -> int {
+    runes := line_runes(document, position.line)
+    return cell_starts(runes)[clamp(position.column, 0, len(runes))]
+}
+
+// The column whose cells hold cell; len(runes) past the last.
+column_at :: proc(runes: []rune, cell: int) -> int {
+    starts := cell_starts(runes)
+    for column in 0 ..< len(runes) {
+        if cell < starts[column + 1] {
+            return column
+        }
+    }
+    return len(runes)
 }
 
 // Its leading spaces and tabs.

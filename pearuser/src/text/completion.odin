@@ -155,7 +155,7 @@ completion_draw :: proc(app: ^ui.App, text: ^Text, body: mu.Rect) {
     }
     width := min(COMPLETION_COLUMNS, int(body.w))
     line_y := body.y + i32(start.line - text.top_line)
-    box := mu.Rect{body.x + i32(max(start.column - text.left_cell, 0)), line_y + 1, i32(width), i32(rows)}
+    box := mu.Rect{body.x + i32(max(cell_of(text.document, start) - text.left_cell, 0)), line_y + 1, i32(width), i32(rows)}
     box.x = min(box.x, body.x + body.w - box.w)
     side := ui.Side.Below
     if box.y + box.h > body.y + body.h {

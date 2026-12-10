@@ -27,4 +27,6 @@ install -Dm644 vendor/base16/LICENSE "$root/share/licenses/cornucopia/base16-sch
 cp -R session/service "$root/share/cornucopia/"
 # Only the kippsrv sources cornucopia reads; its other shipped ones poll tools cornucopia does not need.
 install -Dm644 vendor/kippsrv/share/kippsrv/sources.d/tray-snw.lua oranger/src/wm-oranger.lua figer/src/figer.lua \
-	session/brightness-cornucopia.lua -t "$root/share/kippsrv/sources.d"
+	session/brightness-cornucopia.lua vendor/kippsrv/share/kippsrv/sources.d/filechooser-fdo.lua pearuser/src/filechooser-pearuser.lua \
+	-t "$root/share/kippsrv/sources.d"
+install -Dm644 vendor/kippsrv/share/xdg-desktop-portal/portals/kippbus.portal -t "$root/share/xdg-desktop-portal/portals"

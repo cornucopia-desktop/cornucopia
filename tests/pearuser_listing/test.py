@@ -125,4 +125,12 @@ else:
           "an unreadable opened folder says why")
 os.chmod(tree + "/two", 0o700)
 
+filtered = scratch + "/filtered"
+os.makedirs(filtered + "/sub")
+for name in ("A.PNG", "b.txt", "c.png.txt"):
+    open(f"{filtered}/{name}", "w").close()
+check(subprocess.run([helper, "globs", filtered, "*.png"], capture_output=True, text=True, timeout=10).stdout.splitlines()
+      == ["folder sub", "file A.PNG", "none", "folder sub", "file A.PNG", "file b.txt", "file c.png.txt"],
+      "a file dialog's filter leaves out the files matching none of its globs, case ignored, folders kept; none set shows all")
+
 sys.exit(1 if headless.failures else 0)

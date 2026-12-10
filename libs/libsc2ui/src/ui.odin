@@ -10,6 +10,8 @@ import "sc2"
 
 App :: struct {
     app_id:   string,
+    title:    Maybe(string),  // the window's, else sc2 shows the program's name
+    parent:   Maybe(string),  // an xdg-foreign v2 handle of the window this one is a child of
     surface:  Surface,              // where sc2 shows the app; the zero value is a window
     frame:    proc(app: ^App),  // the app's widgets, inside the full window; runs each tick
     config_path: string,        // the config it reads, under the config home: "currant/currant.conf", "cornucopia/global.conf"
@@ -85,6 +87,12 @@ close_unshown :: proc(app: ^App) {
 @(private = "file")
 surface_ask :: proc(screen: ^sc2.Screen, app: ^App) {
     text_put(screen.app_id[:], app.app_id)
+    if title, titled := app.title.?; titled {
+        text_put(screen.title[:], title)
+    }
+    if parent, has_parent := app.parent.?; has_parent {
+        text_put(screen.parent[:], parent)
+    }
     screen.surface_kind, screen.surface_position = app.surface.kind, app.surface.position
     screen.surface_columns, screen.surface_rows = app.surface.columns, app.surface.rows
 }

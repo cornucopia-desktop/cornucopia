@@ -3,6 +3,7 @@ package figer
 
 import "core:strings"
 import terminal "libs:libterminal/src"
+import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 
 // Opened on the first swap or run, and kept while figer runs.
@@ -22,8 +23,8 @@ terminal_draw :: proc(figer: ^Figer) {
     if !terminal_ready(figer) {
         return
     }
-    keys, _ := strings.remove_all(terminal.keys(&shell, figer), "\t", context.temp_allocator)
-    terminal.send_keys(&shell, figer, keys)
+    ui.navigation_take(figer, .TAB)
+    terminal.send_keys(&shell, figer, terminal.keys(&shell, figer))
     if bytes, arrived := terminal.pasted(&shell, figer); arrived {
         if !terminal.paste(&shell, bytes) {
             say(figer, "not pasted: it holds a line end, so it would run as typed")

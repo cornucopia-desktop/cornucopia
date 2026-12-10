@@ -53,10 +53,53 @@ void      terminal_scroll_bottom(terminal *terminal);
 // that takes the mouse as wheel buttons, on the alternate screen as arrow keys, else through the
 // history.
 void      terminal_wheel(terminal *terminal, int32_t lines, uint16_t column, uint16_t row);
-// Whether the program set the cursor keys to application mode: arrows, home and end as ESC O.
-bool      terminal_cursor_keys_application(terminal *terminal);
+// The keys terminal_key_encode takes; the rest come as text.
+typedef enum {
+    TERMINAL_KEY_UP,
+    TERMINAL_KEY_DOWN,
+    TERMINAL_KEY_LEFT,
+    TERMINAL_KEY_RIGHT,
+    TERMINAL_KEY_HOME,
+    TERMINAL_KEY_END,
+    TERMINAL_KEY_PAGE_UP,
+    TERMINAL_KEY_PAGE_DOWN,
+    TERMINAL_KEY_ENTER,
+    TERMINAL_KEY_TAB,
+    TERMINAL_KEY_ESCAPE,
+    TERMINAL_KEY_BACKSPACE,
+    TERMINAL_KEY_DELETE,
+} terminal_key;
+
+enum {
+    TERMINAL_SHIFT = 1 << 0,
+    TERMINAL_CTRL = 1 << 1,
+    TERMINAL_ALT = 1 << 2,
+};
+
+// A press of key with these modifiers held, as ghostty encodes it in the program's keyboard modes:
+// plain, xterm's modifyOtherKeys or kitty's protocol. Outside kitty's protocol, shift+return comes
+// as alt+return, the newline in claude code, zsh and fish. Writes at most size bytes; the count
+// written, 0 when it does not fit.
+size_t    terminal_key_encode(terminal *terminal, terminal_key key, uint16_t modifiers, uint8_t *bytes, size_t size);
 // Whether the program takes the mouse, so a press is its, not a selection's.
 bool      terminal_mouse_tracked(terminal *terminal);
+
+typedef enum {
+    TERMINAL_MOUSE_PRESS,
+    TERMINAL_MOUSE_RELEASE,
+    TERMINAL_MOUSE_MOTION,
+} terminal_mouse_action;
+
+typedef enum {
+    TERMINAL_BUTTON_NONE,  // a motion with no button held
+    TERMINAL_BUTTON_LEFT,
+    TERMINAL_BUTTON_MIDDLE,
+    TERMINAL_BUTTON_RIGHT,
+} terminal_button;
+
+// A button pressed or let go at a cell, or the mouse moved to one, sent as the program's mouse mode
+// reports it; nothing when the mode leaves it out.
+void      terminal_mouse_report(terminal *terminal, terminal_mouse_action action, terminal_button button, uint16_t modifiers, uint16_t column, uint16_t row);
 // The left button at a cell of the view, as ghostty's selection gesture takes it: a press starts a
 // selection, a second and third on the same cell select its word and line, a drag carries it on,
 // and a release ends it. A cell drag selects both end cells, as the pointer holds no half cell.

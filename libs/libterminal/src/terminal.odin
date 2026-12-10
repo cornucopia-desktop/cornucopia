@@ -12,6 +12,43 @@ foreign import terminal_library {"../build/libterminal.a", "../vendor/ghostty/zi
 
 Handle :: struct {}
 
+Key :: enum u32 {
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    Page_Up,
+    Page_Down,
+    Enter,
+    Tab,
+    Escape,
+    Backspace,
+    Delete,
+}
+
+Modifier :: enum u16 {
+    Shift,
+    Ctrl,
+    Alt,
+}
+
+Modifiers :: bit_set[Modifier; u16]
+
+Mouse_Action :: enum u32 {
+    Press,
+    Release,
+    Motion,
+}
+
+Button :: enum u32 {
+    None,  // a motion with no button held
+    Left,
+    Middle,
+    Right,
+}
+
 OWN_FOREGROUND :: 1 << 0
 OWN_BACKGROUND :: 1 << 1
 WIDE :: 1 << 2
@@ -54,8 +91,9 @@ foreign terminal_library {
     scroll_bottom :: proc(handle: ^Handle) ---
     @(link_name = "terminal_wheel")
     wheel_at :: proc(handle: ^Handle, lines: i32, column, row: u16) ---
+    key_encode :: proc(handle: ^Handle, key: Key, modifiers: Modifiers, bytes: [^]u8, size: uint) -> uint ---
     mouse_tracked :: proc(handle: ^Handle) -> bool ---
-    cursor_keys_application :: proc(handle: ^Handle) -> bool ---
+    mouse_report :: proc(handle: ^Handle, action: Mouse_Action, button: Button, modifiers: Modifiers, column, row: u16) ---
     select_press :: proc(handle: ^Handle, column, row: u16) ---
     select_drag :: proc(handle: ^Handle, column, row: u16) ---
     select_release :: proc(handle: ^Handle, column, row: u16) ---
@@ -80,43 +118,39 @@ Terminal :: struct {
     cells:          []Cell,
     base16:         [16]u32,  // as last given to the vt
     selecting:      bool,  // the left button went down over the screen and is held
+    reported:       bit_set[mu.Mouse],  // buttons pressed for the program, until it is told they are let go
     paste_asked:    bool,  // PASTE_CHORD asked for the clipboard; its answer is this terminal's
     paste_sequence: u32,  // the screen's, as last looked at
 }
 
 PASTE_CHORD :: ui.Chord{{.Ctrl, .Shift}, 47}  // ctrl+shift+v
 
-// What the navigation keys send; return, escape, backspace and ctrl's codes come as text.
-NAVIGATION_SEQUENCES := [ui.Navigation]string {
-    .UP        = "\x1b[A",
-    .DOWN      = "\x1b[B",
-    .RIGHT     = "\x1b[C",
-    .LEFT      = "\x1b[D",
-    .HOME      = "\x1b[H",
-    .END       = "\x1b[F",
-    .PAGE_UP   = "\x1b[5~",
-    .PAGE_DOWN = "\x1b[6~",
-    .ENTER     = "",
-    .SPACE     = "",
-    .ESCAPE    = "",
-    .TAB       = "",
+// The keys a navigation press is; enter, space, escape and tab come as text.
+NAVIGATION_KEYS := [?]struct {
+    navigation: ui.Navigation,
+    key:        Key,
+}{
+    {.UP, .Up}, {.DOWN, .Down}, {.LEFT, .Left}, {.RIGHT, .Right},
+    {.HOME, .Home}, {.END, .End}, {.PAGE_UP, .Page_Up}, {.PAGE_DOWN, .Page_Down},
 }
 
-// The same, while the program has set the cursor keys to application mode.
-APPLICATION_SEQUENCES := [ui.Navigation]string {
-    .UP        = "\x1bOA",
-    .DOWN      = "\x1bOB",
-    .RIGHT     = "\x1bOC",
-    .LEFT      = "\x1bOD",
-    .HOME      = "\x1bOH",
-    .END       = "\x1bOF",
-    .PAGE_UP   = "\x1b[5~",
-    .PAGE_DOWN = "\x1b[6~",
-    .ENTER     = "",
-    .SPACE     = "",
-    .ESCAPE    = "",
-    .TAB       = "",
+// The keys typed text holds as control codes, by evdev scancode; the rest of the text goes as typed.
+TEXT_KEYS := [?]struct {
+    codepoint: rune,
+    key:       Key,
+    scancode:  int,
+}{{0x0d, .Enter, 28}, {0x09, .Tab, 15}, {0x1b, .Escape, 1}, {0x08, .Backspace, 14}, {0x7f, .Delete, 111}}
+
+MODIFIER_KEYS := [Modifier]mu.Key {
+    .Shift = .SHIFT,
+    .Ctrl  = .CTRL,
+    .Alt   = .ALT,
 }
+
+BUTTONS := [?]struct {
+    mouse:  mu.Mouse,
+    button: Button,
+}{{.LEFT, .Left}, {.MIDDLE, .Middle}, {.RIGHT, .Right}}
 
 // Starts the shell the first time, then keeps it at this size and in the theme's colors; false
 // when no shell starts.
@@ -158,32 +192,48 @@ close :: proc(terminal: ^Terminal) {
 // are send_keys'. Temp-allocated.
 keys :: proc(terminal: ^Terminal, app: ^ui.App) -> string {
     made := strings.builder_make(context.temp_allocator)
-    shift := .SHIFT in app.ctx.key_down_bits
+    held := modifiers_held(app.ctx)
     pasting := ui.chord_presses(app, PASTE_CHORD) > 0
-    for codepoint in ui.text_typed(app) {
+    text: for codepoint in ui.text_typed(app) {
         if codepoint == 0x16 && pasting {
             continue  // ctrl+v's code, which PASTE_CHORD types too
         }
-        if codepoint == 0x08 {
-            strings.write_byte(&made, 0x7f)
-        } else if codepoint == '\r' && shift {
-            // shift+return as alt+return, the newline in claude code, zsh and fish
-            strings.write_string(&made, "\x1b\r")
-        } else {
-            strings.write_rune(&made, codepoint)
+        for entry in TEXT_KEYS {
+            // ctrl+m, ctrl+[ and the like type these codes too; with ctrl held, only the key itself is it
+            if entry.codepoint == codepoint && (.Ctrl not_in held || ui.key_went_down(app, entry.scancode)) {
+                key_write(&made, terminal, entry.key, held)
+                continue text
+            }
         }
+        strings.write_rune(&made, codepoint)
     }
     presses := ui.navigation_presses(app)
-    if shift {
+    if .Shift in held {
         presses[.PAGE_UP], presses[.PAGE_DOWN] = 0, 0
     }
-    sequences := cursor_keys_application(terminal.handle) ? &APPLICATION_SEQUENCES : &NAVIGATION_SEQUENCES
-    for sequence, key in sequences {
-        for _ in 0 ..< presses[key] {
-            strings.write_string(&made, sequence)
+    for entry in NAVIGATION_KEYS {
+        for _ in 0 ..< presses[entry.navigation] {
+            key_write(&made, terminal, entry.key, held)
         }
     }
     return strings.to_string(made)
+}
+
+@(private = "file")
+key_write :: proc(made: ^strings.Builder, terminal: ^Terminal, key: Key, modifiers: Modifiers) {
+    bytes: [64]u8
+    written := key_encode(terminal.handle, key, modifiers, raw_data(bytes[:]), len(bytes))
+    strings.write_bytes(made, bytes[:written])
+}
+
+@(private = "file")
+modifiers_held :: proc(ctx: ^mu.Context) -> (held: Modifiers) {
+    for key, modifier in MODIFIER_KEYS {
+        if key in ctx.key_down_bits {
+            held += {modifier}
+        }
+    }
+    return
 }
 
 // keys, as made by keys and kept by the app, to the shell; shift with page up or down moves the
@@ -217,23 +267,43 @@ wheel :: proc(terminal: ^Terminal, app: ^ui.App, area: mu.Rect) {
     }
 }
 
-// The left button over area selects, unless the program takes the mouse and shift is up; see
-// terminal_select_press. A drag off the screen holds at its edge. The release copies the selection.
+// The left button over area selects, unless the program takes the mouse and shift is up: then the
+// buttons, and the mouse's moves, are the program's until let go. A drag off the screen holds at its
+// edge. The release copies the selection.
 @(private = "file")
-select :: proc(terminal: ^Terminal, app: ^ui.App, area: mu.Rect) {
+mouse :: proc(terminal: ^Terminal, app: ^ui.App, area: mu.Rect) {
     ctx := app.ctx
     column := u16(clamp(ctx.mouse_pos.x - area.x, 0, area.w - 1))
     row := u16(clamp(ctx.mouse_pos.y - area.y, 0, area.h - 1))
-    if .LEFT in ctx.mouse_pressed_bits {
-        terminal.selecting = mu.mouse_over(ctx, area) && (.SHIFT in ctx.key_down_bits || !mouse_tracked(terminal.handle))
-        if terminal.selecting {
+    held := modifiers_held(ctx)
+    over := mu.mouse_over(ctx, area)
+    programs := over && .Shift not_in held && mouse_tracked(terminal.handle)
+    for entry in BUTTONS {
+        if entry.mouse not_in ctx.mouse_pressed_bits || !over {
+            continue
+        }
+        if programs {
+            mouse_report(terminal.handle, .Press, entry.button, held, column, row)
+            terminal.reported += {entry.mouse}
+        } else if entry.mouse == .LEFT {
+            terminal.selecting = true
             select_press(terminal.handle, column, row)
         }
-    } else if terminal.selecting && .LEFT in ctx.mouse_down_bits {
-        if ctx.mouse_delta != {} {
+    }
+    if ctx.mouse_delta != {} {
+        if terminal.selecting {
             select_drag(terminal.handle, column, row)
+        } else if programs || terminal.reported != {} {
+            mouse_report(terminal.handle, .Motion, button_held(terminal), held, column, row)
         }
-    } else if terminal.selecting {
+    }
+    for entry in BUTTONS {
+        if entry.mouse in terminal.reported && entry.mouse not_in ctx.mouse_down_bits {
+            mouse_report(terminal.handle, .Release, entry.button, held, column, row)
+            terminal.reported -= {entry.mouse}
+        }
+    }
+    if terminal.selecting && .LEFT not_in ctx.mouse_down_bits {
         select_release(terminal.handle, column, row)
         terminal.selecting = false
         text: [^]u8
@@ -243,6 +313,17 @@ select :: proc(terminal: ^Terminal, app: ^ui.App, area: mu.Rect) {
             text_free(text, length)
         }
     }
+}
+
+// The first button the program was given and that is still down.
+@(private = "file")
+button_held :: proc(terminal: ^Terminal) -> Button {
+    for entry in BUTTONS {
+        if entry.mouse in terminal.reported {
+            return entry.button
+        }
+    }
+    return .None
 }
 
 // The shell's working folder as last seen, after it has ended too; none before it starts.
@@ -301,13 +382,13 @@ Paint :: struct {
     face:       ui.Face,
 }
 
-// The wheel and the left button over area, then the screen as it stands, from area's top left: a rect per run of one
+// The wheel and the buttons over area, then the screen as it stands, from area's top left: a rect per run of one
 // background, a text per run of one ink and face, since microui's command list holds far fewer
 // commands than a screen has cells. A wide cell is a run of its own, so the grid holds whatever
 // width its font gives it.
 draw :: proc(terminal: ^Terminal, app: ^ui.App, area: mu.Rect) {
     wheel(terminal, app, area)
-    select(terminal, app, area)
+    mouse(terminal, app, area)
     view := View{cells = raw_data(terminal.cells)}
     view_take(terminal.handle, &view)
     ctx := app.ctx

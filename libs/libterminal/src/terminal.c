@@ -27,6 +27,8 @@ struct terminal {
     pid_t              shell;
     GhosttyTerminal    vt;
     GhosttyRenderState render;
+    GhosttyKeyEncoder  key_encoder;
+    GhosttyKeyEvent    key_event;
     GhosttyMouseEncoder mouse_encoder;
     GhosttyMouseEvent  mouse_event;
     GhosttySelectionGesture      gesture;  // under lock, as it reads the vt
@@ -70,6 +72,10 @@ terminal *terminal_open(uint16_t columns, uint16_t rows, const char *folder) {
         goto failed;
     if (ghostty_render_state_new(nullptr, &opened->render) != GHOSTTY_SUCCESS)
         goto failed;
+    if (ghostty_key_encoder_new(nullptr, &opened->key_encoder) != GHOSTTY_SUCCESS)
+        goto failed;
+    if (ghostty_key_event_new(nullptr, &opened->key_event) != GHOSTTY_SUCCESS)
+        goto failed;
     if (ghostty_mouse_encoder_new(nullptr, &opened->mouse_encoder) != GHOSTTY_SUCCESS)
         goto failed;
     if (ghostty_mouse_event_new(nullptr, &opened->mouse_event) != GHOSTTY_SUCCESS)
@@ -82,6 +88,7 @@ terminal *terminal_open(uint16_t columns, uint16_t rows, const char *folder) {
         goto failed;
     if (ghostty_selection_gesture_event_new(nullptr, &opened->release, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_RELEASE) != GHOSTTY_SUCCESS)
         goto failed;
+    ghostty_mouse_encoder_set(opened->mouse_encoder, GHOSTTY_MOUSE_ENCODER_OPT_TRACK_LAST_CELL, &(bool){true});
     ghostty_selection_gesture_event_set(opened->press, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_INTERVAL_NS, &DOUBLE_CLICK_NS);
     ghostty_terminal_set(opened->vt, GHOSTTY_TERMINAL_OPT_USERDATA, opened);
     ghostty_terminal_set(opened->vt, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)answer);
@@ -147,6 +154,10 @@ static void terminal_free(terminal *opened) {
         ghostty_mouse_event_free(opened->mouse_event);
     if (opened && opened->mouse_encoder)
         ghostty_mouse_encoder_free(opened->mouse_encoder);
+    if (opened && opened->key_event)
+        ghostty_key_event_free(opened->key_event);
+    if (opened && opened->key_encoder)
+        ghostty_key_encoder_free(opened->key_encoder);
     if (opened && opened->render)
         ghostty_render_state_free(opened->render);
     if (opened && opened->vt)
@@ -243,49 +254,103 @@ void terminal_scroll_bottom(terminal *terminal) {
     scroll_viewport(terminal, (GhosttyTerminalScrollViewport){.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM});
 }
 
-// Under lock: one wheel button press a line at the cell, as the program's mouse mode encodes it.
-static size_t wheel_reports(terminal *terminal, int32_t lines, uint16_t column, uint16_t row, uint8_t *bytes, size_t size) {
+static_assert(TERMINAL_SHIFT == GHOSTTY_MODS_SHIFT && TERMINAL_CTRL == GHOSTTY_MODS_CTRL && TERMINAL_ALT == GHOSTTY_MODS_ALT);
+static const uint16_t MODIFIERS = TERMINAL_SHIFT | TERMINAL_CTRL | TERMINAL_ALT;
+
+static const GhosttyKey GHOSTTY_KEYS[] = {
+    [TERMINAL_KEY_UP] = GHOSTTY_KEY_ARROW_UP,
+    [TERMINAL_KEY_DOWN] = GHOSTTY_KEY_ARROW_DOWN,
+    [TERMINAL_KEY_LEFT] = GHOSTTY_KEY_ARROW_LEFT,
+    [TERMINAL_KEY_RIGHT] = GHOSTTY_KEY_ARROW_RIGHT,
+    [TERMINAL_KEY_HOME] = GHOSTTY_KEY_HOME,
+    [TERMINAL_KEY_END] = GHOSTTY_KEY_END,
+    [TERMINAL_KEY_PAGE_UP] = GHOSTTY_KEY_PAGE_UP,
+    [TERMINAL_KEY_PAGE_DOWN] = GHOSTTY_KEY_PAGE_DOWN,
+    [TERMINAL_KEY_ENTER] = GHOSTTY_KEY_ENTER,
+    [TERMINAL_KEY_TAB] = GHOSTTY_KEY_TAB,
+    [TERMINAL_KEY_ESCAPE] = GHOSTTY_KEY_ESCAPE,
+    [TERMINAL_KEY_BACKSPACE] = GHOSTTY_KEY_BACKSPACE,
+    [TERMINAL_KEY_DELETE] = GHOSTTY_KEY_DELETE,
+};
+
+static const GhosttyMouseAction GHOSTTY_MOUSE_ACTIONS[] = {
+    [TERMINAL_MOUSE_PRESS] = GHOSTTY_MOUSE_ACTION_PRESS,
+    [TERMINAL_MOUSE_RELEASE] = GHOSTTY_MOUSE_ACTION_RELEASE,
+    [TERMINAL_MOUSE_MOTION] = GHOSTTY_MOUSE_ACTION_MOTION,
+};
+
+static const GhosttyMouseButton GHOSTTY_BUTTONS[] = {
+    [TERMINAL_BUTTON_LEFT] = GHOSTTY_MOUSE_BUTTON_LEFT,
+    [TERMINAL_BUTTON_MIDDLE] = GHOSTTY_MOUSE_BUTTON_MIDDLE,
+    [TERMINAL_BUTTON_RIGHT] = GHOSTTY_MOUSE_BUTTON_RIGHT,
+};
+
+// Under lock: a press of key, as the program's keyboard modes encode it; 0 when it does not fit.
+static size_t key_encode(terminal *terminal, GhosttyKey key, GhosttyMods modifiers, uint8_t *bytes, size_t size) {
+    size_t written = 0;
+    ghostty_key_encoder_set_from_terminal(terminal->key_encoder, terminal->vt);
+    ghostty_key_event_set_key(terminal->key_event, key);
+    ghostty_key_event_set_mods(terminal->key_event, modifiers);
+    if (ghostty_key_encoder_encode(terminal->key_encoder, terminal->key_event, bytes, size, &written) != GHOSTTY_SUCCESS)
+        return 0;
+    return written;
+}
+
+// Under lock: the mouse event as the program's mouse mode encodes it, on a grid of cells; 0 when
+// the mode leaves it out or it does not fit.
+static size_t mouse_encode(terminal *terminal, uint8_t *bytes, size_t size) {
     GhosttyMouseEncoderSize grid = GHOSTTY_INIT_SIZED(GhosttyMouseEncoderSize);
     grid.screen_width = terminal->columns, grid.screen_height = terminal->rows;
     grid.cell_width = 1, grid.cell_height = 1;
     ghostty_mouse_encoder_set_from_terminal(terminal->mouse_encoder, terminal->vt);
     ghostty_mouse_encoder_set(terminal->mouse_encoder, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &grid);
+    size_t written = 0;
+    if (ghostty_mouse_encoder_encode(terminal->mouse_encoder, terminal->mouse_event, bytes, size, &written) != GHOSTTY_SUCCESS)
+        return 0;
+    return written;
+}
+
+// Under lock: one wheel button press a line at the cell.
+static size_t wheel_reports(terminal *terminal, int32_t lines, uint16_t column, uint16_t row, uint8_t *bytes, size_t size) {
     ghostty_mouse_event_set_action(terminal->mouse_event, GHOSTTY_MOUSE_ACTION_PRESS);
     ghostty_mouse_event_set_button(terminal->mouse_event, lines < 0 ? GHOSTTY_MOUSE_BUTTON_FOUR : GHOSTTY_MOUSE_BUTTON_FIVE);
+    ghostty_mouse_event_set_mods(terminal->mouse_event, 0);
     ghostty_mouse_event_set_position(terminal->mouse_event, (GhosttyMousePosition){.x = column + 0.5f, .y = row + 0.5f});
     size_t length = 0;
     for (int32_t line = 0; line < abs(lines); line++) {
-        size_t written = 0;
-        if (ghostty_mouse_encoder_encode(terminal->mouse_encoder, terminal->mouse_event, bytes + length, size - length, &written) != GHOSTTY_SUCCESS)
+        size_t written = mouse_encode(terminal, bytes + length, size - length);
+        if (written == 0)
             break;
         length += written;
     }
     return length;
 }
 
-// Under lock: whether the program set the cursor keys to application mode (DECCKM).
-static bool cursor_keys_application(terminal *terminal) {
-    GhosttyTerminalModeConfig cursor_keys = {.mode = GHOSTTY_MODE_CURSOR_KEYS};
-    ghostty_terminal_get(terminal->vt, GHOSTTY_TERMINAL_DATA_MODE, &cursor_keys);
-    return cursor_keys.value;
-}
-
-// Under lock: an arrow key a line, in the cursor key mode the program set.
+// Under lock: an arrow key a line.
 static size_t wheel_arrows(terminal *terminal, int32_t lines, uint8_t *bytes, size_t size) {
-    bool   application = cursor_keys_application(terminal);
-    char   final = lines < 0 ? 'A' : 'B';
-    size_t length = 0;
-    for (int32_t line = 0; line < abs(lines) && length + 3 <= size; line++) {
-        bytes[length++] = '\x1b', bytes[length++] = application ? 'O' : '[', bytes[length++] = final;
+    GhosttyKey key = lines < 0 ? GHOSTTY_KEY_ARROW_UP : GHOSTTY_KEY_ARROW_DOWN;
+    size_t     length = 0;
+    for (int32_t line = 0; line < abs(lines); line++) {
+        size_t written = key_encode(terminal, key, 0, bytes + length, size - length);
+        if (written == 0)
+            break;
+        length += written;
     }
     return length;
 }
 
-bool terminal_cursor_keys_application(terminal *terminal) {
+size_t terminal_key_encode(terminal *terminal, terminal_key key, uint16_t modifiers, uint8_t *bytes, size_t size) {
+    if ((size_t)key >= sizeof GHOSTTY_KEYS / sizeof *GHOSTTY_KEYS)
+        return 0;
+    modifiers &= MODIFIERS;
+    GhosttyKittyKeyFlags kitty = GHOSTTY_KITTY_KEY_DISABLED;
     pthread_mutex_lock(&terminal->lock);
-    bool application = cursor_keys_application(terminal);
+    ghostty_terminal_get(terminal->vt, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &kitty);
+    size_t written = key_encode(terminal, GHOSTTY_KEYS[key], modifiers, bytes, size);
     pthread_mutex_unlock(&terminal->lock);
-    return application;
+    if (key == TERMINAL_KEY_ENTER && modifiers == TERMINAL_SHIFT && kitty == GHOSTTY_KITTY_KEY_DISABLED && size >= 2)
+        bytes[0] = '\x1b', bytes[1] = '\r', written = 2;
+    return written;
 }
 
 void terminal_wheel(terminal *terminal, int32_t lines, uint16_t column, uint16_t row) {
@@ -314,6 +379,26 @@ bool terminal_mouse_tracked(terminal *terminal) {
     ghostty_terminal_get(terminal->vt, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &tracking);
     pthread_mutex_unlock(&terminal->lock);
     return tracking;
+}
+
+void terminal_mouse_report(terminal *terminal, terminal_mouse_action action, terminal_button button, uint16_t modifiers, uint16_t column, uint16_t row) {
+    if ((size_t)action >= sizeof GHOSTTY_MOUSE_ACTIONS / sizeof *GHOSTTY_MOUSE_ACTIONS ||
+        (button != TERMINAL_BUTTON_NONE && (size_t)button >= sizeof GHOSTTY_BUTTONS / sizeof *GHOSTTY_BUTTONS))
+        return;
+    uint8_t bytes[64];
+    bool    held = action != TERMINAL_MOUSE_RELEASE && button != TERMINAL_BUTTON_NONE;
+    pthread_mutex_lock(&terminal->lock);
+    ghostty_mouse_encoder_set(terminal->mouse_encoder, GHOSTTY_MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED, &held);
+    ghostty_mouse_event_set_action(terminal->mouse_event, GHOSTTY_MOUSE_ACTIONS[action]);
+    if (button == TERMINAL_BUTTON_NONE)
+        ghostty_mouse_event_clear_button(terminal->mouse_event);
+    else
+        ghostty_mouse_event_set_button(terminal->mouse_event, GHOSTTY_BUTTONS[button]);
+    ghostty_mouse_event_set_mods(terminal->mouse_event, modifiers & MODIFIERS);
+    ghostty_mouse_event_set_position(terminal->mouse_event, (GhosttyMousePosition){.x = column + 0.5f, .y = row + 0.5f});
+    size_t length = mouse_encode(terminal, bytes, sizeof bytes);
+    pthread_mutex_unlock(&terminal->lock);
+    terminal_send(terminal, (const char *)bytes, length);  // outside the lock, as terminal_wheel's
 }
 
 // Under lock: the cell at a column and row of the view.

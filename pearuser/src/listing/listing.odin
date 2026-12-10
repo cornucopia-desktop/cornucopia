@@ -485,6 +485,7 @@ history_step :: proc(listing: ^Listing, from, to: ^[dynamic]string) -> bool {
     return true
 }
 
+// (hole dialog-filters :tags pearuser :sev gap :needs dialog-request) a request's filters hide nothing; every file shows.
 // A rename ends when the folder shown changes, and the rows take no click for a moment. The spot
 // left is kept, and the cursor lands on directory's.
 @(private = "file")

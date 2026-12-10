@@ -41,6 +41,7 @@ Everywhere :: struct {}
 Bind :: struct {
     keys:  string,  // as written
     chord: ui.Chord,
+    // (hole dialog-bind-scope :tags pearuser :sev gap :needs dialog-request) no :request scope, so in a dialog enter on a file opens a tab instead of answering it.
     scope: union #no_nil {
         Everywhere,
         View_Kind,

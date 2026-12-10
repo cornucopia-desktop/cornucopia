@@ -91,6 +91,7 @@ README :: #load("../README.md", cstring)
 
 main :: proc() {
     piece.information_flags("pearuser", VERSION, NOTICES, README)
+    // (hole dialog-parent :tags pearuser :sev gap :needs dialog-request) sc2 takes no xdg-foreign parent, so a dialog opens as a tab of its own, not a child over the asking app; an sc2 change, talked through first.
     pearuser := Pearuser{app = {app_id = "pearuser", config_path = "pearuser/pearuser.conf", frame = frame, config = config_read, config_built_in = BUILT_IN}}
     if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install(&pearuser))
     if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())
@@ -109,6 +110,7 @@ main :: proc() {
     }
     drives_start(&pearuser)
     language_servers_start(&pearuser)
+    // (hole dialog-request :tags pearuser :sev gap) every argument is a path to open; --open, --open-folder and --save NAME start no request (decision 39).
     append(&pearuser.opening, ..os.args[1:])
     if len(os.args) == 1 {
         append(&pearuser.opening, pearuser.workspace)
@@ -164,6 +166,7 @@ frame :: proc(app: ^ui.App) {
     if pearuser.preview_shown {
         area, preview_rect = preview_split(pearuser, area)
     }
+    // (hole dialog-save-row :tags pearuser :sev gap :needs (dialog-request dialog-answer)) a save request has no name row above the strip.
     strip := mu.Rect{0, rows - 1, columns, 1}
     if .LEFT in ctx.mouse_pressed_bits && ctx.mouse_pos.x >= left {
         pearuser.pane = .Area  // a click right of the sidebar

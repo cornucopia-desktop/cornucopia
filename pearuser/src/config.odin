@@ -106,7 +106,7 @@ VIEW_NAMES := [View_Kind]string {
     .Terminal = "terminal",
 }
 
-INDENT_NAMES := [helix.Indent_Kind]string {
+INDENT_NAMES := [helix.Indent]string {
     .Language = "language",
     .Tabs     = "tabs",
     .Spaces   = "spaces",
@@ -159,13 +159,7 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
     configuration.find_start, _ = choice_read(setting_text(configuration, file, "find", "start"), FIND_START_NAMES)
     configuration.folders_first = setting_text(configuration, file, "complete", "folders-first") == "true"
     configuration.ops_first = setting_text(configuration, file, "complete", "ops-first") == "true"
-    configuration.indent.kind, _ = choice_read(setting_text(configuration, file, "text", "indent"), INDENT_NAMES)
-    width: i64
-    if !forms.integer(setting_value(configuration, file, "text", "indent-width"), 1, 8, &width) {
-        fmt.eprintln("pearuser: :indent-width in (text) is not a whole number from 1 to 8, so the built-in one")
-        forms.integer(setting_value(configuration, configuration.built_in, "text", "indent-width"), 1, 8, &width)
-    }
-    configuration.indent.width = uint(width)
+    configuration.indent, _ = choice_read(setting_text(configuration, file, "text", "indent"), INDENT_NAMES)
     configuration.editor = editor_read(setting_text(configuration, file, "text", "editor"))
     configuration.caret_centered = setting_text(configuration, file, "text", "caret-centered") == "true"
     configuration.completion = setting_text(configuration, file, "text", "completion") == "true"

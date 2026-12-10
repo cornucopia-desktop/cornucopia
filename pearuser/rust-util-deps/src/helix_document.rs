@@ -115,17 +115,10 @@ pub enum HelixLineDirection {
 /// The indent unit for a text that has no indent of its own yet.
 #[repr(i32)]
 #[derive(Clone, Copy)]
-pub enum HelixIndentKind {
+pub enum HelixIndent {
     Language, // its language's, else a tab: helix's
     Tabs,
-    Spaces,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HelixIndent {
-    pub kind: HelixIndentKind,
-    pub width: usize, // columns a level takes, for tabs and spaces
+    Spaces, // TAB_WIDTH of them
 }
 
 /// A step through the syntax tree from each range.
@@ -167,7 +160,7 @@ pub enum HelixSelecting {
     NoSyntax,
 }
 
-const TAB_WIDTH: usize = 4; // helix's, for a language that sets none
+pub(crate) const TAB_WIDTH: usize = 4; // the columns a tab takes, whatever the language
 
 impl HelixDocument {
     /// The range a caret at range's head reaches: its head is the new caret, its
@@ -175,7 +168,7 @@ impl HelixDocument {
     fn reached(&self, range: Range, motion: HelixMotion, count: usize) -> Range {
         let slice = self.text.slice(..);
         let point = Range { anchor: range.head, ..range };
-        let format = TextFormat::default();
+        let format = TextFormat { tab_width: TAB_WIDTH as u16, ..TextFormat::default() };
         let mut annotations = TextAnnotations::default();
         let line = slice.char_to_line(range.head);
         match motion {
@@ -268,18 +261,17 @@ impl HelixDocument {
         Some(loader.language(language).config())
     }
 
-    /// The indent unit and tab width: the unit the text already uses, else the one indent asks for.
-    pub(crate) fn indent_style(&self, loader: &Loader, indent: HelixIndent) -> (IndentStyle, usize) {
-        let width = indent.width.clamp(1, 8);
-        let (asked, tab_width) = match indent.kind {
-            HelixIndentKind::Language => {
+    /// The indent unit: the one the text already uses, else the one indent asks for.
+    pub(crate) fn indent_style(&self, loader: &Loader, indent: HelixIndent) -> IndentStyle {
+        let asked = match indent {
+            HelixIndent::Language => {
                 let indentation = self.language_configuration(loader).and_then(|configuration| configuration.indent.as_ref());
-                (indentation.map_or(IndentStyle::Tabs, |indentation| IndentStyle::from_str(&indentation.unit)), indentation.map_or(TAB_WIDTH, |indentation| indentation.tab_width))
+                indentation.map_or(IndentStyle::Tabs, |indentation| IndentStyle::from_str(&indentation.unit))
             }
-            HelixIndentKind::Tabs => (IndentStyle::Tabs, width),
-            HelixIndentKind::Spaces => (IndentStyle::Spaces(width as u8), width),
+            HelixIndent::Tabs => IndentStyle::Tabs,
+            HelixIndent::Spaces => IndentStyle::Spaces(TAB_WIDTH as u8),
         };
-        (auto_detect_indent_style(&self.text).unwrap_or(asked), tab_width)
+        auto_detect_indent_style(&self.text).unwrap_or(asked)
     }
 
     /// Applies transaction outside the history. A syntax that cannot follow it is dropped, as
@@ -691,7 +683,7 @@ pub unsafe extern "C" fn helix_document_comment_toggle(document: *mut HelixDocum
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_document_insert_indent(document: *mut HelixDocument, indent: HelixIndent) {
     let document = unsafe { self::document(document) };
-    let (style, _) = document.indent_style(&crate::helix_language::loader(), indent);
+    let style = document.indent_style(&crate::helix_language::loader(), indent);
     let slice = document.text.slice(..);
     let spans = document.selection.ranges().iter().map(|range| (range.from(), range.to(), Some(indent::indent_at(slice, range.from(), style, 1)))).collect();
     document.replace(spans);
@@ -701,7 +693,7 @@ pub unsafe extern "C" fn helix_document_insert_indent(document: *mut HelixDocume
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_document_indent(document: *mut HelixDocument, indent: HelixIndent) {
     let document = unsafe { self::document(document) };
-    let (style, _) = document.indent_style(&crate::helix_language::loader(), indent);
+    let style = document.indent_style(&crate::helix_language::loader(), indent);
     let transaction = indent::indent_lines(&document.text, &document.selection, style, 1);
     document.record(transaction);
 }
@@ -710,8 +702,8 @@ pub unsafe extern "C" fn helix_document_indent(document: *mut HelixDocument, ind
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_document_dedent(document: *mut HelixDocument, indent: HelixIndent) {
     let document = unsafe { self::document(document) };
-    let (style, tab_width) = document.indent_style(&crate::helix_language::loader(), indent);
-    let transaction = indent::unindent_lines(&document.text, &document.selection, style, tab_width, 1);
+    let style = document.indent_style(&crate::helix_language::loader(), indent);
+    let transaction = indent::unindent_lines(&document.text, &document.selection, style, TAB_WIDTH, 1);
     document.record(transaction);
 }
 

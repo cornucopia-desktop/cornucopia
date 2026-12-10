@@ -31,16 +31,13 @@ Motion :: enum i32 {
 }
 
 // The indent unit for a text that has no indent of its own yet.
-Indent_Kind :: enum i32 {
+Indent :: enum i32 {
     Language,  // its language's, else a tab: helix's
     Tabs,
-    Spaces,
+    Spaces,  // TAB_CELLS of them
 }
 
-Indent :: struct {
-    kind:  Indent_Kind,
-    width: uint,  // columns a level takes, for tabs and spaces
-}
+TAB_CELLS :: 4  // the columns a tab takes, as helix_document.rs's TAB_WIDTH
 
 Line_Direction :: enum i32 {
     Up,

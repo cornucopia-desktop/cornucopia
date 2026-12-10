@@ -1510,10 +1510,10 @@ pub unsafe extern "C" fn helix_language_servers_hover_close(servers: *mut HelixL
 pub unsafe extern "C" fn helix_language_servers_format(servers: *mut HelixLanguageServers, document: *mut HelixDocument, indent: HelixIndent) -> bool {
     let servers = unsafe { self::servers(servers) };
     let document = unsafe { helix_document::document(document) };
-    let (style, tab_width) = document.indent_style(&loader(), indent);
+    let style = document.indent_style(&loader(), indent);
     let tab_size = match style {
         IndentStyle::Spaces(width) => width as u32,
-        IndentStyle::Tabs => tab_width as u32,
+        IndentStyle::Tabs => helix_document::TAB_WIDTH as u32,
     };
     let options = lsp::FormattingOptions { tab_size, insert_spaces: matches!(style, IndentStyle::Spaces(_)), ..Default::default() };
     let Some((identifier, request)) = servers.request_number(document) else {

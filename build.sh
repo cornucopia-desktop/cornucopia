@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 . ./steps.sh
 
 usage() {
-	echo "usage: $(basename "$0") [oranger|currant|figer|pearuser]"
+	echo "usage: $(basename "$0") [oranger|currant|figer|pearuser|pome]"
 }
 
 case "${1:-all}" in
@@ -14,7 +14,8 @@ case "${1:-all}" in
 	currant)  steps=$currant_steps ;;
 	figer)    steps=$figer_steps ;;
 	pearuser) steps=$pearuser_steps ;;
-	all)      steps="formjecter $oranger_steps $currant_steps $figer_steps $pearuser_steps" ;;
+	pome)     steps=$pome_steps ;;
+	all)      steps="formjecter $oranger_steps $currant_steps $figer_steps $pome_steps" ;;
 	-h|--help) usage; exit 0 ;;
 	*) echo "unknown argument: $1" >&2; usage; exit 1 ;;
 esac

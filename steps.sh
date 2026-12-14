@@ -4,3 +4,4 @@ oranger_steps="sc2 wlroots libforms libbase16 libshapes libraster libpiece bake 
 currant_steps="$sc2_app currant"
 figer_steps="$sc2_app libterminal figer"
 pearuser_steps="$sc2_app libterminal libpearline bake pearuser"
+pome_steps="$pearuser_steps pome"  # pearuser for its rust-util-deps

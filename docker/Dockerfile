@@ -13,7 +13,7 @@ RUN xbps-install -Syu xbps && xbps-install -Syu && xbps-install -y \
         libkmod-devel libcap-devel acl-devel libxslt docbook-xsl \
     && xbps-remove -Oy
 
-# Void has no odin. The same release as the host's.
+# Void has no odin.
 ARG ODIN_VERSION=dev-2026-11a
 RUN mkdir -p /opt/odin \
     && curl -fsSL "https://github.com/odin-lang/Odin/releases/download/$ODIN_VERSION/odin-linux-amd64-$ODIN_VERSION.tar.gz" \
@@ -21,7 +21,7 @@ RUN mkdir -p /opt/odin \
     && ln -s /opt/odin/odin /usr/local/bin/odin \
     && odin version
 
-# figer's libghostty-vt is built with zig, at the host's version.
+# figer's libghostty-vt is built with zig.
 ARG ZIG_VERSION=0.17.1
 RUN mkdir -p /opt/zig \
     && curl -fsSL "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz" \
@@ -29,7 +29,7 @@ RUN mkdir -p /opt/zig \
     && ln -s /opt/zig/zig /usr/local/bin/zig \
     && zig version
 
-# pearuser's hatchzip, fff and helix, at the host's rustup toolchain.
+# pearuser's hatchzip, fff and helix.
 ARG RUST_VERSION=1.100.0
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
 RUN curl -fsSL -o /tmp/rustup-init https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init \

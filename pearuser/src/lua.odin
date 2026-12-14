@@ -16,6 +16,7 @@ import "text"
 PEARLINE :: #load("pearline.lua", string)
 PEARLINE_CHUNK :: "=pearline.lua"
 
+// (hole pearline-host :tags (pearuser pome) :sev gap) the Lua state, lines, binds, the command line and the popups all take ^Pearuser; pome needs them as a Host both apps embed.
 HOST :: "pearuser.host"  // the registry's light userdata: the ^Pearuser
 
 // What Odin gives to Lua.

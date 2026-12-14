@@ -8,10 +8,14 @@
 The cornucopia desktop: oranger, kippsrv and figer, with currant's bar and pearuser for files.
 cornucopia system, the Void live ISO, is built by `iso/build-iso.sh`.
 
-    ./download-deps.sh          # needs zig 0.17, for libterminal's ghostty
-    ./build.sh                  # in the build container (docker/), not on the host
-    ./build.sh pearuser         # one piece, and only the libs it links
+    ./download-deps.sh
+    ./build.sh                  # every piece; ./build.sh pearuser for one, and only the libs it links
     sudo ./install.sh           # into /usr; DESTDIR=... to stage it
+
+The build takes from PATH: zig, odin, rust and cargo-about at the versions `docker/Dockerfile` pins,
+and a C compiler, pkg-config, meson, ninja, glslc (shaderc), wayland-scanner and the headers of
+oranger's libraries under Run. It links against the host's glibc. A release is built by
+`release.yml` in the Void container, as Void's glibc is cornucopia's floor.
 
 A release, `cornucopia-01-f01.p01.o01.c01.d01-linux-x86_64.tar.gz` on GitHub, is a `/usr` tree for
 `sudo tar -C / -xzf`. Beside it, figer, pearuser and oranger each come as one binary, which
@@ -19,8 +23,7 @@ A release, `cornucopia-01-f01.p01.o01.c01.d01-linux-x86_64.tar.gz` on GitHub, is
 `--version`, `--license` and its README with `--readme`.
 
 The tag is the two digits in each `VERSION` file: the DE's own, then figer, pearuser, oranger,
-currant and the ISO. `./build.sh --public --notes "..."` makes one from the pushed commit;
-`./build.sh --act` runs the same workflow here and publishes nothing.
+currant and the ISO. `./release.sh --notes "..."` makes one from the pushed commit.
 
 ## Run
 

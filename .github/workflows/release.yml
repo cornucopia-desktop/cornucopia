@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release tag, composed by build.sh from the VERSION files (e.g. 01-f01.p01.o01.c01.d01)'
+        description: 'Release tag, composed by release.sh from the VERSION files (e.g. 01-f01.p01.o01.c01.d01)'
         required: true
         type: string
       notes:
@@ -41,9 +41,7 @@ jobs:
             cp "$piece/build/$piece" "$piece-$(cat "$piece/VERSION")-linux-x86_64"
           done
 
-      # ./build.sh --act runs this workflow locally; it stops before publishing.
       - name: Create release
-        if: ${{ !env.ACT }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

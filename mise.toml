@@ -1,3 +1,8 @@
+# Puts docker/Dockerfile's toolchain on PATH, for those who use mise. The build does not need mise.
 [tools]
-act = "0.2.99"
+zig = "0.17.1"
+odin = "dev-2026-11a"
+rust = "1.100.0"
+meson = "1.12.0"
+ninja = "1.13.2"
 "github:EmbarkStudios/cargo-about" = "0.9.3"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """pearuser's command line history file: the read stays capped and keeps only lines the field
-could hold, a path that is not a file is refused without hanging, and a line run again moves to
-the newest. Usage: test.py. Needs odin."""
+could hold, a path that is not a file is refused without hanging, a line run again moves to
+the newest, and runs sharing the file keep each other's lines. Usage: test.py. Needs odin."""
 import os, subprocess, sys, tempfile, shutil
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -62,6 +62,15 @@ check(lines_of(run("read", scratch + "/zero")) is None, "a link to a device is r
 added = run("add", "ls", "cd /tmp", "ls", "", "bad\tline", "pwd")
 check(added == "cd /tmp\nls\npwd\n", "add moves a repeat to the newest and skips what the field cannot hold")
 check(read(added.encode()) == ["cd /tmp", "ls", "pwd"], "what add writes reads back the same")
+
+shared = scratch + "/shared"
+run("append", shared, "ls", "make")
+run("append", shared, "pwd")
+run("append", shared, "ls", "bad\tline")
+check(lines_of(run("read", shared)) == ["make", "pwd", "ls"], "two runs appending to one file keep each other's lines")
+run("append", shared, *[f"line {index}" for index in range(2 * LINES + 100)])
+check(os.path.getsize(shared) <= 2 * LINES * (LINE_BYTES + 1) and lines_of(run("read", shared))[-1] == f"line {2 * LINES + 99}",
+      "a file past twice the cap is written again with what is kept")
 
 base = {"PATH": os.environ["PATH"]}
 check(run("path", environment=dict(base, XDG_STATE_HOME="/state", HOME="/home/someone")) == "found /state/pearuser/history\n", "XDG_STATE_HOME first")

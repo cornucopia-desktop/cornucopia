@@ -2,7 +2,6 @@
 package host
 
 import "core:fmt"
-import "core:os"
 import "core:strings"
 import ui "libs:libsc2ui/src"
 import "../text"
@@ -10,8 +9,8 @@ import "../text"
 // path into shown, with the settings, colors and servers every text has. A problem goes to the
 // status line.
 text_open :: proc(host: ^Host, shown: ^text.Text, path: string) -> bool {
-    if problem := text.open(shown, path); problem != nil {
-        say(host, fmt.tprintf("cannot open %s: %s", path, os.error_string(problem)))
+    if problem := text.open(shown, path); problem != "" {
+        say(host, problem)
         return false
     }
     host.texts_opened += 1

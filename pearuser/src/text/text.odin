@@ -6,6 +6,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:time"
+import "core:unicode/utf8"
 import shapes "libs:libshapes/src"
 import ui "libs:libsc2ui/src"
 import mu "../../../vendor/microui"
@@ -162,13 +163,29 @@ target_names :: proc() -> string {
     return strings.join(names[:], ", ", context.temp_allocator)
 }
 
-// (hole text-open-not-utf8 :tags (pearuser editor pre-release) :sev blocker) a file that is not UTF-8 opens empty (helix_document.rs text() unwrap_or_default), and a save then wipes it; no size cap on the read.
-open :: proc(text: ^Text, path: string) -> os.Error {
-    text.written = os.modification_time_by_path(path) or_return
-    bytes := os.read_entire_file(path, context.allocator) or_return
+TEXT_BYTES_MAX :: 64 * 1024 * 1024  // a bigger file is not opened
+
+// path's file into text, unless it is too big or not UTF-8: helix would take it as empty, and a
+// save would wipe it. The problem, else "".
+open :: proc(text: ^Text, path: string) -> (problem: string) {
+    info, stat_problem := os.stat(path, context.temp_allocator)
+    if stat_problem != nil {
+        return fmt.tprintf("cannot open %s: %s", path, os.error_string(stat_problem))
+    }
+    if info.size > TEXT_BYTES_MAX {
+        return fmt.tprintf("%s is over %d MB, so it is not opened", path, TEXT_BYTES_MAX / (1024 * 1024))
+    }
+    bytes, read_problem := os.read_entire_file(path, context.allocator)
+    if read_problem != nil {
+        return fmt.tprintf("cannot open %s: %s", path, os.error_string(read_problem))
+    }
     defer delete(bytes)
+    if !utf8.valid_string(string(bytes)) {
+        return fmt.tprintf("%s is not UTF-8 text, so it is not opened", path)
+    }
+    text.written = info.modification_time
     open_contents(text, path, string(bytes))
-    return nil
+    return ""
 }
 
 // Shows contents, which no file holds as they are; path names it.

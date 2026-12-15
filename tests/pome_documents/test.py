@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pome's documents: one per file, path:line opens at that line, and back and forward go between
+"""pome's documents: one per file, UTF-8 only, path:line opens at that line, and back and forward go between
 the places shown, as a browser's do. Usage: test.py. Needs odin, cargo, and ../build.sh pome run
 once."""
 import os, shutil, subprocess, sys, tempfile, time
@@ -20,6 +20,8 @@ for name in ("a.txt", "b.txt"):
     with open(f"{scratch}/{name}", "w") as file:
         file.write("one\ntwo\nthree\n")
 os.mkdir(scratch + "/folder")
+with open(scratch + "/latin1.txt", "wb") as file:
+    file.write("caf\u00e9\n".encode("latin-1"))
 
 
 def run(*lines):
@@ -36,6 +38,8 @@ check([at for _, at in run("open b.txt:2:3", "back", "forward")] == [f"{b}:2:3",
 check(run("open b.txt", "back", "open b.txt:3", "forward")[-1] == ("nothing to go forward to", f"{b}:3:1"), "a new place drops the places forward")
 check(run("back")[0][0] == "nothing to go back to", "with no place before, back says so")
 check(run("open folder")[0][0].startswith("pome opens files only"), "a folder is refused")
+check(run("open latin1.txt")[0] == (f"{scratch}/latin1.txt is not UTF-8 text, so it is not opened", f"{a}:1:1"),
+      "a file that is not UTF-8 is refused, not opened empty")
 check(run("save")[0][0] == f"saved {a}", "a save writes its file")
 changed = run("touch -d 2001-01-01 a.txt", "save")[1][0]
 check(changed.endswith(f"{a} changed on disk") and time.localtime(os.path.getmtime(a)).tm_year == 2001,

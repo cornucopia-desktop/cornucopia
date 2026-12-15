@@ -15,13 +15,14 @@ import "../grammar"
 import "../helix"
 import "../text"
 
+SHIPPED :: #load("pearline.lua", string)  // the ops both apps ship, before each app's own
 SHIPPED_CHUNK :: "=pearline.lua"
 REGISTRY :: "host"  // the registry's light userdata: the ^Host
 
 Host :: struct {
     using app: ui.App,
     name:      string,  // the user's Lua is ~/.config/<name>/pearline.lua
-    shipped:   string,  // the app's pearline.lua
+    shipped:   string,  // the app's pearline.lua; lua_start puts the host's in front of it
     lua:       ^lua.State,  // where lines run
     message:   Maybe(string),  // the bottom strip until the next key or click
     waiting:   Slots(Waiting, JOBS_MAX),  // lines waiting on a run off the frame
@@ -33,6 +34,7 @@ Host :: struct {
     picker:    ^Picker,  // while a pick is asked
     find:      ^Find,  // while ctrl+f's popup is up
     index_asked: Maybe(Index_Question),
+    texts_opened: u64,  // the last text_open's id
     language_servers: ^helix.Language_Servers,
     places_asked:     Maybe(Places_Asked),
     formatting_asked: Maybe(Formatting_Asked),
@@ -45,7 +47,9 @@ Hooks :: struct {
     output:    proc(host: ^Host, text: string),  // a line's last value
     run_ended: proc(host: ^Host),  // after each of the host's runs
     texts:     proc(host: ^Host) -> []^text.Text,  // every open one; temp-allocated
-    text_of:   proc(host: ^Host, owner: u64) -> (^text.Text, bool),  // the open one owner names
+    shown:     proc(host: ^Host) -> int,  // the number Lua names what is shown by
+    text_at:   proc(host: ^Host, number: int) -> (^text.Text, bool),  // the text Lua's number names
+    edited_at: proc(host: ^Host, number: int) -> ([]text.Text, bool),  // that text, or what it edits as texts
     question_up: proc(host: ^Host) -> bool,  // one of the app's own popups
 }
 
@@ -64,7 +68,7 @@ Described :: struct {
 
 // Made once, at start: libpearline's ops table and shorthands, the app's primitives, its shipped
 // Lua, then the user's file. Problems go to the status line.
-lua_start :: proc(host: ^Host, primitives_open: proc(state: ^lua.State)) {
+lua_start :: proc(host: ^Host, app_primitives_open: proc(state: ^lua.State)) {
     state := lua.L_newstate()
     lua.L_openlibs(state)
     lua.pushlightuserdata(state, host)
@@ -72,6 +76,8 @@ lua_start :: proc(host: ^Host, primitives_open: proc(state: ^lua.State)) {
     callbacks := pearline.Host{piece_run, words_expand, line_say, line_file_replace}
     pearline.open(state, &callbacks)
     primitives_open(state)
+    app_primitives_open(state)
+    host.shipped = strings.concatenate({SHIPPED, host.shipped})
     if !pearline.ship(state, strings.clone_to_cstring(host.shipped, context.temp_allocator), SHIPPED_CHUNK) {
         say(host, lua_string(state, -1))
         lua.pop(state, 1)

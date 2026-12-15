@@ -41,8 +41,8 @@ def user_text():
         return file.read()
 
 
-SHIPPED_SAY = 'pearuser.say(select("#", ...) > 0 and table.concat({ ... }, " ") or line_input())'
-MINE_SAY = 'pearuser.say("mine: " .. (select("#", ...) > 0 and table.concat({ ... }, " ") or line_input()))'
+SHIPPED_SAY = 'host.say(select("#", ...) > 0 and table.concat({ ... }, " ") or line_input())'
+MINE_SAY = 'host.say("mine: " .. (select("#", ...) > 0 and table.concat({ ... }, " ") or line_input()))'
 status = run("edit", SHIPPED_SAY, MINE_SAY, "line", "say hi")
 check(status[2] == "mine: hi", "an edited shipped op is used once saved")
 check("function pearline.say(" in user_text() and "mine: " in user_text() and "function pearline.go_up" not in user_text(),
@@ -106,7 +106,7 @@ with open(user_file, "w") as file:
 status = run("line", "rename_symbol a b", environment=programs)
 check(status[1:] == ["program"], "a --DISABLED shipped op is no op: the program of its name runs")
 with open(user_file, "w") as file:
-    file.write('function pearline.rename_symbol(old, new) pearuser.say("mine " .. old .. " " .. new) end\n')
+    file.write('function pearline.rename_symbol(old, new) host.say("mine " .. old .. " " .. new) end\n')
 status = run("line", "rename_symbol a b", environment=programs)
 check(status[1:] == ["mine a b"], "the user's file enables a --DISABLED op by having its own")
 

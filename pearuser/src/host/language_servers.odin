@@ -18,10 +18,10 @@ Edit_Asked :: struct {
     line: ^lua.State,
 }
 
-// A line waits for a text to be formatted; owner names it to the app's text_of hook.
+// A line waits for a text to be formatted: the text_open id of it.
 Formatting_Asked :: struct {
-    line:  ^lua.State,
-    owner: u64,
+    line: ^lua.State,
+    text: u64,
 }
 
 language_servers_start :: proc(host: ^Host) {
@@ -76,7 +76,7 @@ formatting_give :: proc(host: ^Host) {
     if !waiting {
         return
     }
-    formatted_text, open := host.hooks.text_of(host, asked.owner)
+    formatted_text, open := text_opened(host, asked.text)
     if !open {
         host.formatting_asked = nil
         line_fail(host, asked.line, "not formatted: its text closed")
@@ -124,3 +124,13 @@ edit_give :: proc(host: ^Host) {
     }
 }
 
+// The open text of a text_open id.
+@(private = "file")
+text_opened :: proc(host: ^Host, id: u64) -> (shown: ^text.Text, open: bool) {
+    for each in host.hooks.texts(host) {
+        if each.id == id {
+            return each, true
+        }
+    }
+    return
+}

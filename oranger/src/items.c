@@ -69,11 +69,9 @@ percentdecode(const char *text)
 	return result;
 }
 
-/* (hole fileuri-buffer :tags (memory oranger) :sev polish) a heap uri each caller frees; a caller [URIMAX] buffer, URIMAX 7 + 3 * PATH_MAX + 1. */
-char *
-fileuri(const char *path)
+void
+fileuri(char uri[URIMAX], const char *path)
 {
-	char *uri = ecalloc(strlen("file://") + 3 * strlen(path) + 1, 1);
 	char *out = uri + sprintf(uri, "file://");
 
 	for (; *path; path++) {
@@ -82,7 +80,7 @@ fileuri(const char *path)
 		else
 			out += sprintf(out, "%%%02X", (unsigned char)*path);
 	}
-	return uri;
+	*out = '\0';
 }
 
 /* a file:// URI is a path item, anything else a link item */
@@ -381,12 +379,13 @@ removelink(int side, const char *uri)
 void
 renameitems(const char *oldpath, const char *newpath)
 {
-	char *uri = fileuri(newpath);
+	char uri[URIMAX];
 	ItemList *list;
 	Item *item;
 	size_t index;
 	int side;
 
+	fileuri(uri, newpath);
 	for (side = TrayLeft; side <= TrayRight; side++) {
 		list = &itemlists[side];
 		for (index = list->count; index-- > 0;) {
@@ -403,7 +402,6 @@ renameitems(const char *oldpath, const char *newpath)
 			list->moved = 1;
 		}
 	}
-	free(uri);
 	drawtrays();
 	pushitems();
 }

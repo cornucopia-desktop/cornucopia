@@ -14,4 +14,5 @@ caret there. Otherwise alt+shift+left and right go back and forward between plac
 ctrl+alt+arrows light the nearest link (a path, path:line:col or URL) while alt is held;
 alt+enter follows it, enter the one under the caret, shift+enter is always a new line. ctrl+s
 saves, ctrl+f finds, alt+k lists the binds. They are in ~/.config/pome/pome.conf; your ops go in
-~/.config/pome/pearline.lua.
+~/.config/pome/pearline.lua. Unsaved edits are kept per workspace and come back when pome next
+opens a file there.

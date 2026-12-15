@@ -43,6 +43,8 @@ document_open :: proc(pome: ^Pome, path: string) -> (problem: string, ok: bool) 
     if !host.text_open(pome, &pome.documents[pome.document_count], path) {
         return host.message_text(pome), false
     }
+    pome.unsaved_kept[pome.document_count] = 0
+    unsaved_apply(pome, pome.document_count)
     if pome.document_count > 0 {
         remember(pome)
     }

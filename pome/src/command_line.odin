@@ -1,0 +1,90 @@
+// pome's command line: one row, no list. Empty, or holding a line from history, up and down step
+// through history. Else the candidates for the last word that start with it, best first by fff's
+// matcher: the one up and down have reached is ghosted after the caret, and tab puts it in. A
+// word not yet begun has none.
+package pome
+
+import "core:slice"
+import "core:strings"
+import ui "libs:libsc2ui/src"
+import mu "../../vendor/microui"
+import "pear:fff"
+import "pear:host"
+
+GHOSTS_MAX :: 200
+
+// The line entered, kept in the history, for pome to run.
+command_line_draw :: proc(pome: ^Pome, rect: mu.Rect) -> (typed: string, entered: bool) {
+    field := &pome.command_line
+    text := string(field.text[:field.length])
+    presses := ui.navigation_presses(pome)
+    step := presses[.DOWN] - presses[.UP]
+    lines := pome.command_line_history[:]
+    if text == "" || slice.contains(lines, text) {
+        if step != 0 && len(lines) > 0 {
+            ui.navigation_take(pome, .UP)
+            ui.navigation_take(pome, .DOWN)
+            history_step(pome, text, step)
+        }
+    } else if kept, ghosts := command_line_ghosts(pome, text); len(ghosts) > 0 {
+        if ui.fixed_string(&pome.ghost_for) != text {
+            ui.fixed_set(&pome.ghost_for, text)
+            pome.ghost = 0
+        }
+        if step != 0 {
+            ui.navigation_take(pome, .UP)
+            ui.navigation_take(pome, .DOWN)
+            pome.ghost = (pome.ghost + step) %% len(ghosts)
+        }
+        ghost := ghosts[pome.ghost]
+        if presses[.TAB] > 0 {
+            ui.navigation_take(pome, .TAB)
+            host.field_set(pome, field, strings.concatenate({text[:len(kept)], ghost}, context.temp_allocator))
+            text = string(field.text[:field.length])
+        } else if pome.ctx.textbox_state.selection == {field.length, field.length} {
+            at := mu.Vec2{rect.x + i32(ui.text_width(nil, text)), rect.y}
+            mu.draw_text(pome.ctx, nil, ghost[len(text) - len(kept):], at, ui.color(ui.palette(pome)[3]))  // base03
+        }
+    }
+    typed, entered = host.field_draw(pome, field, rect)
+    if entered {
+        host.command_line_history_add(pome, typed)
+    }
+    return
+}
+
+// The line step older (-1) or newer (1) than text in the history; past the newest, empty.
+@(private = "file")
+history_step :: proc(pome: ^Pome, text: string, step: int) {
+    lines := pome.command_line_history[:]
+    at := slice.linear_search(lines, text) or_else len(lines)
+    at = clamp(at + step, 0, len(lines))
+    host.field_set(pome, &pome.command_line, at == len(lines) ? "" : lines[at])
+}
+
+// What the last word's candidates put in place of what is typed of them, each starting with it,
+// best first; kept is the text before them. Temp-allocated.
+command_line_ghosts :: proc(pome: ^Pome, text: string) -> (kept: string, ghosts: []string) {
+    word_start := strings.last_index_byte(text, ' ') + 1
+    if !host.command_line_completion_fill(pome, text, word_start) {
+        return
+    }
+    word := text[word_start:]
+    query := word[strings.last_index_byte(word, '/') + 1:]
+    if query == "" {
+        return
+    }
+    kept = text[:len(text) - len(query)]
+    candidates := pome.command_line_completion.candidates[:]
+    texts := make([]string, len(candidates), context.temp_allocator)
+    for candidate, index in candidates {
+        texts[index] = candidate.text
+    }
+    found := make([dynamic]string, context.temp_allocator)
+    for index in fff.fuzzy(query, texts, GHOSTS_MAX) {
+        if strings.has_prefix(texts[index], query) && texts[index] != query {
+            append(&found, host.completion_text(candidates[index]))
+        }
+    }
+    return kept, found[:]
+}

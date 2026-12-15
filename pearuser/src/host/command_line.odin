@@ -99,7 +99,6 @@ command_line_history_open :: proc(host: ^Host) {
     host.history_path = ui.path_of(path)
 }
 
-@(private = "file")
 command_line_history_add :: proc(host: ^Host, line: string) {
     history.add(&host.command_line_history, line)
     held, kept := &host.history_path.?
@@ -119,7 +118,6 @@ command_line_history_add :: proc(host: ^Host, line: string) {
 // What the last word, from word_start, can be: an op's or a program's name when it starts a step, a shorthand
 // when it starts with %, a path when it has a slash (/) or starts with a tilde (~), resolved as
 // line_path_resolve does.
-@(private = "file")
 command_line_completion_fill :: proc(host: ^Host, text: string, word_start: int) -> bool {
     completion := &host.command_line_completion
     word := text[word_start:]

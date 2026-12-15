@@ -1,7 +1,9 @@
 // The links among the drawn rows, in screen cells: ctrl+alt+arrows light one, enter follows one.
+// While the command line is typed in, only the pane's are lit; else only the shown view's.
 package pome
 
 import "core:unicode/utf8"
+import libterminal "libs:libterminal/src"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 import "pear:helix"
@@ -59,13 +61,45 @@ link_draw :: proc(pome: ^Pome, link: ^links.Link, color: mu.Color) {
     mu.draw_text(pome.ctx, ui.face_font({.Underline}), shown, {i32(link.at.cell), i32(link.at.row)}, color)
 }
 
-// The link nearest the lit one, else the caret, lit; false when none is that way.
-link_light :: proc(pome: ^Pome, direction: links.Direction) -> bool {
-    from, is_lit := pome.lit.?
-    if !is_lit {
-        from = caret_cell(pome)
+// The shell's rows drawn in area into the found links.
+terminal_links_scan :: proc(pome: ^Pome, area: mu.Rect) {
+    shell := &pome.terminal.shell
+    columns := int(shell.columns)
+    for row in 0 ..< min(int(shell.rows), int(area.h)) {
+        if len(shell.cells) < (row + 1) * columns {
+            break
+        }
+        runes := make([dynamic]rune, context.temp_allocator)
+        starts := make([dynamic]int, context.temp_allocator)
+        for cell, column in shell.cells[row * columns:][:columns] {
+            if cell.flags & libterminal.SPACER == 0 {
+                append(&runes, cell.codepoint == 0 ? ' ' : cell.codepoint)
+                append(&starts, column)
+            }
+        }
+        append(&starts, columns)
+        links_add(pome, {int(area.y) + row, int(area.x)}, runes[:], starts[:], 0)
     }
-    index := links.nearest(&pome.found, from, direction) or_return
+}
+
+// The link nearest the lit one, else the caret, else the region's edge, lit; false when none is
+// that way.
+link_light :: proc(pome: ^Pome, direction: links.Direction) -> bool {
+    region := pome.command_line.typing ? pome.pane.rect : pome.area
+    rows := [2]int{int(region.y), int(region.y + region.h)}
+    from, is_lit := pome.lit.?
+    if !is_lit || from.row < rows[0] || from.row >= rows[1] {
+        _, has_text := area_text(pome)
+        switch {
+        case !pome.command_line.typing && has_text:
+            from = caret_cell(pome)
+        case direction == .Down || direction == .Right:
+            from = {rows[0] - 1, -1}
+        case:
+            from = {rows[1], int(region.x + region.w)}
+        }
+    }
+    index := links.nearest(&pome.found, from, direction, rows) or_return
     pome.lit = pome.found.links[index].at
     return true
 }

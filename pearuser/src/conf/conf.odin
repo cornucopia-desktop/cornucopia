@@ -33,6 +33,7 @@ Conf :: struct {
 
 // The cut only finds where pieces end; libforms judges each one. A piece opened by ( ends when its
 // depth is back to 0, or at a ( in column 0 while it is open. Anything else runs to its line's end.
+// (hole allocator-param :tags (memory pearuser) :sev polish) every caller passes context.temp_allocator; drop the param, allocate in temp.
 cut :: proc(path, bytes: string, allocator := context.allocator) -> (pieces: [dynamic]Piece) {
     context.allocator = allocator
     line := 1

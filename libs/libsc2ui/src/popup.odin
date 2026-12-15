@@ -85,6 +85,7 @@ secret_forget :: proc(secret: ^Secret) {
     secret.length = 0
 }
 
+// (hole passwords-fixed) exists only to free cloned passwords, with an allocator param; goes once they are ui.Secret values.
 // Zeroes text, a copy of a secret's, then frees it.
 secret_copy_delete :: proc(text: string, allocator := context.allocator) {
     mem.zero_explicit(raw_data(text), len(text))

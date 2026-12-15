@@ -13,6 +13,7 @@ TREE_INDENT :: 2  // columns a depth, an icon's width
 // A folder's entries, each opened folder's own under it, a depth in. Pure navigation: it never
 // goes anywhere, its folder is the root's alone, and nothing in it is selected.
 Tree :: struct {
+    // (hole path-fixed) root cloned per open; a Path.
     root:    string,
     problem: os.Error,  // from reading the root
     opened:  map[string]struct {},  // folders whose entries show, by path

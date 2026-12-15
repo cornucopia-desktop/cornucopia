@@ -35,6 +35,7 @@ Completion_Source :: union {
 }
 
 Completed_Folder :: struct {
+    // (hole path-fixed) folder cloned per fill; a Path.
     folder: string,
     hidden: bool,  // its hidden entries are in
 }
@@ -48,6 +49,7 @@ Completed_Names :: enum {
 Completed_History :: struct {}
 
 // The field's text, kept + query, that the shown candidates match.
+// (hole query-fixed) kept and query cloned per match, both cut from the 1024-byte Field; Field-sized buffers.
 Matched :: struct {
     kept, query: string,
 }

@@ -14,6 +14,7 @@ import ui "libs:libsc2ui/src"
 import "../hz"
 
 // Until done is set, only its thread touches items and problem.
+// (hole path-fixed) Read and Extraction clone path, archive, inner and folder; Paths.
 Read :: struct {
     path:     string,
     password: Maybe(string),
@@ -34,6 +35,7 @@ Extraction :: struct {
     done:                   bool,
 }
 
+// (hole job-slots) new(Read) here and new(Extraction) below, with cloned paths; slots in a fixed pool holding Paths.
 read_start :: proc(path: string, password: Maybe(string)) -> ^Read {
     read := new(Read)
     read^ = {path = strings.clone(path), password = password_clone(password)}
@@ -312,6 +314,7 @@ extract_with :: proc(archive: string, password: Maybe(string), picks: []string, 
 }
 
 @(private = "file")
+// (hole passwords-fixed) a password cloned per read and extraction; a ui.Secret by value.
 password_clone :: proc(password: Maybe(string)) -> Maybe(string) {
     if text, given := password.?; given {
         return strings.clone(text)

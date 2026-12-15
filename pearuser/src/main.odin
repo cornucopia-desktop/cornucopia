@@ -28,6 +28,7 @@ SIDEBAR_COLUMNS :: 21  // places 8, a cell, workspace 11, the rule
 Pearuser :: struct {
     using app:         ui.App,
     configuration:     Configuration,
+    // (hole tabs-fixed :tags (memory pearuser) :sev polish) tabs and tab_buttons are [dynamic]; [TABS_MAX :: 64] arrays and counts, tab_buttons refilled in place each frame.
     tabs:              [dynamic]Tab,
     tabs_numbered:     Tab_Number,  // the numbers given so far
     shown:             Shown,
@@ -50,6 +51,7 @@ Pearuser :: struct {
     command_line_history: [dynamic]string,  // the lines run, oldest first
     history_path:      Maybe(string),  // none when there is no home for it, or its file could not be read
     lua:               ^lua.State,  // where lines run
+    // (hole job-slots :tags (memory pearuser) :sev polish) waiting, archive_reads, extractions and grammar_builds hold new'd jobs in [dynamic]; fixed [JOBS_MAX :: 32] slot pools, no new or free.
     waiting:           [dynamic]^Waiting,  // lines waiting on a run off the frame
     workspace_terminal_output: strings.Builder,  // lines' last output, until its terminal is at its prompt
     bash_check:        ui.Timer,  // due when bash from the command line has had its time
@@ -58,6 +60,7 @@ Pearuser :: struct {
     extractions:       [dynamic]^archive.Extraction,
     temp_folder:       Maybe(temp_folder.Temp_Folder),  // extractions go under it; removed at quit
     extracted:         [dynamic]string,  // an extraction's own folder each, removed once no tab is in it
+    // (hole passwords-fixed :tags (memory pearuser ui) :sev polish) map clones archive and password, cloned again per run, zeroed on free; a [PASSWORDS_MAX :: 16]{archive: Path, secret: ui.Secret} table copied by value.
     passwords:         map[string]string,  // by archive, once given
     grammar_builds:    [dynamic]^grammar.Build,
     question:          Question,  // the popup, while one is up
@@ -265,6 +268,7 @@ progress_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect, percent: u8) {
 }
 
 // Puts message in the status line.
+// (hole message-fixed :tags (memory pearuser) :sev polish) message cloned and freed per say; [MESSAGE_CAPACITY :: 512]u8 and a length, the strip being one row.
 say :: proc(pearuser: ^Pearuser, message: string) {
     message_clear(pearuser)
     pearuser.message = strings.clone(message)

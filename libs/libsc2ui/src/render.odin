@@ -48,6 +48,7 @@ Placed :: struct {
 
 // The last frame's layers, kept for the next tick's mouse.
 Picture :: struct {
+    // (hole frame-lists-fixed :tags (memory ui) :sev polish) layers, their images and styles regrow each frame; screen.nodes caps them at 255, STYLE_CAPACITY at 1024: fixed arrays of NODES_MAX and sc2.STYLE_CAPACITY.
     layers: [dynamic]Layer,
     styles: map[Cell_Style]u16,  // rebuilt each frame
 }
@@ -83,6 +84,7 @@ text_height :: proc(font: mu.Font) -> i32 {
 
 render :: proc(picture: ^Picture, ctx: ^mu.Context, screen: ^sc2.Screen, images: ^Images) {
     clear(&picture.layers)
+    // (hole frame-lists-fixed) the open-layer stack is a temp [dynamic]int; a [NODES_MAX]int stack.
     open := make([dynamic]int, context.temp_allocator)  // the layers being drawn into, innermost last
     append(&open, layer_open(picture, {0, 0, i32(screen.columns), i32(screen.rows)}, {}, -1))
     clip := mu.Rect{0, 0, i32(screen.columns), i32(screen.rows)}

@@ -19,6 +19,7 @@ Find :: struct {
     place:    Find_Place,
     query:    [FIND_QUERY_BYTES]u8,
     length:   int,
+    // (hole query-fixed) searched cloned per search from query; a [FIND_QUERY_BYTES]u8 and a length.
     searched: string,  // the query the matches are of
     list:     ui.List,
     shown:    int,  // the row the tab shows
@@ -64,6 +65,7 @@ find_popup_open :: proc(pearuser: ^Pearuser, index: Tab_Index) -> (problem: stri
     } else {
         return "only a text or a listing has a find", false
     }
+    // (hole popup-inline :tags (memory pearuser) :sev polish) Find, Picker and text Completion are new'd and freed, though only one is up at a time; inline Maybe values, no new or free.
     find := new(Find)
     find.tab, find.place = tab.number, place
     find.length = copy(find.query[:], query)

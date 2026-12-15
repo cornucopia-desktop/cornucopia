@@ -19,6 +19,7 @@ path :: proc() -> (path: string, found: bool) {
 
 // The file's lines that add keeps, from its last FILE_BYTES only. No file is no lines; a path that
 // is not a regular file is refused.
+// (hole history-ring :tags (memory pearuser) :sev polish) lines cloned into a [dynamic] through an allocator param, though LINES and LINE_BYTES cap them; a [LINES][LINE_BYTES]u8 ring with lengths.
 read :: proc(path: string, allocator := context.allocator) -> (lines: [dynamic]string, problem: os.Error) {
     lines = make([dynamic]string, allocator)
     bytes, cut, read_problem := tail_read(path)

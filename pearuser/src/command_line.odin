@@ -94,6 +94,7 @@ command_line_history_open :: proc(pearuser: ^Pearuser) {
         say(pearuser, fmt.tprintf("the command line's history is kept only until quit, %s cannot be read: %s", path, os.error_string(problem)))
         return
     }
+    // (hole path-fixed) history_path cloned; a Path.
     pearuser.history_path = strings.clone(path)
 }
 

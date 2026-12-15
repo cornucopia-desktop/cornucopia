@@ -22,6 +22,7 @@ Completion :: struct {
     start:  int,  // the char the completed word starts at
     offers: []helix.Offer,
     shown:  [dynamic]int,  // into offers, best first for query
+    // (hole query-fixed) query cloned into the arena per keystroke, which grows until close; a [WORD_CAPACITY :: 256]u8. shown, capped by COMPLETION_MATCHES, a fixed array too.
     query:  string,
     cursor: int,  // into shown
     top:    int,  // the first row of shown in view
@@ -180,6 +181,7 @@ completion_draw :: proc(app: ^ui.App, text: ^Text, body: mu.Rect) {
 
 @(private = "file")
 completion_take :: proc(text: ^Text) -> bool {
+    // (hole popup-inline) new'd per arrival; Maybe(Completion) inline in Text.
     listed := new(Completion)
     allocator := virtual.arena_allocator(&listed.arena)
     taken, arrived := helix.language_servers_completion_take(text.servers.?, text.document, allocator)

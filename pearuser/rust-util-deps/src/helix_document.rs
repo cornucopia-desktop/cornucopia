@@ -36,24 +36,6 @@ pub struct HelixDocument {
     handed_out_spans: Vec<HelixSpan>, // likewise for spans
     handed_out_ranges: Vec<HelixRange>, // likewise for found ranges
     served: Option<Served>,
-    fields: Option<Vec<HelixField>>, // while set, edits stay in them and the caret on them
-}
-
-/// A span a document's edits stay in, while it has fields; chars, end past the last. The caret may
-/// rest on one that takes no edits. A one-line field takes no line break.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HelixField {
-    pub start: usize,
-    pub end: usize,
-    pub takes_edits: bool,
-    pub one_line: bool,
-}
-
-#[repr(C)]
-pub struct HelixFields {
-    pub pointer: *const HelixField,
-    pub length: usize,
 }
 
 /// A language server follows the document: its changes are kept until they are sent.
@@ -231,10 +213,6 @@ impl HelixDocument {
     /// Applies transaction as part of the edits since the last commit. One that changes nothing is
     /// not recorded.
     fn record(&mut self, transaction: Transaction) {
-        let transaction = match &self.fields {
-            Some(fields) => clamped(&self.text, fields, transaction),
-            None => transaction,
-        };
         if transaction.changes().is_empty() {
             return;
         }
@@ -302,14 +280,7 @@ impl HelixDocument {
         let before = self.text.clone();
         self.unsent_add(&before, transaction.changes());
         transaction.apply(&mut self.text);
-        if let Some(fields) = &mut self.fields {
-            for field in fields.iter_mut() {
-                field.start = transaction.changes().map_pos(field.start, helix_core::Assoc::Before);
-                field.end = transaction.changes().map_pos(field.end, helix_core::Assoc::After);
-            }
-        }
-        let selection = transaction.selection().cloned().unwrap_or_else(|| self.selection.clone().map(transaction.changes()));
-        self.set_selection(selection);
+        self.selection = transaction.selection().cloned().unwrap_or_else(|| self.selection.clone().map(transaction.changes()));
         self.expansions.clear();
         if let Some(syntax) = &mut self.syntax {
             if syntax.syntax.update(before.slice(..), self.text.slice(..), transaction.changes(), &crate::helix_language::loader()).is_err() {
@@ -386,75 +357,17 @@ impl HelixDocument {
     }
 
     fn reselect(&mut self, selection: Selection) -> HelixSelecting {
-        let before = self.selection.clone();
-        self.set_selection(selection);
-        if self.selection == before {
+        if selection == self.selection {
             return HelixSelecting::Unchanged;
         }
+        self.selection = selection;
         HelixSelecting::Changed
-    }
-
-    /// The one way the selection changes: while there are fields, each head is held on one.
-    fn set_selection(&mut self, selection: Selection) {
-        self.selection = match &self.fields {
-            Some(fields) => locked(&self.text, fields, &self.selection, selection),
-            None => selection,
-        };
     }
 
     fn hand_out(&mut self, text: String) -> HelixText {
         self.handed_out = text;
         HelixText { pointer: self.handed_out.as_ptr(), length: self.handed_out.len() }
     }
-}
-
-/// Each change cut to the edit-taking field it touches, a line break dropped from a one-line
-/// field's; a change touching none is dropped. The selection then follows what is left.
-fn clamped(text: &Rope, fields: &[HelixField], transaction: Transaction) -> Transaction {
-    let mut kept: Vec<Change> = Vec::new();
-    let mut cut = false;
-    for (from, to, insert) in transaction.changes_iter() {
-        let Some(field) = fields.iter().find(|field| field.takes_edits && field.start <= to && from <= field.end) else {
-            cut = true;
-            continue;
-        };
-        let (start, end) = (from.max(field.start), to.min(field.end));
-        let breaks = field.one_line && insert.as_ref().is_some_and(|inserted| inserted.contains(['\n', '\r']));
-        let insert = match breaks {
-            true => insert.map(|inserted| Tendril::from(inserted.replace(['\n', '\r'], ""))),
-            false => insert,
-        };
-        cut |= breaks || (start, end) != (from, to);
-        if start < end || insert.as_ref().is_some_and(|inserted| !inserted.is_empty()) {
-            kept.push((start, end, insert));
-        }
-    }
-    if !cut {
-        return transaction;
-    }
-    Transaction::change(text, kept.into_iter())
-}
-
-/// Each range's head on a field: one off them goes to the end of a field on its line, else of the
-/// nearest field the way the primary moved; its anchor stays in the head's field.
-fn locked(text: &Rope, fields: &[HelixField], before: &Selection, selection: Selection) -> Selection {
-    if fields.is_empty() {
-        return selection;
-    }
-    let backward = selection.primary().head < before.primary().head;
-    selection.transform(|range| {
-        if let Some(field) = fields.iter().find(|field| field.start <= range.head && range.head <= field.end) {
-            return Range::new(range.anchor.clamp(field.start, field.end), range.head);
-        }
-        let line = text.char_to_line(range.head.min(text.len_chars()));
-        let on_line = |field: &&HelixField| text.char_to_line(field.end) == line;
-        let that_way = |field: &&HelixField| if backward { field.end <= range.head } else { field.start >= range.head };
-        let distance = |field: &&HelixField| (text.char_to_line(field.end).abs_diff(line), field.end.abs_diff(range.head));
-        let nearest = (fields.iter().filter(on_line).min_by_key(distance))
-            .or_else(|| fields.iter().filter(that_way).min_by_key(distance))
-            .or_else(|| fields.iter().min_by_key(distance));
-        Range::point(nearest.map_or(range.head, |field| field.end))
-    })
 }
 
 pub(crate) unsafe fn document<'a>(document: *mut HelixDocument) -> &'a mut HelixDocument {
@@ -485,7 +398,6 @@ pub unsafe extern "C" fn helix_document_open(text: *const u8, length: usize) -> 
         handed_out_spans: Vec::new(),
         handed_out_ranges: Vec::new(),
         served: None,
-        fields: None,
     }))
 }
 
@@ -580,13 +492,13 @@ pub unsafe extern "C" fn helix_document_selected_text(document: *mut HelixDocume
 pub unsafe extern "C" fn helix_document_select(document: *mut HelixDocument, anchor: usize, head: usize) {
     let document = unsafe { self::document(document) };
     let end = document.text.len_chars();
-    document.set_selection(Selection::single(anchor.min(end), head.min(end)));
+    document.selection = Selection::single(anchor.min(end), head.min(end));
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_document_select_all(document: *mut HelixDocument) {
     let document = unsafe { self::document(document) };
-    document.set_selection(Selection::single(0, document.text.len_chars()));
+    document.selection = Selection::single(0, document.text.len_chars());
 }
 
 /// The word the char at position is in; a caret there past the end.
@@ -595,11 +507,11 @@ pub unsafe extern "C" fn helix_document_select_word(document: *mut HelixDocument
     let document = unsafe { self::document(document) };
     let slice = document.text.slice(..);
     if position >= slice.len_chars() {
-        document.set_selection(Selection::point(slice.len_chars()));
+        document.selection = Selection::point(slice.len_chars());
         return;
     }
     let word = textobject::textobject_word(slice, Range::point(position), TextObject::Inside, 1, false);
-    document.set_selection(Selection::single(word.anchor, word.head));
+    document.selection = Selection::single(word.anchor, word.head);
 }
 
 /// Ranges in place of the selection, primary the one the view follows; ends held inside the text.
@@ -612,7 +524,7 @@ pub unsafe extern "C" fn helix_document_select_ranges(document: *mut HelixDocume
     let end = document.text.len_chars();
     let given = unsafe { std::slice::from_raw_parts(ranges, count) };
     let ranges = given.iter().map(|range| Range::new(range.anchor.min(end), range.head.min(end))).collect();
-    document.set_selection(Selection::new(ranges, primary));
+    document.selection = Selection::new(ranges, primary);
 }
 
 /// Where query (UTF-8) is in the text, in order, as its exact characters; case is ignored when
@@ -700,19 +612,17 @@ pub unsafe extern "C" fn helix_document_select_object(document: *mut HelixDocume
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_document_move(document: *mut HelixDocument, motion: HelixMotion, count: usize) {
     let document = unsafe { self::document(document) };
-    let moved = document.selection.clone().transform(|range| {
+    document.selection = document.selection.clone().transform(|range| {
         let reached = document.reached(range, motion, count);
         Range { anchor: reached.head, ..reached }
     });
-    document.set_selection(moved);
 }
 
 /// Each range's head goes where motion takes it; its anchor stays.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_document_extend(document: *mut HelixDocument, motion: HelixMotion, count: usize) {
     let document = unsafe { self::document(document) };
-    let extended = document.selection.clone().transform(|range| Range { anchor: range.anchor, ..document.reached(range, motion, count) });
-    document.set_selection(extended);
+    document.selection = document.selection.clone().transform(|range| Range { anchor: range.anchor, ..document.reached(range, motion, count) });
 }
 
 /// Text (UTF-8) replaces each range, a caret after it.
@@ -865,29 +775,6 @@ pub unsafe extern "C" fn helix_document_modified(document: *mut HelixDocument) -
     document.pending.is_some() || document.history.current_revision() != document.saved_revision
 }
 
-/// Edits stay in fields from now on, the caret on them; none, the whole text takes edits again.
-/// The text's replacing whole drops them.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn helix_document_fields_set(document: *mut HelixDocument, fields: *const HelixField, count: usize) {
-    let document = unsafe { self::document(document) };
-    let end = document.text.len_chars();
-    document.fields = (count > 0).then(|| {
-        require(!fields.is_null(), "null fields");
-        let given = unsafe { std::slice::from_raw_parts(fields, count) };
-        given.iter().map(|field| HelixField { start: field.start.min(end), end: field.end.min(end), ..*field }).collect()
-    });
-    let selection = document.selection.clone();
-    document.set_selection(selection);
-}
-
-/// The fields where they are now, after the edits since they were set; none without fields.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn helix_document_fields(document: *mut HelixDocument) -> HelixFields {
-    let document = unsafe { self::document(document) };
-    let fields = document.fields.as_deref().unwrap_or(&[]);
-    HelixFields { pointer: fields.as_ptr(), length: fields.len() }
-}
-
 /// Commits, then steps back one. false at the oldest.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_document_undo(document: *mut HelixDocument) -> bool {
@@ -933,7 +820,6 @@ pub unsafe extern "C" fn helix_document_replace_whole(document: *mut HelixDocume
     document.unsent_add(&before, whole.changes());
     document.text = Rope::from_str(text);
     document.selection = Selection::point(0);
-    document.fields = None;
     document.history = History::default();
     document.saved_revision = 0;
     document.pending = None;

@@ -22,7 +22,7 @@ PRIMITIVES := [?]host.Primitive {
     {"documents", "open_at", documents_open_at},
     {"history", "back", history_back},
     {"history", "forward", history_forward},
-    {"links", "light", links_light},
+    {"links", "mode", links_mode},
     {"links", "lit", links_lit},
     {"links", "at_caret", links_at_caret},
     {"views", "show", views_show},
@@ -61,13 +61,6 @@ HOOKS :: host.Hooks {
     bind_in_scope = proc(app: ^host.Host, bind: host.Bind) -> bool {
         return bind.scope.key == "" || VIEW_NAMES[pome_from(app).view] == bind.scope.word
     },
-}
-
-DIRECTION_NAMES := [links.Direction]string {
-    .Left  = "left",
-    .Right = "right",
-    .Up    = "up",
-    .Down  = "down",
 }
 
 KIND_NAMES := [links.Kind]string {
@@ -269,17 +262,12 @@ files_op :: proc "c" (state: ^lua.State) -> c.int {
     return 0
 }
 
-// (direction): whether a link that way was lit.
+// Link mode on: the arrows light links until another key.
 @(private = "file")
-links_light :: proc "c" (state: ^lua.State) -> c.int {
+links_mode :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
-    word := host.text_argument(state, 1)
-    for name, direction in DIRECTION_NAMES {
-        if name == word {
-            return host.give(state, link_light(pome_of(state), direction))
-        }
-    }
-    return host.fail(state, fmt.tprintf("%q is not left, right, up or down", word))
+    links_enter(pome_of(state))
+    return 0
 }
 
 // The lit link's target and kind, else nil.

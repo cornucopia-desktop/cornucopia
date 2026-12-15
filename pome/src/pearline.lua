@@ -48,9 +48,9 @@ function pearline.forward()
     if not pome.history.forward() then host.say("nothing to go forward to") end
 end
 
--- Light the nearest link that way, left, right, up or down, while alt is held.
-function pearline.light_link(direction)
-    pome.links.light(direction)
+-- Link mode: the arrows light the nearest link that way, enter follows it; any other key leaves.
+function pearline.link_mode()
+    pome.links.mode()
 end
 
 function helpers.follow(target, kind)

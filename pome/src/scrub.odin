@@ -1,4 +1,4 @@
-// The links among the drawn rows, in screen cells: ctrl+alt+arrows light one, enter follows one.
+// The links among the drawn rows, in screen cells: link mode's arrows light one, enter follows one.
 // While the command line is typed in, only the pane's are lit; else only the shown view's.
 package pome
 

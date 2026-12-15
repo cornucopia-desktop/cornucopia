@@ -38,7 +38,8 @@ Pome :: struct {
     terminal_opened: bool,
     ghost:         int,  // the candidate up and down reached, for ghost_for
     ghost_for:     ui.Fixed_Text(host.FIELD_BYTES),  // the text the ghost was found for
-    lit:           Maybe(links.Cell),  // the link ctrl+alt+arrows lit, until alt is lifted
+    lit:           Maybe(links.Cell),  // the link link mode's arrows lit
+    linking:       bool,  // link mode, until a key not an arrow
     find_query:    ui.Fixed_Text(host.FIND_QUERY_BYTES),  // the last find's
 }
 
@@ -78,9 +79,6 @@ frame :: proc(app: ^ui.App) {
     if ui.non_modifier_key_pressed(pome) || ctx.mouse_pressed_bits != {} {
         host.message_clear(pome)  // a message stays until the next input
     }
-    if .ALT not_in ctx.key_down_bits {
-        pome.lit = nil
-    }
     if opening != "" {
         if problem, opened := unsaved_reopen(pome, opening); !opened {
             fmt.eprintln("pome:", problem)
@@ -103,6 +101,7 @@ frame :: proc(app: ^ui.App) {
     if shown, has_text := area_text(pome); has_text && !pome.command_line.typing {
         text.completion_keys_take(pome, shown)
     }
+    links_take(pome)
     binds_take(pome)
     links.clear(&pome.found)
     pome.area = area
@@ -137,7 +136,9 @@ strip_draw :: proc(pome: ^Pome, rect: mu.Rect) {
         return
     }
     status := host.message_text(pome)
-    if shown, has_text := area_text(pome); status == "" && has_text {
+    if status == "" && pome.linking {
+        status = "links: arrows light one, enter follows it, any other key leaves"
+    } else if shown, has_text := area_text(pome); status == "" && has_text {
         status = text.status(shown)
     } else if status == "" && pome.view == .Terminal {
         status = terminal.status(&pome.terminal)

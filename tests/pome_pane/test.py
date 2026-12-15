@@ -28,6 +28,8 @@ def run(*steps):
 
 check(run("enter echo hi")[-1] == ("1", "1", "echo hi", "hi"), "a line entered is a run, shown, with what it gave")
 check(run("enter %nope")[-1] == ("1", "1", "%nope", "%nope is no shorthand"), "a line's problem is kept with its run")
+check(run("enter echo out; echo bad >&2; exit 3")[-1][3] == "bad|out", "a failed run keeps all its stderr with its output")
+check(run("enter echo warn >&2; echo out")[-1][3] == "warn|out", "a run that succeeds keeps its stderr too")
 check(run("bind echo hi")[-1] == ("0",), "a bind's line is no run")
 stepped = run("enter echo one", "enter echo two", "typing", "bind back", "bind back", "bind forward")
 check([row[1] for row in stepped[-3:]] == ["1", "1", "2"], "back and forward step the runs while the command line is typed in")

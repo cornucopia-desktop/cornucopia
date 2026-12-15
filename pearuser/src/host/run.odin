@@ -130,8 +130,8 @@ run_give :: proc(host: ^Host, line: ^lua.State, giving: Giving, run: ^Run) {
     failure := errors != "" ? strings.clone(errors, context.temp_allocator) : fmt.tprintf("%s exited %d", run_text(run), run.exit_code)
     switch giving {
     case .Piece:
-        if run.exit_code != 0 && errors != "" {
-            say(host, failure)
+        if errors != "" {
+            host.hooks.output(host, line, failure)
         }
         line_give(host, line, output, run.exit_code)
     case .Test:

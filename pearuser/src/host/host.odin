@@ -50,7 +50,7 @@ Host :: struct {
 // What the app answers for its lines; each is set before lua_start.
 Hooks :: struct {
     folder:    proc(host: ^Host) -> string,  // where runs start and relative paths are from; temp-allocated
-    output:    proc(host: ^Host, line: ^lua.State, text: string),  // a line's last value
+    output:    proc(host: ^Host, line: ^lua.State, text: string),  // a line's last value, and its runs' stderr
     line_ended: proc(host: ^Host, line: ^lua.State),  // after it says its problem, if any
     run_ended: proc(host: ^Host),  // after each of the host's runs
     texts:     proc(host: ^Host) -> []^text.Text,  // every open one; temp-allocated

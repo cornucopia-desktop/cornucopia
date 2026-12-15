@@ -26,6 +26,8 @@ PRIMITIVES := [?]Primitive {
     {"text", "selection", text_selection},
     {"text", "has_selection", text_has_selection},
     {"text", "replace_selection", text_replace_selection},
+    {"text", "contents", text_contents},
+    {"text", "replace_contents", text_replace_contents},
     {"text", "delete_selection", text_delete_selection},
     {"text", "move", text_move},
     {"text", "extend", text_extend},
@@ -260,6 +262,22 @@ text_replace_selection :: proc "c" (state: ^lua.State) -> c.int {
     for &each in edited_at_argument(state, host_of(state), 1) {
         text.selection_replace(&each, value)
     }
+    return 0
+}
+
+// (tab): the whole text.
+@(private = "file")
+text_contents :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return give(state, text.contents(text_at_argument(state, host_of(state), 1)))
+}
+
+// (tab, text): the whole text becomes text, as one undo step changed only where it differs.
+@(private = "file")
+text_replace_contents :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    value := text_argument(state, 2)
+    text.replace_diffed(text_at_argument(state, host_of(state), 1), value)
     return 0
 }
 

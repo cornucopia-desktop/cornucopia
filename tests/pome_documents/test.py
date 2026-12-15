@@ -51,5 +51,10 @@ with open(a, "w") as file:
 asked = run("edit", "printf 'one\\ntwo\\n' > a.txt")[1]
 check(asked[2:] == ("3", "xone"), "an edited one is not read again, but asked about, with the lines that differ")
 
+with open(a, "w") as file:
+    file.write("one\ntwo\nthree\n")
+check(run("contents | sed s/one/uno/ | replace_contents")[0][3] == "uno", "a text piped whole through a program takes what it gives")
+check(run("contents | sed s/one/uno/ | replace_contents", "undo")[-1][3] == "one", "as one undo step")
+
 shutil.rmtree(scratch)
 sys.exit(1 if headless.failures else 0)

@@ -310,7 +310,6 @@ path_icon :: proc(state: ^State, path: string, size: i32) -> Path_Icon {
     }
     shown := Path_Icon{type_of_name(state, filepath.base(path)), .None}
     status: linux.Stat  // not os.stat, which opens the file and waits forever on a pipe
-    // (hole cstring-buffer) paths and names cloned to temp cstrings for each C call here and in icon_load; a cstring_in(&[PATH_CAPACITY]u8, s) helper over a stack buffer.
     if linux.stat(strings.clone_to_cstring(path, context.temp_allocator), &status) == .NONE {
         switch {
         case linux.S_ISDIR(status.mode):

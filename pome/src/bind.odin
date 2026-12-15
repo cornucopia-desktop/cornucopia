@@ -18,14 +18,15 @@ binds_take :: proc(pome: ^Pome) {
 // bind with :view counts only while that view shows and the command line is not typed in.
 @(private = "file")
 bind_counts :: proc(pome: ^Pome, bind: host.Bind) -> bool {
-    if bind.scope.key == "view" && (pome.command_line.typing || VIEW_NAMES[pome.view] != bind.scope.word) {
+    typing := keys_holder(pome) == .Command_Line
+    if bind.scope.key == "view" && (typing || VIEW_NAMES[pome.view] != bind.scope.word) {
         return false
     }
-    if pome.view == .Terminal && !pome.command_line.typing {
+    if pome.view == .Terminal && !typing {
         return .Alt in bind.chord.modifiers
     }
     if bind.chord.modifiers & {.Alt, .Ctrl} != {} {
         return true
     }
-    return !pome.command_line.typing && !ui.key_is_character(bind.chord.scancode)
+    return !typing && !ui.key_is_character(bind.chord.scancode)
 }

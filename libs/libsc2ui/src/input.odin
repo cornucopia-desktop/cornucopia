@@ -296,6 +296,5 @@ navigation_feed :: proc(input: ^Input, screen: ^sc2.Screen) {
             }
         }
     }
-    // (hole key-repeat-timing :tags ui :sev gap :needs sc2-tick-split) held-key repeat leans on sc2_tick waking at idle_tick_rate; an outside loop is never told when to tick again.
     screen.idle_tick_rate = repeating ? HELD_TICK_RATE : 0
 }

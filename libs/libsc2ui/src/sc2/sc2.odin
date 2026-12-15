@@ -186,9 +186,8 @@ Shared :: struct {
 
 @(default_calling_convention = "c", link_prefix = "sc2_")
 foreign library {
-    // (hole sc2-open-fds :tags ui :sev gap) libsc2 change: sc2_open takes its fds only from the env, into one static Program, so a second screen fails; needs an open from given memfd, commit and input fds.
     open :: proc() -> ^Screen ---
-    // (hole sc2-tick-split :tags ui :sev gap) libsc2 change: sc2_tick commits, then sleeps in its own wait; an outside loop needs commit and receive apart, the input fd and the next due time.
+    open_fds :: proc(shared_file, commit_event, input_event: i32) -> ^Screen ---
     tick :: proc(screen: ^Screen) -> i32 ---
     wake :: proc(screen: ^Screen) ---
     hand_off :: proc(screen: ^Screen, command: [^]cstring) -> i32 ---

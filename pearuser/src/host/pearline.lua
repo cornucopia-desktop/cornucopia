@@ -61,6 +61,20 @@ function helpers.save(number, save)
     host.say(formatted and said or said .. "; " .. problem)
 end
 
+-- Each PATH, or each line of the input, with OPEN; PATH:LINE and PATH:LINE:COLUMN with OPEN_AT.
+function helpers.open_each(open, open_at, ...)
+    for _, path in ipairs(helpers.given(...)) do
+        local resolved = host.paths.resolve(path)
+        local file, line, column = resolved:match("^(.*):(%d+):(%d+)$")
+        if not file then file, line = resolved:match("^(.*):(%d+)$") end
+        if file and not host.paths.exists(resolved) then
+            open_at(file, helpers.number(line), column and helpers.number(column) or 1)
+        else
+            open(resolved)
+        end
+    end
+end
+
 -- The paths, and the folder they go to: the last word.
 function helpers.paths_and_folder(name, ...)
     local words = { ... }

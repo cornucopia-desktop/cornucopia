@@ -52,29 +52,16 @@ end
 
 -- Each path given, or each line of the input, through open; PATH:LINE and PATH:LINE:COLUMN put
 -- a file's caret there.
-function helpers.open_each(open, ...)
-    for _, path in ipairs(helpers.given(...)) do
-        local resolved = host.paths.resolve(path)
-        local file, line, column = resolved:match("^(.*):(%d+):(%d+)$")
-        if not file then file, line = resolved:match("^(.*):(%d+)$") end
-        if file and not host.paths.exists(resolved) then
-            pearuser.tabs.open_at(file, helpers.number(line), column and helpers.number(column) or 1)
-        else
-            open(resolved)
-        end
-    end
-end
-
 -- Open each PATH, or each line of the input; a file open already shows its tab, a folder opens
 -- in the files tab shown last. PATH:LINE opens a file with the caret on LINE; PATH:LINE:COLUMN,
 -- on that column of it.
 function pearline.open_tab(...)
-    helpers.open_each(pearuser.tabs.open, ...)
+    helpers.open_each(pearuser.tabs.open, pearuser.tabs.open_at, ...)
 end
 
 -- Open each PATH, or each line of the input, as open_tab does, but a folder in a new tab.
 function pearline.new_tab(...)
-    helpers.open_each(pearuser.tabs.open_new, ...)
+    helpers.open_each(pearuser.tabs.open_new, pearuser.tabs.open_at, ...)
 end
 
 -- Open a terminal tab in the workspace.

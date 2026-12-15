@@ -43,13 +43,14 @@ Given_Row :: struct {
     label, value: string,
 }
 
+PICKER_QUERY_BYTES :: 256
+
 // Its arena holds the given rows, or the edit.
 Picker :: struct {
     source:      Picker_Source,
-    query:       [256]u8,
+    query:       [PICKER_QUERY_BYTES]u8,
     length:      int,
-    // (hole query-fixed :tags (memory pearuser) :sev polish) searched, find's searched, tab.find_query and completion matches clone a query that lives in a fixed buffer; a same-size [N]u8 and a length.
-    searched:    Maybe(string),  // the query found holds matches for
+    searched:    Maybe(ui.Fixed_Text(PICKER_QUERY_BYTES)),  // the query found holds matches for
     left:        Search_Left,
     found:       [dynamic]Picker_Row,  // their text in found_arena
     found_arena: virtual.Arena,
@@ -156,7 +157,7 @@ picker_draw :: proc(host: ^Host) {
     ctx := host.ctx
     query := string(picker.query[:picker.length])
     _, settled := picker.left.(Search_Done)
-    if searched, done := picker.searched.?; !done || searched != query || !settled {
+    if searched, done := picker.searched.?; !done || ui.fixed_string(&searched) != query || !settled {
         picker_search(host, picker, query)
     }
     presses := ui.navigation_presses(host)
@@ -242,7 +243,7 @@ picker_close :: proc(host: ^Host) {
 @(private = "file")
 picker_search :: proc(host: ^Host, picker: ^Picker, query: string) {
     searched, done := picker.searched.?
-    fresh := !done || searched != query
+    fresh := !done || ui.fixed_string(&searched) != query
     offset := 0
     if from, grepping := picker.left.(Grep_From); grepping && !fresh {
         offset = int(from)
@@ -284,10 +285,7 @@ picker_search :: proc(host: ^Host, picker: ^Picker, query: string) {
     if fresh {
         picker.list.cursor, picker.list.scroll = 0, 0
     }
-    if done {
-        delete(searched)
-    }
-    picker.searched = strings.clone(query)
+    picker.searched = ui.fixed_of(query, PICKER_QUERY_BYTES)
     picker.list.cursor = min(picker.list.cursor, max(len(picker.found) - 1, 0))
     if _, settled := picker.left.(Search_Done); !settled {
         ui.wake()
@@ -415,13 +413,9 @@ picker_row :: proc(app: ^ui.App, picker: ^Picker, index: int) -> ui.Item {
     return {}
 }
 
-// (hole popup-inline) new'd per pick and freed here; one inline Picker slot.
 picker_free :: proc(picker: ^Picker) {
     delete(picker.found)
     virtual.arena_destroy(&picker.found_arena)
-    if searched, done := picker.searched.?; done {
-        delete(searched)
-    }
     delete(picker.list.selected)
     virtual.arena_destroy(&picker.arena)
     free(picker)

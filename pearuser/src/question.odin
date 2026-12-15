@@ -113,7 +113,7 @@ password_question_draw :: proc(pearuser: ^Pearuser, question: ^Password_Question
     mu.label(ctx, asked)
     given := ui.secret_field(pearuser, &question.secret)
     ui.popup_end(pearuser)
-    if given {
+    if given && question.secret.length > 0 {
         archive.passwords_keep(&pearuser.passwords, archive_path, &question.secret)
         switch &retry in question.retry {
         case Read_Retry:
@@ -124,7 +124,7 @@ password_question_draw :: proc(pearuser: ^Pearuser, question: ^Password_Question
             file_waiting_restart(pearuser, retry.waiting)
         }
         question_end(pearuser)
-    } else if ui.navigation_presses(pearuser)[.ESCAPE] > 0 {
+    } else if given || ui.navigation_presses(pearuser)[.ESCAPE] > 0 {  // an empty one gives up too
         host.say(pearuser, fmt.tprintf("no password given for %s", name))
         if retry, is_step := question.retry.(Step_Retry); is_step {
             host.line_drop(pearuser, retry.waiting.line)

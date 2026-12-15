@@ -13,6 +13,7 @@ import mu "../../vendor/microui"
 import lua "vendor:lua/5.4"
 import "fff"
 import "helix"
+import "host"
 
 // What fff's index is picked for.
 Pick_Kind :: enum {
@@ -141,7 +142,7 @@ picker_open_edit :: proc(pearuser: ^Pearuser, edit: helix.Edit, line: ^lua.State
 // Once folder is indexed; else the line ends.
 picker_show :: proc(pearuser: ^Pearuser, picker: ^Picker, folder: string) {
     if _, placed := finder_place(pearuser, folder); !placed {
-        line_drop(pearuser, picker.line)
+        host.line_drop(pearuser, picker.line)
         picker_free(picker)
         return
     }
@@ -205,12 +206,12 @@ picker_pick :: proc(pearuser: ^Pearuser, picker: ^Picker, row: Picker_Row, query
         switch source {
         case .File, .Folder:
             fff.pick_record(finder.index, query, row.value)
-            line_give(pearuser, line, path)
+            host.line_give(pearuser, line, path)
         case .Grep:
-            line_give(pearuser, line, path, row.shown.(Line_Shown).number)
+            host.line_give(pearuser, line, path, row.shown.(Line_Shown).number)
         }
     case Given_Rows:
-        line_give(pearuser, line, row.value)
+        host.line_give(pearuser, line, row.value)
     }
 }
 
@@ -222,9 +223,9 @@ picker_accept :: proc(pearuser: ^Pearuser, picker: ^Picker) {
     pearuser.picker = nil
     defer picker_free(picker)
     if said, accepted := edit_accept(pearuser, helix.Edit(picker.source.(Edit_Review))); accepted {
-        line_give(pearuser, line, said)
+        host.line_give(pearuser, line, said)
     } else {
-        line_fail(pearuser, line, said)
+        host.line_fail(pearuser, line, said)
     }
 }
 
@@ -232,7 +233,7 @@ picker_accept :: proc(pearuser: ^Pearuser, picker: ^Picker) {
 picker_close :: proc(pearuser: ^Pearuser) {
     if picker := pearuser.picker; picker != nil {
         pearuser.picker = nil
-        line_drop(pearuser, picker.line)
+        host.line_drop(pearuser, picker.line)
         picker_free(picker)
     }
 }

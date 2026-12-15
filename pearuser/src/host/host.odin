@@ -22,6 +22,15 @@ Host :: struct {
     shipped:   string,  // the app's pearline.lua
     lua:       ^lua.State,  // where lines run
     message:   Maybe(string),  // the bottom strip until the next key or click
+    waiting:   Slots(Waiting, JOBS_MAX),  // lines waiting on a run off the frame
+    hooks:     Hooks,
+}
+
+// What the app answers for its lines; each is set before lua_start.
+Hooks :: struct {
+    folder:    proc(host: ^Host) -> string,  // where runs start and relative paths are from; temp-allocated
+    output:    proc(host: ^Host, text: string),  // a line's last value
+    run_ended: proc(host: ^Host),  // after each of the host's runs
 }
 
 // What Odin gives to Lua.
@@ -38,9 +47,8 @@ Described :: struct {
 }
 
 // Made once, at start: libpearline's ops table and shorthands, the app's primitives, its shipped
-// Lua, then the user's file. Runs go through piece_run and words_expand. Problems go to the
-// status line.
-lua_start :: proc(host: ^Host, piece_run, words_expand: lua.CFunction, primitives_open: proc(state: ^lua.State)) {
+// Lua, then the user's file. Problems go to the status line.
+lua_start :: proc(host: ^Host, primitives_open: proc(state: ^lua.State)) {
     state := lua.L_newstate()
     lua.L_openlibs(state)
     lua.pushlightuserdata(state, host)

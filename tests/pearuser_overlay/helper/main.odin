@@ -22,7 +22,7 @@ main :: proc() {
     ui.path_set(&host.workspace, os.args[1])
     pearuser.language_servers_start(&host)
     pearuser.lua_start(&host)
-    pearuser.line_start(&host, "edit_lua")
+    pearhost.line_start(&host, "edit_lua")
     fmt.println(host.message.? or_else "")
     overlay, is_overlay := &host.tabs[0].body.(pearuser.Lua_Overlay)
     if !is_overlay {
@@ -36,24 +36,25 @@ main :: proc() {
             contents := text.contents(&overlay.text, context.temp_allocator)
             edited, _ := strings.replace(contents, os.args[index + 1], os.args[index + 2], 1, context.temp_allocator)
             text.contents_replace(&overlay.text, edited)
-            pearuser.line_start(&host, "save")
+            pearhost.line_start(&host, "save")
             index += 3
         case "toggle":
             contents := text.contents(&overlay.text, context.temp_allocator)
             line := strings.count(contents[:strings.index(contents, os.args[index + 1])], "\n")
             text.contents_replace(&overlay.text, contents)
             text.go_to_line(&overlay.text, line)
-            pearuser.line_start(&host, "toggle_op")
+            pearhost.line_start(&host, "toggle_op")
             index += 2
         case "tabs":
             fmt.println(len(host.tabs), pearuser.tab_name(&host.tabs[host.shown.(pearuser.Tab_Index)]))
             index += 1
             continue
         case "line":
-            pearuser.line_start(&host, os.args[index + 1])
-            for len(pearuser.slots_used(&host.waiting)) > 0 {
+            pearhost.line_start(&host, os.args[index + 1])
+            for len(pearhost.slots_used(&host.waiting)) + len(pearhost.slots_used(&host.file_runs)) > 0 {
                 time.sleep(5 * time.Millisecond)
-                pearuser.waiting_take(&host)
+                pearhost.runs_take(&host)
+                pearuser.file_runs_take(&host)
             }
             index += 2
         }

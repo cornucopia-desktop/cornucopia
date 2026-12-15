@@ -41,7 +41,7 @@ Extraction_Retry :: struct {
 
 // A line waiting on a copy or extract out of the archive; the work runs again.
 Step_Retry :: struct {
-    waiting: ^Waiting,
+    waiting: ^File_Waiting,
 }
 
 // A file past EXTRACTION_WARNING bytes; yes extracts it.
@@ -85,7 +85,7 @@ paste_ask :: proc(pearuser: ^Pearuser, place: Terminal_Place, bytes: []u8) {
 }
 
 // A question or the picker; one at a time.
-// (hole host-popups :tags (extract pearuser pome) :sev gap :needs host-lines) picker, find, finder and popup_up take ^Pearuser; the host holds them and an app hook for its own questions, Index_Question moving with the picker and password, size, paste and replace staying pearuser's.
+// (hole host-popups :tags (extract pearuser pome) :sev gap) picker, find, finder and popup_up take ^Pearuser; the host holds them and an app hook for its own questions, Index_Question moving with the picker and password, size, paste and replace staying pearuser's.
 popup_up :: proc(pearuser: ^Pearuser) -> bool {
     return pearuser.question != nil || pearuser.picker != nil || pearuser.find != nil
 }
@@ -137,14 +137,14 @@ password_question_draw :: proc(pearuser: ^Pearuser, question: ^Password_Question
         case Extraction_Retry:
             extraction_start(pearuser, archive_path, ui.path_string(&retry.path))
         case Step_Retry:
-            waiting_restart(pearuser, retry.waiting)
+            file_waiting_restart(pearuser, retry.waiting)
         }
         question_end(pearuser)
     } else if ui.navigation_presses(pearuser)[.ESCAPE] > 0 {
         host.say(pearuser, fmt.tprintf("no password given for %s", name))
         if retry, is_step := question.retry.(Step_Retry); is_step {
-            line_drop(pearuser, retry.waiting.line)
-            waiting_free(pearuser, retry.waiting)
+            host.line_drop(pearuser, retry.waiting.line)
+            file_waiting_free(pearuser, retry.waiting)
         }
         question_end(pearuser)
     }
@@ -259,7 +259,7 @@ question_end :: proc(pearuser: ^Pearuser) {
         delete(question.bytes)
     case Index_Question:
         if question.picker != nil {
-            line_drop(pearuser, question.picker.line)
+            host.line_drop(pearuser, question.picker.line)
             picker_free(question.picker)
         }
     }

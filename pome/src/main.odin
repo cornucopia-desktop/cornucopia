@@ -14,13 +14,13 @@ NOTICES :: #load("../build/NOTICES", cstring)  // tools/notices.sh writes it
 README :: #load("../README.md", cstring)
 
 Pome :: struct {
-    using host: host.Host,
+    using shared: host.Host,
     shown:      text.Text,
 }
 
 main :: proc() {
     piece.information_flags("pome", VERSION, NOTICES, README)
-    pome := Pome{host = {name = "pome", app = {app_id = "pome", config_path = "cornucopia/global.conf", frame = frame}}}
+    pome := Pome{shared = {name = "pome", app = {app_id = "pome", config_path = "cornucopia/global.conf", frame = frame}}}
     // (hole pome-listing :tags pome :sev gap) a folder, or no path, is refused; it should open as a listing edited as text, its edits applied on save.
     if len(os.args) != 2 {
         fmt.eprintln("usage: pome FILE")

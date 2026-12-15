@@ -28,10 +28,11 @@ main :: proc() {
         forms.close(file)
         pearhost.message_clear(&host)
         strings.builder_reset(&host.workspace_terminal_output)
-        pearuser.line_start(&host, line)
-        for len(pearuser.slots_used(&host.waiting)) > 0 {
+        pearhost.line_start(&host, line)
+        for len(pearhost.slots_used(&host.waiting)) + len(pearhost.slots_used(&host.file_runs)) > 0 {
             time.sleep(5 * time.Millisecond)
-            pearuser.waiting_take(&host)
+            pearhost.runs_take(&host)
+            pearuser.file_runs_take(&host)
         }
         fmt.printf("%s\t%s\n", host.message.? or_else "", strings.trim_right(strings.to_string(host.workspace_terminal_output), "\n"))
     }

@@ -75,14 +75,9 @@ paste_ask :: proc(pearuser: ^Pearuser, place: Terminal_Place, bytes: []u8) {
     pearuser.question = Paste_Question{place, bytes}
 }
 
-// A question, the host's popups included; one at a time.
-popup_up :: proc(pearuser: ^Pearuser) -> bool {
-    return pearuser.question != nil || host.popup_up(pearuser)
-}
-
 // popup_up, and the status says so.
 popup_refused :: proc(pearuser: ^Pearuser) -> bool {
-    if popup_up(pearuser) {
+    if host.popup_up(pearuser) {
         host.say(pearuser, "answer the popup first")
         return true
     }

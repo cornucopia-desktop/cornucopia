@@ -19,10 +19,10 @@ Answer :: enum {
     No,
 }
 
-// The host's own; an app adds its own questions.
+// One at a time: the host's, or one of the app's.
 popup_up :: proc(host: ^Host) -> bool {
     _, asked := host.index_asked.?
-    return asked || host.picker != nil || host.find != nil
+    return asked || host.picker != nil || host.find != nil || host.hooks.question_up(host)
 }
 
 // The index question and the picker, while one is up; nothing under it gets this frame's keys.

@@ -176,7 +176,7 @@ file_tab :: proc(pearuser: ^Pearuser, path: string) -> (index: Tab_Index, open: 
 }
 
 // The text view, whatever the configured editor.
-// (hole host-text-open :tags (extract pearuser pome) :sev gap :needs host-language-servers) a text's flags, colors and servers are set here; host_text_open(^Host, ^text.Text) for both apps, tab_add staying pearuser's.
+// (hole host-text-open :tags (extract pearuser pome) :sev gap) a text's flags, colors and servers are set here; host_text_open(^Host, ^text.Text) for both apps, tab_add staying pearuser's.
 text_tab_open :: proc(pearuser: ^Pearuser, path: string) {
     shown: text.Text
     if problem := text.open(&shown, path); problem != nil {

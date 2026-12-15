@@ -12,6 +12,7 @@ import pearline "libs:libpearline/src"
 import ui "libs:libsc2ui/src"
 import lua "vendor:lua/5.4"
 import "../grammar"
+import "../helix"
 import "../text"
 
 SHIPPED_CHUNK :: "=pearline.lua"
@@ -32,6 +33,10 @@ Host :: struct {
     picker:    ^Picker,  // while a pick is asked
     find:      ^Find,  // while ctrl+f's popup is up
     index_asked: Maybe(Index_Question),
+    language_servers: ^helix.Language_Servers,
+    places_asked:     Maybe(Places_Asked),
+    formatting_asked: Maybe(Formatting_Asked),
+    edit_asked:       Maybe(Edit_Asked),
 }
 
 // What the app answers for its lines; each is set before lua_start.
@@ -40,6 +45,8 @@ Hooks :: struct {
     output:    proc(host: ^Host, text: string),  // a line's last value
     run_ended: proc(host: ^Host),  // after each of the host's runs
     texts:     proc(host: ^Host) -> []^text.Text,  // every open one; temp-allocated
+    text_of:   proc(host: ^Host, owner: u64) -> (^text.Text, bool),  // the open one owner names
+    question_up: proc(host: ^Host) -> bool,  // one of the app's own popups
 }
 
 // What Odin gives to Lua.

@@ -24,6 +24,12 @@ HOOKS :: host.Hooks {
         }
         return found[:]
     },
+    text_of = proc(host: ^host.Host, owner: u64) -> (shown: ^text.Text, open: bool) {
+        pearuser := pearuser_from(host)
+        index := tab_numbered(pearuser, Tab_Number(owner)) or_return
+        return tab_text(&pearuser.tabs[index])
+    },
+    question_up = proc(host: ^host.Host) -> bool { return pearuser_from(host).question != nil },
 }
 
 // Where a line's bash runs and its relative paths start: the shown tab's folder. The workspace

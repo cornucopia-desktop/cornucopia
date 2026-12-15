@@ -48,7 +48,7 @@ archive_reads_take :: proc(pearuser: ^Pearuser) {
         }
         path, from := ui.path_string(&pending.read.path), ui.path_string(&pending.from)
         problem := pending.read.problem
-        if password_wanted(problem) && !popup_up(pearuser) {
+        if password_wanted(problem) && !host.popup_up(pearuser) {
             password_ask(pearuser, path, problem, Read_Retry{pending.tab, pending.from})
             continue
         }
@@ -170,7 +170,7 @@ extractions_take :: proc(pearuser: ^Pearuser) {
         }
         append(&pearuser.extracted, strings.clone(ui.path_string(&extraction.folder)))
         finished = true
-        if password_wanted(extraction.problem) && !popup_up(pearuser) {
+        if password_wanted(extraction.problem) && !host.popup_up(pearuser) {
             file := ui.path_string(&extraction.archive)
             path := filepath.join({file, inner}, context.temp_allocator) or_else ""
             password_ask(pearuser, file, extraction.problem, Extraction_Retry{ui.path_of(path)})

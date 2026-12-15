@@ -110,7 +110,7 @@ file_runs_take :: proc(pearuser: ^Pearuser) {
             continue
         }
         listings_refresh(pearuser)
-        if lock, locked := waiting.archive_locked.?; locked && !popup_up(pearuser) {
+        if lock, locked := waiting.archive_locked.?; locked && !host.popup_up(pearuser) {
             waiting.asking = true
             password_ask(pearuser, lock.archive, lock.problem, Step_Retry{waiting})
             continue

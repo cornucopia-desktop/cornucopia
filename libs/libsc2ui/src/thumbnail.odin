@@ -1,6 +1,5 @@
 package ui
 
-import "core:strings"
 import "core:sync"
 import "core:thread"
 import raster "libs:libraster/src"
@@ -8,19 +7,20 @@ import raster "libs:libraster/src"
 // Thumbnails are read from the shared cache, or made, off the frame, newest asked first: rows just
 // scrolled to come before rows scrolled past. Each answer wakes a tick, which takes it.
 THUMBNAIL_WORKERS :: 4
+THUMBNAIL_QUEUE :: 256  // past it the oldest request goes, the last to be started anyway
 
 Thumbnails :: struct {
     mutex:    sync.Mutex,
     asked:    sync.Cond,  // a request was added, or closing was set
-    // (hole thumbnail-ring :tags (memory ui) :sev polish) requests grow unbounded, each path cloned to a cstring the taker frees; a [THUMBNAIL_QUEUE :: 256] ring of [PATH_CAPACITY]u8, oldest dropped, as newest goes first anyway.
-    requests: [dynamic]Thumbnail_Request,  // not started, newest last
+    requests: [THUMBNAIL_QUEUE]Thumbnail_Request,  // not started, newest last
+    requested: int,
     answers:  [dynamic]Thumbnail_Answer,
     closing:  bool,
     workers:  [THUMBNAIL_WORKERS]^thread.Thread,  // started at the first request
 }
 
 Thumbnail_Request :: struct {
-    path: cstring,
+    path: Path,
     size: i32,
 }
 
@@ -36,7 +36,12 @@ thumbnail_ask :: proc(thumbnails: ^Thumbnails, path: string, size: i32) {
             worker = thread.create_and_start_with_poly_data(thumbnails, thumbnail_work)
         }
     }
-    append(&thumbnails.requests, Thumbnail_Request{strings.clone_to_cstring(path), size})
+    if thumbnails.requested == THUMBNAIL_QUEUE {
+        copy(thumbnails.requests[:], thumbnails.requests[1:])
+        thumbnails.requested -= 1
+    }
+    thumbnails.requests[thumbnails.requested] = {path_of(path), size}
+    thumbnails.requested += 1
     sync.cond_signal(&thumbnails.asked)
 }
 
@@ -49,7 +54,6 @@ thumbnail_answers_take :: proc(thumbnails: ^Thumbnails) -> [dynamic]Thumbnail_An
 }
 
 thumbnail_answer_free :: proc(answer: ^Thumbnail_Answer) {
-    delete(answer.request.path)
     if image, has_image := &answer.image.?; has_image {
         raster.free(image)
     }
@@ -58,10 +62,7 @@ thumbnail_answer_free :: proc(answer: ^Thumbnail_Answer) {
 // Requests not started are dropped; the ones being worked on still answer.
 thumbnail_requests_drop :: proc(thumbnails: ^Thumbnails) {
     sync.guard(&thumbnails.mutex)
-    for request in thumbnails.requests {
-        delete(request.path)
-    }
-    clear(&thumbnails.requests)
+    thumbnails.requested = 0
 }
 
 // Waits for the workers to finish the thumbnail each is on.
@@ -81,7 +82,6 @@ thumbnails_close :: proc(thumbnails: ^Thumbnails) {
     for &answer in thumbnails.answers {
         thumbnail_answer_free(&answer)
     }
-    delete(thumbnails.requests)
     delete(thumbnails.answers)
 }
 
@@ -89,18 +89,19 @@ thumbnails_close :: proc(thumbnails: ^Thumbnails) {
 thumbnail_work :: proc(thumbnails: ^Thumbnails) {
     for {
         sync.mutex_lock(&thumbnails.mutex)
-        for len(thumbnails.requests) == 0 && !thumbnails.closing {
+        for thumbnails.requested == 0 && !thumbnails.closing {
             sync.cond_wait(&thumbnails.asked, &thumbnails.mutex)
         }
         if thumbnails.closing {
             sync.mutex_unlock(&thumbnails.mutex)
             return
         }
-        answer := Thumbnail_Answer{request = pop(&thumbnails.requests)}
+        thumbnails.requested -= 1
+        answer := Thumbnail_Answer{request = thumbnails.requests[thumbnails.requested]}
         sync.mutex_unlock(&thumbnails.mutex)
 
         image: raster.Image
-        if raster.thumbnail(answer.request.path, answer.request.size, &image) {
+        if raster.thumbnail(path_cstring(&answer.request.path), answer.request.size, &image) {
             answer.image = image
         }
         sync.mutex_lock(&thumbnails.mutex)

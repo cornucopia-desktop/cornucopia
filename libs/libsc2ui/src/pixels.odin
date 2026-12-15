@@ -134,7 +134,7 @@ images_begin :: proc(images: ^Images, app: ^App) {
     answers := thumbnail_answers_take(&images.thumbnails)
     defer delete(answers)
     for &answer in answers {
-        source := path_source(answer.request.size, string(answer.request.path))
+        source := path_source(answer.request.size, path_string(&answer.request.path))
         shown, known := &images.paths[source]
         if !known || shown.thumbnail != .Asked {
             thumbnail_answer_free(&answer)  // asked before the cache started over
@@ -143,12 +143,10 @@ images_begin :: proc(images: ^Images, app: ^App) {
         image, has_image := answer.image.?
         if !has_image {
             shown.thumbnail = .None
-            thumbnail_answer_free(&answer)
             continue
         }
         shown.thumbnail = .Found
         images.sources[strings.clone(source)] = image
-        delete(answer.request.path)
     }
 }
 
@@ -331,7 +329,6 @@ glyph_paint :: proc(pixels: []u32, key: Image_Key, font: Host_Font) {
     if font.kind == sc2.FONT_BUILT_IN {
         drawn = sc2ui_glyph_built_in(u32(key.glyph), i32(key.width), i32(key.height), i32(key.line), raw_data(coverage))
     } else {
-        // (hole cstring-buffer) font path cloned to a temp cstring per glyph paint; a stack [PATH_CAPACITY]u8.
         path := strings.clone_to_cstring(font.path, context.temp_allocator)
         drawn = sc2ui_glyph(path, u32(key.glyph), i32(key.width), i32(key.height), i32(key.line), raw_data(coverage))
     }

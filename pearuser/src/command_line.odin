@@ -12,7 +12,7 @@ import "terminal"
 import "host"
 
 // A one-line textbox in place of a bar, typed in until enter, escape or a click away.
-// (hole host-command-line :tags (extract pearuser pome) :sev gap :needs host-config) Field, the history file and command_line_draw take ^Pearuser; the host holds them and draws the line into a rect the app gives, bash runs staying pearuser's.
+// (hole host-command-line :tags (extract pearuser pome) :sev gap) Field, the history file and command_line_draw take ^Pearuser; the host holds them and draws the line into a rect the app gives, bash runs staying pearuser's.
 Field :: struct {
     typing: bool,
     text:   [1024]u8,
@@ -63,7 +63,7 @@ command_line_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     if history_lines := pearuser.command_line_history[:]; len(history_lines) > 0 && (text == "" || slice.contains(history_lines, text)) {
         completion_fill_history(completion, history_lines)
         completion_draw(pearuser, completion, field, rect, .Above, "", "")
-    } else if pearuser.configuration.language == .Pearline {
+    } else if pearuser.settings.language == .Pearline {
         word_start := strings.last_index_byte(text, ' ') + 1
         if command_line_completion_fill(pearuser, text, word_start) {
             word := text[word_start:]
@@ -145,7 +145,7 @@ BASH_SHOW_AFTER :: 500 * time.Millisecond
 // A pearline line or bash, as config says. Bash runs in the workspace terminal; if it is still
 // busy after BASH_SHOW_AFTER, it is shown.
 command_line_run :: proc(pearuser: ^Pearuser, line: string) {
-    switch pearuser.configuration.language {
+    switch pearuser.settings.language {
     case .Pearline:
         host.line_start(pearuser, line)
     case .Bash:

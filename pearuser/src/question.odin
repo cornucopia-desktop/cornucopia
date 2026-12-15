@@ -166,7 +166,7 @@ size_question_draw :: proc(pearuser: ^Pearuser, question: ^Size_Question) {
 @(private = "file")
 index_question_draw :: proc(pearuser: ^Pearuser, question: ^Index_Question) {
     folder := ui.path_string(&question.folder)
-    asked := fmt.tprintf("indexing %s would take over %d MB. Index it?", folder, pearuser.configuration.pick_warning)
+    asked := fmt.tprintf("indexing %s would take over %d MB. Index it?", folder, pearuser.settings.pick_warning)
     switch yes_no_draw(pearuser, asked) {
     case .Yes:
         picker_show(pearuser, question.picker, folder)

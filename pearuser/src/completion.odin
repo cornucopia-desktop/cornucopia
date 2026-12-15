@@ -217,10 +217,10 @@ completion_match :: proc(pearuser: ^Pearuser, completion: ^Completion, kept, que
         }
         append(&completion.shown, ..fff.fuzzy(query, texts, COMPLETION_MATCHES))
     }
-    if pearuser.configuration.folders_first && !strings.contains(query, ".") {
+    if pearuser.settings.folders_first && !strings.contains(query, ".") {
         kind_first(completion, .Folder)
     }
-    if pearuser.configuration.ops_first {
+    if pearuser.settings.ops_first {
         kind_first(completion, .Name)
     }
     completion_forget_match(completion)

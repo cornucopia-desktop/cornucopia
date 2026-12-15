@@ -176,7 +176,7 @@ file_tab :: proc(pearuser: ^Pearuser, path: string) -> (index: Tab_Index, open: 
 }
 
 // The text view, whatever the configured editor.
-// (hole host-text-open :tags (extract pearuser pome) :sev gap :needs (host-highlight host-language-servers host-config)) a text's flags, colors and servers are set here; host_text_open(^Host, ^text.Text) for both apps, tab_add staying pearuser's.
+// (hole host-text-open :tags (extract pearuser pome) :sev gap :needs (host-highlight host-language-servers)) a text's flags, colors and servers are set here; host_text_open(^Host, ^text.Text) for both apps, tab_add staying pearuser's.
 text_tab_open :: proc(pearuser: ^Pearuser, path: string) {
     shown: text.Text
     if problem := text.open(&shown, path); problem != nil {
@@ -185,9 +185,9 @@ text_tab_open :: proc(pearuser: ^Pearuser, path: string) {
     }
     // the .conf view is to come (decision 28): the text view, judged once (decision 16)
     shown.is_forms = view_for_path(&pearuser.configuration, path) == .Conf && conf.is_forms(conf.cut(path, text.contents(&shown, context.temp_allocator), context.temp_allocator)[:])
-    shown.caret_centered = pearuser.configuration.caret_centered
-    shown.completing = pearuser.configuration.completion
-    shown.hovering = pearuser.configuration.hover
+    shown.caret_centered = pearuser.settings.caret_centered
+    shown.completing = pearuser.settings.completion
+    shown.hovering = pearuser.settings.hover
     highlight_start(pearuser, &shown)
     text.serve(&shown, pearuser.language_servers)
     tab_add(pearuser, shown)

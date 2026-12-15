@@ -23,6 +23,7 @@ Host :: struct {
     lua:       ^lua.State,  // where lines run
     message:   Maybe(string),  // the bottom strip until the next key or click
     waiting:   Slots(Waiting, JOBS_MAX),  // lines waiting on a run off the frame
+    settings:  Settings,
     hooks:     Hooks,
 }
 

@@ -26,7 +26,7 @@ finder_within_warning :: proc(pearuser: ^Pearuser, folder: string) -> bool {
     if held, made := &pearuser.finder.?; made && ui.path_string(&held.folder) == folder {
         return true
     }
-    _, within := fff.count(folder, FINDER_WEIGHTS, f64(pearuser.configuration.pick_warning) * 1e6)
+    _, within := fff.count(folder, FINDER_WEIGHTS, f64(pearuser.settings.pick_warning) * 1e6)
     return within
 }
 

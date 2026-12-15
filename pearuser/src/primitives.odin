@@ -480,7 +480,7 @@ tabs_latest :: proc "c" (state: ^lua.State) -> c.int {
 @(private = "file")
 kind_argument :: proc(state: ^lua.State, position: c.int) -> Tab_Kind {
     name := text_argument(state, position)
-    kind, known := choice_read(name, KIND_NAMES)
+    kind, known := host.choice_read(name, KIND_NAMES)
     if !known {
         host.fail(state, fmt.tprintf("%q is not files, editor, terminal, grammar or overlay", name))
     }
@@ -788,7 +788,7 @@ text_comment_toggle :: proc "c" (state: ^lua.State) -> c.int {
 text_insert_indent :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
     pearuser := pearuser_of(state)
-    text.insert_indent(text_tab_argument(state, pearuser, 1), pearuser.configuration.indent)
+    text.insert_indent(text_tab_argument(state, pearuser, 1), pearuser.settings.indent)
     return 0
 }
 
@@ -796,7 +796,7 @@ text_insert_indent :: proc "c" (state: ^lua.State) -> c.int {
 text_indent :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
     pearuser := pearuser_of(state)
-    text.indent_lines(text_tab_argument(state, pearuser, 1), pearuser.configuration.indent)
+    text.indent_lines(text_tab_argument(state, pearuser, 1), pearuser.settings.indent)
     return 0
 }
 
@@ -804,7 +804,7 @@ text_indent :: proc "c" (state: ^lua.State) -> c.int {
 text_dedent :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
     pearuser := pearuser_of(state)
-    text.dedent_lines(text_tab_argument(state, pearuser, 1), pearuser.configuration.indent)
+    text.dedent_lines(text_tab_argument(state, pearuser, 1), pearuser.settings.indent)
     return 0
 }
 
@@ -970,7 +970,7 @@ language_servers_format :: proc "c" (state: ^lua.State) -> c.int {
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "language_servers.format", false)
     index := own_tab_argument(state, pearuser, 1)
-    if !text.format(text_tab_argument(state, pearuser, 1), pearuser.configuration.indent) {
+    if !text.format(text_tab_argument(state, pearuser, 1), pearuser.settings.indent) {
         return host.fail(state, "no language server follows this tab")
     }
     if waiting, has := pearuser.formatting_asked.?; has {

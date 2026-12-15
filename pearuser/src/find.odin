@@ -115,7 +115,7 @@ find_popup_draw :: proc(pearuser: ^Pearuser) {
         find.list.cursor, find.list.scroll = 0, 0
     }
     step := presses[.DOWN] - presses[.UP]
-    if find.list.cursor == 0 && step > 0 && count > 0 && pearuser.configuration.find_start == .Cursor {
+    if find.list.cursor == 0 && step > 0 && count > 0 && pearuser.settings.find_start == .Cursor {
         find.list.cursor = 1 + find_after(find, target, found) + step - 1
     } else {
         find.list.cursor += step

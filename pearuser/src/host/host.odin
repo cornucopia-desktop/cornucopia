@@ -27,6 +27,11 @@ Host :: struct {
     settings:  Settings,
     grammar_builds: Slots(grammar.Build, JOBS_MAX),
     hooks:     Hooks,
+    workspace: ui.Path,  // the folder the app started in, unless changed since
+    finder:    Maybe(Finder),  // fff's index, of the folder the last pick was from
+    picker:    ^Picker,  // while a pick is asked
+    find:      ^Find,  // while ctrl+f's popup is up
+    index_asked: Maybe(Index_Question),
 }
 
 // What the app answers for its lines; each is set before lua_start.

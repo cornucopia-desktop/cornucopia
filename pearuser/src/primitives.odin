@@ -195,9 +195,9 @@ texts_argument :: proc(state: ^lua.State, position: c.int) -> []string {
 
 // A list of tables, each with a string label and value. Temp-allocated.
 @(private = "file")
-rows_argument :: proc(state: ^lua.State, position: c.int) -> []Given_Row {
+rows_argument :: proc(state: ^lua.State, position: c.int) -> []host.Given_Row {
     lua.L_checktype(state, position, c.int(lua.TTABLE))
-    rows := make([]Given_Row, int(lua.rawlen(state, position)), context.temp_allocator)
+    rows := make([]host.Given_Row, int(lua.rawlen(state, position)), context.temp_allocator)
     for &each, index in rows {
         if lua.rawgeti(state, position, lua.Integer(index + 1)) != c.int(lua.TTABLE) {
             host.fail(state, fmt.tprintf("item %d of argument %d is not a table", index + 1, position))
@@ -1197,10 +1197,10 @@ pick_grep :: proc "c" (state: ^lua.State) -> c.int {
 }
 
 @(private = "file")
-pick_start :: proc(state: ^lua.State, kind: Pick_Kind) -> c.int {
+pick_start :: proc(state: ^lua.State, kind: host.Pick_Kind) -> c.int {
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "pick", true)
-    picker_open(pearuser, kind, folder_argument(state, 1), state)
+    host.picker_open(pearuser, kind, folder_argument(state, 1), state)
     return host.line_wait(state)
 }
 
@@ -1211,11 +1211,11 @@ pick_line :: proc "c" (state: ^lua.State) -> c.int {
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "pick.line", true)
     lines := texts_argument(state, 1)
-    rows := make([]Given_Row, len(lines), context.temp_allocator)
+    rows := make([]host.Given_Row, len(lines), context.temp_allocator)
     for each, index in lines {
         rows[index] = {each, each}
     }
-    picker_open_rows(pearuser, rows, state)
+    host.picker_open_rows(pearuser, rows, state)
     return host.line_wait(state)
 }
 
@@ -1225,7 +1225,7 @@ pick_row :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "pick.row", true)
-    picker_open_rows(pearuser, rows_argument(state, 1), state)
+    host.picker_open_rows(pearuser, rows_argument(state, 1), state)
     return host.line_wait(state)
 }
 

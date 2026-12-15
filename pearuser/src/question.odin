@@ -11,7 +11,6 @@ import "host"
 Question :: union {
     Password_Question,
     Size_Question,
-    Index_Question,
     Paste_Question,
     Replace_Question,
 }
@@ -50,12 +49,6 @@ Size_Question :: struct {
     size:          u64,
 }
 
-// A folder past (pick :warning); yes indexes it and shows the picker.
-Index_Question :: struct {
-    folder: ui.Path,
-    picker: ^Picker,
-}
-
 // A paste a terminal held back, as it would run as typed; yes sends it.
 Paste_Question :: struct {
     place: Terminal_Place,
@@ -73,8 +66,6 @@ Terminal_Place :: union #no_nil {
     Tab_Number,
 }
 
-QUESTION_COLUMNS :: 40
-
 // Asks before bytes are pasted; they are the question's.
 paste_ask :: proc(pearuser: ^Pearuser, place: Terminal_Place, bytes: []u8) {
     if popup_refused(pearuser) {
@@ -84,10 +75,9 @@ paste_ask :: proc(pearuser: ^Pearuser, place: Terminal_Place, bytes: []u8) {
     pearuser.question = Paste_Question{place, bytes}
 }
 
-// A question or the picker; one at a time.
-// (hole host-popups :tags (extract pearuser pome) :sev gap) picker, find, finder and popup_up take ^Pearuser; the host holds them and an app hook for its own questions, Index_Question moving with the picker and password, size, paste and replace staying pearuser's.
+// A question, the host's popups included; one at a time.
 popup_up :: proc(pearuser: ^Pearuser) -> bool {
-    return pearuser.question != nil || pearuser.picker != nil || pearuser.find != nil
+    return pearuser.question != nil || host.popup_up(pearuser)
 }
 
 // popup_up, and the status says so.
@@ -106,8 +96,6 @@ question_draw :: proc(pearuser: ^Pearuser) {
         password_question_draw(pearuser, &question)
     case Size_Question:
         size_question_draw(pearuser, &question)
-    case Index_Question:
-        index_question_draw(pearuser, &question)
     case Paste_Question:
         paste_question_draw(pearuser, &question)
     case Replace_Question:
@@ -124,7 +112,7 @@ password_question_draw :: proc(pearuser: ^Pearuser, question: ^Password_Question
     archive_path := ui.path_string(&question.archive)
     name := filepath.base(archive_path)
     asked := fmt.tprintf(question.wrong ? "wrong password for %s" : "%s needs a password", name)
-    ui.popup_begin(pearuser, "question", max(ctx.text_width(nil, asked), QUESTION_COLUMNS), 2)
+    ui.popup_begin(pearuser, "question", max(ctx.text_width(nil, asked), host.QUESTION_COLUMNS), 2)
     mu.layout_row(ctx, {-1}, 1)
     mu.label(ctx, asked)
     given := ui.secret_field(pearuser, &question.secret)
@@ -153,7 +141,7 @@ password_question_draw :: proc(pearuser: ^Pearuser, question: ^Password_Question
 @(private = "file")
 size_question_draw :: proc(pearuser: ^Pearuser, question: ^Size_Question) {
     path := ui.path_string(&question.path)
-    switch yes_no_draw(pearuser, fmt.tprintf("%s is %d MB. Extract it?", filepath.base(path), question.size / 1_000_000)) {
+    switch host.yes_no_draw(pearuser, fmt.tprintf("%s is %d MB. Extract it?", filepath.base(path), question.size / 1_000_000)) {
     case .Yes:
         extraction_start(pearuser, ui.path_string(&question.archive), path)
         question_end(pearuser)
@@ -164,24 +152,9 @@ size_question_draw :: proc(pearuser: ^Pearuser, question: ^Size_Question) {
 }
 
 @(private = "file")
-index_question_draw :: proc(pearuser: ^Pearuser, question: ^Index_Question) {
-    folder := ui.path_string(&question.folder)
-    asked := fmt.tprintf("indexing %s would take over %d MB. Index it?", folder, pearuser.settings.pick_warning)
-    switch yes_no_draw(pearuser, asked) {
-    case .Yes:
-        picker_show(pearuser, question.picker, folder)
-        question.picker = nil  // shown or freed by picker_show
-        question_end(pearuser)
-    case .No:
-        question_end(pearuser)
-    case .Unanswered:
-    }
-}
-
-@(private = "file")
 replace_question_draw :: proc(pearuser: ^Pearuser, question: ^Replace_Question) {
     path := ui.path_string(&question.path)
-    switch yes_no_draw(pearuser, fmt.tprintf("%s is there. Replace it?", filepath.base(path))) {
+    switch host.yes_no_draw(pearuser, fmt.tprintf("%s is there. Replace it?", filepath.base(path))) {
     case .Yes:
         if problem, answered := request_publish(pearuser, {path}); !answered {
             host.say(pearuser, problem)
@@ -195,7 +168,7 @@ replace_question_draw :: proc(pearuser: ^Pearuser, question: ^Replace_Question) 
 
 @(private = "file")
 paste_question_draw :: proc(pearuser: ^Pearuser, question: ^Paste_Question) {
-    switch yes_no_draw(pearuser, "the paste holds a line end, so it would run as typed. Paste it?") {
+    switch host.yes_no_draw(pearuser, "the paste holds a line end, so it would run as typed. Paste it?") {
     case .Yes:
         shell, open := terminal_placed(pearuser, question.place)
         if !open {
@@ -223,45 +196,12 @@ terminal_placed :: proc(pearuser: ^Pearuser, place: Terminal_Place) -> (shell: ^
 }
 
 @(private = "file")
-Answer :: enum {
-    Unanswered,
-    Yes,
-    No,
-}
-
-// asked over yes and no buttons; enter is yes, escape no.
-@(private = "file")
-yes_no_draw :: proc(pearuser: ^Pearuser, asked: string) -> Answer {
-    ctx := pearuser.ctx
-    ui.popup_begin(pearuser, "question", max(ctx.text_width(nil, asked), QUESTION_COLUMNS), 2)
-    mu.layout_row(ctx, {-1}, 1)
-    mu.label(ctx, asked)
-    mu.layout_row(ctx, {6, 6}, 1)
-    yes := .SUBMIT in mu.button(ctx, "yes")
-    no := .SUBMIT in mu.button(ctx, "no")
-    ui.popup_end(pearuser)
-    presses := ui.navigation_presses(pearuser)
-    switch {
-    case yes || presses[.ENTER] > 0:
-        return .Yes
-    case no || presses[.ESCAPE] > 0:
-        return .No
-    }
-    return .Unanswered
-}
-
-@(private = "file")
 question_end :: proc(pearuser: ^Pearuser) {
     #partial switch &question in pearuser.question {
     case Password_Question:
         ui.secret_forget(&question.secret)
     case Paste_Question:
         delete(question.bytes)
-    case Index_Question:
-        if question.picker != nil {
-            host.line_drop(pearuser, question.picker.line)
-            picker_free(question.picker)
-        }
     }
     pearuser.question = nil
 }

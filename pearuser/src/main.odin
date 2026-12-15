@@ -34,7 +34,6 @@ Pearuser :: struct { // fat struct gang
     shown:             Shown,
     workspace_terminal_shown_last: time.Tick,
     workspace_terminal: terminal.Terminal,  // terminal 1, pinned; its cwd is the workspace
-    workspace:         ui.Path,
     sidebar:           Sidebar_Tab,
     pane:              Pane,  // which takes the keys when no field or popup has them
     places:            ui.List,  // the sidebar's places
@@ -60,9 +59,6 @@ Pearuser :: struct { // fat struct gang
     // (hole passwords-fixed :tags (memory pearuser ui) :sev polish) map clones archive and password, cloned again per run, zeroed on free; a [PASSWORDS_MAX :: 16]{archive: Path, secret: ui.Secret} table copied by value.
     passwords:         map[string]string,  // by archive, once given
     question:          Question,  // the popup, while one is up
-    finder:            Maybe(Finder),  // fff's index, of the folder the last pick was from
-    picker:            ^Picker,  // while a pick is asked
-    find:              ^Find,  // while ctrl+f's popup is up
     language_servers:  ^helix.Language_Servers,
     places_asked:      Maybe(Places_Asked),
     formatting_asked:  Maybe(Formatting_Asked),
@@ -130,7 +126,7 @@ main :: proc() {
     }
     code := ui.run(pearuser)
     helix.language_servers_stop(pearuser.language_servers)
-    finder_close(pearuser)
+    host.finder_close(pearuser)
     preview.close(&pearuser.preview)
     if folder, made := &pearuser.temp_folder.?; made {
         temp_folder.remove(folder)
@@ -164,7 +160,7 @@ frame :: proc(app: ^ui.App) {
     }
     language_servers_take(pearuser)
     question_draw(pearuser)
-    picker_draw(pearuser)
+    host.popups_draw(pearuser)
     find_popup_draw(pearuser)
     completion_keys_take(pearuser)
     binds_take(pearuser)

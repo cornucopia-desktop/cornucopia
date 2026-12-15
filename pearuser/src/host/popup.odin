@@ -22,13 +22,17 @@ Answer :: enum {
 // One at a time: the host's, or one of the app's.
 popup_up :: proc(host: ^Host) -> bool {
     _, asked := host.index_asked.?
-    return asked || host.picker != nil || host.find != nil || host.hooks.question_up(host)
+    return asked || host.save_asked != nil || host.picker != nil || host.find != nil || host.hooks.question_up(host)
 }
 
 // The index question and the picker, while one is up; nothing under it gets this frame's keys.
 popups_draw :: proc(host: ^Host) {
     if question, asked := &host.index_asked.?; asked {
         index_question_draw(host, question)
+        ui.input_take(host)
+    }
+    if host.save_asked != nil {
+        save_question_draw(host)
         ui.input_take(host)
     }
     picker_draw(host)
@@ -66,6 +70,21 @@ index_question_draw :: proc(host: ^Host, question: ^Index_Question) {
         line_drop(host, question.picker.line)
         picker_free(question.picker)
         host.index_asked = nil
+    case .Unanswered:
+    }
+}
+
+@(private = "file")
+save_question_draw :: proc(host: ^Host) {
+    shown := host.save_asked
+    asked := fmt.tprintf("%s changed on disk. Save over it?", ui.path_string(&shown.path))
+    switch yes_no_draw(host, asked) {
+    case .Yes:
+        said, _ := text_write(host, shown)
+        say(host, said)
+        host.save_asked = nil
+    case .No:
+        host.save_asked = nil
     case .Unanswered:
     }
 }

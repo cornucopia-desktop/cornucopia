@@ -33,6 +33,7 @@ Text :: struct {
     hover:     Maybe(Hover),
     one_line:  bool,  // a name: a line break typed or put in is dropped
     found:     [dynamic]helix.Range,  // a find's matches, lit while it is up
+    written:   time.Time,  // its file's change time when last read or written; zero for no file
 }
 
 // Where a text op takes the caret, by its name in an op's line.
@@ -163,6 +164,7 @@ target_names :: proc() -> string {
 
 // (hole text-open-not-utf8 :tags (pearuser editor pre-release) :sev blocker) a file that is not UTF-8 opens empty (helix_document.rs text() unwrap_or_default), and a save then wipes it; no size cap on the read.
 open :: proc(text: ^Text, path: string) -> os.Error {
+    text.written = os.modification_time_by_path(path) or_return
     bytes := os.read_entire_file(path, context.allocator) or_return
     defer delete(bytes)
     open_contents(text, path, string(bytes))
@@ -360,11 +362,21 @@ save :: proc(text: ^Text) -> (said: string, ok: bool) {
     if problem := ui.file_replace_with_string(path, bytes); problem != nil {
         return fmt.tprintf("cannot save %s: %s", path, os.error_string(problem)), false
     }
+    text.written, _ = os.modification_time_by_path(path)
     helix.saved(text.document)
     if servers, served := text.servers.?; served {
         helix.language_servers_saved(servers, text.document)
     }
     return fmt.tprintf("saved %s", path), true
+}
+
+// Whether its file changed on disk since it was last read or written.
+changed_on_disk :: proc(text: ^Text) -> bool {
+    if text.written == {} {
+        return false
+    }
+    now, problem := os.modification_time_by_path(ui.path_string(&text.path))
+    return problem == nil && now != text.written
 }
 
 // Formatted by languages.toml's formatter, else by its servers, in place of any format asked

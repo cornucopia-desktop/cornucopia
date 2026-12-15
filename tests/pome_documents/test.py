@@ -2,7 +2,7 @@
 """pome's documents: one per file, path:line opens at that line, and back and forward go between
 the places shown, as a browser's do. Usage: test.py. Needs odin, cargo, and ../build.sh pome run
 once."""
-import os, shutil, subprocess, sys, tempfile
+import os, shutil, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import headless
@@ -36,6 +36,10 @@ check([at for _, at in run("open b.txt:2:3", "back", "forward")] == [f"{b}:2:3",
 check(run("open b.txt", "back", "open b.txt:3", "forward")[-1] == ("nothing to go forward to", f"{b}:3:1"), "a new place drops the places forward")
 check(run("back")[0][0] == "nothing to go back to", "with no place before, back says so")
 check(run("open folder")[0][0].startswith("pome opens files only"), "a folder is refused")
+check(run("save")[0][0] == f"saved {a}", "a save writes its file")
+changed = run("touch -d 2001-01-01 a.txt", "save")[1][0]
+check(changed.endswith(f"{a} changed on disk") and time.localtime(os.path.getmtime(a)).tm_year == 2001,
+      "a save does not write over a file changed on disk since it was opened")
 
 shutil.rmtree(scratch)
 sys.exit(1 if headless.failures else 0)

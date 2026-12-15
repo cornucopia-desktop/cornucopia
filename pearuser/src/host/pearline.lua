@@ -98,6 +98,30 @@ function pearline.put(...)
     host.text.replace_selection(host.shown(), value)
 end
 
+-- Every match of REGEX in the shown text selected: match '\bfoo\(' && put bar(.
+function pearline.match(regex)
+    host.text.select_regex(host.shown(), regex)
+end
+
+-- The shown text's file.
+function pearline.shown_file()
+    return host.paths.shown_file() or error("no file is shown", 0)
+end
+
+-- The shown text's folder, or its file's; else where lines run.
+function pearline.shown_folder()
+    return host.paths.shown_folder()
+end
+
+-- The shown text's caret line, from 1.
+function pearline.caret_line()
+    return tostring(host.text.caret_line(host.shown()))
+end
+
+defshorthand("f", pearline.shown_file)
+defshorthand("d", pearline.shown_folder)
+defshorthand("l", pearline.caret_line)
+
 -- Every match of TEXT in the shown text selected.
 function helpers.matches_select(...)
     local query = table.concat({...}, " ")

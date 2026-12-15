@@ -6,6 +6,7 @@ package host
 import "core:c"
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:strings"
 import ui "libs:libsc2ui/src"
 import lua "vendor:lua/5.4"
@@ -27,6 +28,8 @@ PRIMITIVES := [?]Primitive {
     {"text", "has_selection", text_has_selection},
     {"text", "replace_selection", text_replace_selection},
     {"text", "select_matches", text_select_matches},
+    {"text", "select_regex", text_select_regex},
+    {"text", "caret_line", text_caret_line},
     {"text", "delete_selection", text_delete_selection},
     {"text", "move", text_move},
     {"text", "extend", text_extend},
@@ -75,6 +78,8 @@ PRIMITIVES := [?]Primitive {
     {"clipboard", "paste", clipboard_paste},
     {"paths", "resolve", paths_resolve},
     {"paths", "exists", paths_exists},
+    {"paths", "shown_file", paths_shown_file},
+    {"paths", "shown_folder", paths_shown_folder},
 }
 
 // The global host: its groups, with say and shown beside them.
@@ -270,6 +275,24 @@ text_select_matches :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     query := text_argument(state, 2)
     return give(state, text.matches_select(text_at_argument(state, host_of(state), 1), query))
+}
+
+// (tab, pattern): every match of a regular expression selected.
+@(private = "file")
+text_select_regex :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    pattern := text_argument(state, 2)
+    if problem := text.regex_select(text_at_argument(state, host_of(state), 1), pattern); problem != "" {
+        return fail(state, problem)
+    }
+    return 0
+}
+
+// (tab): the caret's line, from 1.
+@(private = "file")
+text_caret_line :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    return give(state, text.caret_line(text_at_argument(state, host_of(state), 1)) + 1)
 }
 
 // Gives false when nothing was selected.
@@ -781,6 +804,41 @@ paths_resolve :: proc "c" (state: ^lua.State) -> c.int {
 paths_exists :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     return give(state, os.exists(text_argument(state, 1)))
+}
+
+// The shown text's file, else nil.
+@(private = "file")
+paths_shown_file :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    path, ok := shown_path(host_of(state))
+    if !ok || os.is_dir(path) {
+        lua.pushnil(state)
+        return 1
+    }
+    return give(state, path)
+}
+
+// The shown text's folder, or its file's; else where lines run.
+@(private = "file")
+paths_shown_folder :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    context.allocator = context.temp_allocator
+    host := host_of(state)
+    path, ok := shown_path(host)
+    switch {
+    case !ok:
+        return give(state, host.hooks.folder(host))
+    case os.is_dir(path):
+        return give(state, path)
+    }
+    return give(state, filepath.dir(path))
+}
+
+@(private = "file")
+shown_path :: proc(host: ^Host) -> (path: string, ok: bool) {
+    shown := host.hooks.text_at(host, host.hooks.shown(host)) or_return
+    path = ui.path_string(&shown.path)
+    return path, path != ""
 }
 
 // The binds that count where the app is now, as pick.row takes them: a label of the

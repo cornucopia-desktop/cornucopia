@@ -30,8 +30,8 @@ main :: proc() {
         fmt.eprintfln("pome: cannot open %s: %s", os.args[1], os.error_string(problem))
         os.exit(1)
     }
-    // (hole pome-highlight :tags pome :sev gap :needs host-text-open) no colors; pearuser's highlight_start is in package pearuser.
-    // (hole pome-language-servers :tags pome :sev gap :needs host-text-open) the text is never served; pearuser's language servers start in package pearuser.
+    // (hole pome-highlight :tags pome :sev gap) no colors; host.text_open would give them.
+    // (hole pome-language-servers :tags pome :sev gap) the text is never served; host.language_servers_start and host.text_open would.
     // (hole pome-server :tags pome :sev gap) one process per text; should serve windows from fds sent over its socket, a thread and a Pome each, documents, Lua and language servers shared.
     os.exit(ui.run(&pome))
 }

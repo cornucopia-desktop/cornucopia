@@ -176,20 +176,13 @@ file_tab :: proc(pearuser: ^Pearuser, path: string) -> (index: Tab_Index, open: 
 }
 
 // The text view, whatever the configured editor.
-// (hole host-text-open :tags (extract pearuser pome) :sev gap) a text's flags, colors and servers are set here; host_text_open(^Host, ^text.Text) for both apps, tab_add staying pearuser's.
 text_tab_open :: proc(pearuser: ^Pearuser, path: string) {
     shown: text.Text
-    if problem := text.open(&shown, path); problem != nil {
-        host.say(pearuser, fmt.tprintf("cannot open %s: %s", path, os.error_string(problem)))
+    if !host.text_open(pearuser, &shown, path) {
         return
     }
     // the .conf view is to come (decision 28): the text view, judged once (decision 16)
     shown.is_forms = view_for_path(&pearuser.configuration, path) == .Conf && conf.is_forms(conf.cut(path, text.contents(&shown, context.temp_allocator), context.temp_allocator)[:])
-    shown.caret_centered = pearuser.settings.caret_centered
-    shown.completing = pearuser.settings.completion
-    shown.hovering = pearuser.settings.hover
-    host.highlight_start(pearuser, &shown)
-    text.serve(&shown, pearuser.language_servers)
     tab_add(pearuser, shown)
 }
 
@@ -440,20 +433,11 @@ tab_folder :: proc(tab: ^Tab) -> (folder: string, ok: bool) {
     return filepath.dir(path), true
 }
 
-// A text tab writes its file, the user's Lua loaded again when it is that; the overlay saves
-// through libpearline. What to say, or the problem.
-// (hole host-text-open) saving pearline.lua loads it again; a host text save both apps call.
+// A text tab writes its file; the overlay saves through libpearline. What to say, or the problem.
 tab_save :: proc(pearuser: ^Pearuser, index: Tab_Index) -> (said: string, ok: bool) {
     #partial switch &body in pearuser.tabs[index].body {
     case text.Text:
-        said = text.save(&body) or_return
-        if ui.path_string(&body.path) != host.user_lua_path(pearuser) {
-            return said, true
-        }
-        told := make([dynamic]string, context.temp_allocator)
-        append(&told, said)
-        append(&told, ..host.user_lua_load(pearuser))
-        return strings.join(told[:], "; ", context.temp_allocator), true
+        return host.text_save(pearuser, &body)
     case Lua_Overlay:
         return host.overlay_save(pearuser, &body.text)
     }

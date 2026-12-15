@@ -187,7 +187,6 @@ Shared :: struct {
 @(default_calling_convention = "c", link_prefix = "sc2_")
 foreign library {
     open :: proc() -> ^Screen ---
-    open_fds :: proc(shared_file, commit_event, input_event: i32) -> ^Screen ---
     tick :: proc(screen: ^Screen) -> i32 ---
     wake :: proc(screen: ^Screen) ---
     hand_off :: proc(screen: ^Screen, command: [^]cstring) -> i32 ---

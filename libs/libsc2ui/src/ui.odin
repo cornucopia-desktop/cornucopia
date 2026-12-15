@@ -3,7 +3,6 @@
 package ui
 
 import "core:strings"
-import "core:sync"
 import fields "libs:libsc2fields/src"
 import forms "../../../vendor/forms/libforms/src"
 import mu "../../../vendor/microui"
@@ -98,21 +97,12 @@ surface_ask :: proc(screen: ^sc2.Screen, app: ^App) {
     screen.surface_columns, screen.surface_rows = app.surface.columns, app.surface.rows
 }
 
-// Held for all but sc2's wait, so in a process of many windows one draws at a time.
-@(private = "file")
-frame_lock: sync.Mutex
-
 // Returns the exit code.
 run :: proc(app: ^App) -> int {
-    return run_screen(app, sc2.open())
-}
-
-// run on a screen opened from fds handed over; one thread for each window.
-run_screen :: proc(app: ^App, screen: ^sc2.Screen) -> int {
+    screen := sc2.open()
     if screen == nil {
         return 1
     }
-    sync.lock(&frame_lock)
     surface_ask(screen, app)
     state := new(State)
     state.app = app
@@ -131,21 +121,14 @@ run_screen :: proc(app: ^App, screen: ^sc2.Screen) -> int {
     ctx.style.thumb_size = 1
     ctx.style.scroll_steps = 8  // eighths, which sc2 scrolls smoothly
     app.ctx, app.screen = ctx, screen
-    wake_add(screen)
+    wake_screen_set(screen)
     if app.uses_fields {
-        // (hole fields-per-process :tags ui :sev gap) libsc2fields change: one fields memfd per process, found by pid, with one static wake; a second window cannot have its own.
         app.fields = fields.fields_open(wake)
     }
     theme_open(&state.theme, app)
     clipboard_open(state)
 
-    for state.ending == .RUNNING {
-        sync.unlock(&frame_lock)
-        ticked := sc2.tick(screen) != 0
-        sync.lock(&frame_lock)
-        if !ticked {
-            break
-        }
+    for state.ending == .RUNNING && sc2.tick(screen) != 0 {
         input_feed(&state.input, ctx, screen, &state.picture)
         clipboard_feed(state)
         theme_take(&state.theme)
@@ -163,24 +146,11 @@ run_screen :: proc(app: ^App, screen: ^sc2.Screen) -> int {
         render(&state.picture, ctx, screen, &state.images)
         free_all(context.temp_allocator)
     }
+    thumbnails_close(&state.images.thumbnails)
     if state.ending == .CLOSING {
         sc2.close_window(screen)
     }
-    wake_remove(screen)
+    wake_screen_set(nil)
     sc2.close(screen)
-    state_free(state)
-    app.ctx, app.screen = nil, nil
-    sync.unlock(&frame_lock)
     return 0
-}
-
-@(private = "file")
-state_free :: proc(state: ^State) {
-    images_free(&state.images)
-    theme_close(&state.theme)
-    delete(state.input.typed)
-    delete(state.picture.layers)
-    delete(state.picture.styles)
-    delete(state.clipboard.pasting)
-    free(state)
 }

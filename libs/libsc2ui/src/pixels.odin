@@ -80,44 +80,6 @@ Thumbnail_State :: enum u8 {
     None,   // the file has none, or is not a regular file
 }
 
-@(private = "file")
-images_clear :: proc(images: ^Images) {
-    clear(&images.stored)
-    for key in images.icons {
-        delete(key)
-    }
-    clear(&images.icons)
-    for key, &found in images.sources {
-        delete(key)
-        if pixels, has_pixels := &found.?; has_pixels {
-            raster.free(pixels)
-        }
-    }
-    clear(&images.sources)
-    for key in images.types {
-        delete(key)
-    }
-    clear(&images.types)
-    for key in images.paths {
-        delete(key)
-    }
-    clear(&images.paths)
-    thumbnail_requests_drop(&images.thumbnails)
-    images.used = 0
-}
-
-images_free :: proc(images: ^Images) {
-    images_clear(images)
-    thumbnails_close(&images.thumbnails)
-    delete(images.stored)
-    delete(images.icons)
-    delete(images.sources)
-    delete(images.types)
-    delete(images.paths)
-    delete(images.drawn)
-    delete(images.font.path)
-}
-
 // Starts a frame; a new cell size, a new font or a full pixel area starts the cache over.
 // Thumbnails answered since the last frame are taken.
 images_begin :: proc(images: ^Images, app: ^App) {
@@ -125,7 +87,28 @@ images_begin :: proc(images: ^Images, app: ^App) {
     cell := [2]u16{app.screen.cell_width, app.screen.cell_height}
     font := Host_Font{kind = app.screen.host_font_kind, path = strings.truncate_to_byte(string(app.screen.host_font_path[:]), 0)}
     if cell != images.cell || font != images.font || images.used > PIXEL_BUDGET / 2 {
-        images_clear(images)
+        clear(&images.stored)
+        for key in images.icons {
+            delete(key)
+        }
+        clear(&images.icons)
+        for key, &found in images.sources {
+            delete(key)
+            if pixels, has_pixels := &found.?; has_pixels {
+                raster.free(pixels)
+            }
+        }
+        clear(&images.sources)
+        for key in images.types {
+            delete(key)
+        }
+        clear(&images.types)
+        for key in images.paths {
+            delete(key)
+        }
+        clear(&images.paths)
+        thumbnail_requests_drop(&images.thumbnails)
+        images.used = 0
         images.cell = cell
         delete(images.font.path)
         images.font = Host_Font{kind = font.kind, path = strings.clone(font.path)}

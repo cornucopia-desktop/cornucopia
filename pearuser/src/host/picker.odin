@@ -360,7 +360,7 @@ matched :: proc(query: string, labels: []string, count: int) -> []int {
 // path relative to the workspace when inside it. Temp-allocated.
 @(private = "file")
 workspace_relative :: proc(host: ^Host, path: string) -> string {
-    relative, problem := filepath.rel(ui.path_string(&host.workspace), path, context.temp_allocator)
+    relative, problem := filepath.rel(host.hooks.workspace(host), path, context.temp_allocator)
     if problem != nil || strings.has_prefix(relative, "..") {
         return path
     }

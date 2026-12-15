@@ -19,7 +19,9 @@ text, ctrl+b leaves dotfiles out, f5 drops the edits. Each folder keeps its care
 and right go between the folders it was in. Move entries with mv; a listing follows its folder.
 
 alt+c opens the command line, a pearline line as in pearuser, with the pane above it: the lines
-entered there, one run at a time, with what each gave and said. The line is one row with no
+entered there, one run at a time, with what each gave and said, stderr included. From the
+editor a line runs in the document's workspace, and %w is it; from files, in the listing's folder.
+The line is one row with no
 list: the best candidate that starts with the last word shows ghosted after the caret, up and
 down cycle it, tab puts it in; on an empty line, up and down step through the history. alt+shift+left and right step
 the runs while it is open; esc closes both. `open PATH` shows a file; PATH:LINE:COL puts the

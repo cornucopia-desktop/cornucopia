@@ -645,7 +645,8 @@ text_redo :: proc "c" (state: ^lua.State) -> c.int {
 @(private = "file")
 workspace_folder :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    return give(state, ui.path_string(&host_of(state).workspace))
+    host := host_of(state)
+    return give(state, host.hooks.workspace(host))
 }
 
 // (folder): a file under it, by fuzzy match.

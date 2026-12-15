@@ -29,7 +29,8 @@ PRIMITIVES := [?]host.Primitive {
 
 @(private = "file")
 HOOKS :: host.Hooks {
-    folder = proc(host: ^host.Host) -> string { return view_folder(pome_from(host)) },
+    folder = proc(host: ^host.Host) -> string { return line_folder(pome_from(host)) },
+    workspace = proc(host: ^host.Host) -> string { return view_workspace(pome_from(host)) },
     output = proc(host: ^host.Host, line: ^lua.State, value: string) { pane_output(pome_from(host), line, value) },
     line_ended = proc(host: ^host.Host, line: ^lua.State) { pane_line_ended(pome_from(host), line) },
     run_ended = proc(host: ^host.Host) {},

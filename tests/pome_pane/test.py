@@ -20,9 +20,9 @@ with open(scratch + "/a.txt", "w") as file:
     file.write("one\n")
 
 
-def run(*steps):
+def run(*steps, opened="a.txt"):
     environment = dict(os.environ, XDG_CONFIG_HOME=scratch + "/config")
-    output = subprocess.run([helper, scratch + "/a.txt", *steps], capture_output=True, timeout=30, cwd=scratch, env=environment).stdout.decode()
+    output = subprocess.run([helper, f"{scratch}/{opened}", *steps], capture_output=True, timeout=30, cwd=scratch, env=environment).stdout.decode()
     return [tuple(row.split("\t")) for row in output.splitlines()]
 
 
@@ -30,6 +30,11 @@ check(run("enter echo hi")[-1] == ("1", "1", "echo hi", "hi"), "a line entered i
 check(run("enter %nope")[-1] == ("1", "1", "%nope", "%nope is no shorthand"), "a line's problem is kept with its run")
 check(run("enter echo out; echo bad >&2; exit 3")[-1][3] == "bad|out", "a failed run keeps all its stderr with its output")
 check(run("enter echo warn >&2; echo out")[-1][3] == "warn|out", "a run that succeeds keeps its stderr too")
+os.makedirs(scratch + "/project/.git")
+os.makedirs(scratch + "/project/src")
+open(scratch + "/project/src/c.txt", "w").close()
+check(run("enter pwd", opened="project/src/c.txt")[-1][3] == scratch + "/project", "a line runs in the shown document's workspace")
+check(run("enter echo %w", opened="project/src/c.txt")[-1][3] == scratch + "/project", "%w is the shown document's workspace")
 check(run("bind echo hi")[-1] == ("0",), "a bind's line is no run")
 stepped = run("enter echo one", "enter echo two", "typing", "bind back", "bind back", "bind forward")
 check([row[1] for row in stepped[-3:]] == ["1", "1", "2"], "back and forward step the runs while the command line is typed in")

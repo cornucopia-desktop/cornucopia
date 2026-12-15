@@ -60,7 +60,7 @@ read :: proc(topic, socket: string) -> (ask: Ask, problem: string, found: bool) 
     }
     ask.topic = strings.clone(topic)
     ask.client = kipp.client_make(socket, fmt.tprintf("pearuser_answer_%d", posix.getpid()))
-    ask.client.will = fmt.aprintf("publish\tfilechooser/cancel\ttopic=%s", topic)  // sent on connect
+    kipp.will_set(&ask.client, fmt.tprintf("publish\tfilechooser/cancel\ttopic=%s", topic))  // sent on connect
     if !kipp.connect(&ask.client) {
         return {}, "kippsrv is not running", false
     }

@@ -14,15 +14,18 @@ BACKOFF_LAST :: 2 * time.Second
 // The will, the held values and the subscriptions are sent again on each connect, so a broker
 // restart loses nothing.
 Client :: struct {
-    path:          string,
-    name:          string,
-    will:          string, // a retain or publish line; empty for none
-    held:          [dynamic]string, // retain lines
-    subscriptions: [dynamic]string,
-    socket:        posix.FD, // -1 while disconnected
-    received:      [dynamic]u8, // a partial line, until its newline arrives
-    backoff:       time.Duration,
-    attempted:     time.Time,
+    address:         posix.sockaddr_un,
+    name:            [LINE_LIMIT]u8,
+    name_length:     int,
+    will:            [LINE_LIMIT]u8, // a retain, delete or publish line
+    will_length:     int, // 0 for none
+    held:            [dynamic]string, // retain lines
+    subscriptions:   [dynamic]string,
+    socket:          posix.FD, // -1 while disconnected
+    received:        [2 * LINE_LIMIT]u8, // whole lines and a partial one, until its newline arrives
+    received_length: int,
+    backoff:         time.Duration,
+    attempted:       time.Time,
 }
 
 // The verb, the topic, and the key=value fields after it.
@@ -32,33 +35,35 @@ Message :: struct {
     payload: string,
 }
 
-// (hole kipp-client-fixed :tags memory :sev polish) path and name cloned and never freed, will cloned per set, received grows by append; an address filled once, [LINE_LIMIT]u8 name and will, a [2 * LINE_LIMIT]u8 receive buffer.
-client_make :: proc(path, name: string) -> Client {
-    return {path = strings.clone(path), name = strings.clone(name), socket = -1, backoff = BACKOFF_FIRST}
+client_make :: proc(path, name: string) -> (client: Client) {
+    client.address.sun_family = .UNIX
+    copy(client.address.sun_path[:len(client.address.sun_path) - 1], path)
+    client.name_length = copy(client.name[:], name)
+    client.socket = -1
+    client.backoff = BACKOFF_FIRST
+    return
 }
 
 connect :: proc(client: ^Client) -> bool {
     client.attempted = time.now()
-    address := posix.sockaddr_un {
-        sun_family = .UNIX,
-    }
-    copy(address.sun_path[:len(address.sun_path) - 1], client.path)
     socket := posix.socket(.UNIX, .STREAM)
     if socket < 0 {
         client.backoff = min(client.backoff * 2, BACKOFF_LAST)
         return false
     }
     posix.fcntl(socket, .SETFD, posix.FD_CLOEXEC)
-    if posix.connect(socket, (^posix.sockaddr)(&address), size_of(address)) != .OK {
+    if posix.connect(socket, (^posix.sockaddr)(&client.address), size_of(client.address)) != .OK {
         posix.close(socket)
         client.backoff = min(client.backoff * 2, BACKOFF_LAST)
         return false
     }
     client.socket = socket
     client.backoff = BACKOFF_FIRST
-    written := write_line(client, strings.concatenate({"connect\t", client.name}, context.temp_allocator))
-    if client.will != "" {
-        written &&= write_line(client, strings.concatenate({"will\t", client.will}, context.temp_allocator))
+    name := string(client.name[:client.name_length])
+    written := write_line(client, strings.concatenate({"connect\t", name}, context.temp_allocator))
+    if client.will_length > 0 {
+        will := string(client.will[:client.will_length])
+        written &&= write_line(client, strings.concatenate({"will\t", will}, context.temp_allocator))
     }
     for line in client.held {
         written &&= write_line(client, line)
@@ -125,39 +130,41 @@ unsubscribe :: proc(client: ^Client, pattern: string) -> bool {
 }
 
 // The line the broker acts on when this connection ends: `retain\tstatus/bar\tstate=offline`.
-// (hole kipp-client-fixed) delete and clone per set; dialog.odin leaks the aprintf it passes.
+// Kept and sent again on each connect; false while disconnected.
 will_set :: proc(client: ^Client, line: string) -> bool {
-    delete(client.will)
-    client.will = strings.clone(line)
+    client.will_length = copy(client.will[:], line)
     return write_line(client, strings.concatenate({"will\t", line}, context.temp_allocator))
 }
 
 // Reads what the socket holds. False when the connection is gone; disconnect then.
+// Take every line_next first. A line too long for the buffer fills it, the read gets 0, and the
+// connection ends.
 receive :: proc(client: ^Client) -> bool {
-    chunk: [4096]u8
-    count := posix.read(client.socket, &chunk[0], len(chunk))
+    free := client.received[client.received_length:]
+    count := posix.read(client.socket, raw_data(free), len(free))
     if count <= 0 {
         return false
     }
-    append(&client.received, ..chunk[:count])
+    client.received_length += count
     return true
 }
 
 // The next whole line received, without its newline, in the temp allocator.
 line_next :: proc(client: ^Client) -> (line: string, found: bool) {
-    end := strings.index_byte(string(client.received[:]), '\n')
+    received := string(client.received[:client.received_length])
+    end := strings.index_byte(received, '\n')
     if end < 0 {
         return "", false
     }
-    line = strings.clone(string(client.received[:end]), context.temp_allocator)
-    remove_range(&client.received, 0, end + 1)
+    line = strings.clone(received[:end], context.temp_allocator)
+    client.received_length = copy(client.received[:], received[end + 1:])
     return line, true
 }
 
 disconnect :: proc(client: ^Client) {
     posix.close(client.socket)
     client.socket = -1
-    clear(&client.received)
+    client.received_length = 0
 }
 
 parse :: proc(line: string) -> (message: Message) {

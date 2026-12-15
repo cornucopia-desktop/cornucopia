@@ -11,6 +11,7 @@ import "core:strings"
 import pearline "libs:libpearline/src"
 import ui "libs:libsc2ui/src"
 import lua "vendor:lua/5.4"
+import "../grammar"
 import "../text"
 
 SHIPPED_CHUNK :: "=pearline.lua"
@@ -24,6 +25,7 @@ Host :: struct {
     message:   Maybe(string),  // the bottom strip until the next key or click
     waiting:   Slots(Waiting, JOBS_MAX),  // lines waiting on a run off the frame
     settings:  Settings,
+    grammar_builds: Slots(grammar.Build, JOBS_MAX),
     hooks:     Hooks,
 }
 
@@ -32,6 +34,7 @@ Hooks :: struct {
     folder:    proc(host: ^Host) -> string,  // where runs start and relative paths are from; temp-allocated
     output:    proc(host: ^Host, text: string),  // a line's last value
     run_ended: proc(host: ^Host),  // after each of the host's runs
+    texts:     proc(host: ^Host) -> []^text.Text,  // every open one; temp-allocated
 }
 
 // What Odin gives to Lua.

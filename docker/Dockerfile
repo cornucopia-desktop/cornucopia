@@ -14,7 +14,7 @@ RUN xbps-install -Syu xbps && xbps-install -Syu && xbps-install -y \
     && xbps-remove -Oy
 
 # Void has no odin.
-ARG ODIN_VERSION=dev-2026-11a
+ARG ODIN_VERSION=dev-2026-12
 RUN mkdir -p /opt/odin \
     && curl -fsSL "https://github.com/odin-lang/Odin/releases/download/$ODIN_VERSION/odin-linux-amd64-$ODIN_VERSION.tar.gz" \
         | tar -xz -C /opt/odin --strip-components=1 \

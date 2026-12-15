@@ -33,6 +33,7 @@ highlight_start :: proc(host: ^Host, shown: ^text.Text) {
         return
     }
     if !os.exists(grammar.library_path(language.grammar)) {
+        // (hole grammar-installer :tags (pearuser pome) :sev gap) grammars build only from pearuser's grammar tab; pome has no way, and pearuser's wants redoing.
         say(host, fmt.tprintf("build %s in the grammar tab to color %s", language.name, filepath.base(path)))
         return
     }

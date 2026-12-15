@@ -32,19 +32,24 @@ def run(*lines):
 
 
 a, b = scratch + "/a.txt", scratch + "/b.txt"
-check([at for _, at in run("open b.txt")] == [f"{b}:1:1"], "open shows a file, relative to the shown document's folder")
-check([at for _, at in run("open b.txt:3", "open a.txt")] == [f"{b}:3:1", f"{a}:1:1"], "path:line puts the caret there; an open file keeps its document and caret")
-check([at for _, at in run("open b.txt:2:3", "back", "forward")] == [f"{b}:2:3", f"{a}:1:1", f"{b}:2:3"], "back and forward go between the places shown")
-check(run("open b.txt", "back", "open b.txt:3", "forward")[-1] == ("nothing to go forward to", f"{b}:3:1"), "a new place drops the places forward")
+check([row[1] for row in run("open b.txt")] == [f"{b}:1:1"], "open shows a file, relative to the shown document's folder")
+check([row[1] for row in run("open b.txt:3", "open a.txt")] == [f"{b}:3:1", f"{a}:1:1"], "path:line puts the caret there; an open file keeps its document and caret")
+check([row[1] for row in run("open b.txt:2:3", "back", "forward")] == [f"{b}:2:3", f"{a}:1:1", f"{b}:2:3"], "back and forward go between the places shown")
+check(run("open b.txt", "back", "open b.txt:3", "forward")[-1][:2] == ("nothing to go forward to", f"{b}:3:1"), "a new place drops the places forward")
 check(run("back")[0][0] == "nothing to go back to", "with no place before, back says so")
 opened = run("open folder")[0]
 check(opened[0] == "" and opened[1].startswith(f"{scratch}/folder:1:"), "an empty folder opens in files, the caret on ..")
-check(run("open latin1.txt")[0] == (f"{scratch}/latin1.txt is not UTF-8 text, so it is not opened", f"{a}:1:1"),
+check(run("open latin1.txt")[0][:2] == (f"{scratch}/latin1.txt is not UTF-8 text, so it is not opened", f"{a}:1:1"),
       "a file that is not UTF-8 is refused, not opened empty")
 check(run("save")[0][0] == f"saved {a}", "a save writes its file")
-changed = run("touch -d 2001-01-01 a.txt", "save")[1][0]
+changed = run("edit", "touch -d 2001-01-01 a.txt", "save")[2][0]
 check(changed.endswith(f"{a} changed on disk") and time.localtime(os.path.getmtime(a)).tm_year == 2001,
       "a save does not write over a file changed on disk since it was opened")
+check(run("printf 'new\\n' > a.txt")[0][2:] == ("-", "new"), "an unedited document reads its file again when it changes on disk")
+with open(a, "w") as file:
+    file.write("one\ntwo\nthree\n")
+asked = run("edit", "printf 'one\\ntwo\\n' > a.txt")[1]
+check(asked[2:] == ("3", "xone"), "an edited one is not read again, but asked about, with the lines that differ")
 
 shutil.rmtree(scratch)
 sys.exit(1 if headless.failures else 0)

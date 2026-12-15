@@ -23,6 +23,27 @@ text_open :: proc(host: ^Host, shown: ^text.Text, path: string) -> bool {
     return true
 }
 
+Reload_Question :: struct {
+    shown:     ^text.Text,
+    differing: int,  // lines, as asked
+}
+
+// The shown text read again when its file changed on disk: at once while unmodified, else asked.
+text_disk_check :: proc(host: ^Host) {
+    if host.reload_asked != nil || host.save_asked != nil {
+        return
+    }
+    shown, has_text := host.hooks.text_at(host, host.hooks.shown(host))
+    if !has_text || !text.changed_on_disk(shown) {
+        return
+    }
+    if text.modified(shown) {
+        host.reload_asked = Reload_Question{shown, text.lines_differing(shown)}
+    } else if problem := text.reload(shown); problem != "" {
+        say(host, problem)
+    }
+}
+
 // Writes its file, or asks first when the file changed on disk. What to say, or the problem.
 text_save :: proc(host: ^Host, shown: ^text.Text) -> (said: string, ok: bool) {
     if text.changed_on_disk(shown) {

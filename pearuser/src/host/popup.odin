@@ -4,6 +4,7 @@ package host
 import "core:fmt"
 import ui "libs:libsc2ui/src"
 import mu "../../../vendor/microui"
+import "../text"
 
 QUESTION_COLUMNS :: 40
 
@@ -22,7 +23,7 @@ Answer :: enum {
 // One at a time: the host's, or one of the app's.
 popup_up :: proc(host: ^Host) -> bool {
     _, asked := host.index_asked.?
-    return asked || host.save_asked != nil || host.picker != nil || host.find != nil || host.hooks.question_up(host)
+    return asked || host.save_asked != nil || host.reload_asked != nil || host.picker != nil || host.find != nil || host.hooks.question_up(host)
 }
 
 // The index question and the picker, while one is up; nothing under it gets this frame's keys.
@@ -33,6 +34,11 @@ popups_draw :: proc(host: ^Host) {
     }
     if host.save_asked != nil {
         save_question_draw(host)
+        ui.input_take(host)
+    }
+    text_disk_check(host)
+    if question, asked := host.reload_asked.?; asked {
+        reload_question_draw(host, question)
         ui.input_take(host)
     }
     picker_draw(host)
@@ -85,6 +91,24 @@ save_question_draw :: proc(host: ^Host) {
         host.save_asked = nil
     case .No:
         host.save_asked = nil
+    case .Unanswered:
+    }
+}
+
+// No keeps the edits, and a save then writes over the file.
+@(private = "file")
+reload_question_draw :: proc(host: ^Host, question: Reload_Question) {
+    shown := question.shown
+    asked := fmt.tprintf("%s changed on disk. Reload it, dropping your edits (%d lines differ)?", ui.path_string(&shown.path), question.differing)
+    switch yes_no_draw(host, asked) {
+    case .Yes:
+        if problem := text.reload(shown); problem != "" {
+            say(host, problem)
+        }
+        host.reload_asked = nil
+    case .No:
+        text.disk_change_kept(shown)
+        host.reload_asked = nil
     case .Unanswered:
     }
 }

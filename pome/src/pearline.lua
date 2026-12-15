@@ -41,9 +41,9 @@ function pearline.find(...)
     pome.find.open(host.shown())
 end
 
--- The shown text's selected text.
+-- The shown text's selected text; in files, the selected entries' paths.
 function pearline.selection()
-    return host.text.selection(host.shown())
+    return pome.files.selection() or host.text.selection(host.shown())
 end
 
 defshorthand("s", pearline.selection)

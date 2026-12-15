@@ -18,6 +18,7 @@ import "core:sys/linux"
 import "core:time"
 import "core:unicode/utf8"
 import ui "libs:libsc2ui/src"
+import "pear:helix"
 import "pear:listing"
 import "pear:operations"
 import "pear:text"
@@ -451,6 +452,27 @@ line_end_go :: proc(files: ^Files, line: int) {
 folder_row :: proc(files: ^Files) -> bool {
     shown_line := text.caret(&files.listing).line - ROWS_LINE
     return shown_line >= 0 && shown_line < len(files.shown) && files.rows[files.shown[shown_line]].is_folder
+}
+
+// The paths of the entries on every line a selection or caret is on. Temp-allocated.
+files_selection :: proc(pome: ^Pome) -> []string {
+    files := &pome.files
+    document := files.listing.document
+    folder := ui.path_string(&files.listing.path)
+    paths := make([dynamic]string, context.temp_allocator)
+    last := -1  // the shown line last taken, as ranges are sorted
+    for index in 0 ..< helix.range_count(document) {
+        range := helix.range(document, index)
+        first := helix.line_of(document, int(min(range.anchor, range.head))) - ROWS_LINE
+        past := helix.line_of(document, int(max(range.anchor, range.head))) - ROWS_LINE + 1
+        for shown_line in max(first, last + 1, 0) ..< min(past, len(files.shown)) {
+            if row := files.rows[files.shown[shown_line]]; !row.is_new {
+                append(&paths, path_in(folder, row.name))
+            }
+            last = shown_line
+        }
+    }
+    return paths[:]
 }
 
 // The row the caret's line shows, if it shows one.

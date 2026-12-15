@@ -23,6 +23,7 @@ PRIMITIVES := [?]host.Primitive {
     {"history", "forward", history_forward},
     {"links", "lit", links_lit},
     {"pane", "next", pane_next_give},
+    {"files", "selection", files_selection_give},
     {"links", "at_caret", links_at_caret},
     {"views", "show", views_show},
     {"files", "op", files_op},
@@ -270,6 +271,18 @@ links_lit :: proc "c" (state: ^lua.State) -> c.int {
         pane_followed_from(pome, link)
     }
     return link_give(state, pome, link, lit)
+}
+
+// The paths of the entries the listing's selections are on while files is shown, else nil.
+@(private = "file")
+files_selection_give :: proc "c" (state: ^lua.State) -> c.int {
+    context = host.lua_context()
+    pome := pome_of(state)
+    if pome.view != .Files {
+        lua.pushnil(state)
+        return 1
+    }
+    return host.give(state, files_selection(pome))
 }
 
 // (step): the target and kind of the shown run's next result that way, else nil.

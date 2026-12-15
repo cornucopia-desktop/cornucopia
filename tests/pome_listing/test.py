@@ -96,6 +96,7 @@ check(run("caret 3", f"open {folder}/sub", "back")[-1][1] == 3, "each folder kee
 check(run("caret 2", "type x", f"open {folder}/sub")[-1][3] == "save or reload the listing's edits first", "an edited listing is not left")
 check(names(run("caret 2", "type x", "files_reload")[-1][2])[1] == ".hid", "files_reload drops what was typed")
 check(run("find")[-1][3] == "", "ctrl+f's find opens on the listing")
+check(run("caret 2", "extend_selection down", "say %s")[-1][3] == f"{folder}/.hid {folder}/b.txt", "in files, %s is the selected entries' paths")
 subprocess.run(["git", "init", "-q", folder], check=True)
 with open(folder + "/.gitignore", "w") as file:
     file.write("c.txt\n")

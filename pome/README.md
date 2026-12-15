@@ -28,6 +28,10 @@ the runs while it is open; esc closes both. `open PATH` shows a file; PATH:LINE:
 caret there. Otherwise alt+shift+left and right go back and forward between places. Ops that
 list places into the pane, each row a link: `grep PATTERN [FOLDER]` (rg), `files [PATTERN]
 [FOLDER]` (fd), `references`, `symbols NAME` and `diagnostics` (the language servers').
+Edits are lines too: `find TEXT` and `match REGEX` select every match, `put TEXT` (or its input,
+a line for each selection) goes in place of them, so `find foo && put bar` and `selection | sort |
+put`. `%s` is the selection (in files, the selected entries' paths), `%f` the shown file, `%l` the
+caret's line, `%d` the shown folder, `%w` the workspace.
 Holding alt, the arrows light the nearest link (a path, path:line:col or URL) that way, in the
 pane while the command line is open, else in the shown view; enter follows it and closes the
 command line, and lifting alt drops it. With nothing lit, alt+enter and enter follow the link

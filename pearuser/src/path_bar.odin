@@ -144,7 +144,7 @@ path_go :: proc(pearuser: ^Pearuser, path: string) {
 shown_path :: proc(pearuser: ^Pearuser) -> string {
     switch index in pearuser.shown {
     case Workspace_Terminal:
-        return pearuser.workspace
+        return ui.path_string(&pearuser.workspace)
     case Tab_Index:
         path, _ := tab_path(&pearuser.tabs[index])
         return path

@@ -90,7 +90,7 @@ view_for_path :: proc(configuration: ^Configuration, path: string) -> View_Kind 
 // Shows the tab that has the file open already, else the files tab shown last goes to a folder or
 // an archive, else tab_make.
 tab_open :: proc(pearuser: ^Pearuser, given: string) {
-    path, _ := filepath.clean(path_resolve(given, pearuser.workspace), context.temp_allocator)
+    path, _ := filepath.clean(path_resolve(given, ui.path_string(&pearuser.workspace)), context.temp_allocator)
     if index, open := file_tab(pearuser, path); open {
         pearuser.shown = index
         return
@@ -108,12 +108,12 @@ tab_open :: proc(pearuser: ^Pearuser, given: string) {
         return
     }
     listing.go_at(shown, filepath.dir(path), filepath.base(path))
-    archive_open(pearuser, pearuser.tabs[index].number, shown.directory, path)
+    archive_open(pearuser, pearuser.tabs[index].number, ui.path_string(&shown.directory), path)
 }
 
 // Shows the tab that has the file open already, else tab_make: a folder gets a tab of its own.
 tab_open_new :: proc(pearuser: ^Pearuser, given: string) {
-    path, _ := filepath.clean(path_resolve(given, pearuser.workspace), context.temp_allocator)
+    path, _ := filepath.clean(path_resolve(given, ui.path_string(&pearuser.workspace)), context.temp_allocator)
     if index, open := file_tab(pearuser, path); open {
         pearuser.shown = index
         return
@@ -133,8 +133,7 @@ tab_make :: proc(pearuser: ^Pearuser, path: string, view: View_Kind) {
         shown: listing.Listing
         listing.open_at(&shown, filepath.dir(path), filepath.base(path))
         tab_add(pearuser, shown)
-        added := pearuser.tabs[len(pearuser.tabs) - 1]
-        archive_open(pearuser, added.number, added.body.(listing.Listing).directory, path)
+        archive_open(pearuser, pearuser.tabs[len(pearuser.tabs) - 1].number, ui.path_string(&shown.directory), path)
     case .Text:
         switch editor in pearuser.configuration.editor {
         case Built_In_Editor:
@@ -160,13 +159,13 @@ tab_make :: proc(pearuser: ^Pearuser, path: string, view: View_Kind) {
 @(private = "file")
 file_tab :: proc(pearuser: ^Pearuser, path: string) -> (index: Tab_Index, open: bool) {
     for &tab, candidate in pearuser.tabs {
-        #partial switch body in tab.body {
+        #partial switch &body in tab.body {
         case text.Text:
-            open = body.path == path
+            open = ui.path_string(&body.path) == path
         case conf.Conf:
             open = body.path == path
         case image.Image:
-            open = body.path == path
+            open = ui.path_string(&body.path) == path
         }
         if open {
             return Tab_Index(candidate), true
@@ -249,7 +248,7 @@ tab_listing :: proc(tab: ^Tab, folder: string) {
 shells_ended_take :: proc(pearuser: ^Pearuser) {
     if terminal.ended(&pearuser.workspace_terminal) {
         terminal.close(&pearuser.workspace_terminal)
-        terminal.open(&pearuser.workspace_terminal, pearuser.workspace)
+        terminal.open(&pearuser.workspace_terminal, ui.path_string(&pearuser.workspace))
     }
     for &tab in pearuser.tabs {
         if shell, is_terminal := &tab.body.(terminal.Terminal); is_terminal && terminal.ended(shell) {
@@ -430,7 +429,7 @@ tab_view :: proc(tab: ^Tab) -> (view: View_Kind, ok: bool) {
 tab_folder :: proc(tab: ^Tab) -> (folder: string, ok: bool) {
     #partial switch &body in tab.body {
     case listing.Listing:
-        return body.directory, true
+        return strings.clone(ui.path_string(&body.directory), context.temp_allocator), true
     case terminal.Terminal:
         return terminal.folder(&body)
     }
@@ -445,7 +444,7 @@ tab_save :: proc(pearuser: ^Pearuser, index: Tab_Index) -> (said: string, ok: bo
     #partial switch &body in pearuser.tabs[index].body {
     case text.Text:
         said = text.save(&body) or_return
-        if body.path != user_lua_path() {
+        if ui.path_string(&body.path) != user_lua_path() {
             return said, true
         }
         told := make([dynamic]string, context.temp_allocator)
@@ -461,7 +460,7 @@ tab_save :: proc(pearuser: ^Pearuser, index: Tab_Index) -> (said: string, ok: bo
 tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
     switch &body in pearuser.tabs[index].body {
     case listing.Listing:
-        body.list.shape = folder_shape(&pearuser.configuration, body.directory)
+        body.list.shape = folder_shape(&pearuser.configuration, ui.path_string(&body.directory))
         listing.globs_set(&body, request_globs(pearuser))
         if file, opened := listing.draw(pearuser, &body, unsaved_paths(pearuser)); opened {
             listing_file_open(pearuser, index, &body, file)
@@ -480,7 +479,7 @@ tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
             paste_ask(pearuser, pearuser.tabs[index].number, bytes)
         }
     case grammar.Grammar:
-        if language, chosen := grammar.draw(pearuser, &body, pearuser.grammar_builds[:]); chosen {
+        if language, chosen := grammar.draw(pearuser, &body, slots_used(&pearuser.grammar_builds)); chosen {
             grammar_build(pearuser, language)
         }
     }
@@ -498,7 +497,7 @@ listing_file_open :: proc(pearuser: ^Pearuser, index: Tab_Index, shown: ^listing
     } else if inside {
         extraction_ask(pearuser, contents, file)
     } else if view_for_path(&pearuser.configuration, file) == .Archive {
-        archive_open(pearuser, pearuser.tabs[index].number, shown.directory, file)
+        archive_open(pearuser, pearuser.tabs[index].number, ui.path_string(&shown.directory), file)
     } else {
         tab_open(pearuser, file)
     }
@@ -506,17 +505,17 @@ listing_file_open :: proc(pearuser: ^Pearuser, index: Tab_Index, shown: ^listing
 
 // A terminal and the grammar tab have none; tab_folder gives a terminal's cwd.
 tab_path :: proc(tab: ^Tab) -> (path: string, ok: bool) {
-    switch body in tab.body {
+    switch &body in tab.body {
     case listing.Listing:
-        return body.directory, true
+        return ui.path_string(&body.directory), true
     case text.Text:
-        return body.path, true
+        return ui.path_string(&body.path), true
     case Lua_Overlay:
-        return body.text.path, true
+        return ui.path_string(&body.text.path), true
     case conf.Conf:
         return body.path, true
     case image.Image:
-        return body.path, true
+        return ui.path_string(&body.path), true
     case terminal.Terminal, grammar.Grammar:
     }
     return "", false
@@ -524,11 +523,11 @@ tab_path :: proc(tab: ^Tab) -> (path: string, ok: bool) {
 
 // An unsaved text's name has a * after it.
 tab_name :: proc(tab: ^Tab) -> string {
-    if overlay, is_overlay := tab.body.(Lua_Overlay); is_overlay {
-        return fmt.tprintf("%s-overlay%s", filepath.stem(overlay.text.path), unsaved_mark(&overlay.text))
+    if overlay, is_overlay := &tab.body.(Lua_Overlay); is_overlay {
+        return fmt.tprintf("%s-overlay%s", filepath.stem(ui.path_string(&overlay.text.path)), unsaved_mark(&overlay.text))
     }
-    if shown, is_text := tab.body.(text.Text); is_text {
-        return fmt.tprintf("%s%s", filepath.base(shown.path), unsaved_mark(&shown))
+    if shown, is_text := &tab.body.(text.Text); is_text {
+        return fmt.tprintf("%s%s", filepath.base(ui.path_string(&shown.path)), unsaved_mark(shown))
     }
     if path, ok := tab_path(tab); ok {
         return filepath.base(path)
@@ -549,7 +548,7 @@ unsaved_paths :: proc(pearuser: ^Pearuser) -> []string {
     paths := make([dynamic]string, context.temp_allocator)
     for &tab in pearuser.tabs {
         if shown, is_text := tab_text(&tab); is_text && text.modified(shown) {
-            append(&paths, shown.path)
+            append(&paths, ui.path_string(&shown.path))
         }
     }
     return paths[:]

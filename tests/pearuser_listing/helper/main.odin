@@ -97,7 +97,7 @@ tree_steps :: proc(root: string, steps: []string) {
         case step == "refresh":
             listing.tree_refresh(&tree)
         }
-        fmt.println("root", tree.root)
+        fmt.println("root", ui.path_string(&tree.root))
         for row in tree.rows {
             problem := row.problem != nil ? fmt.tprintf(" problem %s", os.error_string(row.problem)) : ""
             fmt.printfln("%s%s%s", strings.repeat(" ", row.depth), filepath.base(row.path), problem)

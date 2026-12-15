@@ -27,7 +27,7 @@ Formatting_Asked :: struct {
 
 language_servers_start :: proc(pearuser: ^Pearuser) {
     pearuser.language_servers = helix.language_servers_start(language_servers_wake)
-    helix.language_servers_workspace(pearuser.language_servers, pearuser.workspace)
+    helix.language_servers_workspace(pearuser.language_servers, ui.path_string(&pearuser.workspace))
 }
 
 @(private = "file")
@@ -181,7 +181,12 @@ edit_count :: proc(edit: helix.Edit) -> string {
 text_of_path :: proc(pearuser: ^Pearuser, path: string) -> (shown: ^text.Text, ok: bool) {
     wanted := filepath.clean(path, context.temp_allocator) or_else path
     for &tab in pearuser.tabs {
-        if each, is_text := &tab.body.(text.Text); is_text && (filepath.clean(each.path, context.temp_allocator) or_else each.path) == wanted {
+        each, is_text := &tab.body.(text.Text)
+        if !is_text {
+            continue
+        }
+        held := ui.path_string(&each.path)
+        if (filepath.clean(held, context.temp_allocator) or_else held) == wanted {
             return each, true
         }
     }

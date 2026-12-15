@@ -7,20 +7,19 @@ import ui "libs:libsc2ui/src"
 
 // The folder, cursor, scroll and selection a find started from, to go back to.
 Place :: struct {
-    // (hole path-fixed) directory cloned per find; a Path.
-    directory:      string,
+    directory:      ui.Path,
     cursor, scroll: int,
     selected:       []bool,
 }
 
 place_keep :: proc(listing: ^Listing) -> Place {
     resize(&listing.list.selected, len(listing.entries))  // ui.list sizes it only when drawn
-    return {strings.clone(listing.directory), listing.list.cursor, listing.list.scroll, slice.clone(listing.list.selected[:])}
+    return {listing.directory, listing.list.cursor, listing.list.scroll, slice.clone(listing.list.selected[:])}
 }
 
 // Nothing changes once the listing has gone to another folder.
-place_restore :: proc(listing: ^Listing, place: Place) {
-    if listing.directory != place.directory || len(place.selected) != len(listing.entries) {
+place_restore :: proc(listing: ^Listing, place: ^Place) {
+    if ui.path_string(&listing.directory) != ui.path_string(&place.directory) || len(place.selected) != len(listing.entries) {
         return
     }
     listing.list.cursor, listing.list.scroll = place.cursor, place.scroll
@@ -28,7 +27,6 @@ place_restore :: proc(listing: ^Listing, place: Place) {
 }
 
 place_free :: proc(place: Place) {
-    delete(place.directory)
     delete(place.selected)
 }
 

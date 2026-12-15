@@ -7,7 +7,7 @@ import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 
 // Opened on the first swap or run, and kept while figer runs.
-shell := terminal.Terminal{folder = "."}
+shell: terminal.Terminal
 
 // The shell, sized to the area; false when it cannot start.
 terminal_ready :: proc(figer: ^Figer) -> bool {

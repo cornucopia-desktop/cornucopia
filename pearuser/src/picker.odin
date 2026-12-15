@@ -99,7 +99,7 @@ picker_open :: proc(pearuser: ^Pearuser, kind: Pick_Kind, folder: string, line: 
     picker.line = line
     picker.source = kind
     if !finder_within_warning(pearuser, folder) {
-        pearuser.question = Index_Question{strings.clone(folder), picker}
+        pearuser.question = Index_Question{ui.path_of(folder), picker}
         return
     }
     picker_show(pearuser, picker, folder)
@@ -199,8 +199,8 @@ picker_pick :: proc(pearuser: ^Pearuser, picker: ^Picker, row: Picker_Row, query
     defer picker_free(picker)
     #partial switch source in picker.source {
     case Pick_Kind:
-        finder := pearuser.finder.?
-        path := filepath.join({finder.folder, strings.trim_suffix(row.value, "/")}, context.temp_allocator) or_else ""
+        finder := &pearuser.finder.?
+        path := filepath.join({ui.path_string(&finder.folder), strings.trim_suffix(row.value, "/")}, context.temp_allocator) or_else ""
         switch source {
         case .File, .Folder:
             fff.pick_record(finder.index, query, row.value)
@@ -362,7 +362,7 @@ matched :: proc(query: string, labels: []string, count: int) -> []int {
 // path relative to the workspace when inside it. Temp-allocated.
 @(private = "file")
 workspace_relative :: proc(pearuser: ^Pearuser, path: string) -> string {
-    relative, problem := filepath.rel(pearuser.workspace, path, context.temp_allocator)
+    relative, problem := filepath.rel(ui.path_string(&pearuser.workspace), path, context.temp_allocator)
     if problem != nil || strings.has_prefix(relative, "..") {
         return path
     }

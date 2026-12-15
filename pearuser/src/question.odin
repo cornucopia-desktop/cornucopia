@@ -17,7 +17,7 @@ Question :: union {
 
 // An archive's password; once given, what asked is tried again.
 Password_Question :: struct {
-    archive: string,
+    archive: ui.Path,
     wrong:   bool,  // the last one given was refused
     secret:  ui.Secret,
     retry:   Retry,
@@ -31,11 +31,11 @@ Retry :: union #no_nil {
 
 Read_Retry :: struct {
     tab:  Tab_Number,
-    from: string,
+    from: ui.Path,
 }
 
 Extraction_Retry :: struct {
-    path: string,
+    path: ui.Path,
 }
 
 // A line waiting on a copy or extract out of the archive; the work runs again.
@@ -45,13 +45,13 @@ Step_Retry :: struct {
 
 // A file past EXTRACTION_WARNING bytes; yes extracts it.
 Size_Question :: struct {
-    archive, path: string,
+    archive, path: ui.Path,
     size:          u64,
 }
 
 // A folder past (pick :warning); yes indexes it and shows the picker.
 Index_Question :: struct {
-    folder: string,
+    folder: ui.Path,
     picker: ^Picker,
 }
 
@@ -63,7 +63,7 @@ Paste_Question :: struct {
 
 // A file dialog's save over a file that is there; yes answers it.
 Replace_Question :: struct {
-    path: string,
+    path: ui.Path,
 }
 
 // A terminal by what holds it, since tabs move while the question is up.
@@ -119,7 +119,8 @@ question_draw :: proc(pearuser: ^Pearuser) {
 @(private = "file")
 password_question_draw :: proc(pearuser: ^Pearuser, question: ^Password_Question) {
     ctx := pearuser.ctx
-    name := filepath.base(question.archive)
+    archive_path := ui.path_string(&question.archive)
+    name := filepath.base(archive_path)
     asked := fmt.tprintf(question.wrong ? "wrong password for %s" : "%s needs a password", name)
     ui.popup_begin(pearuser, "question", max(ctx.text_width(nil, asked), QUESTION_COLUMNS), 2)
     mu.layout_row(ctx, {-1}, 1)
@@ -127,12 +128,12 @@ password_question_draw :: proc(pearuser: ^Pearuser, question: ^Password_Question
     given := ui.secret_field(pearuser, &question.secret)
     ui.popup_end(pearuser)
     if given {
-        password_keep(pearuser, question.archive, ui.secret_text(&question.secret))
-        switch retry in question.retry {
+        password_keep(pearuser, archive_path, ui.secret_text(&question.secret))
+        switch &retry in question.retry {
         case Read_Retry:
-            archive_open(pearuser, retry.tab, retry.from, question.archive)
+            archive_open(pearuser, retry.tab, ui.path_string(&retry.from), archive_path)
         case Extraction_Retry:
-            extraction_start(pearuser, question.archive, retry.path)
+            extraction_start(pearuser, archive_path, ui.path_string(&retry.path))
         case Step_Retry:
             waiting_restart(pearuser, retry.waiting)
         }
@@ -141,7 +142,7 @@ password_question_draw :: proc(pearuser: ^Pearuser, question: ^Password_Question
         say(pearuser, fmt.tprintf("no password given for %s", name))
         if retry, is_step := question.retry.(Step_Retry); is_step {
             line_drop(pearuser, retry.waiting.line)
-            waiting_free(retry.waiting)
+            waiting_free(pearuser, retry.waiting)
         }
         question_end(pearuser)
     }
@@ -149,9 +150,10 @@ password_question_draw :: proc(pearuser: ^Pearuser, question: ^Password_Question
 
 @(private = "file")
 size_question_draw :: proc(pearuser: ^Pearuser, question: ^Size_Question) {
-    switch yes_no_draw(pearuser, fmt.tprintf("%s is %d MB. Extract it?", filepath.base(question.path), question.size / 1_000_000)) {
+    path := ui.path_string(&question.path)
+    switch yes_no_draw(pearuser, fmt.tprintf("%s is %d MB. Extract it?", filepath.base(path), question.size / 1_000_000)) {
     case .Yes:
-        extraction_start(pearuser, question.archive, question.path)
+        extraction_start(pearuser, ui.path_string(&question.archive), path)
         question_end(pearuser)
     case .No:
         question_end(pearuser)
@@ -161,10 +163,11 @@ size_question_draw :: proc(pearuser: ^Pearuser, question: ^Size_Question) {
 
 @(private = "file")
 index_question_draw :: proc(pearuser: ^Pearuser, question: ^Index_Question) {
-    asked := fmt.tprintf("indexing %s would take over %d MB. Index it?", question.folder, pearuser.configuration.pick_warning)
+    folder := ui.path_string(&question.folder)
+    asked := fmt.tprintf("indexing %s would take over %d MB. Index it?", folder, pearuser.configuration.pick_warning)
     switch yes_no_draw(pearuser, asked) {
     case .Yes:
-        picker_show(pearuser, question.picker, question.folder)
+        picker_show(pearuser, question.picker, folder)
         question.picker = nil  // shown or freed by picker_show
         question_end(pearuser)
     case .No:
@@ -175,9 +178,10 @@ index_question_draw :: proc(pearuser: ^Pearuser, question: ^Index_Question) {
 
 @(private = "file")
 replace_question_draw :: proc(pearuser: ^Pearuser, question: ^Replace_Question) {
-    switch yes_no_draw(pearuser, fmt.tprintf("%s is there. Replace it?", filepath.base(question.path))) {
+    path := ui.path_string(&question.path)
+    switch yes_no_draw(pearuser, fmt.tprintf("%s is there. Replace it?", filepath.base(path))) {
     case .Yes:
-        if problem, answered := request_publish(pearuser, {question.path}); !answered {
+        if problem, answered := request_publish(pearuser, {path}); !answered {
             say(pearuser, problem)
         }
         question_end(pearuser)
@@ -246,27 +250,12 @@ yes_no_draw :: proc(pearuser: ^Pearuser, asked: string) -> Answer {
 
 @(private = "file")
 question_end :: proc(pearuser: ^Pearuser) {
-    switch &question in pearuser.question {
-    // (hole path-fixed) each question clones its archive, path and folder; Paths, and question_end loses its deletes.
+    #partial switch &question in pearuser.question {
     case Password_Question:
         ui.secret_forget(&question.secret)
-        delete(question.archive)
-        switch retry in question.retry {
-        case Read_Retry:
-            delete(retry.from)
-        case Extraction_Retry:
-            delete(retry.path)
-        case Step_Retry:  // running again, or ended when refused
-        }
-    case Size_Question:
-        delete(question.archive)
-        delete(question.path)
     case Paste_Question:
         delete(question.bytes)
-    case Replace_Question:
-        delete(question.path)
     case Index_Question:
-        delete(question.folder)
         if question.picker != nil {
             line_drop(pearuser, question.picker.line)
             picker_free(question.picker)

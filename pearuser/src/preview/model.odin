@@ -20,8 +20,7 @@ STILL_CHUNK :: 20_000                 // triangles of a still between looks for 
 
 Model_View :: struct {
     model:              ^raster.Model,  // nothing changes it once open, so the painter reads it too
-    // (hole path-fixed) path cloned per view; a Path.
-    path:               string,
+    path:               ui.Path,
     azimuth, elevation: f32,
     dragged_from:       Maybe([2]i32),  // the mouse, in eighths of a cell, while a drag turns it
     asked:              Paint,
@@ -56,7 +55,7 @@ model_view_open :: proc(path: string) -> (view: Model_View, ok: bool) {
         return
     }
     home := raster.model_home(view.model, 1, 1)
-    view.path = strings.clone(path)
+    ui.path_set(&view.path, path)
     view.azimuth, view.elevation = home.azimuth, home.elevation
     return view, true
 }
@@ -73,7 +72,6 @@ model_view_close :: proc(view: ^Model_View) {
         free(view.painter)
     }
     raster.model_close(view.model)
-    delete(view.path)
 }
 
 // Its triangle count, for the footer. Temp-allocated.
@@ -109,7 +107,7 @@ model_view_draw :: proc(app: ^ui.App, view: ^Model_View, rect: mu.Rect) {
         view.asked = paint
     }
 
-    key := fmt.tprintf("model %s", view.path)
+    key := fmt.tprintf("model %s", ui.path_string(&view.path))
     painter := view.painter
     sync.mutex_lock(&painter.mutex)
     image, stored := ui.picture_last_frame(app, key, int(painter.frame_paint.width), int(painter.frame_paint.height))

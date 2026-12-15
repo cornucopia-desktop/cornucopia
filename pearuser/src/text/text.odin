@@ -14,8 +14,7 @@ import "../grammar"
 import "../helix"
 
 Text :: struct {
-    // (hole path-fixed) path cloned per open; a Path.
-    path:      string,
+    path:      ui.Path,
     document:  ^helix.Document,
     top_line:  int,  // the first line shown
     left_cell: int,  // the first cell shown
@@ -171,7 +170,7 @@ open :: proc(text: ^Text, path: string) -> os.Error {
 
 // Shows contents, which no file holds as they are; path names it.
 open_contents :: proc(text: ^Text, path, contents: string) {
-    text.path = strings.clone(path)
+    ui.path_set(&text.path, path)
     text.document = helix.open(contents)
 }
 
@@ -316,7 +315,7 @@ primary_range :: proc(text: ^Text) -> helix.Range {
 // From now on the language servers languages.toml gives its path follow it.
 serve :: proc(text: ^Text, servers: ^helix.Language_Servers) {
     text.servers = servers
-    helix.language_servers_open(servers, text.document, text.path)
+    helix.language_servers_open(servers, text.document, ui.path_string(&text.path))
 }
 
 // Its changes since the last sync go to its servers.
@@ -333,7 +332,6 @@ close :: proc(text: ^Text) {
         helix.language_servers_close(servers, text.document)
     }
     helix.close(text.document)
-    delete(text.path)
     delete(text.found)
 }
 
@@ -349,22 +347,23 @@ colored :: proc(text: ^Text) -> bool {
 
 // What it says goes to the status line.
 save :: proc(text: ^Text) -> (said: string, ok: bool) {
+    path := ui.path_string(&text.path)
     bytes := contents(text, context.temp_allocator)
     if text.is_forms {
-        for piece in conf.cut(text.path, bytes, context.temp_allocator) {
+        for piece in conf.cut(path, bytes, context.temp_allocator) {
             if broken, is_broken := piece.kind.(conf.Broken); is_broken {
                 return fmt.tprintf("not saved: %s", broken.problem), false
             }
         }
     }
-    if problem := ui.file_replace_with_string(text.path, bytes); problem != nil {
-        return fmt.tprintf("cannot save %s: %s", text.path, os.error_string(problem)), false
+    if problem := ui.file_replace_with_string(path, bytes); problem != nil {
+        return fmt.tprintf("cannot save %s: %s", path, os.error_string(problem)), false
     }
     helix.saved(text.document)
     if servers, served := text.servers.?; served {
         helix.language_servers_saved(servers, text.document)
     }
-    return fmt.tprintf("saved %s", text.path), true
+    return fmt.tprintf("saved %s", path), true
 }
 
 // Formatted by languages.toml's formatter, else by its servers, in place of any format asked

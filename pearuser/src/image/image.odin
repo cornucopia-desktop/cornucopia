@@ -8,8 +8,7 @@ import ui "libs:libsc2ui/src"
 import mu "../../../vendor/microui"
 
 Image :: struct {
-    // (hole path-fixed) path cloned per open; a Path.
-    path:          string,
+    path:          ui.Path,
     width, height: int,
     pixels:        []u8,  // RGBA
 }
@@ -37,7 +36,7 @@ open_thumbnail :: proc(image: ^Image, path: string, size: i32) -> (ok: bool) {
 
 @(private = "file")
 adopt :: proc(image: ^Image, path: string, decoded: raster.Image) {
-    image.path = strings.clone(path)
+    ui.path_set(&image.path, path)
     image.width, image.height = int(decoded.width), int(decoded.height)
     image.pixels = ([^]u8)(decoded.pixels)[:image.width * image.height * 4]
 }
@@ -45,7 +44,6 @@ adopt :: proc(image: ^Image, path: string, decoded: raster.Image) {
 close :: proc(image: ^Image) {
     decoded := raster.Image{i32(image.width), i32(image.height), ([^]u32)(raw_data(image.pixels))}
     raster.free(&decoded)
-    delete(image.path)
 }
 
 // Shrunk to fit and never grown, centered. The stored image covers the whole area, so the host's
@@ -59,7 +57,7 @@ draw :: proc(app: ^ui.App, image: ^Image) {
         return
     }
     room_width, room_height := int(area.w) * cell_width, int(area.h) * cell_height
-    key := fmt.tprintf("%s %dx%d %dx%d", image.path, image.width, image.height, room_width, room_height)  // a thumbnail is not the whole image
+    key := fmt.tprintf("%s %dx%d %dx%d", ui.path_string(&image.path), image.width, image.height, room_width, room_height)  // a thumbnail is not the whole image
     stored, found := ui.picture_find(app, key)
     if !found {
         pixels: []u8

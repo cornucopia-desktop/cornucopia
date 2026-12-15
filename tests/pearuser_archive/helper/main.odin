@@ -11,6 +11,7 @@ package main
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
+import ui "libs:libsc2ui/src"
 import "../../../pearuser/src/archive"
 import "../../../pearuser/src/hz"
 import "../../../pearuser/src/listing"
@@ -75,7 +76,7 @@ main :: proc() {
 }
 
 print :: proc(shown: ^listing.Listing) {
-    fmt.println("at", shown.directory)
+    fmt.println("at", ui.path_string(&shown.directory))
     for entry in shown.entries {
         fmt.println(entry.is_directory ? "folder" : "file", entry.name)
     }

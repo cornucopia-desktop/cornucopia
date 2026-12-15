@@ -17,9 +17,9 @@ Drives :: struct {
     arena:   virtual.Arena,  // the devices'
     devices: []libdrives.Device,
     changed: bool,  // set by the monitor's thread
-    reading: Maybe(^Step_Run),  // lsblk
-    doing:   Maybe(^Step_Run),  // a quiet udisksctl
-    opening: Maybe(string),  // a device's path, opened once a read shows it mounted
+    reading: Maybe(Step_Run),  // lsblk
+    doing:   Maybe(Step_Run),  // a quiet udisksctl
+    opening: Maybe(ui.Path),  // a device's path, opened once a read shows it mounted
 }
 
 // The first read, and the monitor that asks for each one after.
@@ -51,24 +51,24 @@ drives_start :: proc(pearuser: ^Pearuser) {
 // Takes finished runs and starts a read when one is due.
 drives_take :: proc(pearuser: ^Pearuser) {
     drives := &pearuser.drives
-    if run, running := drives.doing.?; running && step_run_done(run) {
+    if run, running := &drives.doing.?; running && step_run_done(run) {
         if run.problem != nil {
-            say(pearuser, fmt.tprintf("%s does not start: %s", run.text, os.error_string(run.problem)))
-            drives_opening_drop(drives)
+            say(pearuser, fmt.tprintf("%s does not start: %s", step_run_text(run), os.error_string(run.problem)))
+            drives.opening = nil
         } else if run.exit_code != 0 {
             say(pearuser, strings.trim_space(string(run.errors)))
-            drives_opening_drop(drives)
+            drives.opening = nil
         }
         step_run_free(run)
         drives.doing = nil
     }
-    if run, running := drives.reading.?; running && step_run_done(run) {
+    if run, running := &drives.reading.?; running && step_run_done(run) {
         drives_read_take(pearuser, run)
         step_run_free(run)
         drives.reading = nil
     }
     if _, running := drives.reading.?; !running && sync.atomic_exchange(&drives.changed, false) {
-        drives.reading = drives_run("lsblk", "-J", "-o", libdrives.COLUMNS)
+        drives_run(&drives.reading, "lsblk", "-J", "-o", libdrives.COLUMNS)
     }
 }
 
@@ -76,7 +76,7 @@ drives_take :: proc(pearuser: ^Pearuser) {
 drives_read_take :: proc(pearuser: ^Pearuser, run: ^Step_Run) {
     drives := &pearuser.drives
     if run.problem != nil {
-        say(pearuser, fmt.tprintf("%s does not start: %s", run.text, os.error_string(run.problem)))
+        say(pearuser, fmt.tprintf("%s does not start: %s", step_run_text(run), os.error_string(run.problem)))
         return
     }
     if run.exit_code != 0 {
@@ -90,13 +90,13 @@ drives_read_take :: proc(pearuser: ^Pearuser, run: ^Step_Run) {
         return
     }
     drives.devices = devices
-    path, opening := drives.opening.?
-    if !opening {
+    opening, is_opening := &drives.opening.?
+    if !is_opening {
         return
     }
-    if index, found := drive_find(drives, path); found {
+    if index, found := drive_find(drives, ui.path_string(opening)); found {
         if mount, mounted := libdrives.mounted(drives.devices, index); mounted {
-            drives_opening_drop(drives)
+            drives.opening = nil
             folder_open(pearuser, mount)
         }
     }
@@ -141,11 +141,11 @@ drive_enter :: proc(pearuser: ^Pearuser, index: int) {
         problem, started = drives_in_workspace_terminal(pearuser, "udisksctl unlock -b ", enter.path)
     case libdrives.Mount_Quietly:
         if problem, started = drives_quietly(pearuser, "mount", enter.path); started {
-            drives_opening_set(drives, enter.path)
+            drives.opening = ui.path_of(enter.path)
         }
     case libdrives.Mount_In_Terminal:
         if problem, started = drives_in_workspace_terminal(pearuser, "udisksctl mount -b ", enter.path); started {
-            drives_opening_set(drives, enter.path)
+            drives.opening = ui.path_of(enter.path)
         }
     case libdrives.Open:
         folder_open(pearuser, enter.mount)
@@ -207,32 +207,16 @@ drives_quietly :: proc(pearuser: ^Pearuser, verb, path: string) -> (problem: str
     if _, running := pearuser.drives.doing.?; running {
         return "udisksctl is still busy", false
     }
-    pearuser.drives.doing = drives_run("udisksctl", verb, "--no-user-interaction", "-b", path)
+    drives_run(&pearuser.drives.doing, "udisksctl", verb, "--no-user-interaction", "-b", path)
     return "", true
 }
 
 @(private = "file")
-drives_run :: proc(command: ..string) -> ^Step_Run {
+drives_run :: proc(slot: ^Maybe(Step_Run), command: ..string) {
     owned := make([]string, len(command))
     for word, index in command {
         owned[index] = strings.clone(word)
     }
-    run := new_clone(Step_Run{work = Program_Work(owned), text = strings.join(command, " "), input = strings.clone(""), folder = strings.clone("/")})
-    step_run_start(run)
-    return run
-}
-
-@(private = "file")
-drives_opening_set :: proc(drives: ^Drives, path: string) {
-    drives_opening_drop(drives)
-    // (hole path-fixed) opening cloned per set; a Path.
-    drives.opening = strings.clone(path)
-}
-
-@(private = "file")
-drives_opening_drop :: proc(drives: ^Drives) {
-    if path, opening := drives.opening.?; opening {
-        delete(path)
-    }
-    drives.opening = nil
+    slot^ = Step_Run{}
+    step_run_start(&slot.?, Program_Work(owned), strings.join(command, " ", context.temp_allocator), "", "/")
 }

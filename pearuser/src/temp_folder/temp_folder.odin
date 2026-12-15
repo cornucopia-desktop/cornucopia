@@ -8,10 +8,10 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:sys/linux"
+import ui "libs:libsc2ui/src"
 
 Temp_Folder :: struct {
-    // (hole path-fixed) path cloned; a Path.
-    path: string,
+    path: ui.Path,
     lock: linux.Fd,  // flocked until the folder is removed
 }
 
@@ -26,19 +26,18 @@ make :: proc() -> (folder: Temp_Folder, problem: os.Error) {
     root := temp_root_make() or_return
     temp_folders_sweep(root)
     for _ in 0 ..< 8 {
-        path := os.make_directory_temp(root, "*", context.allocator) or_return
+        path := os.make_directory_temp(root, "*", context.temp_allocator) or_return
         if lock, held := folder_lock(path); held {
-            return {path, lock}, nil
+            return {ui.path_of(path), lock}, nil
         }
-        delete(path)  // another start's sweep took it between the make and the lock
+        // another start's sweep took it between the make and the lock
     }
     return {}, .Exist
 }
 
-remove :: proc(folder: Temp_Folder) {
-    os.remove_all(folder.path)
+remove :: proc(folder: ^Temp_Folder) {
+    os.remove_all(ui.path_string(&folder.path))
     linux.close(folder.lock)
-    delete(folder.path)
 }
 
 // XDG_RUNTIME_DIR/pearuser, else /tmp/pearuser-UID. Refused unless a folder this user alone can

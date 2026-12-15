@@ -3,7 +3,6 @@ package pearuser
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
-import "core:strings"
 import libterminal "libs:libterminal/src"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
@@ -20,23 +19,22 @@ Sidebar_Tab :: enum {
 // there and each unlocked terminal not running a job cds there.
 workspace_follow :: proc(pearuser: ^Pearuser) {
     folder, ok := terminal.folder(&pearuser.workspace_terminal)
-    if !ok || folder == pearuser.workspace {
+    if !ok || folder == ui.path_string(&pearuser.workspace) {
         return
     }
-    // (hole path-fixed :tags (memory pearuser) :sev polish) long-lived paths are cloned strings freed by hand; Path :: struct {bytes: [PATH_CAPACITY :: 4096]u8, length: int} in ui, set by copy.
-    delete(pearuser.workspace)
-    pearuser.workspace = strings.clone(folder)
-    helix.language_servers_workspace(pearuser.language_servers, pearuser.workspace)
-    listing.tree_open(&pearuser.workspace_tree, pearuser.workspace)
+    ui.path_set(&pearuser.workspace, folder)
+    workspace := ui.path_string(&pearuser.workspace)
+    helix.language_servers_workspace(pearuser.language_servers, workspace)
+    listing.tree_open(&pearuser.workspace_tree, workspace)
     for &tab in pearuser.tabs {
         if tab.locked {
             continue
         }
         #partial switch &body in tab.body {
         case listing.Listing:
-            listing.go(&body, pearuser.workspace)
+            listing.go(&body, workspace)
         case terminal.Terminal:
-            terminal.go(&body, pearuser.workspace)
+            terminal.go(&body, workspace)
         }
     }
 }

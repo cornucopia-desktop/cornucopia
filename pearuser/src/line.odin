@@ -10,6 +10,7 @@ import "core:os"
 import "core:strings"
 import "core:time"
 import pearline "libs:libpearline/src"
+import ui "libs:libsc2ui/src"
 import "terminal"
 import lua "vendor:lua/5.4"
 
@@ -18,8 +19,9 @@ LINES :: "pearuser.lines"  // the registry's table of running lines, which keeps
 // A line waiting on a run off the frame, and how the run's end is given back.
 Waiting :: struct {
     line:   ^lua.State,
-    run:    ^Step_Run,
+    run:    Step_Run,
     giving: Giving,
+    asking: bool,  // a password question holds it until the run starts again
 }
 
 Giving :: enum {
@@ -125,43 +127,45 @@ workspace_terminal_output_take :: proc(pearuser: ^Pearuser) {
 
 // Starts work; the line waits until it ends.
 waiting_start :: proc(pearuser: ^Pearuser, line: ^lua.State, giving: Giving, text, input: string, work: Work) -> c.int {
-    run := new_clone(Step_Run{work = work, text = strings.clone(text), input = strings.clone(input), folder = strings.clone(line_folder(pearuser))})
-    step_run_start(run)
-    append(&pearuser.waiting, new_clone(Waiting{line, run, giving}))
+    waiting, taken := slot_take(&pearuser.waiting)
+    if !taken {
+        work := work
+        work_free(&work)
+        return fail(line, fmt.tprintf("%d runs are waiting already", JOBS_MAX))
+    }
+    waiting.line, waiting.giving = line, giving
+    step_run_start(&waiting.run, work, text, input, line_folder(pearuser))
     return line_wait(line)
 }
 
 // Lines whose run has ended go on.
 waiting_take :: proc(pearuser: ^Pearuser) {
-    for index := 0; index < len(pearuser.waiting); {
-        waiting := pearuser.waiting[index]
-        if !step_run_done(waiting.run) {
-            index += 1
-            continue
+    for waiting in slots_used(&pearuser.waiting) {
+        if !waiting.asking && step_run_done(&waiting.run) {
+            waiting_finish(pearuser, waiting)
         }
-        ordered_remove(&pearuser.waiting, index)
-        waiting_finish(pearuser, waiting)
     }
 }
 
 // A file operation that needs an archive's password asks for it, then runs again.
 @(private = "file")
 waiting_finish :: proc(pearuser: ^Pearuser, waiting: ^Waiting) {
-    run := waiting.run
+    run := &waiting.run
     listings_refresh(pearuser)
     if lock, locked := run.archive_locked.?; locked && !popup_up(pearuser) {
+        waiting.asking = true
         password_ask(pearuser, lock.archive, lock.problem, Step_Retry{waiting})
         return
     }
     line := waiting.line
-    defer waiting_free(waiting)
+    defer waiting_free(pearuser, waiting)
     if run.problem != nil {
-        line_fail(pearuser, line, fmt.tprintf("%s does not start: %s", run.text, os.error_string(run.problem)))
+        line_fail(pearuser, line, fmt.tprintf("%s does not start: %s", step_run_text(run), os.error_string(run.problem)))
         return
     }
     output := strings.clone(string(run.output), context.temp_allocator)
     errors := strings.trim_space(string(run.errors))
-    failure := errors != "" ? strings.clone(errors, context.temp_allocator) : fmt.tprintf("%s exited %d", run.text, run.exit_code)
+    failure := errors != "" ? strings.clone(errors, context.temp_allocator) : fmt.tprintf("%s exited %d", step_run_text(run), run.exit_code)
     switch waiting.giving {
     case .Piece:
         if run.exit_code != 0 && errors != "" {
@@ -202,19 +206,19 @@ waiting_restart :: proc(pearuser: ^Pearuser, waiting: ^Waiting) {
     work := old.work
     #partial switch &each in work {
     case Copy_Work:
-        each = copy_work_make(pearuser, each.folder)
+        each = copy_work_make(pearuser, ui.path_string(&each.folder))
     case Extract_Work:
-        each = {strings.clone(each.folder), passwords_clone(pearuser)}
+        each = {each.folder, passwords_clone(pearuser)}
     }
-    waiting.run = new_clone(Step_Run{work = work, text = strings.clone(old.text), input = strings.clone(old.input), folder = strings.clone(old.folder)})
-    step_run_free(old)
-    step_run_start(waiting.run)
-    append(&pearuser.waiting, waiting)
+    waiting.run = {}
+    step_run_start(&waiting.run, work, step_run_text(&old), old.input, ui.path_string(&old.folder))
+    step_run_free(&old)
+    waiting.asking = false
 }
 
-waiting_free :: proc(waiting: ^Waiting) {
-    step_run_free(waiting.run)
-    free(waiting)
+waiting_free :: proc(pearuser: ^Pearuser, waiting: ^Waiting) {
+    step_run_free(&waiting.run)
+    slot_give(&pearuser.waiting, waiting)
 }
 
 LUA_TIME_LIMIT :: time.Second

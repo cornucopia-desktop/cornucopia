@@ -4,6 +4,7 @@ package main
 
 import "core:fmt"
 import "core:os"
+import ui "libs:libsc2ui/src"
 import "../../../pearuser/src/temp_folder"
 
 main :: proc() {
@@ -12,7 +13,7 @@ main :: proc() {
         fmt.println("problem", os.error_string(problem))
         return
     }
-    fmt.println("ok", folder.path)
+    fmt.println("ok", ui.path_string(&folder.path))
     os.flush(os.stdout)
     buffer: [64]u8
     for {
@@ -21,5 +22,5 @@ main :: proc() {
             break
         }
     }
-    temp_folder.remove(folder)
+    temp_folder.remove(&folder)
 }

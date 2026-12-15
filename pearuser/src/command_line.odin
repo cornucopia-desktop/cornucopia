@@ -94,18 +94,18 @@ command_line_history_open :: proc(pearuser: ^Pearuser) {
         say(pearuser, fmt.tprintf("the command line's history is kept only until quit, %s cannot be read: %s", path, os.error_string(problem)))
         return
     }
-    // (hole path-fixed) history_path cloned; a Path.
-    pearuser.history_path = strings.clone(path)
+    pearuser.history_path = ui.path_of(path)
 }
 
 // (hole history-two-runs :tags pearuser :sev polish) two runs each write their own lines over the file, so the last to run a line drops the other's since it started.
 @(private = "file")
 command_line_history_add :: proc(pearuser: ^Pearuser, line: string) {
     history.add(&pearuser.command_line_history, line)
-    path, kept := pearuser.history_path.?
+    held, kept := &pearuser.history_path.?
     if !kept {
         return
     }
+    path := ui.path_string(held)
     problem := os.make_directory_all(os.dir(path), os.perm(0o700))
     if problem == nil || problem == .Exist {
         problem = ui.file_replace_with_string(path, history.text(pearuser.command_line_history[:]))

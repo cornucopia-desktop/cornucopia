@@ -23,8 +23,7 @@ Entry :: struct {
 
 Listing :: struct {
     archive:   Maybe(Archive_Contents),  // the last entered, kept so back and forward reach it
-    // (hole path-fixed) directory cloned on each read; a Path.
-    directory: string,
+    directory: ui.Path,
     entries:   [dynamic]Entry,
     list:      ui.List,
     problem:   os.Error,  // from reading the folder
@@ -108,7 +107,7 @@ archive_find :: proc(contents: Archive_Contents, path: string) -> (is_directory,
 
 // The held archive, while the listing shows a folder inside it.
 in_archive :: proc(listing: ^Listing) -> (contents: Archive_Contents, inside: bool) {
-    return archive_holding(listing, listing.directory)
+    return archive_holding(listing, ui.path_string(&listing.directory))
 }
 
 // Its spot is kept, for the next listing of its folder; before close, where a person leaves it.
@@ -130,7 +129,6 @@ close :: proc(listing: ^Listing) {
     delete(listing.back)
     delete(listing.forward)
     delete(listing.list.selected)
-    delete(listing.directory)
     archive_drop(listing)
     rename_end(listing)
 }
@@ -155,11 +153,12 @@ rename_begin :: proc(listing: ^Listing) -> (problem: string, ok: bool) {
     if len(names) == 0 {
         append(&names, listing.entries[listing.list.cursor].name)
     }
+    renaming.texts = make([dynamic]text.Text, 0, len(names))  // never grown: by_name's keys point into its paths
     for name in names {
         append(&renaming.texts, text.Text{})
         typed_in := &renaming.texts[len(renaming.texts) - 1]
         text.open_name(typed_in, path_of(listing, name), name)
-        renaming.by_name[filepath.base(typed_in.path)] = len(renaming.texts) - 1  // the entries are freed when read again
+        renaming.by_name[filepath.base(ui.path_string(&typed_in.path))] = len(renaming.texts) - 1
     }
     listing.renaming = renaming
     return "", true
@@ -186,8 +185,9 @@ renames :: proc(listing: ^Listing) -> (paths, names: []string, renaming: bool) {
     changed_names := make([dynamic]string, context.temp_allocator)
     for &each in held.texts {
         name := text.contents(&each, context.temp_allocator)
-        if name != filepath.base(each.path) {
-            append(&changed_paths, each.path)
+        path := ui.path_string(&each.path)
+        if name != filepath.base(path) {
+            append(&changed_paths, path)
             append(&changed_names, name)
         }
     }
@@ -230,7 +230,7 @@ globs_set :: proc(listing: ^Listing, globs: Maybe([]string)) {
 
 // Read again, the cursor and scroll kept while its entry is there.
 refresh :: proc(listing: ^Listing) {
-    entries_read(listing, listing.directory)
+    entries_read(listing, ui.path_string(&listing.directory))
 }
 
 // Goes to directory from the one shown, which back returns to; the shown one is read again.
@@ -241,9 +241,10 @@ go :: proc(listing: ^Listing, directory: string) {
 
 // Goes to the folder above, the cursor on the one left.
 up :: proc(listing: ^Listing) {
-    parent := parent_of(listing.directory)
-    if parent != listing.directory {
-        go_at(listing, parent, strings.clone(filepath.base(listing.directory), context.temp_allocator))  // the listing's own is freed
+    shown := ui.path_string(&listing.directory)
+    parent := parent_of(shown)
+    if parent != shown {
+        go_at(listing, parent, strings.clone(filepath.base(shown), context.temp_allocator))  // the listing's own is set over
     }
 }
 
@@ -325,7 +326,7 @@ folder_at :: proc(listing: ^Listing, place: mu.Vec2) -> (folder: string, takes: 
     if index, on_row := ui.list_row_at(&listing.list, len(listing.entries), place); on_row && listing.entries[index].is_directory {
         return path_of(listing, listing.entries[index].name), true
     }
-    return listing.directory, true
+    return ui.path_string(&listing.directory), true
 }
 
 // Its entries alone in rect, taking no keys or clicks: a preview's.
@@ -433,7 +434,7 @@ select_paths :: proc(listing: ^Listing, paths: []string) -> (missing: string, ok
 @(private = "file")
 entry_find :: proc(listing: ^Listing, path: string) -> (index: int, found: bool) {
     context.allocator = context.temp_allocator
-    if filepath.dir(path) != listing.directory {
+    if filepath.dir(path) != ui.path_string(&listing.directory) {
         return
     }
     name := filepath.base(path)
@@ -447,7 +448,7 @@ entry_find :: proc(listing: ^Listing, path: string) -> (index: int, found: bool)
 
 // Temp-allocated.
 path_of :: proc(listing: ^Listing, name: string) -> string {
-    return filepath.join({listing.directory, name}, context.temp_allocator) or_else ""
+    return filepath.join({ui.path_string(&listing.directory), name}, context.temp_allocator) or_else ""
 }
 
 // Folders first, then by name, case ignored.
@@ -477,10 +478,10 @@ name_less :: proc(first, second: string) -> bool {
 
 @(private = "file")
 history_push :: proc(listing: ^Listing, directory: string) {
-    if directory == listing.directory {
+    if directory == ui.path_string(&listing.directory) {
         return
     }
-    append(&listing.back, strings.clone(listing.directory))
+    append(&listing.back, strings.clone(ui.path_string(&listing.directory)))
     for folder in listing.forward {
         delete(folder)
     }
@@ -495,7 +496,7 @@ history_step :: proc(listing: ^Listing, from, to: ^[dynamic]string) -> bool {
     }
     folder := pop(from)
     defer delete(folder)
-    append(to, strings.clone(listing.directory))
+    append(to, strings.clone(ui.path_string(&listing.directory)))
     entries_read(listing, folder)
     return true
 }
@@ -505,7 +506,7 @@ history_step :: proc(listing: ^Listing, from, to: ^[dynamic]string) -> bool {
 @(private = "file")
 entries_read :: proc(listing: ^Listing, directory: string) {
     spot_keep(listing)
-    if directory != listing.directory {
+    if directory != ui.path_string(&listing.directory) {
         rename_end(listing)
         ui.list_rest(&listing.list)
     }
@@ -515,13 +516,11 @@ entries_read :: proc(listing: ^Listing, directory: string) {
     clear(&listing.entries)
     clear(&listing.list.selected)
     listing.list.cursor, listing.list.scroll = 0, 0
-    kept := strings.clone(directory)  // directory may be listing.directory itself
-    delete(listing.directory)
-    listing.directory = kept
+    ui.path_set(&listing.directory, directory)
     if contents, inside := in_archive(listing); inside {
         archive_read(listing, contents)
     } else {
-        listing.problem = folder_read(&listing.entries, listing.directory)
+        listing.problem = folder_read(&listing.entries, ui.path_string(&listing.directory))
         if globs, filtered := listing.globs.?; filtered {
             globs_keep(&listing.entries, globs)
         }
@@ -559,12 +558,12 @@ name_matches :: proc(name: string, globs: []string) -> bool {
 // The shown folder's spot, and each folder above it with none the child on the way down.
 @(private = "file")
 spot_keep :: proc(listing: ^Listing) {
-    if listing.directory == "" || listing.list.cursor >= len(listing.entries) {
+    folder := ui.path_string(&listing.directory)
+    if folder == "" || listing.list.cursor >= len(listing.entries) {
         return
     }
     sync.guard(&spots_lock)
-    spot_put(listing.directory, {listing.entries[listing.list.cursor].name, listing.list.scroll})
-    folder := listing.directory
+    spot_put(folder, {listing.entries[listing.list.cursor].name, listing.list.scroll})
     for parent := parent_of(folder); parent != folder; parent = parent_of(folder) {
         if parent not_in spots {
             spot_put(parent, {filepath.base(folder), 0})
@@ -598,7 +597,7 @@ spot_put :: proc(folder: string, spot: Spot) {
 @(private = "file")
 spot_land :: proc(listing: ^Listing) {
     sync.guard(&spots_lock)
-    spot, has := spots[listing.directory]
+    spot, has := spots[ui.path_string(&listing.directory)]
     if !has {
         return
     }
@@ -663,7 +662,7 @@ entry_read :: proc(folder: linux.Fd, name: string, type: linux.Dirent_Type) -> E
 // is listed too.
 @(private = "file")
 archive_read :: proc(listing: ^Listing, contents: Archive_Contents) {
-    inner := strings.trim_prefix(strings.trim_prefix(listing.directory, contents.file), "/")
+    inner := strings.trim_prefix(strings.trim_prefix(ui.path_string(&listing.directory), contents.file), "/")
     seen := make(map[string]bool, context.temp_allocator)
     for item in contents.items {
         rest := item.path

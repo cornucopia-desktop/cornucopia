@@ -12,12 +12,13 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:time"
+import ui "libs:libsc2ui/src"
 import pearuser "../../../pearuser/src"
 import "../../../pearuser/src/text"
 
 main :: proc() {
     host: pearuser.Pearuser
-    host.workspace = os.args[1]
+    ui.path_set(&host.workspace, os.args[1])
     pearuser.language_servers_start(&host)
     pearuser.lua_start(&host)
     pearuser.line_start(&host, "edit_lua")
@@ -49,7 +50,7 @@ main :: proc() {
             continue
         case "line":
             pearuser.line_start(&host, os.args[index + 1])
-            for len(host.waiting) > 0 {
+            for len(pearuser.slots_used(&host.waiting)) > 0 {
                 time.sleep(5 * time.Millisecond)
                 pearuser.waiting_take(&host)
             }

@@ -14,9 +14,8 @@ import ui "libs:libsc2ui/src"
 import "../hz"
 
 // Until done is set, only its thread touches items and problem.
-// (hole path-fixed) Read and Extraction clone path, archive, inner and folder; Paths.
 Read :: struct {
-    path:     string,
+    path:     ui.Path,
     password: Maybe(string),
     items:   []hz.Item,
     problem: hz.Error,
@@ -26,7 +25,7 @@ Read :: struct {
 // A file of an archive, extracted into a folder of its own. Until done is set, only its thread
 // touches problem and message.
 Extraction :: struct {
-    archive, inner, folder: string,
+    archive, inner, folder: ui.Path,
     password:               Maybe(string),
     percent:                u8,  // by bytes, set by its thread
     percent_said:           u8,  // the last one in the status line
@@ -35,37 +34,36 @@ Extraction :: struct {
     done:                   bool,
 }
 
-// (hole job-slots) new(Read) here and new(Extraction) below, with cloned paths; slots in a fixed pool holding Paths.
-read_start :: proc(path: string, password: Maybe(string)) -> ^Read {
-    read := new(Read)
-    read^ = {path = strings.clone(path), password = password_clone(password)}
+// read is a zeroed slot, held until done.
+read_start :: proc(read: ^Read, path: string, password: Maybe(string)) {
+    ui.path_set(&read.path, path)
+    read.password = password_clone(password)
     thread.create_and_start_with_poly_data(read, proc(read: ^Read) {
+        path := ui.path_string(&read.path)
         if password, given := read.password.?; given {
-            read.items, read.problem = hz.list_with_password(read.path, password)
+            read.items, read.problem = hz.list_with_password(path, password)
         } else {
-            read.items, read.problem = hz.list(read.path)
+            read.items, read.problem = hz.list(path)
         }
         free_all(context.temp_allocator)
         sync.atomic_store(&read.done, true)
         ui.wake()
     }, self_cleanup = true)
-    return read
 }
 
 read_done :: proc(read: ^Read) -> bool {
     return sync.atomic_load(&read.done)
 }
 
+// What it holds; the slot stays.
 read_free :: proc(read: ^Read) {
     hz.items_delete(read.items)
-    delete(read.path)
     password_delete(read.password)
-    free(read)
 }
 
 // Why a read failed. Temp-allocated.
 refusal :: proc(read: ^Read) -> string {
-    name := filepath.base(read.path)
+    name := filepath.base(ui.path_string(&read.path))
     switch read.problem {
     case .Failed:
         return fmt.tprintf("%s is not an archive hatchzip reads", name)
@@ -78,10 +76,13 @@ refusal :: proc(read: ^Read) -> string {
     return ""
 }
 
-// path is under the archive's own; the file is extracted under folder.
-extraction_start :: proc(archive, path, folder: string, password: Maybe(string)) -> ^Extraction {
-    extraction := new(Extraction)
-    extraction^ = {archive = strings.clone(archive), inner = strings.clone(inner_path(archive, path)), folder = strings.clone(folder), password = password_clone(password)}
+// path is under the archive's own; the file is extracted under folder. extraction is a zeroed
+// slot, held until done.
+extraction_start :: proc(extraction: ^Extraction, archive, path, folder: string, password: Maybe(string)) {
+    ui.path_set(&extraction.archive, archive)
+    ui.path_set(&extraction.inner, inner_path(archive, path))
+    ui.path_set(&extraction.folder, folder)
+    extraction.password = password_clone(password)
     thread.create_and_start_with_poly_data(extraction, proc(extraction: ^Extraction) {
         report :: proc "c" (data: rawptr, index: uint, percent: u8, state: hz.State) {
             context = runtime.default_context()
@@ -90,13 +91,12 @@ extraction_start :: proc(archive, path, folder: string, password: Maybe(string))
                 ui.wake()
             }
         }
-        problem, message := extract_with(extraction.archive, extraction.password, {extraction.inner}, extraction.folder, report, extraction)
+        problem, message := extract_with(ui.path_string(&extraction.archive), extraction.password, {ui.path_string(&extraction.inner)}, ui.path_string(&extraction.folder), report, extraction)
         extraction.problem, extraction.message = problem, strings.clone(message)
         free_all(context.temp_allocator)
         sync.atomic_store(&extraction.done, true)
         ui.wake()
     }, self_cleanup = true)
-    return extraction
 }
 
 extraction_done :: proc(extraction: ^Extraction) -> bool {
@@ -109,16 +109,13 @@ extraction_percent :: proc(extraction: ^Extraction) -> u8 {
 
 // Where the file is now. Temp-allocated.
 extraction_path :: proc(extraction: ^Extraction) -> string {
-    return filepath.join({extraction.folder, filepath.base(extraction.inner)}, context.temp_allocator) or_else ""
+    return filepath.join({ui.path_string(&extraction.folder), filepath.base(ui.path_string(&extraction.inner))}, context.temp_allocator) or_else ""
 }
 
+// What it holds; the slot stays.
 extraction_free :: proc(extraction: ^Extraction) {
-    delete(extraction.archive)
-    delete(extraction.inner)
-    delete(extraction.folder)
     delete(extraction.message)
     password_delete(extraction.password)
-    free(extraction)
 }
 
 // path, a path under archive's own, as the archive stores it.

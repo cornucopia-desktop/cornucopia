@@ -98,6 +98,7 @@ surface_ask :: proc(screen: ^sc2.Screen, app: ^App) {
 }
 
 // Returns the exit code.
+// (hole window-split :tags ui :sev gap :needs sc2-tick-split) no window_open, frame or window_close; run owns the loop, so an app cannot drive its own.
 run :: proc(app: ^App) -> int {
     screen := sc2.open()
     if screen == nil {
@@ -123,6 +124,7 @@ run :: proc(app: ^App) -> int {
     app.ctx, app.screen = ctx, screen
     wake_screen_set(screen)
     if app.uses_fields {
+        // (hole fields-per-process :tags ui :sev gap) libsc2fields change: one fields memfd per process, found by pid, with one static wake; a second window cannot have its own.
         app.fields = fields.fields_open(wake)
     }
     theme_open(&state.theme, app)
@@ -146,6 +148,7 @@ run :: proc(app: ^App) -> int {
         render(&state.picture, ctx, screen, &state.images)
         free_all(context.temp_allocator)
     }
+    // (hole window-close-frees :tags ui :sev gap :needs window-split) only thumbnails close; State, images, picture, paste and the theme's inotify fd and reader thread live on after the window.
     thumbnails_close(&state.images.thumbnails)
     if state.ending == .CLOSING {
         sc2.close_window(screen)

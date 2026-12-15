@@ -1,6 +1,7 @@
 // The files view: one folder as oket lists it. A filter row, a ".." row, then a row an entry:
 // mode, size and date, then the name from NAME_COLUMN, a folder's ending in /. A row's name is
-// read back from that column, so edits to the rest are ignored. A save applies the rows: a name
+// read back from that column, and its rwx flags from the mode while the rest of its columns stand
+// as drawn; other edits are ignored. A save applies the rows: flags changed are set, a name
 // changed renames, a row marked trashed goes to the trash, a new row is made, a folder when its
 // name ends in /. Moving into another folder is mv's. The listing stays where it was left, each
 // folder's caret kept; an unedited one follows its folder.
@@ -13,6 +14,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
+import "core:sys/linux"
 import "core:time"
 import "core:unicode/utf8"
 import ui "libs:libsc2ui/src"
@@ -22,12 +24,15 @@ import "pear:text"
 
 ROWS_LINE :: 2  // the filter's line, then ..'s, then the rows
 NAME_COLUMN :: 36  // where every row's name starts, after its columns
+PERMISSION_FLAGS :: [9]os.Permission_Flag{.Read_User, .Write_User, .Execute_User, .Read_Group, .Write_Group, .Execute_Group, .Read_Other, .Write_Other, .Execute_Other}
+RWX :: "rwx"
 SPOTS_MAX :: 64  // past it, the oldest folder's caret is forgotten
 
 Row :: struct {
     name:      string,  // on disk; "" for a new row
     typed:     string,  // its name as last read from its line
     columns:   string,  // mode, size and date, as shown
+    permissions, typed_permissions: os.Permissions,  // on disk; as last read from its mode
     is_folder: bool,
     is_new:    bool,
     trashed:   bool,
@@ -213,6 +218,16 @@ listing_save :: proc(pome: ^Pome) -> (said: string, ok: bool) {
         }
     }
     defer files_read(pome, false)
+    modes := 0
+    for row in files.rows {
+        if row.is_new || row.trashed || row.typed_permissions == row.permissions {
+            continue
+        }
+        if problem := permissions_set(path_in(folder, row.name), row.typed_permissions); problem != nil {
+            return fmt.tprintf("cannot set %s's mode: %s", row.name, os.error_string(problem)), false
+        }
+        modes += 1
+    }
     if _, problem, done := operations.trash(trashed[:]); !done {
         return problem, false
     }
@@ -224,7 +239,7 @@ listing_save :: proc(pome: ^Pome) -> (said: string, ok: bool) {
             return fmt.tprintf("cannot make %s: %s", name, os.error_string(problem)), false
         }
     }
-    return fmt.tprintf("%d renamed, %d trashed, %d made", len(from), len(trashed), len(made)), true
+    return fmt.tprintf("%d modes set, %d renamed, %d trashed, %d made", modes, len(from), len(trashed), len(made)), true
 }
 
 // Whether a name is typed, a row new or marked, since the folder was read.
@@ -234,7 +249,7 @@ files_edited :: proc(pome: ^Pome) -> bool {
         return true
     }
     for row in pome.files.rows {
-        if row.trashed || (row.is_new ? row.typed != "" : row.typed != row.name) {
+        if row.trashed || (row.is_new ? row.typed != "" : row.typed != row.name || row.typed_permissions != row.permissions) {
             return true
         }
     }
@@ -291,12 +306,14 @@ files_read :: proc(pome: ^Pome, keep: bool) -> string {
     old := files.rows
     files.rows = make([dynamic]Row)
     for entry in entries {
-        row := Row{name = strings.clone(entry.name), columns = columns_of(folder, entry.name), is_folder = entry.is_directory}
-        row.typed = strings.clone(entry.name)
+        row := Row{name = strings.clone(entry.name), typed = strings.clone(entry.name), is_folder = entry.is_directory}
+        row.columns, row.permissions = columns_of(folder, entry.name)
+        row.typed_permissions = row.permissions
         for &kept in old {
             if keep && !kept.is_new && kept.name == entry.name {
                 set_text(&row.typed, kept.typed)
                 row.trashed = kept.trashed
+                row.typed_permissions = kept.typed_permissions
             }
         }
         append(&files.rows, row)
@@ -335,6 +352,9 @@ files_harvest :: proc(pome: ^Pome) {
         for same_end < min(len(now), len(was)) - same_start && now[len(now) - 1 - same_end] == was[len(was) - 1 - same_end] {
             same_end += 1
         }
+        if permissions, read := permissions_read(now, was); read {
+            files.rows[index].typed_permissions = permissions
+        }
         if same_start < NAME_COLUMN && max(len(was), len(now)) - same_end <= NAME_COLUMN {
             continue
         }
@@ -344,6 +364,27 @@ files_harvest :: proc(pome: ^Pome) {
         }
         set_text(&files.rows[index].typed, name)
     }
+}
+
+// The rwx flags of a row's mode, while its kind and the columns after the mode are as drawn and
+// each slot holds its letter or -.
+@(private = "file")
+permissions_read :: proc(now, was: []rune) -> (permissions: os.Permissions, ok: bool) {
+    if len(now) < NAME_COLUMN || len(was) < NAME_COLUMN || now[0] != was[0] || (was[0] != 'd' && was[0] != '-') {
+        return
+    }
+    if !slice.equal(now[10:NAME_COLUMN], was[10:NAME_COLUMN]) {
+        return
+    }
+    letters := RWX
+    for flag, slot in PERMISSION_FLAGS {
+        switch now[1 + slot] {
+        case rune(letters[slot % 3]): permissions += {flag}
+        case '-':
+        case: return
+        }
+    }
+    return permissions, true
 }
 
 @(private = "file")
@@ -370,6 +411,7 @@ files_render :: proc(pome: ^Pome, line: int) {
         switch {
         case row.trashed: columns = columns_text("trash", "", "")
         case row.is_new: columns = columns_text("new", "", "")
+        case: columns = strings.concatenate({mode_text(columns[0], row.typed_permissions), columns[10:]}, context.temp_allocator)
         }
         fmt.sbprintln(&builder, columns, row.typed, row.is_folder ? "/" : "", sep = "")
     }
@@ -410,27 +452,31 @@ caret_row :: proc(pome: ^Pome) -> (index: int, ok: bool) {
 
 // Mode, size and date as ls -la has them; a date past 180 days, or ahead, with its year.
 @(private = "file")
-columns_of :: proc(folder, name: string) -> string {
+columns_of :: proc(folder, name: string) -> (columns: string, permissions: os.Permissions) {
     info, problem := os.stat(path_in(folder, name), context.temp_allocator)
     if problem != nil {
-        return strings.clone(columns_text("?", "", ""))
+        return strings.clone(columns_text("?", "", "")), {}
     }
-    RWX := [3]u8{'r', 'w', 'x'}
-    mode: [10]u8 = '-'
-    if info.type == .Directory {
-        mode[0] = 'd'
-    }
-    for flag, index in ([9]os.Permission_Flag{.Read_User, .Write_User, .Execute_User, .Read_Group, .Write_Group, .Execute_Group, .Read_Other, .Write_Other, .Execute_Other}) {
-        if flag in info.mode {
-            mode[index + 1] = RWX[index % 3]
-        }
-    }
+    permissions = info.mode & os.Permissions_All
     seconds := libc.time_t(time.to_unix_seconds(info.modification_time))
     age := time.diff(info.modification_time, time.now())
     format: cstring = age < 180 * 24 * time.Hour && age > -time.Minute ? "%b %e %H:%M" : "%b %e  %Y"
     date: [32]u8
     length := libc.strftime(raw_data(date[:]), len(date), format, libc.localtime(&seconds))
-    return strings.clone(columns_text(string(mode[:]), size_text(info.size), string(date[:length])))
+    kind: u8 = info.type == .Directory ? 'd' : '-'
+    return strings.clone(columns_text(mode_text(kind, permissions), size_text(info.size), string(date[:length]))), permissions
+}
+
+// A mode as ls -la shows it: kind, then each rwx slot's letter or -. Temp-allocated.
+@(private = "file")
+mode_text :: proc(kind: u8, permissions: os.Permissions) -> string {
+    letters := RWX
+    mode := make([]u8, 10, context.temp_allocator)
+    mode[0] = kind
+    for flag, slot in PERMISSION_FLAGS {
+        mode[1 + slot] = flag in permissions ? letters[slot % 3] : '-'
+    }
+    return string(mode)
 }
 
 // As ls -h: bytes under 1024, else K, M, G or T of 1024, with a decimal under 10, rounded up.
@@ -512,6 +558,21 @@ strings_clear :: proc(held: ^[dynamic]string) {
         delete(each)
     }
     clear(held)
+}
+
+// path's rwx flags set to permissions; setuid, setgid and sticky, which a row does not show, kept.
+@(private = "file")
+permissions_set :: proc(path: string, permissions: os.Permissions) -> os.Error {
+    name := strings.clone_to_cstring(path, context.temp_allocator)
+    status: linux.Stat
+    if problem := linux.stat(name, &status); problem != .NONE {
+        return problem
+    }
+    mode := transmute(u32)status.mode & ~u32(0o777) | transmute(u32)permissions
+    if problem := linux.chmod(name, transmute(linux.Mode)mode); problem != .NONE {
+        return problem
+    }
+    return nil
 }
 
 // A new empty file, or folder; never over what is there.

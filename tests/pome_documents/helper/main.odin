@@ -27,7 +27,7 @@ main :: proc() {
             time.sleep(5 * time.Millisecond)
             pearhost.runs_take(&host)
         }
-        shown := pome.document_shown(&host)
+        shown, _ := pome.area_text(&host)
         caret := text.caret(shown)
         fmt.printf("%s\t%s:%d:%d\n", pearhost.message_text(&host), ui.path_string(&shown.path), caret.line + 1, caret.column + 1)
     }

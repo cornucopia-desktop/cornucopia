@@ -14,9 +14,12 @@ binds_take :: proc(pome: ^Pome) {
 }
 
 // The text takes what is typed: a chord without alt or ctrl counts only for a key that types no
-// character, and never while the command line is typed in.
+// character, and never while the command line is typed in. The shell takes all but alt chords.
 @(private = "file")
 bind_counts :: proc(pome: ^Pome, bind: host.Bind) -> bool {
+    if pome.view == .Terminal && !pome.command_line.typing {
+        return .Alt in bind.chord.modifiers
+    }
     if bind.chord.modifiers & {.Alt, .Ctrl} != {} {
         return true
     }

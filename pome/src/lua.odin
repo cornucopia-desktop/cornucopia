@@ -4,8 +4,6 @@ package pome
 
 import "core:c"
 import "core:fmt"
-import "core:mem"
-import "core:os"
 import lua "vendor:lua/5.4"
 import ui "libs:libsc2ui/src"
 import "pear:host"
@@ -25,16 +23,12 @@ PRIMITIVES := [?]host.Primitive {
     {"links", "light", links_light},
     {"links", "lit", links_lit},
     {"links", "at_caret", links_at_caret},
+    {"views", "show", views_show},
 }
 
 @(private = "file")
 HOOKS :: host.Hooks {
-    folder = proc(host: ^host.Host) -> string {
-        pome := pome_from(host)
-        path := ui.path_string(&document_shown(pome).path)
-        _, is_listing := pome.listed[pome.shown].?
-        return is_listing ? path : os.dir(path)
-    },
+    folder = proc(host: ^host.Host) -> string { return view_folder(pome_from(host)) },
     output = proc(host: ^host.Host, line: ^lua.State, value: string) { pane_output(pome_from(host), line, value) },
     line_ended = proc(host: ^host.Host, line: ^lua.State) { pane_line_ended(pome_from(host), line) },
     run_ended = proc(host: ^host.Host) {},
@@ -46,7 +40,15 @@ HOOKS :: host.Hooks {
         }
         return found
     },
-    shown = proc(host: ^host.Host) -> int { return pome_from(host).shown + 1 },
+    shown = proc(host: ^host.Host) -> int {
+        pome := pome_from(host)
+        switch pome.view {
+        case .Editor: return pome.shown + 1
+        case .Files: return 0
+        case .Terminal:
+        }
+        return -1
+    },
     text_at = document_at,
     edited_at = proc(host: ^host.Host, number: int) -> (edited: []text.Text, ok: bool) {
         document := document_at(host, number) or_return
@@ -83,9 +85,13 @@ pome_of :: proc(state: ^lua.State) -> ^Pome {
     return pome_from(host.host_of(state))
 }
 
+// 0 is the files listing, once it is open; documents count from 1.
 @(private = "file")
 document_at :: proc(host: ^host.Host, number: int) -> (^text.Text, bool) {
     pome := pome_from(host)
+    if number == 0 && pome.files.opened {
+        return &pome.files.listing, true
+    }
     if number < 1 || number > pome.document_count {
         return nil, false
     }
@@ -108,11 +114,10 @@ text_save :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
     pome := pome_of(state)
     document := document_argument(state, pome, 1)
-    index := mem.ptr_sub(document, &pome.documents[0])
     said: string
     saved: bool
-    if _, is_listing := pome.listed[index].?; is_listing {
-        said, saved = listing_save(pome, index)
+    if document == &pome.files.listing {
+        said, saved = listing_save(pome)
     } else {
         said, saved = host.text_save(pome, document)
     }
@@ -128,8 +133,8 @@ find_open :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
     pome := pome_of(state)
     document := document_argument(state, pome, 1)
-    if document != document_shown(pome) {
-        return host.fail(state, "a find works on the shown document")
+    if shown, has_text := area_text(pome); !has_text || document != shown {
+        return host.fail(state, "a find works on the shown text")
     }
     if host.popup_up(pome) {
         return host.fail(state, "answer the popup first")
@@ -161,7 +166,9 @@ documents_open_at :: proc "c" (state: ^lua.State) -> c.int {
     if problem, opened := document_open(pome, host.text_argument(state, 1)); !opened {
         return host.fail(state, problem)
     }
-    text.go_to(document_shown(pome), {line - 1, column - 1})
+    if pome.view == .Editor {
+        text.go_to(document_shown(pome), {line - 1, column - 1})
+    }
     return 0
 }
 
@@ -170,20 +177,57 @@ documents_open_at :: proc "c" (state: ^lua.State) -> c.int {
 history_back :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
     pome := pome_of(state)
-    if pome.command_line.typing {
-        return host.give(state, pane_step(pome, -1))
-    }
-    return host.give(state, history_step(pome, &pome.back, &pome.forward))
+    return history_give(state, pome, -1)
 }
 
 @(private = "file")
 history_forward :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
     pome := pome_of(state)
+    return history_give(state, pome, 1)
+}
+
+// A step back (-1) or forward (1) in whatever has focus: the pane's runs while the command line
+// is typed in, else the shown view's places.
+@(private = "file")
+history_give :: proc(state: ^lua.State, pome: ^Pome, step: int) -> c.int {
     if pome.command_line.typing {
-        return host.give(state, pane_step(pome, 1))
+        return host.give(state, pane_step(pome, step))
     }
-    return host.give(state, history_step(pome, &pome.forward, &pome.back))
+    switch pome.view {
+    case .Editor:
+        return host.give(state, step < 0 ? history_step(pome, &pome.back, &pome.forward) : history_step(pome, &pome.forward, &pome.back))
+    case .Files:
+        files := &pome.files
+        from, to := &files.back, &files.forward
+        if step > 0 {
+            from, to = to, from
+        }
+        problem, stepped := files_step(pome, from, to)
+        if problem != "" {
+            return host.fail(state, problem)
+        }
+        return host.give(state, stepped)
+    case .Terminal:
+    }
+    return host.give(state, false)
+}
+
+// (view): editor, files or terminal shown, each as it was left.
+@(private = "file")
+views_show :: proc "c" (state: ^lua.State) -> c.int {
+    context = host.lua_context()
+    pome := pome_of(state)
+    word := host.text_argument(state, 1)
+    for name, view in VIEW_NAMES {
+        if name == word {
+            if problem := view_show(pome, view); problem != "" {
+                return host.fail(state, problem)
+            }
+            return 0
+        }
+    }
+    return host.fail(state, "editor, files or terminal")
 }
 
 // (direction): whether a link that way was lit.

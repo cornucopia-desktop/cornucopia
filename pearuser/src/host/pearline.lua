@@ -50,6 +50,17 @@ function helpers.object_select(what, part)
     end
 end
 
+-- Saves text NUMBER with SAVE, formatted first when its language's auto-format in languages.toml
+-- says so; saved anyway when formatting fails, as helix does.
+function helpers.save(number, save)
+    local formatted, problem = true, nil
+    if host.language_servers.formats_on_save(number) then
+        formatted, problem = pcall(host.language_servers.format, number)
+    end
+    local said = save(number)
+    host.say(formatted and said or said .. "; " .. problem)
+end
+
 -- The paths, and the folder they go to: the last word.
 function helpers.paths_and_folder(name, ...)
     local words = { ... }

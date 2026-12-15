@@ -276,16 +276,9 @@ function pearline.bookmark(...)
     end
 end
 
--- Save the shown tab, formatted first when its language's auto-format in languages.toml says so;
--- saved anyway when formatting fails, as helix does.
+-- Save the shown tab, formatted first when its language says so.
 function pearline.save()
-    local tab = pearuser.tabs.shown()
-    local formatted, problem = true, nil
-    if host.language_servers.formats_on_save(tab) then
-        formatted, problem = pcall(host.language_servers.format, tab)
-    end
-    local said = pearuser.tabs.save(tab)
-    host.say(formatted and said or said .. "; " .. problem)
+    helpers.save(pearuser.tabs.shown(), pearuser.tabs.save)
 end
 
 -- Move FOLDER's bookmark to place NUMBER among the bookmarks, counted from 1.

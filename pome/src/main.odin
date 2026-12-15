@@ -17,6 +17,7 @@ README :: #load("../README.md", cstring)
 Pome :: struct {
     using shared:  host.Host,
     configuration: Configuration,
+    // (hole pome-documents :tags pome :sev gap) one text only; following a link or going back needs the open and unsaved documents, one per file.
     shown:         text.Text,
     opening:       string,  // the path the first frame opens, once the config is read
     find_query:    ui.Fixed_Text(host.FIND_QUERY_BYTES),  // the last find's
@@ -71,6 +72,7 @@ frame :: proc(app: ^ui.App) {
     mu.layout_set_next(ctx, area, false)
     mu.layout_begin_column(ctx)
     text.draw(pome, &pome.shown)
+    // (hole pome-link-scrub :tags pome :sev gap) drawn rows are never scanned by links.scan; ctrl+alt+arrows should light links.nearest, the lit one kept as a cell, lifting alt dropping it.
     mu.layout_end_column(ctx)
     strip_draw(pome, {0, rows - 1, columns, 1})
 }

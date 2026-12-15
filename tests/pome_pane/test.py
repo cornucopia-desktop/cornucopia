@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""pome's pearline pane: each line entered in the command line is a run, kept with what it gave
+and what it said; a bind's line is not one; back and forward step runs while the command line is
+typed in; the oldest run goes past the cap. Usage: test.py. Needs odin, cargo, and ../build.sh
+pome run once."""
+import os, shutil, subprocess, sys, tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import headless
+from headless import check
+
+repository = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+scratch = os.path.realpath(tempfile.mkdtemp())
+helper = scratch + "/helper"
+version = open(f"{repository}/pome/VERSION").read().strip()
+subprocess.run(["odin", "build", f"{repository}/tests/pome_pane/helper", f"-collection:libs={repository}/libs",
+                f"-collection:pear={repository}/pearuser/src", "-define:RASTER_MODELS_FROM_APP=true",
+                f"-define:VERSION={version}", "-out:" + helper], check=True)
+with open(scratch + "/a.txt", "w") as file:
+    file.write("one\n")
+
+
+def run(*steps):
+    environment = dict(os.environ, XDG_CONFIG_HOME=scratch + "/config")
+    output = subprocess.run([helper, scratch + "/a.txt", *steps], capture_output=True, timeout=30, cwd=scratch, env=environment).stdout.decode()
+    return [tuple(row.split("\t")) for row in output.splitlines()]
+
+
+check(run("enter echo hi")[-1] == ("1", "1", "echo hi", "hi"), "a line entered is a run, shown, with what it gave")
+check(run("enter %nope")[-1] == ("1", "1", "%nope", "%nope is no shorthand"), "a line's problem is kept with its run")
+check(run("bind echo hi")[-1] == ("0",), "a bind's line is no run")
+stepped = run("enter echo one", "enter echo two", "typing", "bind back", "bind back", "bind forward")
+check([row[1] for row in stepped[-3:]] == ["1", "1", "2"], "back and forward step the runs while the command line is typed in")
+check(run(*[f"enter echo {n}" for n in range(17)])[-1][:3] == ("16", "16", "echo 16"), "past 16 runs the oldest goes")
+
+shutil.rmtree(scratch)
+sys.exit(1 if headless.failures else 0)

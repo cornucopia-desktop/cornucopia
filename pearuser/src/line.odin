@@ -3,17 +3,19 @@ package pearuser
 
 import "core:strings"
 import ui "libs:libsc2ui/src"
+import lua "vendor:lua/5.4"
 import "host"
 import "terminal"
 import "text"
 
 HOOKS :: host.Hooks {
     folder = proc(host: ^host.Host) -> string { return line_folder(pearuser_from(host)) },
-    output = proc(host: ^host.Host, text: string) {
+    output = proc(host: ^host.Host, line: ^lua.State, text: string) {
         output := &pearuser_from(host).workspace_terminal_output
         strings.write_string(output, text)
         strings.write_byte(output, '\n')
     },
+    line_ended = proc(host: ^host.Host, line: ^lua.State) {},
     run_ended = proc(host: ^host.Host) { listings_refresh(pearuser_from(host)) },
     texts = proc(host: ^host.Host) -> []^text.Text {
         found := make([dynamic]^text.Text, context.temp_allocator)

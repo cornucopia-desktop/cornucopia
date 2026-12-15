@@ -56,7 +56,7 @@ check(run("fuzzy", "pckr", "archives.odin", "picker.odin", "pack.txt") == ["pick
 check(run("fuzzy", "read", "src/readme.txt", "readme.txt")[0] == "readme.txt", "the best match comes first")
 
 pin = re.search(r'fetch fff "[^"]*" \\\n\s*"([0-9a-f]+)"', open(f"{repository}/pearuser/download-deps.sh").read()).group(1)
-measured = re.search(r'FINDER_FFF_COMMIT :: "([0-9a-f]+)"', open(f"{repository}/pearuser/src/finder.odin").read()).group(1)
+measured = re.search(r'FINDER_FFF_COMMIT :: "([0-9a-f]+)"', open(f"{repository}/pearuser/src/host/finder.odin").read()).group(1)
 check(pin == measured, "finder.odin's memory weights were measured at fff's pin (else run pearuser/tools/fff_memory)")
 
 sys.exit(1 if headless.failures else 0)

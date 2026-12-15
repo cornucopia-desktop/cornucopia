@@ -9,6 +9,7 @@ import mu "../../vendor/microui"
 import "helix"
 import "listing"
 import "terminal"
+import "host"
 
 Sidebar_Tab :: enum {
     Places,
@@ -256,7 +257,7 @@ places_draw :: proc(pearuser: ^Pearuser) {
     if index, doubled := places.right_doubled.?; doubled {
         if drive, is_drive := rows[index].(Place_Drive); is_drive {
             if problem, ejected := drive_eject(pearuser, pearuser.drives.devices[drive].path); !ejected {
-                say(pearuser, problem)
+                host.say(pearuser, problem)
             }
         }
     }
@@ -272,7 +273,7 @@ places_draw :: proc(pearuser: ^Pearuser) {
         if .SUBMIT in result {
             drive_enter(pearuser, int(row))
         } else if places.clicked != clicked {
-            say(pearuser, drive_describe(&pearuser.drives, int(row)))
+            host.say(pearuser, drive_describe(&pearuser.drives, int(row)))
         }
     case Place_Separator:
     }

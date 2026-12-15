@@ -12,6 +12,7 @@ import "archive"
 import "hz"
 import "listing"
 import "terminal"
+import "host"
 
 EXTRACTION_WARNING :: 500 * 1000 * 1000  // bytes; past it a popup asks first
 
@@ -26,10 +27,10 @@ Archive_Read :: struct {
 archive_open :: proc(pearuser: ^Pearuser, tab: Tab_Number, from, path: string) {
     pending, taken := slot_take(&pearuser.archive_reads)
     if !taken {
-        say(pearuser, fmt.tprintf("not read: %d archives are being read", JOBS_MAX))
+        host.say(pearuser, fmt.tprintf("not read: %d archives are being read", JOBS_MAX))
         return
     }
-    say(pearuser, fmt.tprintf("reading %s…", filepath.base(path)))
+    host.say(pearuser, fmt.tprintf("reading %s…", filepath.base(path)))
     pending.tab = tab
     ui.path_set(&pending.from, from)
     archive.read_start(&pending.read, path, password_held(pearuser, path))
@@ -52,10 +53,10 @@ archive_reads_take :: proc(pearuser: ^Pearuser) {
             continue
         }
         if problem != .None {
-            say(pearuser, archive.refusal(&pending.read))
+            host.say(pearuser, archive.refusal(&pending.read))
             continue
         }
-        message_clear(pearuser)
+        host.message_clear(pearuser)
         index, open := tab_numbered(pearuser, pending.tab)
         if !open {
             continue
@@ -85,16 +86,16 @@ extraction_ask :: proc(pearuser: ^Pearuser, contents: listing.Archive_Contents, 
 extraction_start :: proc(pearuser: ^Pearuser, archive_path, path: string) {
     folder, problem := extraction_folder_make(pearuser)
     if problem != nil {
-        say(pearuser, fmt.tprintf("cannot make a folder to extract into: %s", os.error_string(problem)))
+        host.say(pearuser, fmt.tprintf("cannot make a folder to extract into: %s", os.error_string(problem)))
         return
     }
     extraction, taken := slot_take(&pearuser.extractions)
     if !taken {
         os.remove(folder)
-        say(pearuser, fmt.tprintf("not extracted: %d extractions are running", JOBS_MAX))
+        host.say(pearuser, fmt.tprintf("not extracted: %d extractions are running", JOBS_MAX))
         return
     }
-    say(pearuser, fmt.tprintf("extracting %s…", filepath.base(path)))
+    host.say(pearuser, fmt.tprintf("extracting %s…", filepath.base(path)))
     archive.extraction_start(extraction, archive_path, path, folder, password_held(pearuser, archive_path))
 }
 
@@ -159,7 +160,7 @@ extractions_take :: proc(pearuser: ^Pearuser) {
         if !archive.extraction_done(extraction) {
             if percent := archive.extraction_percent(extraction); percent != extraction.percent_said {
                 extraction.percent_said = percent
-                say(pearuser, fmt.tprintf("extracting %s… %d%%", filepath.base(inner), percent))
+                host.say(pearuser, fmt.tprintf("extracting %s… %d%%", filepath.base(inner), percent))
             }
             continue
         }
@@ -176,10 +177,10 @@ extractions_take :: proc(pearuser: ^Pearuser) {
             continue
         }
         if extraction.problem != .None {
-            say(pearuser, fmt.tprintf("cannot extract %s: %s", inner, extraction.message))
+            host.say(pearuser, fmt.tprintf("cannot extract %s: %s", inner, extraction.message))
             continue
         }
-        message_clear(pearuser)
+        host.message_clear(pearuser)
         tab_open(pearuser, archive.extraction_path(extraction))
     }
 }

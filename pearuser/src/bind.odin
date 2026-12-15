@@ -7,6 +7,7 @@ import "grammar"
 // The first bind whose chord was pressed this tick, where it counts, runs its line once a press,
 // repeats included; its keys go no further. While a listing renames, text binds count too, after
 // rename's own: the text ops act on every name typed in.
+// (hole host-binds :tags (extract pearuser pome) :sev gap :needs (host-lines host-config)) binds_take and bind_counts read pearuser's panes, fields and shown view; binds_take(^Host) with an app hook for whether a scope counts and whether the area takes typed text.
 binds_take :: proc(pearuser: ^Pearuser) {
     shown, has_view := shown_view(pearuser)
     for bind in pearuser.configuration.binds {

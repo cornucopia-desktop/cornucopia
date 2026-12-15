@@ -10,6 +10,7 @@ import "core:strings"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 import "fff"
+import "host"
 
 COMPLETION_ROWS :: 10
 COMPLETION_MATCHES :: 200
@@ -91,6 +92,7 @@ completion_fill_folder :: proc(completion: ^Completion, folder: string, hidden: 
 // the op or the earlier one runs.
 // (hole op-name-matches :tags pearuser :sev gap) no test types what people reach for (def, refs, rename, fmt) and checks fff ranks the op they mean first.
 // (hole op-name-ranking :tags pearuser :sev polish :needs (op-name-matches)) an op the test finds ranked low has neither its name nor fff's scoring changed to put it first.
+// (hole host-command-line) takes ^Pearuser only for lua_ops and lua_shorthands; ^Host.
 completion_fill_names :: proc(pearuser: ^Pearuser, completion: ^Completion, names: Completed_Names) {
     if held, filled := completion.source.(Completed_Names); filled && held == names {
         return
@@ -100,7 +102,7 @@ completion_fill_names :: proc(pearuser: ^Pearuser, completion: ^Completion, name
     switch names {
     case .Ops_And_Programs:
         named := make(map[string]bool, context.temp_allocator)
-        for op in lua_ops(pearuser) {
+        for op in host.lua_ops(pearuser) {
             append(&completion.candidates, Candidate{strings.clone(op.name), strings.clone(op.description), .Name})
             named[op.name] = true
         }
@@ -113,7 +115,7 @@ completion_fill_names :: proc(pearuser: ^Pearuser, completion: ^Completion, name
             }
         }
     case .Shorthands:
-        for shorthand in lua_shorthands(pearuser) {
+        for shorthand in host.lua_shorthands(pearuser) {
             append(&completion.candidates, Candidate{strings.concatenate({"%", shorthand.name}), strings.clone(shorthand.description), .Name})
         }
     }

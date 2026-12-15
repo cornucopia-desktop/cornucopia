@@ -8,6 +8,7 @@ import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 import "dialog"
 import "listing"
+import "host"
 
 // The file dialog pearuser answers.
 Request :: struct {
@@ -155,11 +156,11 @@ request_row_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
         return
     }
     if typed == "" {
-        say(pearuser, "type a name to save as")
+        host.say(pearuser, "type a name to save as")
         return
     }
     if problem, answered := request_answer(pearuser, {path_resolve(typed, folder)}); !answered {
-        say(pearuser, problem)
+        host.say(pearuser, problem)
     }
 }
 

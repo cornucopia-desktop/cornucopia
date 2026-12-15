@@ -72,6 +72,7 @@ Archive_Lock :: struct {
     problem: hz.Error,
 }
 
+// (hole host-lines) Shell_Work and Program_Work share a union with pearuser's file operations; the host's Work holds the first two and a per-app proc for the rest.
 Work :: union #no_nil {
     Shell_Work,
     Program_Work,

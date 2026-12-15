@@ -9,8 +9,10 @@ import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 import "history"
 import "terminal"
+import "host"
 
 // A one-line textbox in place of a bar, typed in until enter, escape or a click away.
+// (hole host-command-line :tags (extract pearuser pome) :sev gap :needs (host-lines host-config)) Field, the history file and command_line_draw take ^Pearuser; the host holds them and draws the line into a rect the app gives, bash runs staying pearuser's.
 Field :: struct {
     typing: bool,
     text:   [1024]u8,
@@ -84,14 +86,14 @@ command_line_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
 command_line_history_open :: proc(pearuser: ^Pearuser) {
     path, found := history.path()
     if !found {
-        say(pearuser, "no XDG_STATE_HOME or HOME, so the command line's history is kept only until quit")
+        host.say(pearuser, "no XDG_STATE_HOME or HOME, so the command line's history is kept only until quit")
         pearuser.command_line_history = make([dynamic]string)
         return
     }
     lines, problem := history.read(path)
     pearuser.command_line_history = lines
     if problem != nil {
-        say(pearuser, fmt.tprintf("the command line's history is kept only until quit, %s cannot be read: %s", path, os.error_string(problem)))
+        host.say(pearuser, fmt.tprintf("the command line's history is kept only until quit, %s cannot be read: %s", path, os.error_string(problem)))
         return
     }
     pearuser.history_path = ui.path_of(path)
@@ -111,7 +113,7 @@ command_line_history_add :: proc(pearuser: ^Pearuser, line: string) {
         problem = ui.file_replace_with_string(path, history.text(pearuser.command_line_history[:]))
     }
     if problem != nil {
-        say(pearuser, fmt.tprintf("the command line's history was not saved to %s: %s", path, os.error_string(problem)))
+        host.say(pearuser, fmt.tprintf("the command line's history was not saved to %s: %s", path, os.error_string(problem)))
     }
 }
 
@@ -148,7 +150,7 @@ command_line_run :: proc(pearuser: ^Pearuser, line: string) {
         line_start(pearuser, line)
     case .Bash:
         if refusal, refused := terminal.run(&pearuser.workspace_terminal, line).?; refused {
-            say(pearuser, fmt.tprintf("the workspace terminal cannot run it: %s", terminal.REFUSAL_TEXTS[refusal]))
+            host.say(pearuser, fmt.tprintf("the workspace terminal cannot run it: %s", terminal.REFUSAL_TEXTS[refusal]))
             return
         }
         ui.timer_set(&pearuser.bash_check, BASH_SHOW_AFTER)

@@ -13,6 +13,7 @@ import libterminal "libs:libterminal/src"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 import "listing"
+import "host"
 
 // A tab's place in the tab row, as last drawn.
 Tab_Button :: struct {
@@ -67,7 +68,7 @@ drop_bookmark :: proc(pearuser: ^Pearuser, paths: []string) {
         }
     }
     if len(folders) < len(paths) {
-        say(pearuser, "only folders become places")
+        host.say(pearuser, "only folders become places")
     }
     drop_line_run(pearuser, "bookmark", folders[:])
 }
@@ -163,7 +164,7 @@ drop_line_run :: proc(pearuser: ^Pearuser, op: string, paths: []string, after: .
     for path in paths {
         quoted, quotable := libterminal.quote(path)
         if !quotable {
-            say(pearuser, fmt.tprintf("not dropped: %q has a control character in it", path))
+            host.say(pearuser, fmt.tprintf("not dropped: %q has a control character in it", path))
             return
         }
         append(&words, quoted)

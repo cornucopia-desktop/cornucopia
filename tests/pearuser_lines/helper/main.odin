@@ -12,6 +12,7 @@ import "core:time"
 import ui "libs:libsc2ui/src"
 import forms "../../../vendor/forms/libforms/src"
 import pearuser "../../../pearuser/src"
+import pearhost "../../../pearuser/src/host"
 
 main :: proc() {
     host: pearuser.Pearuser
@@ -25,7 +26,7 @@ main :: proc() {
         file := forms.read(config)
         pearuser.config_read(&host, file)
         forms.close(file)
-        pearuser.message_clear(&host)
+        pearhost.message_clear(&host)
         strings.builder_reset(&host.workspace_terminal_output)
         pearuser.line_start(&host, line)
         for len(pearuser.slots_used(&host.waiting)) > 0 {

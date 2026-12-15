@@ -94,6 +94,7 @@ Line_Shown :: struct {
 }
 
 // fff's index moves to folder first. No popup is up.
+// (hole host-popups) asks through pearuser.question, so the index question moves with the picker.
 picker_open :: proc(pearuser: ^Pearuser, kind: Pick_Kind, folder: string, line: ^lua.State) {
     picker := new(Picker)
     picker.line = line

@@ -18,12 +18,14 @@ import "helix"
 import "listing"
 import "terminal"
 import "text"
+import "host"
 
 Primitive :: struct {
     group, name: cstring,
     function:    lua.CFunction,
 }
 
+// (hole host-primitives :tags (extract pearuser pome) :sev gap :needs host-lines) one table under the global pearuser; shared groups (text, language_servers, pick, find, programs, clipboard, command_line, paths, binds, say) go to the host, each app adding its own (tabs, listing, files, drives, sidebar...) and pearline.lua's ops split the same way.
 PRIMITIVES := [?]Primitive {
     {"tabs", "shown", tabs_shown},
     {"tabs", "count", tabs_count},
@@ -157,20 +159,20 @@ primitives_open :: proc(state: ^lua.State) {
         lua.setfield(state, -2, primitive.name)
         lua.pop(state, 1)
     }
-    lua.pushcfunction(state, line_say)
+    lua.pushcfunction(state, host.line_say)
     lua.setfield(state, -2, "say")
     lua.setglobal(state, "pearuser")
 }
 
 // Raises problem; it never returns.
 fail :: proc(state: ^lua.State, problem: string) -> c.int {
-    lua_value_push(state, problem)
+    host.lua_value_push(state, problem)
     return c.int(lua.error(state))
 }
 
 @(private = "file")
-give :: proc(state: ^lua.State, value: Lua_Value) -> c.int {
-    lua_value_push(state, value)
+give :: proc(state: ^lua.State, value: host.Lua_Value) -> c.int {
+    host.lua_value_push(state, value)
     return 1
 }
 
@@ -191,7 +193,7 @@ texts_argument :: proc(state: ^lua.State, position: c.int) -> []string {
         if lua.rawgeti(state, position, lua.Integer(index + 1)) != c.int(lua.TSTRING) {
             fail(state, fmt.tprintf("item %d of argument %d is not a string", index + 1, position))
         }
-        each = lua_string(state, -1)
+        each = host.lua_string(state, -1)
         lua.pop(state, 1)
     }
     return texts
@@ -219,7 +221,7 @@ row_field :: proc(state: ^lua.State, index: int, name: cstring) -> string {
         fail(state, fmt.tprintf("item %d has no string %s", index + 1, name))
     }
     defer lua.pop(state, 1)
-    return lua_string(state, -1)
+    return host.lua_string(state, -1)
 }
 
 @(private = "file")
@@ -264,6 +266,7 @@ text_tab_argument :: proc(state: ^lua.State, pearuser: ^Pearuser, position: c.in
 }
 
 // The shown text tab's text, or every name a listing renames, which a text op acts on at once.
+// (hole host-primitives) a tab number to texts via pearuser.tabs; a host hook from the number to []text.Text, pome giving its one text.
 @(private = "file")
 edited_texts_argument :: proc(state: ^lua.State, pearuser: ^Pearuser, position: c.int) -> []text.Text {
     tab := &pearuser.tabs[own_tab_argument(state, pearuser, position)]
@@ -336,19 +339,19 @@ tab_number :: proc(shown: Shown) -> int {
 
 @(private = "file")
 tabs_shown :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return give(state, tab_number(pearuser_of(state).shown))
 }
 
 @(private = "file")
 tabs_count :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return give(state, len(pearuser_of(state).tabs))
 }
 
 @(private = "file")
 tabs_show :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     pearuser.shown = tab_argument(state, pearuser, 1)
     return 0
@@ -357,7 +360,7 @@ tabs_show :: proc "c" (state: ^lua.State) -> c.int {
 // A path inside an archive a listing holds opens as enter opens it.
 @(private = "file")
 tabs_open :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     path := text_argument(state, 1)
     if !archive_path_take(state, pearuser, path) {
@@ -369,7 +372,7 @@ tabs_open :: proc "c" (state: ^lua.State) -> c.int {
 // A folder gets a tab of its own, not the files tab shown last.
 @(private = "file")
 tabs_open_new :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     path := text_argument(state, 1)
     if !archive_path_take(state, pearuser, path) {
@@ -403,7 +406,7 @@ existing_path :: proc(state: ^lua.State, path: string) -> string {
 // column is 1 when it is left out.
 @(private = "file")
 tabs_open_at :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     path := text_argument(state, 1)
     line := int(lua.L_checkinteger(state, 2))
@@ -419,7 +422,7 @@ tabs_open_at :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 tabs_close :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     tab_close(pearuser, own_tab_argument(state, pearuser, 1))
     return 0
@@ -428,7 +431,7 @@ tabs_close :: proc "c" (state: ^lua.State) -> c.int {
 // listing, archive, text, conf, image or terminal; the grammar tab has none.
 @(private = "file")
 tabs_view :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     switch index in tab_argument(state, pearuser, 1) {
     case Workspace_Terminal:
@@ -444,7 +447,7 @@ tabs_view :: proc "c" (state: ^lua.State) -> c.int {
 // files, editor, terminal, grammar or overlay.
 @(private = "file")
 tabs_kind :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     switch index in tab_argument(state, pearuser, 1) {
     case Workspace_Terminal:
@@ -458,11 +461,11 @@ tabs_kind :: proc "c" (state: ^lua.State) -> c.int {
 // (kind): its tabs' numbers, in the row's order.
 @(private = "file")
 tabs_ring :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     members := ring(pearuser_of(state), kind_argument(state, 1))
     lua.createtable(state, c.int(len(members)), 0)
     for member, position in members {
-        lua_value_push(state, tab_number(member))
+        host.lua_value_push(state, tab_number(member))
         lua.rawseti(state, -2, lua.Integer(position + 1))
     }
     return 1
@@ -471,7 +474,7 @@ tabs_ring :: proc "c" (state: ^lua.State) -> c.int {
 // (kind): the number of its tab shown last.
 @(private = "file")
 tabs_latest :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     kind := kind_argument(state, 1)
     latest, found := kind_latest(pearuser_of(state), kind)
     if !found {
@@ -493,7 +496,7 @@ kind_argument :: proc(state: ^lua.State, position: c.int) -> Tab_Kind {
 // A listing's own, a file's, a terminal's cwd; the workspace terminal's is the workspace.
 @(private = "file")
 tabs_folder :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     switch index in tab_argument(state, pearuser, 1) {
     case Workspace_Terminal:
@@ -508,14 +511,14 @@ tabs_folder :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 tabs_locked :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     return give(state, pearuser.tabs[own_tab_argument(state, pearuser, 1)].locked)
 }
 
 @(private = "file")
 tabs_lock :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     pearuser.tabs[own_tab_argument(state, pearuser, 1)].locked = true
     return 0
@@ -523,7 +526,7 @@ tabs_lock :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 tabs_unlock :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     pearuser.tabs[own_tab_argument(state, pearuser, 1)].locked = false
     return 0
@@ -532,7 +535,7 @@ tabs_unlock :: proc "c" (state: ^lua.State) -> c.int {
 // (tab, folder): the tab becomes a shell there.
 @(private = "file")
 tabs_make_terminal :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     tab_terminal(&pearuser.tabs[own_tab_argument(state, pearuser, 1)], folder_argument(state, 2))
     return 0
@@ -541,7 +544,7 @@ tabs_make_terminal :: proc "c" (state: ^lua.State) -> c.int {
 // (folder): a new terminal tab there.
 @(private = "file")
 tabs_open_terminal :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     shell: terminal.Terminal
     terminal.open(&shell, folder_argument(state, 1))
     tab_add(pearuser_of(state), shell)
@@ -551,7 +554,7 @@ tabs_open_terminal :: proc "c" (state: ^lua.State) -> c.int {
 // (tab, folder): the tab becomes a listing there; a terminal running a job refuses.
 @(private = "file")
 tabs_make_listing :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     tab := &pearuser.tabs[own_tab_argument(state, pearuser, 1)]
     folder := folder_argument(state, 2)
@@ -565,14 +568,14 @@ tabs_make_listing :: proc "c" (state: ^lua.State) -> c.int {
 // The grammar tab's number, opening it if none is.
 @(private = "file")
 tabs_grammars :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return give(state, tab_number(grammar_tab_index(pearuser_of(state))))
 }
 
 // (tab, folder), inside an archive a listing holds too.
 @(private = "file")
 listing_go :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     shown := listing_argument(state, pearuser, 1)
     path := home_expand(text_argument(state, 2))
@@ -588,14 +591,14 @@ listing_go :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 listing_selection :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return give(state, listing.selected_paths(listing_argument(state, pearuser_of(state), 1)))
 }
 
 // (tab): the entry at its cursor.
 @(private = "file")
 listing_cursor :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     path, found := listing.cursor_path(listing_argument(state, pearuser_of(state), 1))
     if !found {
         return fail(state, "no entry at the cursor")
@@ -606,7 +609,7 @@ listing_cursor :: proc "c" (state: ^lua.State) -> c.int {
 // (tab, paths): these and nothing else, each in the listing's folder.
 @(private = "file")
 listing_select :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     shown := listing_argument(state, pearuser_of(state), 1)
     if missing, selected := listing.select_paths(shown, texts_argument(state, 2)); !selected {
         return fail(state, fmt.tprintf("not in this folder: %s", missing))
@@ -617,21 +620,21 @@ listing_select :: proc "c" (state: ^lua.State) -> c.int {
 // The cursor lands on the folder left.
 @(private = "file")
 listing_up :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     listing.up(listing_argument(state, pearuser_of(state), 1))
     return 0
 }
 
 @(private = "file")
 listing_back :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     listing.back(listing_argument(state, pearuser_of(state), 1))
     return 0
 }
 
 @(private = "file")
 listing_forward :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     listing.forward(listing_argument(state, pearuser_of(state), 1))
     return 0
 }
@@ -639,7 +642,7 @@ listing_forward :: proc "c" (state: ^lua.State) -> c.int {
 // The selected entries' names, else the cursor's, are typed in at once, each caret at its end.
 @(private = "file")
 listing_rename_begin :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     if problem, begun := listing.rename_begin(listing_argument(state, pearuser_of(state), 1)); !begun {
         return fail(state, problem)
     }
@@ -648,7 +651,7 @@ listing_rename_begin :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 listing_rename_end :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     listing.rename_end(listing_argument(state, pearuser_of(state), 1))
     return 0
 }
@@ -656,7 +659,7 @@ listing_rename_end :: proc "c" (state: ^lua.State) -> c.int {
 // Gives the paths renamed and the names typed for them, of those changed.
 @(private = "file")
 listing_renames :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     paths, names, renaming := listing.renames(listing_argument(state, pearuser_of(state), 1))
     if !renaming {
         return fail(state, "the listing is not renaming")
@@ -669,7 +672,7 @@ listing_renames :: proc "c" (state: ^lua.State) -> c.int {
 // The selected text; none selected is empty text.
 @(private = "file")
 text_selection :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     selected := make([dynamic]string, context.temp_allocator)
     for &each in edited_texts_argument(state, pearuser_of(state), 1) {
         if part, has := text.selection(&each); has {
@@ -681,7 +684,7 @@ text_selection :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 text_has_selection :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     for &each in edited_texts_argument(state, pearuser_of(state), 1) {
         if _, selected := text.selection(&each); selected {
             return give(state, true)
@@ -693,7 +696,7 @@ text_has_selection :: proc "c" (state: ^lua.State) -> c.int {
 // (tab, text): in place of the selection, or at the caret.
 @(private = "file")
 text_replace_selection :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     value := text_argument(state, 2)
     for &each in edited_texts_argument(state, pearuser_of(state), 1) {
         text.selection_replace(&each, value)
@@ -704,7 +707,7 @@ text_replace_selection :: proc "c" (state: ^lua.State) -> c.int {
 // Gives false when nothing was selected.
 @(private = "file")
 text_delete_selection :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     deleted := false
     for &each in edited_texts_argument(state, pearuser_of(state), 1) {
         deleted = text.selection_delete(&each) || deleted
@@ -715,7 +718,7 @@ text_delete_selection :: proc "c" (state: ^lua.State) -> c.int {
 // (tab, target)
 @(private = "file")
 text_move :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     target := target_argument(state, 2)
     for &each in edited_texts_argument(state, pearuser_of(state), 1) {
         text.move(&each, target)
@@ -726,7 +729,7 @@ text_move :: proc "c" (state: ^lua.State) -> c.int {
 // (tab, target)
 @(private = "file")
 text_extend :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     target := target_argument(state, 2)
     for &each in edited_texts_argument(state, pearuser_of(state), 1) {
         text.extend(&each, target)
@@ -737,7 +740,7 @@ text_extend :: proc "c" (state: ^lua.State) -> c.int {
 // (tab, target): gives false when nothing went.
 @(private = "file")
 text_delete :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     target := target_argument(state, 2)
     deleted := false
     for &each in edited_texts_argument(state, pearuser_of(state), 1) {
@@ -748,14 +751,14 @@ text_delete :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 text_new_line :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     text.new_line(text_tab_argument(state, pearuser_of(state), 1))
     return 0
 }
 
 @(private = "file")
 text_collapse :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     for &each in edited_texts_argument(state, pearuser_of(state), 1) {
         text.collapse(&each)
     }
@@ -764,7 +767,7 @@ text_collapse :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 text_select_all :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     for &each in edited_texts_argument(state, pearuser_of(state), 1) {
         text.select_all(&each)
     }
@@ -773,7 +776,7 @@ text_select_all :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 text_select_line :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     for &each in edited_texts_argument(state, pearuser_of(state), 1) {
         text.line_select(&each)
     }
@@ -782,14 +785,14 @@ text_select_line :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 text_comment_toggle :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     text.comment_toggle(text_tab_argument(state, pearuser_of(state), 1))
     return 0
 }
 
 @(private = "file")
 text_insert_indent :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     text.insert_indent(text_tab_argument(state, pearuser, 1), pearuser.configuration.indent)
     return 0
@@ -797,7 +800,7 @@ text_insert_indent :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 text_indent :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     text.indent_lines(text_tab_argument(state, pearuser, 1), pearuser.configuration.indent)
     return 0
@@ -805,7 +808,7 @@ text_indent :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 text_dedent :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     text.dedent_lines(text_tab_argument(state, pearuser, 1), pearuser.configuration.indent)
     return 0
@@ -814,14 +817,14 @@ text_dedent :: proc "c" (state: ^lua.State) -> c.int {
 // (tab, up or down): gives false when nothing moved, at the text's end.
 @(private = "file")
 text_move_lines :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return give(state, text.lines_move(text_tab_argument(state, pearuser_of(state), 1), direction_argument(state, 2)))
 }
 
 // (tab, up or down)
 @(private = "file")
 text_duplicate_lines :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     text.lines_duplicate(text_tab_argument(state, pearuser_of(state), 1), direction_argument(state, 2))
     return 0
 }
@@ -829,7 +832,7 @@ text_duplicate_lines :: proc "c" (state: ^lua.State) -> c.int {
 // (tab, step): gives false when the selection stayed as it was.
 @(private = "file")
 text_syntax_step :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     shown := text_tab_argument(state, pearuser_of(state), 1)
     name := text_argument(state, 2)
     step, known := text.syntax_step_read(name)
@@ -842,7 +845,7 @@ text_syntax_step :: proc "c" (state: ^lua.State) -> c.int {
 // (tab, object, part): gives false when the selection stayed as it was.
 @(private = "file")
 text_select_object :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     shown := text_tab_argument(state, pearuser_of(state), 1)
     object_name, part_name := text_argument(state, 2), text_argument(state, 3)
     object, object_known := text.object_read(object_name)
@@ -858,20 +861,20 @@ text_select_object :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 text_caret_centered :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return give(state, text_tab_argument(state, pearuser_of(state), 1).caret_centered)
 }
 
 @(private = "file")
 text_center_caret :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     text.center_caret(text_tab_argument(state, pearuser_of(state), 1))
     return 0
 }
 
 @(private = "file")
 text_uncenter_caret :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     text.uncenter_caret(text_tab_argument(state, pearuser_of(state), 1))
     return 0
 }
@@ -892,7 +895,7 @@ selecting_give :: proc(state: ^lua.State, selecting: helix.Selecting) -> c.int {
 // The caret's line and its line ending.
 @(private = "file")
 text_line :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     lines := make([dynamic]string, context.temp_allocator)
     for &each in edited_texts_argument(state, pearuser_of(state), 1) {
         append(&lines, text.caret_line_text(&each))
@@ -903,14 +906,14 @@ text_line :: proc "c" (state: ^lua.State) -> c.int {
 // (tab): gives false when it has no diagnostic.
 @(private = "file")
 text_diagnostic_next :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return give(state, text.diagnostic_next(text_tab_argument(state, pearuser_of(state), 1)))
 }
 
 // (tab): a completion list at the caret from its servers.
 @(private = "file")
 text_complete :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     text.complete(text_tab_argument(state, pearuser_of(state), 1))
     return 0
 }
@@ -918,7 +921,7 @@ text_complete :: proc "c" (state: ^lua.State) -> c.int {
 // (tab): gives false when it has no diagnostic.
 @(private = "file")
 text_diagnostic_previous :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return give(state, text.diagnostic_previous(text_tab_argument(state, pearuser_of(state), 1)))
 }
 
@@ -926,7 +929,7 @@ text_diagnostic_previous :: proc "c" (state: ^lua.State) -> c.int {
 // counted from 1, and none when its servers found none.
 @(private = "file")
 language_servers_definition :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "language_servers.definition", false)
     return places_wait(state, pearuser, helix.language_servers_definition(pearuser.language_servers, text_tab_argument(state, pearuser, 1).document))
@@ -935,7 +938,7 @@ language_servers_definition :: proc "c" (state: ^lua.State) -> c.int {
 // (tab): its references, its declaration with them, as language_servers.definition.
 @(private = "file")
 language_servers_references :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "language_servers.references", false)
     return places_wait(state, pearuser, helix.language_servers_references(pearuser.language_servers, text_tab_argument(state, pearuser, 1).document))
@@ -945,7 +948,7 @@ language_servers_references :: proc "c" (state: ^lua.State) -> c.int {
 // its name, as language_servers.definition.
 @(private = "file")
 language_servers_symbols :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "language_servers.symbols", false)
     name := text_argument(state, 2)
@@ -969,7 +972,7 @@ places_wait :: proc(state: ^lua.State, pearuser: ^Pearuser, asked: bool) -> c.in
 // nothing formats it. A format already waited for ends.
 @(private = "file")
 language_servers_format :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "language_servers.format", false)
     index := own_tab_argument(state, pearuser, 1)
@@ -988,7 +991,7 @@ language_servers_format :: proc "c" (state: ^lua.State) -> c.int {
 // waited for ends.
 @(private = "file")
 language_servers_rename :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "language_servers.rename", true)
     name := text_argument(state, 2)
@@ -999,7 +1002,7 @@ language_servers_rename :: proc "c" (state: ^lua.State) -> c.int {
 // counted from 1, of path; tab's servers are asked.
 @(private = "file")
 language_servers_rename_at :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "language_servers.rename_at", true)
     path := text_argument(state, 2)
@@ -1030,7 +1033,7 @@ edit_wait :: proc(state: ^lua.State, pearuser: ^Pearuser, asked: bool) -> c.int 
 // false for a tab that is not a text.
 @(private = "file")
 language_servers_formats_on_save :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     shown, is_text := tab_text(&pearuser.tabs[own_tab_argument(state, pearuser, 1)])
     return give(state, is_text && text.formats_on_save(shown))
@@ -1040,18 +1043,18 @@ language_servers_formats_on_save :: proc "c" (state: ^lua.State) -> c.int {
 // 1, a severity (error, warning, information or hint) and a message.
 @(private = "file")
 language_servers_diagnostics :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     found := helix.language_servers_file_diagnostics(pearuser_of(state).language_servers)
     lua.createtable(state, c.int(len(found)), 0)
     for each, index in found {
         lua.createtable(state, 0, 4)
-        lua_value_push(state, each.path)
+        host.lua_value_push(state, each.path)
         lua.setfield(state, -2, "path")
-        lua_value_push(state, each.line + 1)
+        host.lua_value_push(state, each.line + 1)
         lua.setfield(state, -2, "line")
-        lua_value_push(state, text.SEVERITY_NAMES[each.severity])
+        host.lua_value_push(state, text.SEVERITY_NAMES[each.severity])
         lua.setfield(state, -2, "severity")
-        lua_value_push(state, each.message)
+        host.lua_value_push(state, each.message)
         lua.setfield(state, -2, "message")
         lua.rawseti(state, -2, lua.Integer(index + 1))
     }
@@ -1061,7 +1064,7 @@ language_servers_diagnostics :: proc "c" (state: ^lua.State) -> c.int {
 // Gives false when there was nothing to undo.
 @(private = "file")
 text_undo :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     undone := false
     for &each in edited_texts_argument(state, pearuser_of(state), 1) {
         undone = text.undo(&each) || undone
@@ -1072,7 +1075,7 @@ text_undo :: proc "c" (state: ^lua.State) -> c.int {
 // Gives false when there was nothing to redo.
 @(private = "file")
 text_redo :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     redone := false
     for &each in edited_texts_argument(state, pearuser_of(state), 1) {
         redone = text.redo(&each) || redone
@@ -1082,14 +1085,14 @@ text_redo :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 workspace_folder :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return give(state, ui.path_string(&pearuser_of(state).workspace))
 }
 
 // The workspace terminal cds there, which makes it the workspace.
 @(private = "file")
 workspace_go :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     if refusal, refused := terminal.go(&pearuser.workspace_terminal, folder_argument(state, 1)).?; refused {
         return fail(state, fmt.tprintf("the workspace terminal cannot cd: %s", terminal.REFUSAL_TEXTS[refusal]))
@@ -1100,7 +1103,7 @@ workspace_go :: proc "c" (state: ^lua.State) -> c.int {
 // (paths, folder): gives where they are now. Paths inside an archive are extracted first.
 @(private = "file")
 files_copy :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "files.copy", false)
     paths := texts_argument(state, 1)
@@ -1110,7 +1113,7 @@ files_copy :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 files_move :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "files.move", false)
     paths := texts_argument(state, 1)
@@ -1121,7 +1124,7 @@ files_move :: proc "c" (state: ^lua.State) -> c.int {
 // (paths, folder): archives whole and paths inside them; folder is made when it is not there.
 @(private = "file")
 files_extract :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "files.extract", false)
     paths := texts_argument(state, 1)
@@ -1132,7 +1135,7 @@ files_extract :: proc "c" (state: ^lua.State) -> c.int {
 // The freedesktop home trash.
 @(private = "file")
 files_trash :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "files.trash", false)
     return file_operation_start(state, pearuser, "trash", texts_argument(state, 1), Trash_Work{})
@@ -1141,7 +1144,7 @@ files_trash :: proc "c" (state: ^lua.State) -> c.int {
 // (paths, names): each path the name beside it, in its own folder.
 @(private = "file")
 files_rename :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "files.rename", false)
     paths, names := texts_argument(state, 1), texts_argument(state, 2)
@@ -1163,7 +1166,7 @@ file_operation_start :: proc(state: ^lua.State, pearuser: ^Pearuser, name: strin
 // (tab): ctrl+f's popup over it, the shown text or listing tab. It does not wait.
 @(private = "file")
 find_open :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     index := own_tab_argument(state, pearuser, 1)
     if shown, is_tab := pearuser.shown.(Tab_Index); !is_tab || shown != index {
@@ -1181,13 +1184,13 @@ find_open :: proc "c" (state: ^lua.State) -> c.int {
 // (folder): a file under it, by fuzzy match.
 @(private = "file")
 pick_file :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return pick_start(state, .File)
 }
 
 @(private = "file")
 pick_folder :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return pick_start(state, .Folder)
 }
 
@@ -1195,7 +1198,7 @@ pick_folder :: proc "c" (state: ^lua.State) -> c.int {
 // from 1.
 @(private = "file")
 pick_grep :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return pick_start(state, .Grep)
 }
 
@@ -1210,7 +1213,7 @@ pick_start :: proc(state: ^lua.State, kind: Pick_Kind) -> c.int {
 // (lines): one of them.
 @(private = "file")
 pick_line :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "pick.line", true)
     lines := texts_argument(state, 1)
@@ -1225,7 +1228,7 @@ pick_line :: proc "c" (state: ^lua.State) -> c.int {
 // (rows): each a table of a label, matched and shown, and the value the pick gives.
 @(private = "file")
 pick_row :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "pick.row", true)
     picker_open_rows(pearuser, rows_argument(state, 1), state)
@@ -1235,14 +1238,14 @@ pick_row :: proc "c" (state: ^lua.State) -> c.int {
 // (program, arguments...): gives its output; a nonzero exit is an error with its stderr.
 @(private = "file")
 programs_run :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return program_start(state, .Output)
 }
 
 // (text): bash -c text, as programs.run.
 @(private = "file")
 programs_shell :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     waits_check(state, pearuser, "programs.shell", false)
     command := text_argument(state, 1)
@@ -1252,7 +1255,7 @@ programs_shell :: proc "c" (state: ^lua.State) -> c.int {
 // (program, arguments...): true on exit 0.
 @(private = "file")
 programs_test :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return program_start(state, .Test)
 }
 
@@ -1277,7 +1280,7 @@ program_start :: proc(state: ^lua.State, giving: Giving) -> c.int {
 // The device path of the drive at places' cursor.
 @(private = "file")
 drives_at_cursor :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     rows := places_rows(pearuser)
     if pearuser.places.cursor < len(rows) {
@@ -1291,7 +1294,7 @@ drives_at_cursor :: proc "c" (state: ^lua.State) -> c.int {
 // (device path): unmounts, locks, or powers off a removable disk, as figer's eject does.
 @(private = "file")
 drives_eject :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     if problem, ejected := drive_eject(pearuser_of(state), text_argument(state, 1)); !ejected {
         return fail(state, problem)
     }
@@ -1301,7 +1304,7 @@ drives_eject :: proc "c" (state: ^lua.State) -> c.int {
 // (folder): how the config lays out the folder's listing: lines or grid.
 @(private = "file")
 listing_shape :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     folder, _ := filepath.clean(home_expand(text_argument(state, 1)), context.temp_allocator)
     return give(state, SHAPE_NAMES[folder_shape(&pearuser_of(state).configuration, folder)])
 }
@@ -1310,7 +1313,7 @@ listing_shape :: proc "c" (state: ^lua.State) -> c.int {
 // with none, one is added at the end. The folders under it with no form of their own follow it.
 @(private = "file")
 listing_set_shape :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     folder, _ := filepath.clean(home_expand(text_argument(state, 1)), context.temp_allocator)
     word := text_argument(state, 2)
@@ -1357,7 +1360,7 @@ listing_set_shape :: proc "c" (state: ^lua.State) -> c.int {
 // The folders, ~ expanded.
 @(private = "file")
 bookmarks_list :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     bookmarks := pearuser_of(state).configuration.bookmarks
     folders := make([]string, len(bookmarks), context.temp_allocator)
     for bookmark, index in bookmarks {
@@ -1369,7 +1372,7 @@ bookmarks_list :: proc "c" (state: ^lua.State) -> c.int {
 // (folder): a (bookmark :path ...) form at the end of the config.
 @(private = "file")
 bookmarks_add :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     form := bookmark_form(folder_argument(state, 1))
     config := config_file(pearuser)
@@ -1387,7 +1390,7 @@ bookmarks_add :: proc "c" (state: ^lua.State) -> c.int {
 // (folder): each (bookmark ...) form of it is taken out of the config, with the rest of its line.
 @(private = "file")
 bookmarks_remove :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     folder, _ := filepath.clean(home_expand(text_argument(state, 1)), context.temp_allocator)
     config := config_file(pearuser)
@@ -1423,7 +1426,7 @@ bookmarks_remove :: proc "c" (state: ^lua.State) -> c.int {
 // place in the config, and takes the folder that is now there.
 @(private = "file")
 bookmarks_order :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     order := texts_argument(state, 1)
     for &folder in order {
@@ -1523,7 +1526,7 @@ config_file :: proc(pearuser: ^Pearuser) -> string {
 // keys, the line and its first word's op's description, and the line as the value.
 @(private = "file")
 binds_rows :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     shown, has_view := shown_view(pearuser)
     counting := make([dynamic]Bind, context.temp_allocator)
@@ -1536,7 +1539,7 @@ binds_rows :: proc "c" (state: ^lua.State) -> c.int {
     }
     descriptions := make(map[string]string, context.temp_allocator)
     lua.getglobal(state, "pearline")
-    for op in described_take(state) {
+    for op in host.described_take(state) {
         descriptions[op.name] = op.description
     }
     lua.createtable(state, c.int(len(counting)), 0)
@@ -1545,9 +1548,9 @@ binds_rows :: proc "c" (state: ^lua.State) -> c.int {
         description := len(first_word) > 0 ? descriptions[first_word[0]] : ""
         label := strings.join({strings.left_justify(bind.keys, keys_width, " ", context.temp_allocator), strings.left_justify(bind.line, line_width, " ", context.temp_allocator), description}, "  ", context.temp_allocator)
         lua.createtable(state, 0, 2)
-        lua_value_push(state, label)
+        host.lua_value_push(state, label)
         lua.setfield(state, -2, "label")
-        lua_value_push(state, bind.line)
+        host.lua_value_push(state, bind.line)
         lua.setfield(state, -2, "value")
         lua.rawseti(state, -2, lua.Integer(index + 1))
     }
@@ -1556,13 +1559,13 @@ binds_rows :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 sidebar_shown :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return give(state, pearuser_of(state).sidebar_shown)
 }
 
 @(private = "file")
 sidebar_show :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser_of(state).sidebar_shown = true
     return 0
 }
@@ -1570,7 +1573,7 @@ sidebar_show :: proc "c" (state: ^lua.State) -> c.int {
 // The keys go back to the area.
 @(private = "file")
 sidebar_hide :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     pearuser.sidebar_shown = false
     area_focus(pearuser)
@@ -1580,13 +1583,13 @@ sidebar_hide :: proc "c" (state: ^lua.State) -> c.int {
 // Whether the sidebar is the pane that has the keys.
 @(private = "file")
 sidebar_focused :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return give(state, pearuser_of(state).pane == .Sidebar)
 }
 
 @(private = "file")
 sidebar_focus :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     if !pearuser.sidebar_shown {
         return fail(state, "the sidebar is hidden")
@@ -1597,7 +1600,7 @@ sidebar_focus :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 sidebar_unfocus :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     area_focus(pearuser_of(state))
     return 0
 }
@@ -1605,20 +1608,20 @@ sidebar_unfocus :: proc "c" (state: ^lua.State) -> c.int {
 // Whether the panel right of the area is up.
 @(private = "file")
 preview_shown :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return give(state, pearuser_of(state).preview_shown)
 }
 
 @(private = "file")
 preview_show :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser_of(state).preview_shown = true
     return 0
 }
 
 @(private = "file")
 preview_hide :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser_of(state).preview_shown = false
     return 0
 }
@@ -1626,7 +1629,7 @@ preview_hide :: proc "c" (state: ^lua.State) -> c.int {
 // (text): the command line opens with it, and enter runs it.
 @(private = "file")
 clipboard_set :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     ui.clipboard_set(pearuser_of(state), text_argument(state, 1))
     return 0
 }
@@ -1634,7 +1637,7 @@ clipboard_set :: proc "c" (state: ^lua.State) -> c.int {
 // The clipboard's text comes in later, typed into what has the keys.
 @(private = "file")
 clipboard_paste :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     ui.clipboard_request(pearuser_of(state))
     return 0
 }
@@ -1642,7 +1645,7 @@ clipboard_paste :: proc "c" (state: ^lua.State) -> c.int {
 // (line): the command line opens holding line and a space, for what comes next.
 @(private = "file")
 command_line_stage :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     field_open(pearuser, &pearuser.command_line, strings.concatenate({text_argument(state, 1), " "}, context.temp_allocator))
     return 0
@@ -1651,7 +1654,7 @@ command_line_stage :: proc "c" (state: ^lua.State) -> c.int {
 // (paths): the file dialog's answer.
 @(private = "file")
 request_answer_primitive :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     if problem, answered := request_answer(pearuser_of(state), texts_argument(state, 1)); !answered {
         return fail(state, problem)
     }
@@ -1660,7 +1663,7 @@ request_answer_primitive :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 request_cancel_primitive :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     if problem, cancelled := request_cancel(pearuser_of(state)); !cancelled {
         return fail(state, problem)
     }
@@ -1669,7 +1672,7 @@ request_cancel_primitive :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 request_type_name_primitive :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     if problem, typing := request_name_type(pearuser_of(state)); !typing {
         return fail(state, problem)
     }
@@ -1678,7 +1681,7 @@ request_type_name_primitive :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 request_next_filter_primitive :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     if problem, moved := request_filter_next(pearuser_of(state)); !moved {
         return fail(state, problem)
     }
@@ -1688,7 +1691,7 @@ request_next_filter_primitive :: proc "c" (state: ^lua.State) -> c.int {
 // The command line opens empty.
 @(private = "file")
 command_line_type :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     field_open(pearuser, &pearuser.command_line, "")
     return 0
@@ -1697,7 +1700,7 @@ command_line_type :: proc "c" (state: ^lua.State) -> c.int {
 // Its text goes, and it closes.
 @(private = "file")
 command_line_clear :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     field_set(pearuser, &pearuser.command_line, "")
     pearuser.command_line.typing = false
@@ -1706,7 +1709,7 @@ command_line_clear :: proc "c" (state: ^lua.State) -> c.int {
 
 @(private = "file")
 path_bar_type_primitive :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     path_bar_type(pearuser_of(state))
     return 0
 }
@@ -1714,7 +1717,7 @@ path_bar_type_primitive :: proc "c" (state: ^lua.State) -> c.int {
 // A tab of the shipped Lua with the user's functions in place of the shipped ones.
 @(private = "file")
 overlay_open :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     if problem, opened := lua_overlay_open(pearuser_of(state)); !opened {
         return fail(state, problem)
     }
@@ -1724,7 +1727,7 @@ overlay_open :: proc "c" (state: ^lua.State) -> c.int {
 // (tab): what saving it says.
 @(private = "file")
 tabs_save :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     said, saved := tab_save(pearuser, own_tab_argument(state, pearuser, 1))
     if !saved {
@@ -1736,13 +1739,13 @@ tabs_save :: proc "c" (state: ^lua.State) -> c.int {
 // (tab): the function at its caret goes between the user's and the shipped one.
 @(private = "file")
 overlay_toggle :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     pearuser := pearuser_of(state)
     overlay, is_overlay := &pearuser.tabs[own_tab_argument(state, pearuser, 1)].body.(Lua_Overlay)
     if !is_overlay {
         return fail(state, fmt.tprintf("tab %d is not the Lua overlay", lua.tointeger(state, 1)))
     }
-    if problem, toggled := lua_overlay_toggle(pearuser, overlay); !toggled {
+    if problem, toggled := host.overlay_toggle(pearuser, &overlay.text); !toggled {
         return fail(state, problem)
     }
     return 0
@@ -1751,12 +1754,12 @@ overlay_toggle :: proc "c" (state: ^lua.State) -> c.int {
 // (path): a relative one is under the shown tab's folder, as line_folder says. ~ is home.
 @(private = "file")
 paths_resolve :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return give(state, line_path_resolve(pearuser_of(state), text_argument(state, 1)))
 }
 
 @(private = "file")
 paths_exists :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
+    context = host.lua_context()
     return give(state, os.exists(text_argument(state, 1)))
 }

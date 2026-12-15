@@ -74,6 +74,7 @@ Shape_Rule :: struct {
 }
 
 // Rebuilt at each load, in its own arena.
+// (hole host-config :tags (extract pearuser pome) :sev gap) binds, language, indent, pick, find, complete and text settings sit in Pearuser's Configuration; a host.Configuration read from either app's file, views, row, bookmarks, shapes, editor, sidebar and preview staying here.
 Configuration :: struct {
     arena:     virtual.Arena,
     built_in:  ^forms.File,
@@ -222,6 +223,7 @@ row_read :: proc(source: ^forms.File) -> []Row_Entry {
     return row[:]
 }
 
+// (hole host-binds) a bind's scope is pearuser's View_Kind or dialog.Kind; the host reads (bind) forms and leaves the scope word for the app to judge.
 @(private = "file")
 binds_read :: proc(source: ^forms.File) -> []Bind {
     binds := make([dynamic]Bind)

@@ -13,6 +13,7 @@ import "image"
 import "listing"
 import "terminal"
 import "text"
+import "host"
 
 // Which view a file opens in, by extension. The grammar tab is opened by key, not by a file. A
 // listing renaming is the rename view.
@@ -146,12 +147,12 @@ tab_make :: proc(pearuser: ^Pearuser, path: string, view: View_Kind) {
     case .Image:
         shown: image.Image
         if !image.open(&shown, path) {
-            say(pearuser, fmt.tprintf("cannot read %s as an image", path))
+            host.say(pearuser, fmt.tprintf("cannot read %s as an image", path))
             return
         }
         tab_add(pearuser, shown)
     case:
-        say(pearuser, fmt.tprintf("no view opens %s yet", path))
+        host.say(pearuser, fmt.tprintf("no view opens %s yet", path))
     }
 }
 
@@ -175,10 +176,11 @@ file_tab :: proc(pearuser: ^Pearuser, path: string) -> (index: Tab_Index, open: 
 }
 
 // The text view, whatever the configured editor.
+// (hole host-text-open :tags (extract pearuser pome) :sev gap :needs (host-highlight host-language-servers host-config)) a text's flags, colors and servers are set here; host_text_open(^Host, ^text.Text) for both apps, tab_add staying pearuser's.
 text_tab_open :: proc(pearuser: ^Pearuser, path: string) {
     shown: text.Text
     if problem := text.open(&shown, path); problem != nil {
-        say(pearuser, fmt.tprintf("cannot open %s: %s", path, os.error_string(problem)))
+        host.say(pearuser, fmt.tprintf("cannot open %s: %s", path, os.error_string(problem)))
         return
     }
     // the .conf view is to come (decision 28): the text view, judged once (decision 16)
@@ -196,7 +198,7 @@ text_tab_open :: proc(pearuser: ^Pearuser, path: string) {
 editor_tab_open :: proc(pearuser: ^Pearuser, editor: Terminal_Editor, path: string) {
     shell: terminal.Terminal
     if refusal, refused := terminal.open_on_file(&shell, filepath.dir(path), editor.program, path).?; refused {
-        say(pearuser, fmt.tprintf("cannot open %s in %s: %s", path, editor.program, terminal.REFUSAL_TEXTS[refusal]))
+        host.say(pearuser, fmt.tprintf("cannot open %s in %s: %s", path, editor.program, terminal.REFUSAL_TEXTS[refusal]))
         return
     }
     tab_add(pearuser, shell)
@@ -440,19 +442,20 @@ tab_folder :: proc(tab: ^Tab) -> (folder: string, ok: bool) {
 
 // A text tab writes its file, the user's Lua loaded again when it is that; the overlay saves
 // through libpearline. What to say, or the problem.
+// (hole host-text-open) saving pearline.lua loads it again; a host text save both apps call.
 tab_save :: proc(pearuser: ^Pearuser, index: Tab_Index) -> (said: string, ok: bool) {
     #partial switch &body in pearuser.tabs[index].body {
     case text.Text:
         said = text.save(&body) or_return
-        if ui.path_string(&body.path) != user_lua_path() {
+        if ui.path_string(&body.path) != host.user_lua_path(pearuser) {
             return said, true
         }
         told := make([dynamic]string, context.temp_allocator)
         append(&told, said)
-        append(&told, ..user_lua_load(pearuser))
+        append(&told, ..host.user_lua_load(pearuser))
         return strings.join(told[:], "; ", context.temp_allocator), true
     case Lua_Overlay:
-        return lua_overlay_save(pearuser, &body)
+        return host.overlay_save(pearuser, &body.text)
     }
     return fmt.tprintf("tab %d has nothing to save", int(index) + 1), false
 }
@@ -492,7 +495,7 @@ listing_file_open :: proc(pearuser: ^Pearuser, index: Tab_Index, shown: ^listing
     contents, inside := listing.in_archive(shown)
     if request, answering := pearuser.request.?; answering && request.ask.kind != .Open_Folder && !inside {
         if problem, answered := request_answer(pearuser, {file}); !answered {
-            say(pearuser, problem)
+            host.say(pearuser, problem)
         }
     } else if inside {
         extraction_ask(pearuser, contents, file)

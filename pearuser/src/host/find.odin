@@ -199,7 +199,7 @@ find_leave_at :: proc(target: Find_Target, found: []int, match: int) {
 }
 
 // all and its count, then a text's match as its line number, aligned, and its line from the start,
-// shifted only so the match shows; or a listing's entry.
+// shifted only so the match shows, the match underlined; or a listing's entry.
 @(private = "file")
 find_row :: proc(app: ^ui.App, rows: Find_Rows, index: int) -> ui.Item {
     if index == 0 {
@@ -212,11 +212,18 @@ find_row :: proc(app: ^ui.App, rows: Find_Rows, index: int) -> ui.Item {
         digits := len(fmt.tprint(helix.line_count(shown.document)))
         prefix := fmt.tprintf("%*d  ", digits, number)
         room := rows.columns - int(ui.text_width(nil, prefix))
-        around := [2]int{0, 0}  // the start kept, the end cut
+        match := trimmed.text[trimmed.match_start:trimmed.match_end]
+        shown_part := ui.label_around(trimmed.text, 0, 0, room)  // the start kept, the end cut
+        at := trimmed.match_start
         if int(ui.text_width(nil, trimmed.text[:trimmed.match_end])) > room {
-            around = {trimmed.match_start, trimmed.match_end}
+            shown_part = ui.label_around(trimmed.text, trimmed.match_start, trimmed.match_end, room)
+            at = strings.index(shown_part, match)
         }
-        return {label = strings.concatenate({prefix, ui.label_around(trimmed.text, around[0], around[1], room)}, context.temp_allocator)}
+        item := ui.Item{label = strings.concatenate({prefix, shown_part}, context.temp_allocator)}
+        if at >= 0 && match != "" && strings.has_prefix(shown_part[min(at, len(shown_part)):], match) {
+            item.marked = {len(prefix) + at, len(prefix) + at + len(match)}
+        }
+        return item
     case ^listing.Listing:
         entry := shown.entries[rows.found[index - 1]]
         icon := entry.is_directory ? ui.Icon(ui.Icon_Name("folder")) : ui.Icon(ui.Icon_File_Name(entry.name))

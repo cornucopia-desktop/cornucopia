@@ -438,6 +438,7 @@ impl Worker {
                     }
                 }
             }
+            // (hole document-workspace :tags (pearuser pome editor) :sev gap) one workspace for the process bounds every root search; a file outside it gets a server rooted at the wrong repo. Each document should bring its own, from (workspace :markers :parents :skip).
             Command::Workspace { folder } => helix_stdx::env::set_working_directory_only(folder),
             Command::Quit => {}
         }

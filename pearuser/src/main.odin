@@ -245,7 +245,7 @@ bottom_strip_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     if percent, extracting := extraction_percent_shown(pearuser); extracting {
         progress_draw(pearuser, left, percent)
     }
-    status := pearuser.message.? or_else shown_status(pearuser)
+    status := pearuser.message_length > 0 ? host.message_text(pearuser) : shown_status(pearuser)
     mu.draw_text(pearuser.ctx, nil, ui.label_cut(status, int(left.w)), {left.x, left.y}, pearuser.ctx.style.colors[.TEXT])
 }
 

@@ -20,7 +20,7 @@ main :: proc() {
     host.config_path = "pearuser/pearuser.conf"
     pearhost.language_servers_start(&host)
     pearuser.lua_start(&host)
-    fmt.println(host.message.? or_else "")
+    fmt.println(pearhost.message_text(&host))
     for line in os.args[2:] {
         config := fmt.ctprintf("%s/pearuser/pearuser.conf", os.get_env("XDG_CONFIG_HOME", context.temp_allocator))
         file := forms.read(config)
@@ -34,6 +34,6 @@ main :: proc() {
             pearhost.runs_take(&host)
             pearuser.file_runs_take(&host)
         }
-        fmt.printf("%s\t%s\n", host.message.? or_else "", strings.trim_right(strings.to_string(host.workspace_terminal_output), "\n"))
+        fmt.printf("%s\t%s\n", pearhost.message_text(&host), strings.trim_right(strings.to_string(host.workspace_terminal_output), "\n"))
     }
 }

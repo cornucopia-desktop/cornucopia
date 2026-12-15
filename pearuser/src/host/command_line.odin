@@ -99,7 +99,6 @@ command_line_history_open :: proc(host: ^Host) {
     host.history_path = ui.path_of(path)
 }
 
-// (hole history-two-runs :tags pearuser :sev polish) two runs each write their own lines over the file, so the last to run a line drops the other's since it started.
 @(private = "file")
 command_line_history_add :: proc(host: ^Host, line: string) {
     history.add(&host.command_line_history, line)
@@ -110,7 +109,7 @@ command_line_history_add :: proc(host: ^Host, line: string) {
     path := ui.path_string(held)
     problem := os.make_directory_all(os.dir(path), os.perm(0o700))
     if problem == nil || problem == .Exist {
-        problem = ui.file_replace_with_string(path, history.text(host.command_line_history[:]))
+        problem = history.append_line(path, line)
     }
     if problem != nil {
         say(host, fmt.tprintf("the command line's history was not saved to %s: %s", path, os.error_string(problem)))

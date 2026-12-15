@@ -56,6 +56,29 @@ add :: proc(lines: ^[dynamic]string, line: string) {
     append(lines, strings.clone(line))
 }
 
+// line at the file's end, so runs that share the file keep each other's lines; read keeps a
+// repeat once. Past twice FILE_BYTES the file is written again with only what read keeps.
+append_line :: proc(path, line: string) -> os.Error {
+    if !keepable(line) {
+        return nil
+    }
+    file := os.open(path, {.Write, .Append, .Create}, os.perm(0o600)) or_return
+    _, problem := os.write_string(file, strings.concatenate({line, "\n"}, context.temp_allocator))
+    size, _ := os.file_size(file)
+    os.close(file)
+    if problem != nil || size <= 2 * FILE_BYTES {
+        return problem
+    }
+    lines := read(path) or_return
+    defer {
+        for kept in lines {
+            delete(kept)
+        }
+        delete(lines)
+    }
+    return ui.file_replace_with_string(path, text(lines[:]))
+}
+
 // The file's text: a line each, oldest first. Temp-allocated.
 text :: proc(lines: []string) -> string {
     builder := strings.builder_make(context.temp_allocator)

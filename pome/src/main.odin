@@ -36,6 +36,8 @@ Pome :: struct {
     watch:         ui.Watch,  // the folders the listing was in
     terminal:      terminal.Terminal,
     terminal_opened: bool,
+    ghost:         int,  // the candidate up and down reached, for ghost_for
+    ghost_for:     ui.Fixed_Text(host.FIELD_BYTES),  // the text the ghost was found for
     lit:           Maybe(links.Cell),  // the link ctrl+alt+arrows lit, until alt is lifted
     find_query:    ui.Fixed_Text(host.FIND_QUERY_BYTES),  // the last find's
 }
@@ -128,7 +130,7 @@ frame :: proc(app: ^ui.App) {
 @(private = "file")
 strip_draw :: proc(pome: ^Pome, rect: mu.Rect) {
     if pome.command_line.typing {
-        if typed, entered := host.command_line_draw(pome, rect); entered {
+        if typed, entered := command_line_draw(pome, rect); entered {
             host.field_open(pome, &pome.command_line, "")  // the pane stays, on the new run
             pane_line_start(pome, typed)
         }

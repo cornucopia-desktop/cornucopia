@@ -38,8 +38,7 @@ Pome :: struct {
     terminal_opened: bool,
     ghost:         int,  // the candidate up and down reached, for ghost_for
     ghost_for:     ui.Fixed_Text(host.FIELD_BYTES),  // the text the ghost was found for
-    lit:           Maybe(links.Cell),  // the link link mode's arrows lit
-    linking:       bool,  // link mode, until a key not an arrow
+    lit:           Maybe(links.Cell),  // the link alt+arrows lit, until alt is lifted
 }
 
 // Too big for main's stack: its job pools are fixed.
@@ -134,9 +133,7 @@ strip_draw :: proc(pome: ^Pome, rect: mu.Rect) {
         return
     }
     status := host.message_text(pome)
-    if status == "" && pome.linking {
-        status = "links: arrows light one, enter follows it, any other key leaves"
-    } else if shown, has_text := area_text(pome); status == "" && has_text {
+    if shown, has_text := area_text(pome); status == "" && has_text {
         status = text.status(shown)
     } else if status == "" && pome.view == .Terminal {
         status = terminal.status(&pome.terminal)

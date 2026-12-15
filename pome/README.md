@@ -26,9 +26,9 @@ the runs while it is open; esc closes both. `open PATH` shows a file; PATH:LINE:
 caret there. Otherwise alt+shift+left and right go back and forward between places. Ops that
 list places into the pane, each row a link: `grep PATTERN [FOLDER]` (rg), `files [PATTERN]
 [FOLDER]` (fd), `references`, `symbols NAME` and `diagnostics` (the language servers').
-alt+l is link mode: the arrows light the nearest link (a path, path:line:col or URL) that way,
-in the pane while the command line is open, else in the shown view; enter follows it and closes
-the command line, any other key leaves the mode. Outside it, alt+enter and enter follow the link
+Holding alt, the arrows light the nearest link (a path, path:line:col or URL) that way, in the
+pane while the command line is open, else in the shown view; enter follows it and closes the
+command line, and lifting alt drops it. With nothing lit, alt+enter and enter follow the link
 under the caret; shift+enter is always a new line. ctrl+s
 saves, ctrl+f finds, alt+k lists the binds. They are in ~/.config/pome/pome.conf; your ops go in
 ~/.config/pome/pearline.lua. Unsaved edits are kept per workspace and come back when pome next

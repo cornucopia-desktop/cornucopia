@@ -21,7 +21,6 @@ PRIMITIVES := [?]host.Primitive {
     {"documents", "open_at", documents_open_at},
     {"history", "back", history_back},
     {"history", "forward", history_forward},
-    {"links", "mode", links_mode},
     {"links", "lit", links_lit},
     {"links", "at_caret", links_at_caret},
     {"views", "show", views_show},
@@ -256,14 +255,6 @@ files_op :: proc "c" (state: ^lua.State) -> c.int {
     if problem != "" {
         return host.fail(state, problem)
     }
-    return 0
-}
-
-// Link mode on: the arrows light links until another key.
-@(private = "file")
-links_mode :: proc "c" (state: ^lua.State) -> c.int {
-    context = host.lua_context()
-    links_enter(pome_of(state))
     return 0
 }
 

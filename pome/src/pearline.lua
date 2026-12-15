@@ -53,11 +53,6 @@ function pearline.forward()
     if not pome.history.forward() then host.say("nothing to go forward to") end
 end
 
--- Link mode: the arrows light the nearest link that way, enter follows it; any other key leaves.
-function pearline.link_mode()
-    pome.links.mode()
-end
-
 function helpers.follow(target, kind)
     if kind == "url" then
         host.say("a URL does nothing yet")

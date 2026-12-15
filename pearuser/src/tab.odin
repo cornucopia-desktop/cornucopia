@@ -176,7 +176,7 @@ file_tab :: proc(pearuser: ^Pearuser, path: string) -> (index: Tab_Index, open: 
 }
 
 // The text view, whatever the configured editor.
-// (hole host-text-open :tags (extract pearuser pome) :sev gap :needs (host-highlight host-language-servers)) a text's flags, colors and servers are set here; host_text_open(^Host, ^text.Text) for both apps, tab_add staying pearuser's.
+// (hole host-text-open :tags (extract pearuser pome) :sev gap :needs host-language-servers) a text's flags, colors and servers are set here; host_text_open(^Host, ^text.Text) for both apps, tab_add staying pearuser's.
 text_tab_open :: proc(pearuser: ^Pearuser, path: string) {
     shown: text.Text
     if problem := text.open(&shown, path); problem != nil {
@@ -188,7 +188,7 @@ text_tab_open :: proc(pearuser: ^Pearuser, path: string) {
     shown.caret_centered = pearuser.settings.caret_centered
     shown.completing = pearuser.settings.completion
     shown.hovering = pearuser.settings.hover
-    highlight_start(pearuser, &shown)
+    host.highlight_start(pearuser, &shown)
     text.serve(&shown, pearuser.language_servers)
     tab_add(pearuser, shown)
 }
@@ -483,7 +483,7 @@ tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
         }
     case grammar.Grammar:
         if language, chosen := grammar.draw(pearuser, &body, host.slots_used(&pearuser.grammar_builds)); chosen {
-            grammar_build(pearuser, language)
+            host.grammar_build(pearuser, language)
         }
     }
 }

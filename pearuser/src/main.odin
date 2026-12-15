@@ -59,7 +59,6 @@ Pearuser :: struct { // fat struct gang
     extracted:         [dynamic]string,  // an extraction's own folder each, removed once no tab is in it
     // (hole passwords-fixed :tags (memory pearuser ui) :sev polish) map clones archive and password, cloned again per run, zeroed on free; a [PASSWORDS_MAX :: 16]{archive: Path, secret: ui.Secret} table copied by value.
     passwords:         map[string]string,  // by archive, once given
-    grammar_builds:    host.Slots(grammar.Build, host.JOBS_MAX),
     question:          Question,  // the popup, while one is up
     finder:            Maybe(Finder),  // fff's index, of the folder the last pick was from
     picker:            ^Picker,  // while a pick is asked
@@ -156,7 +155,13 @@ frame :: proc(app: ^ui.App) {
     archive_reads_take(pearuser)
     extractions_take(pearuser)
     drops_take(pearuser)
-    grammar_builds_take(pearuser)
+    if host.grammar_builds_take(pearuser) {
+        for &tab in pearuser.tabs {
+            if shown, is_grammar := &tab.body.(grammar.Grammar); is_grammar {
+                grammar.built_read(shown)
+            }
+        }
+    }
     language_servers_take(pearuser)
     question_draw(pearuser)
     picker_draw(pearuser)

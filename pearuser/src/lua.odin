@@ -51,7 +51,7 @@ lua_overlay_open :: proc(pearuser: ^Pearuser) -> (problem: string, ok: bool) {
     }
     shown: Lua_Overlay
     text.open_contents(&shown.text, host.user_lua_path(pearuser), contents)
-    highlight_start(pearuser, &shown.text)
+    host.highlight_start(pearuser, &shown.text)
     tab_add(pearuser, shown)
     return "", true
 }

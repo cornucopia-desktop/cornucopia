@@ -1,10 +1,11 @@
-// pearuser's answers to the host's line hooks. Lines themselves are the host's.
+// pearuser's answers to the host's hooks.
 package pearuser
 
 import "core:strings"
 import ui "libs:libsc2ui/src"
 import "host"
 import "terminal"
+import "text"
 
 HOOKS :: host.Hooks {
     folder = proc(host: ^host.Host) -> string { return line_folder(pearuser_from(host)) },
@@ -14,6 +15,15 @@ HOOKS :: host.Hooks {
         strings.write_byte(output, '\n')
     },
     run_ended = proc(host: ^host.Host) { listings_refresh(pearuser_from(host)) },
+    texts = proc(host: ^host.Host) -> []^text.Text {
+        found := make([dynamic]^text.Text, context.temp_allocator)
+        for &tab in pearuser_from(host).tabs {
+            if shown, is_text := tab_text(&tab); is_text {
+                append(&found, shown)
+            }
+        }
+        return found[:]
+    },
 }
 
 // Where a line's bash runs and its relative paths start: the shown tab's folder. The workspace

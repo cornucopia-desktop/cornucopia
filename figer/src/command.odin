@@ -15,13 +15,14 @@ import ui "libs:libsc2ui/src"
 // A command run off the frame loop, for one that can block. Its end runs a tick, and the home
 // takes it with job_end.
 Job :: struct {
-    command: []string,
-    input:   Maybe([]byte),  // written to its stdin, then zeroed
-    state:   os.Process_State,
-    output:  []byte,
-    errors:  []byte,
-    error:   os.Error,
-    ended:   bool,  // set last, by the job's thread
+    command:      []string,
+    input:        [len(ui.Secret{}.buffer) + 1]u8,  // written to its stdin, then zeroed
+    input_length: int,
+    state:        os.Process_State,
+    output:       []byte,
+    errors:       []byte,
+    error:        os.Error,
+    ended:        bool,  // set last, by the job's thread
 }
 
 // A command that runs while figer does and prints on each change of its system, as `pactl
@@ -67,7 +68,7 @@ job_start :: proc(command: ..string) -> ^Job {
     return job
 }
 
-// A job not started yet, for job_begin or job_begin_with_input.
+// A job not started yet, for job_begin.
 job_new :: proc(command: ..string) -> ^Job {
     allocator := runtime.heap_allocator()
     job := new(Job, allocator)
@@ -82,12 +83,6 @@ job_begin :: proc(job: ^Job) {
     thread.create_and_start_with_poly_data(job, job_run, self_cleanup = true)
 }
 
-// (hole figer-root-input :tags (memory figer) :sev polish) the input cloned to the heap, after root already copied it from its Secret; a [len(ui.Secret{}.buffer) + 1]u8 in Job, filled by root once.
-job_begin_with_input :: proc(job: ^Job, input: []byte) {
-    job.input = slice.clone(input, runtime.heap_allocator())
-    job_begin(job)
-}
-
 // Ends a job that never started, as failed with reason.
 job_refuse :: proc(job: ^Job, reason: string) {
     job.errors = transmute([]byte)strings.clone(reason, runtime.heap_allocator())
@@ -96,8 +91,8 @@ job_refuse :: proc(job: ^Job, reason: string) {
 
 @(private = "file")
 job_run :: proc(job: ^Job) {
-    if input, ok := job.input.?; ok {
-        job_run_with_input(job, input)
+    if job.input_length > 0 {
+        job_run_with_input(job)
     } else {
         job.state, job.output, job.errors, job.error = os.process_exec({command = job.command}, runtime.heap_allocator())
     }
@@ -107,18 +102,15 @@ job_run :: proc(job: ^Job) {
 
 // The input fits a pipe's buffer, so it is written before the command starts.
 @(private = "file")
-job_run_with_input :: proc(job: ^Job, input: []byte) {
-    defer {
-        mem.zero_explicit(raw_data(input), len(input))
-        delete(input, runtime.heap_allocator())
-    }
+job_run_with_input :: proc(job: ^Job) {
+    defer mem.zero_explicit(&job.input, len(job.input))
     reader, writer, error := os.pipe()
     if error != nil {
         job.error = error
         return
     }
     defer os.close(reader)
-    _, job.error = os.write(writer, input)
+    _, job.error = os.write(writer, job.input[:job.input_length])
     os.close(writer)
     if job.error == nil {
         job.state, job.output, job.errors, job.error = os.process_exec({command = job.command, stdin = reader}, runtime.heap_allocator())

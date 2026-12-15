@@ -35,7 +35,7 @@ def run(*steps):
                        XDG_DATA_HOME=scratch + "/.local/share")
     output = subprocess.run([helper, f"open {folder}", *steps], capture_output=True, timeout=30, cwd=scratch, env=environment).stdout.decode()
     rows = [row.split("\t") for row in output.splitlines()]
-    return [(path, int(line), contents.split("|"), said) for path, line, contents, said in rows]
+    return [(path, int(line), contents.split("|"), said, int(top)) for path, line, contents, said, top in rows]
 
 
 def names(lines):
@@ -43,7 +43,7 @@ def names(lines):
 
 
 fresh()
-path, line, lines, _ = run()[-1]
+path, line, lines, _, _ = run()[-1]
 check(lines[:2] == ["", ".."] and names(lines) == ["sub/", ".hid", "b.txt", "c.txt"], "a filter row, a .. row, then folders first")
 check(lines[2].startswith("drwx") and lines[4].startswith("-rw"), "each row starts with its mode, as ls -la")
 with open(folder + "/b.txt", "wb") as file:
@@ -54,6 +54,7 @@ check(line == 2, "the caret starts on the first entry")
 down = run("row_down")[-1]
 check(down[1] == 3 and names(run("row_down", "type x")[-1][2])[1] == ".hidx", "down puts the caret at the end of the next name")
 check(run("row_down", "row_up", "row_up")[-1][1] == 1, "up goes over the .. row too")
+check(run("row_down", "row_down", "row_down")[-1][4] == 0, "stepping rows leaves the view where it is while the caret shows")
 saved = run("column 3", "type zz", "save")[-1]
 check(saved[3] == "0 renamed, 0 trashed, 0 made" and sorted(os.listdir(folder)) == [".hid", "b.txt", "c.txt", "sub"], "edits to a row's columns are ignored")
 check(run("column 4", "type zz", "caret 4", "type x", "save")[-1][3] == "1 renamed, 0 trashed, 0 made", "a name edited after its columns still renames")

@@ -2,7 +2,7 @@
 // "column LINE" (its start), "type TEXT",
 // "erase N" (N chars back), "follow" (the listing read again if its folder changed), or a line to
 // run. After each, a frame's filter check. Prints, after each step: the area's path, the caret's
-// line, its text with | for line breaks, and the status line.
+// line, its text with | for line breaks, the status line, and the first line shown.
 package main
 
 import "core:fmt"
@@ -48,6 +48,6 @@ main :: proc() {
         pome.files_take(&host)
         shown, _ = pome.area_text(&host)
         contents, _ := strings.replace_all(text.contents(shown), "\n", "|")
-        fmt.printf("%s\t%d\t%s\t%s\n", ui.path_string(&shown.path), text.caret(shown).line, contents, pearhost.message_text(&host))
+        fmt.printf("%s\t%d\t%s\t%s\t%d\n", ui.path_string(&shown.path), text.caret(shown).line, contents, pearhost.message_text(&host), shown.top_line)
     }
 }

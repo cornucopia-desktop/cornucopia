@@ -383,10 +383,12 @@ files_render :: proc(pome: ^Pome, line: int) {
     line_end_go(files, line)
 }
 
-// The caret to the end of the row line away: where oket's up and down put it.
+// The caret to the end of the row above or below: where oket's up and down put it. The view
+// scrolls only to keep it shown.
 files_row_step :: proc(pome: ^Pome, step: int) {
-    files := &pome.files
-    line_end_go(files, clamp(text.caret(&files.listing).line + step, 0, ROWS_LINE + len(files.shown) - 1))
+    listing := &pome.files.listing
+    text.move(listing, step < 0 ? .Up : .Down)
+    text.move(listing, .Line_End)
 }
 
 @(private = "file")

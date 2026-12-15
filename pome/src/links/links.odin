@@ -75,29 +75,26 @@ under :: proc(found: ^Found, at: Cell) -> (index: int, ok: bool) {
     return
 }
 
-// The link nearest from in direction among rows (first, then past the last), never the one
-// under from. A row counts as two cells, as a cell is half as wide as it is tall; a step aside
-// counts twice a step ahead.
+// The link an alt+arrow lights from, among rows (first, then past the last). Up and down go to
+// the nearest row with a link that way, and its leftmost one; left and right stay on from's row.
+// The link under from is never lit.
 nearest :: proc(found: ^Found, from: Cell, direction: Direction, rows: [2]int) -> (index: int, ok: bool) {
-    best := max(int)
+    best: [2]int
     for &link, candidate in found.links[:found.count] {
-        if link.at.row < rows[0] || link.at.row >= rows[1] {
+        at := link.at
+        if at.row < rows[0] || at.row >= rows[1] {
             continue
         }
-        across := link.at.cell - from.cell
-        down := (link.at.row - from.row) * 2
-        ahead, aside: int
+        that_way: bool
+        key: [2]int  // smaller is nearer: rows away, then cells
         switch direction {
-        case .Right: ahead, aside = across, down
-        case .Left:  ahead, aside = -across, down
-        case .Down:  ahead, aside = down, across
-        case .Up:    ahead, aside = -down, across
+        case .Right: that_way, key = at.row == from.row && at.cell > from.cell, {0, at.cell}
+        case .Left:  that_way, key = at.row == from.row && at.cell + link.cells <= from.cell, {0, -at.cell}
+        case .Down:  that_way, key = at.row > from.row, {at.row, at.cell}
+        case .Up:    that_way, key = at.row < from.row, {-at.row, at.cell}
         }
-        if ahead <= 0 || link.at.row == from.row && from.cell >= link.at.cell && from.cell < link.at.cell + link.cells {
-            continue
-        }
-        if score := ahead + 2 * abs(aside); score < best {
-            best, index, ok = score, candidate, true
+        if that_way && (!ok || key[0] < best[0] || key[0] == best[0] && key[1] < best[1]) {
+            best, index, ok = key, candidate, true
         }
     }
     return

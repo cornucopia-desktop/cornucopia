@@ -1,5 +1,6 @@
 #include <ctype.h>
 #include <dirent.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,21 +31,22 @@ typedef struct {
 } FolderList;
 
 static struct {
-    char      *name;  // the chosen theme; 0 for hicolor alone
+    char       name[NAME_MAX + 1];  // the chosen theme; empty for hicolor alone
     bool       loaded;
     FolderList found;     // the folders that exist
     FolderList declared;  // each theme's index's, as <theme>/<folder>, to look for under other bases
-    char      *themes[THEMES_MAXIMUM];  // loaded, by name
+    char       themes[THEMES_MAXIMUM][NAME_MAX + 1];  // loaded, by name
     int        theme_count;
 } state;
 
-// A copy of line's value when it is `key=value`, else 0.
-// (hole icon-theme-fixed :tags (memory raster) :sev polish) values, section names and theme names strdup'd and freed in swaps and loops, though LINE_CAPACITY, SECTIONS_MAXIMUM and THEMES_MAXIMUM cap them; caller buffers and fixed arrays.
-static char *key_value(const char *line, const char *key) {
+// line's value into value when it is `key=value`; value is left alone otherwise.
+static bool key_value(const char *line, const char *key, char *value, size_t capacity) {
     size_t length = strlen(key);
     if (strncmp(line, key, length) != 0 || line[length] != '=')
-        return nullptr;
-    return strndup(line + length + 1, strcspn(line + length + 1, "\r\n"));
+        return false;
+    const char *rest = line + length + 1;
+    snprintf(value, capacity, "%.*s", (int)strcspn(rest, "\r\n"), rest);
+    return true;
 }
 
 static void folder_add(FolderList *list, Folder folder) {
@@ -107,10 +109,13 @@ static void theme_load(const char *name, int depth) {
         return;
 
     // One pass: the folder list and inherits from [Icon Theme], every other section kept to match.
-    Folder *sections = nullptr;
-    char   *section_names[SECTIONS_MAXIMUM];
+    // Static, as it is done with before the inherited themes load.
+    static struct {
+        Folder folder;
+        char   name[NAME_MAX + 1];
+    } sections[SECTIONS_MAXIMUM];
     int     section_count = 0;
-    char   *folders = nullptr, *scaled = nullptr, *inherits = nullptr, *value;
+    char    folders[LINE_CAPACITY] = "", scaled[LINE_CAPACITY] = "", inherits[LINE_CAPACITY] = "";
     char    line[LINE_CAPACITY];
     bool    in_theme = false;
     Folder *section = nullptr;
@@ -120,21 +125,13 @@ static void theme_load(const char *name, int depth) {
             in_theme = strncmp(line, "[Icon Theme]", 12) == 0;
             if (in_theme || section_count == SECTIONS_MAXIMUM)
                 continue;
-            // (hole icon-theme-fixed) grown per section, names strndup'd beside; a static [SECTIONS_MAXIMUM] of {Folder, name}.
-            Folder *grown = realloc(sections, (section_count + 1) * sizeof *sections);
-            if (!grown)
-                continue;
-            sections = grown;
-            section_names[section_count] = strndup(line + 1, strcspn(line + 1, "]"));
-            section = &sections[section_count++];
+            snprintf(sections[section_count].name, NAME_MAX + 1, "%.*s", (int)strcspn(line + 1, "]"), line + 1);
+            section = &sections[section_count++].folder;
             *section = (Folder){.scale = 1, .minimum = -1, .maximum = -1, .threshold = 2, .type = 'T'};
         } else if (in_theme) {
-            if ((value = key_value(line, "Directories")))
-                free(folders), folders = value;
-            else if ((value = key_value(line, "ScaledDirectories")))
-                free(scaled), scaled = value;
-            else if ((value = key_value(line, "Inherits")))
-                free(inherits), inherits = value;
+            key_value(line, "Directories", folders, sizeof folders);
+            key_value(line, "ScaledDirectories", scaled, sizeof scaled);
+            key_value(line, "Inherits", inherits, sizeof inherits);
         } else if (section) {
             char *rest = strchr(line, '=');
             int   number = rest ? atoi(rest + 1) : 0;
@@ -154,19 +151,18 @@ static void theme_load(const char *name, int depth) {
     }
     fclose(index_file);
 
-    // (hole icon-theme-fixed) themes and state.name strdup'd; [THEMES_MAXIMUM][NAME_MAX + 1] and a [NAME_MAX + 1].
-    state.themes[state.theme_count] = strdup(name);
+    snprintf(state.themes[state.theme_count], NAME_MAX + 1, "%s", name);
     const char *lists[] = {folders, scaled};
     for (int list_index = 0; list_index < 2; list_index++) {
         const char *list = lists[list_index];
         char        folder_name[PATH_CAPACITY];
-        while (list && list_next(&list, folder_name, sizeof folder_name)) {
+        while (list_next(&list, folder_name, sizeof folder_name)) {
             int found = 0;
-            while (found < section_count && strcmp(section_names[found], folder_name) != 0)
+            while (found < section_count && strcmp(sections[found].name, folder_name) != 0)
                 found++;
             if (found == section_count)
                 continue;
-            Folder folder = sections[found];
+            Folder folder = sections[found].folder;
             folder.minimum = folder.minimum < 0 ? folder.size : folder.minimum;
             folder.maximum = folder.maximum < 0 ? folder.size : folder.maximum;
             snprintf(path, sizeof path, "%s/%s", name, folder_name);
@@ -181,21 +177,17 @@ static void theme_load(const char *name, int depth) {
     }
     state.found.theme_ends[state.theme_count] = state.found.count;
     state.declared.theme_ends[state.theme_count++] = state.declared.count;
-    for (int index = 0; index < section_count; index++)
-        free(section_names[index]);
-    free(sections), free(folders), free(scaled);
 
     char parent[PATH_CAPACITY];
-    for (const char *list = inherits; list && list_next(&list, parent, sizeof parent);)
+    for (const char *list = inherits; list_next(&list, parent, sizeof parent);)
         theme_load(parent, depth + 1);
-    free(inherits);
 }
 
 static void themes_load(void) {
     if (state.loaded)
         return;
     state.loaded = true;
-    if (state.name)
+    if (state.name[0])
         theme_load(state.name, 0);
     theme_load("hicolor", 0);
 }
@@ -203,10 +195,7 @@ static void themes_load(void) {
 static void themes_free(void) {
     folders_free(&state.found);
     folders_free(&state.declared);
-    for (int index = 0; index < state.theme_count; index++)
-        free(state.themes[index]);
-    char *name = state.name;
-    state = (typeof(state)){.name = name};
+    state = (typeof(state)){};
 }
 
 static int folder_distance(const Folder *folder, int32_t size) {
@@ -265,14 +254,11 @@ static bool icon_find(const char *name, int32_t size, char path[PATH_CAPACITY]) 
 }
 
 void raster_icon_theme(const char *name) {
-    name = name && name[0] ? name : nullptr;
-    if (name && state.name && strcmp(name, state.name) == 0)
+    name = name ? name : "";
+    if (strcmp(name, state.name) == 0)
         return;
-    if (!name && !state.name && state.loaded)
-        return;
-    free(state.name);
-    state.name = name ? strdup(name) : nullptr;
     themes_free();
+    snprintf(state.name, sizeof state.name, "%s", name);
 }
 
 bool raster_icon_by_name(const char *name, int32_t size, raster_image *image) {
@@ -309,19 +295,16 @@ static bool entry_value(const char *path, const char *key, char *value, size_t c
     FILE *file = fopen(path, "r");
     if (!file)
         return false;
-    char  line[LINE_CAPACITY], *found = nullptr;
-    bool  in_entry = false;
+    char line[LINE_CAPACITY];
+    bool in_entry = false, found = false;
     while (!found && fgets(line, sizeof line, file)) {
         if (line[0] == '[')
             in_entry = strncmp(line, "[Desktop Entry]", 15) == 0;
         else if (in_entry)
-            found = key_value(line, key);
+            found = key_value(line, key, value, capacity);
     }
     fclose(file);
-    if (found)
-        snprintf(value, capacity, "%s", found);
-    free(found);
-    return found != nullptr;
+    return found;
 }
 
 // The Icon= of the app's desktop entry: <app_id>.desktop, else one whose name matches in any case

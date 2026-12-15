@@ -2,6 +2,7 @@
 // its state while another is shown; the terminal's shell runs on.
 package pome
 
+import "core:fmt"
 import "core:os"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
@@ -73,6 +74,21 @@ view_show :: proc(pome: ^Pome, view: View) -> string {
     }
     pome.view = view
     return ""
+}
+
+// The terminal's shell to folder: a cd typed in, or where it starts while it has not. The
+// problem, else "".
+terminal_cd :: proc(pome: ^Pome, folder: string) -> string {
+    refusal, refused := terminal.go(&pome.terminal, folder).?
+    switch {
+    case !refused:
+        return ""
+    case refusal == .Not_Started:
+        terminal.open(&pome.terminal, folder)
+        pome.terminal_opened = true
+        return ""
+    }
+    return fmt.tprintf("the terminal stays where it is: %s", terminal.REFUSAL_TEXTS[refusal])
 }
 
 // The shell in area; when it ends, the editor or files shows again.

@@ -14,7 +14,7 @@ Up and down put the caret at the end of a name; edits to a row's columns are ign
 applies the rows: a name
 changed renames, a row marked with ctrl+Delete goes to the trash, a new row from ctrl+n is made, a
 folder when its name ends in /. enter goes into a folder (or up, on `..`) or opens a file in the
-editor; ctrl+backspace goes up, ctrl+f filters, esc clears the filter, ctrl+b leaves dotfiles out,
+editor; alt+enter cds the terminal to the row's folder; ctrl+backspace goes up, ctrl+f filters, esc clears the filter, ctrl+b leaves dotfiles out,
 f5 drops the edits. Each folder keeps its caret; alt+shift+left and right go between the folders
 it was in. Move entries with mv; a listing follows its folder.
 

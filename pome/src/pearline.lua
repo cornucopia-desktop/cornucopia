@@ -21,6 +21,8 @@ function pearline.filter() pome.files.op("filter") end
 function pearline.clear_filter() pome.files.op("clear") end
 -- In files: a new row under the caret's, made on save; a name ending in / makes a folder.
 function pearline.new_entry() pome.files.op("new") end
+-- In files: the terminal to the folder on the caret's row, or the file's folder.
+function pearline.cd_terminal() pome.files.op("cd") end
 -- In files: the caret to the end of the name a row up, or down, as oket moves it.
 function pearline.row_up() pome.files.op("row_up") end
 function pearline.row_down() pome.files.op("row_down") end

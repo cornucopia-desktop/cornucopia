@@ -4,6 +4,8 @@ package pome
 
 import "core:c"
 import "core:fmt"
+import "core:os"
+import "core:path/filepath"
 import lua "vendor:lua/5.4"
 import ui "libs:libsc2ui/src"
 import "pear:host"
@@ -250,6 +252,13 @@ files_op :: proc "c" (state: ^lua.State) -> c.int {
     case "clear": files_filter_clear(pome)
     case "new": files_row_new(pome)
     case "trash": files_trash_toggle(pome)
+    case "cd":
+        path, on_entry := listing_at_caret(pome)
+        if !on_entry {
+            problem = "no entry here"
+        } else {
+            problem = terminal_cd(pome, os.is_dir(path) ? path : filepath.dir(path))
+        }
     case "row_up": files_row_step(pome, -1)
     case "row_down": files_row_step(pome, 1)
     case: problem = fmt.tprintf("no files op %s", op)

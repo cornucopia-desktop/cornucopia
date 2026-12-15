@@ -435,8 +435,8 @@ fn clamped(text: &Rope, fields: &[HelixField], transaction: Transaction) -> Tran
     Transaction::change(text, kept.into_iter())
 }
 
-/// Each range's head on a field: one off them goes to the end of the nearest field, looked for
-/// first the way the primary moved; its anchor stays in the head's field.
+/// Each range's head on a field: one off them goes to the end of a field on its line, else of the
+/// nearest field the way the primary moved; its anchor stays in the head's field.
 fn locked(text: &Rope, fields: &[HelixField], before: &Selection, selection: Selection) -> Selection {
     if fields.is_empty() {
         return selection;
@@ -447,9 +447,12 @@ fn locked(text: &Rope, fields: &[HelixField], before: &Selection, selection: Sel
             return Range::new(range.anchor.clamp(field.start, field.end), range.head);
         }
         let line = text.char_to_line(range.head.min(text.len_chars()));
+        let on_line = |field: &&HelixField| text.char_to_line(field.end) == line;
         let that_way = |field: &&HelixField| if backward { field.end <= range.head } else { field.start >= range.head };
         let distance = |field: &&HelixField| (text.char_to_line(field.end).abs_diff(line), field.end.abs_diff(range.head));
-        let nearest = fields.iter().filter(that_way).min_by_key(distance).or_else(|| fields.iter().min_by_key(distance));
+        let nearest = (fields.iter().filter(on_line).min_by_key(distance))
+            .or_else(|| fields.iter().filter(that_way).min_by_key(distance))
+            .or_else(|| fields.iter().min_by_key(distance));
         Range::point(nearest.map_or(range.head, |field| field.end))
     })
 }

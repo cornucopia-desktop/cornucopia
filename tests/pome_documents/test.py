@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""pome's documents: one per file, path:line opens at that line, and back and forward go between
+the places shown, as a browser's do. Usage: test.py. Needs odin, cargo, and ../build.sh pome run
+once."""
+import os, shutil, subprocess, sys, tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import headless
+from headless import check
+
+repository = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+scratch = os.path.realpath(tempfile.mkdtemp())
+helper = scratch + "/helper"
+version = open(f"{repository}/pome/VERSION").read().strip()
+subprocess.run(["odin", "build", f"{repository}/tests/pome_documents/helper", f"-collection:libs={repository}/libs",
+                f"-collection:pear={repository}/pearuser/src", "-define:RASTER_MODELS_FROM_APP=true",
+                f"-define:VERSION={version}", "-out:" + helper], check=True)
+
+for name in ("a.txt", "b.txt"):
+    with open(f"{scratch}/{name}", "w") as file:
+        file.write("one\ntwo\nthree\n")
+os.mkdir(scratch + "/folder")
+
+
+def run(*lines):
+    """After each line: its status line and the shown document's path:line:column."""
+    environment = dict(os.environ, XDG_CONFIG_HOME=scratch + "/config")
+    output = subprocess.run([helper, scratch + "/a.txt", *lines], capture_output=True, timeout=30, cwd=scratch, env=environment).stdout.decode()
+    return [tuple(row.split("\t")) for row in output.splitlines()]
+
+
+a, b = scratch + "/a.txt", scratch + "/b.txt"
+check([at for _, at in run("open b.txt")] == [f"{b}:1:1"], "open shows a file, relative to the shown document's folder")
+check([at for _, at in run("open b.txt:3", "open a.txt")] == [f"{b}:3:1", f"{a}:1:1"], "path:line puts the caret there; an open file keeps its document and caret")
+check([at for _, at in run("open b.txt:2:3", "back", "forward")] == [f"{b}:2:3", f"{a}:1:1", f"{b}:2:3"], "back and forward go between the places shown")
+check(run("open b.txt", "back", "open b.txt:3", "forward")[-1] == ("nothing to go forward to", f"{b}:3:1"), "a new place drops the places forward")
+check(run("back")[0][0] == "nothing to go back to", "with no place before, back says so")
+check(run("open folder")[0][0].startswith("pome opens files only"), "a folder is refused")
+
+shutil.rmtree(scratch)
+sys.exit(1 if headless.failures else 0)

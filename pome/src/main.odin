@@ -9,6 +9,7 @@ import mu "../../vendor/microui"
 import "pear:helix"
 import "pear:host"
 import "pear:text"
+import "links"
 
 VERSION :: #config(VERSION, 0)  // VERSION's two digits, from build.sh
 NOTICES :: #load("../build/NOTICES", cstring)  // tools/notices.sh writes it
@@ -17,15 +18,21 @@ README :: #load("../README.md", cstring)
 Pome :: struct {
     using shared:  host.Host,
     configuration: Configuration,
-    // (hole pome-documents :tags pome :sev gap) one text only; following a link or going back needs the open and unsaved documents, one per file.
-    shown:         text.Text,
-    opening:       string,  // the path the first frame opens, once the config is read
+    documents:     [DOCUMENTS_MAX]text.Text,  // the open ones, oldest first
+    document_count: int,
+    shown:         int,  // into documents
+    back, forward: Places,
+    found:         links.Found,  // in the rows drawn last
+    lit:           Maybe(links.Cell),  // the link ctrl+alt+arrows lit, until alt is lifted
     find_query:    ui.Fixed_Text(host.FIND_QUERY_BYTES),  // the last find's
 }
 
 // Too big for main's stack: its job pools are fixed.
 @(private = "file")
 instance: Pome
+
+@(private = "file")
+opening: string  // the path the first frame opens, once the config is read
 
 main :: proc() {
     piece.information_flags("pome", VERSION, NOTICES, README)
@@ -36,7 +43,7 @@ main :: proc() {
         fmt.eprintln("usage: pome FILE")
         os.exit(1)
     }
-    pome.opening = os.args[1]
+    opening = os.args[1]
     lua_start(pome)
     host.command_line_history_open(pome)
     ui.path_set(&pome.workspace, os.get_working_directory(context.temp_allocator) or_else "/")
@@ -47,33 +54,42 @@ main :: proc() {
     os.exit(code)
 }
 
-// The text over all but the bottom row; the strip under it.
+// The shown text over all but the bottom row; the strip under it.
 frame :: proc(app: ^ui.App) {
     pome := (^Pome)(app)
     ctx := pome.ctx
     if ui.non_modifier_key_pressed(pome) || ctx.mouse_pressed_bits != {} {
         host.message_clear(pome)  // a message stays until the next input
     }
-    if pome.opening != "" {
-        host.text_open(pome, &pome.shown, pome.opening)
-        pome.opening = ""
+    if .ALT not_in ctx.key_down_bits {
+        pome.lit = nil
+    }
+    if opening != "" {
+        if problem, opened := document_open(pome, opening); !opened {
+            fmt.eprintln("pome:", problem)
+            ui.quit(pome)
+            return
+        }
+        opening = ""
     }
     host.runs_take(pome)
     host.grammar_builds_take(pome)
     host.language_servers_take(pome)
     columns, rows := i32(pome.screen.columns), i32(pome.screen.rows)
     area := mu.Rect{0, 0, columns, max(rows - 1, 1)}
+    shown := document_shown(pome)
     host.popups_draw(pome)
     find_popup_draw(pome, area)
     if !pome.command_line.typing {
-        text.completion_keys_take(pome, &pome.shown)
+        text.completion_keys_take(pome, shown)
     }
     binds_take(pome)
+    shown = document_shown(pome)  // a bind may show another
     mu.layout_set_next(ctx, area, false)
     mu.layout_begin_column(ctx)
-    text.draw(pome, &pome.shown)
-    // (hole pome-link-scrub :tags pome :sev gap) drawn rows are never scanned by links.scan; ctrl+alt+arrows should light links.nearest, the lit one kept as a cell, lifting alt dropping it.
+    text.draw(pome, shown)
     mu.layout_end_column(ctx)
+    links_scan(pome, shown, text.body_of(shown, area))
     strip_draw(pome, {0, rows - 1, columns, 1})
 }
 
@@ -86,6 +102,6 @@ strip_draw :: proc(pome: ^Pome, rect: mu.Rect) {
         }
         return
     }
-    status := pome.message_length > 0 ? host.message_text(pome) : text.status(&pome.shown)
+    status := pome.message_length > 0 ? host.message_text(pome) : text.status(document_shown(pome))
     mu.draw_text(pome.ctx, nil, ui.label_cut(status, int(rect.w)), {rect.x, rect.y}, pome.ctx.style.colors[.TEXT])
 }

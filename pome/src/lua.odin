@@ -1,13 +1,15 @@
 // pome's Lua: its shipped pearline.lua, its primitives and its answers to the host's hooks. The
-// state itself is the host's. Its one text is number 1.
+// state itself is the host's. A document is its number, counted from 1 in the order it opened.
 package pome
 
 import "core:c"
+import "core:fmt"
 import "core:os"
 import lua "vendor:lua/5.4"
 import ui "libs:libsc2ui/src"
 import "pear:host"
 import "pear:text"
+import "links"
 
 PEARLINE :: #load("pearline.lua", string)
 
@@ -15,25 +17,49 @@ PEARLINE :: #load("pearline.lua", string)
 PRIMITIVES := [?]host.Primitive {
     {"text", "save", text_save},
     {"find", "open", find_open},
+    {"documents", "open", documents_open},
+    {"documents", "open_at", documents_open_at},
+    {"history", "back", history_back},
+    {"history", "forward", history_forward},
+    {"links", "light", links_light},
+    {"links", "lit", links_lit},
+    {"links", "at_caret", links_at_caret},
 }
 
 @(private = "file")
 HOOKS :: host.Hooks {
-    folder = proc(host: ^host.Host) -> string { return os.dir(ui.path_string(&pome_from(host).shown.path)) },
+    folder = proc(host: ^host.Host) -> string { return os.dir(ui.path_string(&document_shown(pome_from(host)).path)) },
     output = host.say,
     run_ended = proc(host: ^host.Host) {},
     texts = proc(host: ^host.Host) -> []^text.Text {
-        found := make([]^text.Text, 1, context.temp_allocator)
-        found[0] = &pome_from(host).shown
+        pome := pome_from(host)
+        found := make([]^text.Text, pome.document_count, context.temp_allocator)
+        for &document, index in pome.documents[:pome.document_count] {
+            found[index] = &document
+        }
         return found
     },
-    shown = proc(host: ^host.Host) -> int { return 1 },
-    text_at = proc(host: ^host.Host, number: int) -> (^text.Text, bool) { return &pome_from(host).shown, number == 1 },
-    edited_at = proc(host: ^host.Host, number: int) -> ([]text.Text, bool) {
-        return ([^]text.Text)(&pome_from(host).shown)[:1], number == 1
+    shown = proc(host: ^host.Host) -> int { return pome_from(host).shown + 1 },
+    text_at = document_at,
+    edited_at = proc(host: ^host.Host, number: int) -> (edited: []text.Text, ok: bool) {
+        document := document_at(host, number) or_return
+        return ([^]text.Text)(document)[:1], true
     },
     question_up = proc(host: ^host.Host) -> bool { return false },
     bind_in_scope = proc(app: ^host.Host, bind: host.Bind) -> bool { return true },
+}
+
+DIRECTION_NAMES := [links.Direction]string {
+    .Left  = "left",
+    .Right = "right",
+    .Up    = "up",
+    .Down  = "down",
+}
+
+KIND_NAMES := [links.Kind]string {
+    .Path  = "path",
+    .Place = "place",
+    .Url   = "url",
 }
 
 lua_start :: proc(pome: ^Pome) {
@@ -50,37 +76,131 @@ pome_of :: proc(state: ^lua.State) -> ^Pome {
     return pome_from(host.host_of(state))
 }
 
-// (text): writes its file.
+@(private = "file")
+document_at :: proc(host: ^host.Host, number: int) -> (^text.Text, bool) {
+    pome := pome_from(host)
+    if number < 1 || number > pome.document_count {
+        return nil, false
+    }
+    return &pome.documents[number - 1], true
+}
+
+@(private = "file")
+document_argument :: proc(state: ^lua.State, pome: ^Pome, position: c.int) -> ^text.Text {
+    number := int(lua.L_checkinteger(state, position))
+    document, open := document_at(pome, number)
+    if !open {
+        host.fail(state, fmt.tprintf("no document %d", number))
+    }
+    return document
+}
+
+// (document): writes its file.
 @(private = "file")
 text_save :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
     pome := pome_of(state)
-    text_argument(state, 1)
-    said, saved := host.text_save(pome, &pome.shown)
+    said, saved := host.text_save(pome, document_argument(state, pome, 1))
     if !saved {
         return host.fail(state, said)
     }
     return host.give(state, said)
 }
 
-// (text): ctrl+f's popup over it.
+// (document): ctrl+f's popup over it, which is shown.
 @(private = "file")
 find_open :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
     pome := pome_of(state)
-    text_argument(state, 1)
+    document := document_argument(state, pome, 1)
+    if document != document_shown(pome) {
+        return host.fail(state, "a find works on the shown document")
+    }
     if host.popup_up(pome) {
         return host.fail(state, "answer the popup first")
     }
-    if problem, opened := host.find_open(pome, &pome.shown, 1, ui.fixed_string(&pome.find_query)); !opened {
+    if problem, opened := host.find_open(pome, document, document.id, ui.fixed_string(&pome.find_query)); !opened {
         return host.fail(state, problem)
     }
     return 0
 }
 
+// (path): its document shown.
 @(private = "file")
-text_argument :: proc(state: ^lua.State, position: c.int) {
-    if lua.L_checkinteger(state, position) != 1 {
-        host.fail(state, "pome has one text, 1")
+documents_open :: proc "c" (state: ^lua.State) -> c.int {
+    context = host.lua_context()
+    pome := pome_of(state)
+    if problem, opened := document_open(pome, host.text_argument(state, 1)); !opened {
+        return host.fail(state, problem)
     }
+    return 0
+}
+
+// (path, line, column): its document shown, the caret on line and column, counted from 1.
+@(private = "file")
+documents_open_at :: proc "c" (state: ^lua.State) -> c.int {
+    context = host.lua_context()
+    pome := pome_of(state)
+    line := int(lua.L_checkinteger(state, 2))
+    column := int(lua.L_optinteger(state, 3, 1))
+    if problem, opened := document_open(pome, host.text_argument(state, 1)); !opened {
+        return host.fail(state, problem)
+    }
+    text.go_to(document_shown(pome), {line - 1, column - 1})
+    return 0
+}
+
+// Whether there was a place to go back to.
+@(private = "file")
+history_back :: proc "c" (state: ^lua.State) -> c.int {
+    context = host.lua_context()
+    pome := pome_of(state)
+    return host.give(state, history_step(pome, &pome.back, &pome.forward))
+}
+
+@(private = "file")
+history_forward :: proc "c" (state: ^lua.State) -> c.int {
+    context = host.lua_context()
+    pome := pome_of(state)
+    return host.give(state, history_step(pome, &pome.forward, &pome.back))
+}
+
+// (direction): whether a link that way was lit.
+@(private = "file")
+links_light :: proc "c" (state: ^lua.State) -> c.int {
+    context = host.lua_context()
+    word := host.text_argument(state, 1)
+    for name, direction in DIRECTION_NAMES {
+        if name == word {
+            return host.give(state, link_light(pome_of(state), direction))
+        }
+    }
+    return host.fail(state, fmt.tprintf("%q is not left, right, up or down", word))
+}
+
+// The lit link's target and kind, else nil.
+@(private = "file")
+links_lit :: proc "c" (state: ^lua.State) -> c.int {
+    context = host.lua_context()
+    link, lit := link_lit(pome_of(state))
+    return link_give(state, link, lit)
+}
+
+// The target and kind of the link under the caret, else nil.
+@(private = "file")
+links_at_caret :: proc "c" (state: ^lua.State) -> c.int {
+    context = host.lua_context()
+    link, under := link_at_caret(pome_of(state))
+    return link_give(state, link, under)
+}
+
+@(private = "file")
+link_give :: proc(state: ^lua.State, link: ^links.Link, found: bool) -> c.int {
+    if !found {
+        lua.pushnil(state)
+        return 1
+    }
+    host.lua_value_push(state, links.target(link))
+    host.lua_value_push(state, KIND_NAMES[link.kind])
+    return 2
 }

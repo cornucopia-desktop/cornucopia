@@ -33,6 +33,7 @@ Row :: struct {
     typed:     string,  // its name as last read from its line
     columns:   string,  // mode, size and date, as shown
     permissions, typed_permissions: os.Permissions,  // on disk; as last read from its mode
+    garbled:   bool,  // its columns shifted and its name edited too, so where the name starts is lost
     is_folder: bool,
     is_new:    bool,
     trashed:   bool,
@@ -118,15 +119,22 @@ files_filter_clear :: proc(pome: ^Pome) {
     files_render(pome, ROWS_LINE)
 }
 
-// A new row under the caret's, the caret in it.
+// A new row under the caret's, the caret in it, its mode a new file's; nothing while the caret
+// is inside a name, short of its end.
 files_row_new :: proc(pome: ^Pome) {
     files := &pome.files
     files_harvest(pome)
     at := 0
     if index, on_row := caret_row(pome); on_row {
+        caret := text.caret(&files.listing)
+        name_end := len(text.line_runes(files.listing.document, caret.line)) - (files.rows[index].is_folder ? 1 : 0)
+        if caret.column != name_end {
+            return
+        }
         at = index + 1
     }
-    inject_at(&files.rows, at, Row{is_new = true})
+    permissions := umask_applied()
+    inject_at(&files.rows, at, Row{is_new = true, permissions = permissions, typed_permissions = permissions})
     files_refilter(files)
     line := ROWS_LINE + (slice.linear_search(files.shown[:], at) or_else 0)
     files_render(pome, line)
@@ -197,9 +205,15 @@ listing_save :: proc(pome: ^Pome) -> (said: string, ok: bool) {
     if files.split {
         return "not saved: a row was split or joined; f5 reads the listing again", false
     }
-    folder := ui.path_string(&files.listing.path)
-    trashed, from, to, made := make([dynamic]string, context.temp_allocator), make([dynamic]string, context.temp_allocator), make([dynamic]string, context.temp_allocator), make([dynamic]string, context.temp_allocator)
     for row in files.rows {
+        if row.garbled {
+            return "not saved: a row's columns and name were both edited; f5 reads the listing again", false
+        }
+    }
+    folder := ui.path_string(&files.listing.path)
+    trashed, from, to := make([dynamic]string, context.temp_allocator), make([dynamic]string, context.temp_allocator), make([dynamic]string, context.temp_allocator)
+    made := make([dynamic]int, context.temp_allocator)  // rows
+    for row, index in files.rows {
         if row.trashed {
             append(&trashed, path_in(folder, row.name))
             continue
@@ -211,7 +225,7 @@ listing_save :: proc(pome: ^Pome) -> (said: string, ok: bool) {
             return fmt.tprintf("not saved: %s", problem), false
         }
         if row.is_new {
-            append(&made, row.typed)
+            append(&made, index)
         } else {
             append(&from, path_in(folder, row.name))
             append(&to, strings.trim_right(row.typed, "/"))
@@ -234,9 +248,17 @@ listing_save :: proc(pome: ^Pome) -> (said: string, ok: bool) {
     if _, problem, done := operations.rename(from[:], to[:]); !done {
         return problem, false
     }
-    for name in made {
-        if problem := entry_make(path_in(folder, name), strings.has_suffix(name, "/")); problem != nil {
-            return fmt.tprintf("cannot make %s: %s", name, os.error_string(problem)), false
+    for index in made {
+        row := files.rows[index]
+        path := path_in(folder, row.typed)
+        if problem := entry_make(path, strings.has_suffix(row.typed, "/")); problem != nil {
+            return fmt.tprintf("cannot make %s: %s", row.typed, os.error_string(problem)), false
+        }
+        if row.typed_permissions == row.permissions {
+            continue
+        }
+        if problem := permissions_set(path, row.typed_permissions); problem != nil {
+            return fmt.tprintf("cannot set %s's mode: %s", row.typed, os.error_string(problem)), false
         }
     }
     return fmt.tprintf("%d modes set, %d renamed, %d trashed, %d made", modes, len(from), len(trashed), len(made)), true
@@ -249,7 +271,7 @@ files_edited :: proc(pome: ^Pome) -> bool {
         return true
     }
     for row in pome.files.rows {
-        if row.trashed || (row.is_new ? row.typed != "" : row.typed != row.name || row.typed_permissions != row.permissions) {
+        if row.garbled || row.trashed || (row.is_new ? row.typed != "" : row.typed != row.name || row.typed_permissions != row.permissions) {
             return true
         }
     }
@@ -320,7 +342,7 @@ files_read :: proc(pome: ^Pome, keep: bool) -> string {
     }
     for row in old {
         if keep && row.is_new {
-            append(&files.rows, Row{is_new = true, typed = strings.clone(row.typed)})
+            append(&files.rows, Row{is_new = true, typed = strings.clone(row.typed), permissions = row.permissions, typed_permissions = row.typed_permissions})
         }
         row_free(row)
     }
@@ -330,9 +352,9 @@ files_read :: proc(pome: ^Pome, keep: bool) -> string {
     return ""
 }
 
-// Each line read back: the filter's, then each shown row's name. A row edited only before
-// NAME_COLUMN keeps its name; one edited only after it takes what is there; one edited across it
-// takes all from the first change. A line split or joined leaves the rows as they were.
+// Each line read back: the filter's, then each shown row's name. A row whose columns after the mode
+// stand as drawn takes what is from NAME_COLUMN on; else one edited only before NAME_COLUMN keeps
+// its name, and one edited across it is garbled: its name's start is lost. A line split or joined leaves the rows as they were.
 @(private = "file")
 files_harvest :: proc(pome: ^Pome) {
     files := &pome.files
@@ -355,25 +377,35 @@ files_harvest :: proc(pome: ^Pome) {
         if permissions, read := permissions_read(now, was); read {
             files.rows[index].typed_permissions = permissions
         }
-        if same_start < NAME_COLUMN && max(len(was), len(now)) - same_end <= NAME_COLUMN {
+        row := &files.rows[index]
+        row.garbled = false
+        switch {
+        case columns_intact(now, was):
+        case same_start < NAME_COLUMN && max(len(was), len(now)) - same_end <= NAME_COLUMN:
+            continue
+        case:
+            row.garbled = true
             continue
         }
-        name := utf8.runes_to_string(now[min(same_start, NAME_COLUMN):], context.temp_allocator)
+        name := utf8.runes_to_string(now[NAME_COLUMN:], context.temp_allocator)
         if files.rows[index].is_folder {
             name = strings.trim_suffix(name, "/")
         }
-        set_text(&files.rows[index].typed, name)
+        set_text(&row.typed, name)
     }
+}
+
+// Whether the columns after the mode, size to the name's start, stand as drawn: nothing shifted.
+@(private = "file")
+columns_intact :: proc(now, was: []rune) -> bool {
+    return len(now) >= NAME_COLUMN && len(was) >= NAME_COLUMN && slice.equal(now[10:NAME_COLUMN], was[10:NAME_COLUMN])
 }
 
 // The rwx flags of a row's mode, while its kind and the columns after the mode are as drawn and
 // each slot holds its letter or -.
 @(private = "file")
 permissions_read :: proc(now, was: []rune) -> (permissions: os.Permissions, ok: bool) {
-    if len(now) < NAME_COLUMN || len(was) < NAME_COLUMN || now[0] != was[0] || (was[0] != 'd' && was[0] != '-') {
-        return
-    }
-    if !slice.equal(now[10:NAME_COLUMN], was[10:NAME_COLUMN]) {
+    if !columns_intact(now, was) || now[0] != was[0] || (was[0] != 'd' && was[0] != '-') {
         return
     }
     letters := RWX
@@ -410,7 +442,7 @@ files_render :: proc(pome: ^Pome, line: int) {
         columns := row.columns
         switch {
         case row.trashed: columns = columns_text("trash", "", "")
-        case row.is_new: columns = columns_text("new", "", "")
+        case row.is_new: columns = columns_text(mode_text('-', row.typed_permissions), "", "")
         case: columns = strings.concatenate({mode_text(columns[0], row.typed_permissions), columns[10:]}, context.temp_allocator)
         }
         fmt.sbprintln(&builder, columns, row.typed, row.is_folder ? "/" : "", sep = "")
@@ -572,6 +604,14 @@ strings_clear :: proc(held: ^[dynamic]string) {
         delete(each)
     }
     clear(held)
+}
+
+// The rwx flags a new file gets: 0666 less the umask.
+@(private = "file")
+umask_applied :: proc() -> os.Permissions {
+    mask := linux.umask({})
+    linux.umask(mask)
+    return transmute(os.Permissions)(u32(0o666) & ~transmute(u32)mask)
 }
 
 // path's rwx flags set to permissions; setuid, setgid and sticky, which a row does not show, kept.

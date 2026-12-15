@@ -59,7 +59,10 @@ check(run("type x")[-1][2][2].endswith("subx/"), "on a folder's row the caret st
 check(run("row_down", "row_down", "row_down")[-1][4] == 0, "stepping rows leaves the view where it is while the caret shows")
 saved = run("column 3", "type zz", "save")[-1]
 check(saved[3] == "0 modes set, 0 renamed, 0 trashed, 0 made" and sorted(os.listdir(folder)) == [".hid", "b.txt", "c.txt", "sub"], "edits to a row's columns are ignored")
-check(run("column 4", "type zz", "caret 4", "type x", "save")[-1][3] == "0 modes set, 1 renamed, 0 trashed, 0 made", "a name edited after its columns still renames")
+check(run("at 4 20", "type zz", "caret 4", "type x", "save")[-1][3].startswith("not saved: a row's columns and name were both edited"),
+      "a row whose columns shifted and name changed refuses the save")
+check(run("at 4 4", "erase 1", "type x", "caret 4", "type x", "save")[-1][3] == "1 modes set, 1 renamed, 0 trashed, 0 made",
+      "a mode edited in place and a name edited both count")
 fresh()
 b = folder + "/b.txt"
 os.chmod(b, 0o4644)
@@ -70,9 +73,19 @@ check(run("at 4 4", "erase 1", "type q", "save")[-1][3].startswith("0 modes set"
 check(run("caret 3", "type \n", "save")[-1][3].startswith("not saved: a row was split or joined"), "a split row refuses the save")
 
 fresh()
-run("caret 4", "erase 5", "type renamed.txt", "caret 5", "toggle_trash", "caret 2", "new_entry", "type made/", "save")
+run("caret 4", "erase 5", "type renamed.txt", "caret 5", "toggle_trash", "caret 3", "new_entry", "type made/", "save")
 check(sorted(os.listdir(folder)) == [".hid", "made", "renamed.txt", "sub"], "a save renames, trashes and makes")
 check(os.path.exists(scratch + "/.local/share/Trash/files/c.txt"), "a trashed row's entry is in the trash")
+
+fresh()
+umask = os.umask(0)
+os.umask(umask)
+added = run("caret 3", "new_entry")[-1]
+check(added[1] == 4 and added[2][4].startswith("-" + "".join("rwx"[i % 3] if (0o666 & ~umask) >> (8 - i) & 1 else "-" for i in range(9))),
+      "a new row comes under the caret's with a new file's mode")
+check(len(run("at 3 37", "new_entry")[-1][2]) == len(run()[-1][2]), "inside a name, short of its end, no row comes")
+run("caret 3", "new_entry", "at 4 6", "erase 1", "type w", "at 4 50", "type script.sh", "save")
+check(os.stat(folder + "/script.sh").st_mode & 0o777 == (0o666 & ~umask) | 0o020, "a new row's mode edited is set once it is made")
 
 fresh()
 check(run("caret 2", "enter")[-1][0] == folder + "/sub", "enter on a folder goes into it")

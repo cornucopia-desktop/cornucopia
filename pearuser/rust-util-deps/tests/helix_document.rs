@@ -214,8 +214,8 @@ fn indent_and_dedent_change_whole_lines_but_blank_ones() {
     assert_eq!(document.text(), "a\n\nb");
 }
 
-const LANGUAGE: HelixIndent = HelixIndent { kind: HelixIndentKind::Language, width: 4 };
-const FOUR_SPACES: HelixIndent = HelixIndent { kind: HelixIndentKind::Spaces, width: 4 };
+const LANGUAGE: HelixIndent = HelixIndent::Language;
+const FOUR_SPACES: HelixIndent = HelixIndent::Spaces;
 
 #[test]
 fn the_asked_indent_counts_until_the_text_has_its_own() {
@@ -229,15 +229,15 @@ fn the_asked_indent_counts_until_the_text_has_its_own() {
 fn a_text_indented_by_spaces_keeps_them_whatever_is_asked() {
     let document = Document::open("a {\n    b\n}\nc");
     document.caret(13);
-    unsafe { helix_document_indent(document.0, HelixIndent { kind: HelixIndentKind::Tabs, width: 4 }) };
+    unsafe { helix_document_indent(document.0, HelixIndent::Tabs) };
     assert_eq!(document.text(), "a {\n    b\n}\n    c");
 }
 
 #[test]
-fn a_dedent_takes_one_level_of_the_asked_width() {
+fn a_dedent_takes_one_level() {
     let document = Document::open("\t\ta");
     document.caret(0);
-    unsafe { helix_document_dedent(document.0, HelixIndent { kind: HelixIndentKind::Tabs, width: 2 }) };
+    unsafe { helix_document_dedent(document.0, HelixIndent::Tabs) };
     assert_eq!(document.text(), "\ta");
 }
 

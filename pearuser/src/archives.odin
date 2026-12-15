@@ -25,9 +25,9 @@ Archive_Read :: struct {
 
 // The tab's listing, at from, goes into the archive at path once it is read.
 archive_open :: proc(pearuser: ^Pearuser, tab: Tab_Number, from, path: string) {
-    pending, taken := slot_take(&pearuser.archive_reads)
+    pending, taken := host.slot_take(&pearuser.archive_reads)
     if !taken {
-        host.say(pearuser, fmt.tprintf("not read: %d archives are being read", JOBS_MAX))
+        host.say(pearuser, fmt.tprintf("not read: %d archives are being read", host.JOBS_MAX))
         return
     }
     host.say(pearuser, fmt.tprintf("reading %s…", filepath.base(path)))
@@ -38,13 +38,13 @@ archive_open :: proc(pearuser: ^Pearuser, tab: Tab_Number, from, path: string) {
 
 // Lands each read; each frame.
 archive_reads_take :: proc(pearuser: ^Pearuser) {
-    for pending in slots_used(&pearuser.archive_reads) {
+    for pending in host.slots_used(&pearuser.archive_reads) {
         if !archive.read_done(&pending.read) {
             continue
         }
         defer {
             archive.read_free(&pending.read)
-            slot_give(&pearuser.archive_reads, pending)
+            host.slot_give(&pearuser.archive_reads, pending)
         }
         path, from := ui.path_string(&pending.read.path), ui.path_string(&pending.from)
         problem := pending.read.problem
@@ -89,10 +89,10 @@ extraction_start :: proc(pearuser: ^Pearuser, archive_path, path: string) {
         host.say(pearuser, fmt.tprintf("cannot make a folder to extract into: %s", os.error_string(problem)))
         return
     }
-    extraction, taken := slot_take(&pearuser.extractions)
+    extraction, taken := host.slot_take(&pearuser.extractions)
     if !taken {
         os.remove(folder)
-        host.say(pearuser, fmt.tprintf("not extracted: %d extractions are running", JOBS_MAX))
+        host.say(pearuser, fmt.tprintf("not extracted: %d extractions are running", host.JOBS_MAX))
         return
     }
     host.say(pearuser, fmt.tprintf("extracting %s…", filepath.base(path)))
@@ -155,7 +155,7 @@ extractions_take :: proc(pearuser: ^Pearuser) {
     defer if finished {
         extracted_release(pearuser)
     }
-    for extraction in slots_used(&pearuser.extractions) {
+    for extraction in host.slots_used(&pearuser.extractions) {
         inner := ui.path_string(&extraction.inner)
         if !archive.extraction_done(extraction) {
             if percent := archive.extraction_percent(extraction); percent != extraction.percent_said {
@@ -166,7 +166,7 @@ extractions_take :: proc(pearuser: ^Pearuser) {
         }
         defer {
             archive.extraction_free(extraction)
-            slot_give(&pearuser.extractions, extraction)
+            host.slot_give(&pearuser.extractions, extraction)
         }
         append(&pearuser.extracted, strings.clone(ui.path_string(&extraction.folder)))
         finished = true
@@ -214,7 +214,7 @@ extracted_in_use :: proc(pearuser: ^Pearuser, folder: string) -> bool {
 
 // One extraction's percent, while any runs.
 extraction_percent_shown :: proc(pearuser: ^Pearuser) -> (percent: u8, running: bool) {
-    used := slots_used(&pearuser.extractions)
+    used := host.slots_used(&pearuser.extractions)
     if len(used) == 0 {
         return
     }

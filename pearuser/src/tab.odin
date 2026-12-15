@@ -91,7 +91,7 @@ view_for_path :: proc(configuration: ^Configuration, path: string) -> View_Kind 
 // Shows the tab that has the file open already, else the files tab shown last goes to a folder or
 // an archive, else tab_make.
 tab_open :: proc(pearuser: ^Pearuser, given: string) {
-    path, _ := filepath.clean(path_resolve(given, ui.path_string(&pearuser.workspace)), context.temp_allocator)
+    path, _ := filepath.clean(host.path_resolve(given, ui.path_string(&pearuser.workspace)), context.temp_allocator)
     if index, open := file_tab(pearuser, path); open {
         pearuser.shown = index
         return
@@ -114,7 +114,7 @@ tab_open :: proc(pearuser: ^Pearuser, given: string) {
 
 // Shows the tab that has the file open already, else tab_make: a folder gets a tab of its own.
 tab_open_new :: proc(pearuser: ^Pearuser, given: string) {
-    path, _ := filepath.clean(path_resolve(given, ui.path_string(&pearuser.workspace)), context.temp_allocator)
+    path, _ := filepath.clean(host.path_resolve(given, ui.path_string(&pearuser.workspace)), context.temp_allocator)
     if index, open := file_tab(pearuser, path); open {
         pearuser.shown = index
         return
@@ -482,7 +482,7 @@ tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
             paste_ask(pearuser, pearuser.tabs[index].number, bytes)
         }
     case grammar.Grammar:
-        if language, chosen := grammar.draw(pearuser, &body, slots_used(&pearuser.grammar_builds)); chosen {
+        if language, chosen := grammar.draw(pearuser, &body, host.slots_used(&pearuser.grammar_builds)); chosen {
             grammar_build(pearuser, language)
         }
     }

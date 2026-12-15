@@ -26,7 +26,7 @@ Formatting_Asked :: struct {
     tab:  Tab_Number,
 }
 
-// (hole host-language-servers :tags (extract pearuser pome) :sev gap :needs (host-lines host-popups)) start, take and the asked places, formatting and edits walk pearuser.tabs; the host holds the servers and asked lines, texts and the workspace folder from app hooks.
+// (hole host-language-servers :tags (extract pearuser pome) :sev gap :needs host-popups) start, take and the asked places, formatting and edits walk pearuser.tabs; the host holds the servers and asked lines, texts and the workspace folder from app hooks.
 language_servers_start :: proc(pearuser: ^Pearuser) {
     pearuser.language_servers = helix.language_servers_start(language_servers_wake)
     helix.language_servers_workspace(pearuser.language_servers, ui.path_string(&pearuser.workspace))
@@ -83,7 +83,7 @@ places_give :: proc(pearuser: ^Pearuser) {
     for place, index in places {
         found[index] = fmt.tprintf("%s:%d:%d", place.path, place.line + 1, place.column + 1)
     }
-    line_give(pearuser, asked.line, found)
+    host.line_give(pearuser, asked.line, found)
 }
 
 // The line waiting for a format goes on once it came: true when formatted, false when nothing
@@ -101,7 +101,7 @@ formatting_give :: proc(pearuser: ^Pearuser) {
     }
     if !is_text {
         pearuser.formatting_asked = nil
-        line_fail(pearuser, asked.line, "not formatted: its tab closed")
+        host.line_fail(pearuser, asked.line, "not formatted: its tab closed")
         return
     }
     reply, came := text.format_take(formatted_text)
@@ -111,11 +111,11 @@ formatting_give :: proc(pearuser: ^Pearuser) {
     pearuser.formatting_asked = nil
     switch answer in reply {
     case helix.Formatted:
-        line_give(pearuser, asked.line, true)
+        host.line_give(pearuser, asked.line, true)
     case helix.Untaken:
-        line_give(pearuser, asked.line, false)
+        host.line_give(pearuser, asked.line, false)
     case helix.Failed:
-        line_fail(pearuser, asked.line, string(answer))
+        host.line_fail(pearuser, asked.line, string(answer))
     }
 }
 
@@ -135,14 +135,14 @@ edit_give :: proc(pearuser: ^Pearuser) {
     switch answer in reply {
     case helix.Edit:
         if len(answer) == 0 {
-            line_fail(pearuser, asked.line, "nothing to change")
+            host.line_fail(pearuser, asked.line, "nothing to change")
             return
         }
         picker_open_edit(pearuser, answer, asked.line)
     case helix.Untaken:
-        line_fail(pearuser, asked.line, "no language server takes this here")
+        host.line_fail(pearuser, asked.line, "no language server takes this here")
     case helix.Failed:
-        line_fail(pearuser, asked.line, string(answer))
+        host.line_fail(pearuser, asked.line, string(answer))
     }
 }
 

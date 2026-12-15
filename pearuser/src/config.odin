@@ -8,6 +8,7 @@ import forms "../../vendor/forms/libforms/src"
 import ui "libs:libsc2ui/src"
 import "dialog"
 import "helix"
+import "host"
 
 BUILT_IN :: #load("../build/pearuser.conf", string)
 
@@ -262,7 +263,7 @@ shape_rules_read :: proc(configuration: ^Configuration, file: ^forms.File) -> []
     for source in ([]^forms.File{file, configuration.built_in}) {
         for &form in forms_of(source, {"listing"}) {
             shape := choice_read(string(forms.field_text(source, &form, "shape")), SHAPE_NAMES) or_continue
-            folder, _ := filepath.clean(home_expand(string(forms.field_text(source, &form, "folder"))))
+            folder, _ := filepath.clean(host.home_expand(string(forms.field_text(source, &form, "folder"))))
             append(&rules, Shape_Rule{folder, shape})
         }
     }

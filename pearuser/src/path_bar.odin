@@ -6,6 +6,7 @@ import "core:slice"
 import "core:strings"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
+import "host"
 
 TYPING_COLUMNS :: 4  // always empty at the right end; a click there types the path
 
@@ -95,14 +96,14 @@ path_typing_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     text := string(bar.field.text[:bar.field.length])
     slash := strings.last_index_byte(text, '/')
     folder_part, last := text[:slash + 1], text[slash + 1:]
-    completion_fill_folder(&bar.completion, path_resolve(folder_part, base), strings.has_prefix(last, "."))
+    completion_fill_folder(&bar.completion, host.path_resolve(folder_part, base), strings.has_prefix(last, "."))
     completion_draw(pearuser, &bar.completion, &bar.field, rect, .Below, folder_part, last)
     typed, entered := field_draw(pearuser, &bar.field, rect)
     if !bar.field.typing {
         completion_clear(&bar.completion)
     }
     if entered {
-        path_go(pearuser, path_resolve(typed, base))
+        path_go(pearuser, host.path_resolve(typed, base))
     }
 }
 

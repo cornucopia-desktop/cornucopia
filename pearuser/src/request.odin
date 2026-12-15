@@ -141,7 +141,7 @@ request_row_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     }
     folder := line_folder(pearuser)
     left := request_filter_draw(pearuser, rect)
-    folder_label := ui.label_cut(fmt.tprintf("in %s", home_shorten(folder)), int(left.w) / 3)
+    folder_label := ui.label_cut(fmt.tprintf("in %s", host.home_shorten(folder)), int(left.w) / 3)
     folder_width := i32(ui.text_width(nil, folder_label))
     mu.draw_text(ctx, nil, "name", {left.x + 1, left.y}, ctx.style.colors[.TEXT])
     field_rect := mu.Rect{left.x + 6, left.y, max(left.w - 6 - folder_width - 1, 1), 1}
@@ -159,7 +159,7 @@ request_row_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
         host.say(pearuser, "type a name to save as")
         return
     }
-    if problem, answered := request_answer(pearuser, {path_resolve(typed, folder)}); !answered {
+    if problem, answered := request_answer(pearuser, {host.path_resolve(typed, folder)}); !answered {
         host.say(pearuser, problem)
     }
 }

@@ -75,7 +75,7 @@ corner_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
         mu.layout_set_next(ctx, {rect.x + 3 * i32(index), rect.y, 2, 1}, false)
         mu.push_id(ctx, uintptr(index))
         if .SUBMIT in ui.glyph_button(pearuser, button.glyph, lit = button.lit) {
-            line_start(pearuser, button.line)
+            host.line_start(pearuser, button.line)
         }
         mu.pop_id(ctx)
     }
@@ -198,9 +198,9 @@ places_move_take :: proc(pearuser: ^Pearuser, count: int) {
     case !places.held && is_moving:
         pearuser.place_moving = nil
         if on_bookmark && target - 1 != moving {
-            quoted, quotable := libterminal.quote(home_expand(pearuser.configuration.bookmarks[moving]))
+            quoted, quotable := libterminal.quote(host.home_expand(pearuser.configuration.bookmarks[moving]))
             if quotable {
-                line_start(pearuser, fmt.tprintf("move_bookmark %s %d", quoted, target))
+                host.line_start(pearuser, fmt.tprintf("move_bookmark %s %d", quoted, target))
             }
         }
     }
@@ -222,7 +222,7 @@ places_rows :: proc(pearuser: ^Pearuser) -> []Place_Row {
     rows := make([dynamic]Place_Row, context.temp_allocator)
     append(&rows, Place_Folder(os.get_env("HOME", context.temp_allocator)))
     for bookmark in pearuser.configuration.bookmarks {
-        append(&rows, Place_Folder(home_expand(bookmark)))
+        append(&rows, Place_Folder(host.home_expand(bookmark)))
     }
     drives := drives_shown(&pearuser.drives)
     if len(drives) > 0 {
@@ -244,7 +244,7 @@ places_draw :: proc(pearuser: ^Pearuser) {
     result := ui.list(pearuser, &pearuser.places, len(rows), rows, proc(app: ^ui.App, rows: []Place_Row, index: int) -> ui.Item {
         switch row in rows[index] {
         case Place_Folder:
-            label := index == 0 ? home_shorten(string(row)) : fmt.tprintf("../%s", filepath.base(string(row)))
+            label := index == 0 ? host.home_shorten(string(row)) : fmt.tprintf("../%s", filepath.base(string(row)))
             return {icon = ui.Icon_Path(string(row)), label = label}
         case Place_Drive:
             return {label = drive_label(&(^Pearuser)(app).drives, int(row))}

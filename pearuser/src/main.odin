@@ -26,7 +26,7 @@ import "host"
 SIDEBAR_COLUMNS :: 21  // places 8, a cell, workspace 11, the rule
 
 Pearuser :: struct { // fat struct gang
-    using host:        host.Host,
+    using shared:      host.Host,
     configuration:     Configuration,
     // (hole tabs-fixed :tags (memory pearuser) :sev polish) tabs and tab_buttons are [dynamic]; [TABS_MAX :: 64] arrays and counts, tab_buttons refilled in place each frame.
     tabs:              [dynamic]Tab,
@@ -49,17 +49,17 @@ Pearuser :: struct { // fat struct gang
     command_line_completion: Completion,
     command_line_history: [dynamic]string,  // the lines run, oldest first
     history_path:      Maybe(ui.Path),  // none when there is no home for it, or its file could not be read
-    waiting:           Slots(Waiting, JOBS_MAX),  // lines waiting on a run off the frame
+    file_runs:         host.Slots(File_Waiting, host.JOBS_MAX),  // lines waiting on a file operation
     workspace_terminal_output: strings.Builder,  // lines' last output, until its terminal is at its prompt
     bash_check:        ui.Timer,  // due when bash from the command line has had its time
     drives:            Drives,  // in places
-    archive_reads:     Slots(Archive_Read, JOBS_MAX),
-    extractions:       Slots(archive.Extraction, JOBS_MAX),
+    archive_reads:     host.Slots(Archive_Read, host.JOBS_MAX),
+    extractions:       host.Slots(archive.Extraction, host.JOBS_MAX),
     temp_folder:       Maybe(temp_folder.Temp_Folder),  // extractions go under it; removed at quit
     extracted:         [dynamic]string,  // an extraction's own folder each, removed once no tab is in it
     // (hole passwords-fixed :tags (memory pearuser ui) :sev polish) map clones archive and password, cloned again per run, zeroed on free; a [PASSWORDS_MAX :: 16]{archive: Path, secret: ui.Secret} table copied by value.
     passwords:         map[string]string,  // by archive, once given
-    grammar_builds:    Slots(grammar.Build, JOBS_MAX),
+    grammar_builds:    host.Slots(grammar.Build, host.JOBS_MAX),
     question:          Question,  // the popup, while one is up
     finder:            Maybe(Finder),  // fff's index, of the folder the last pick was from
     picker:            ^Picker,  // while a pick is asked
@@ -148,7 +148,8 @@ frame :: proc(app: ^ui.App) {
     if ui.non_modifier_key_pressed(pearuser) || ctx.mouse_pressed_bits != {} {
         host.message_clear(pearuser)  // a message stays until the next input
     }
-    waiting_take(pearuser)
+    host.runs_take(pearuser)
+    file_runs_take(pearuser)
     workspace_terminal_output_take(pearuser)
     bash_check_take(pearuser)
     drives_take(pearuser)
@@ -315,7 +316,7 @@ button_row :: proc(pearuser: ^Pearuser, rect: mu.Rect) -> (hovered: Maybe(Action
             mu.layout_set_next(ctx, button, false)
             mu.push_id(ctx, uintptr(index))
             if .SUBMIT in ui.glyph_button(pearuser, glyph) {
-                line_start(pearuser, entry.line)
+                host.line_start(pearuser, entry.line)
             }
             mu.pop_id(ctx)
             left += 3

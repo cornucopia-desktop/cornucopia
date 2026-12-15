@@ -173,5 +173,5 @@ drop_line_run :: proc(pearuser: ^Pearuser, op: string, paths: []string, after: .
         quoted, _ := libterminal.quote(word)
         append(&words, quoted)
     }
-    line_start(pearuser, strings.join(words[:], " ", context.temp_allocator))
+    host.line_start(pearuser, strings.join(words[:], " ", context.temp_allocator))
 }

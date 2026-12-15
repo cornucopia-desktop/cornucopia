@@ -1,10 +1,9 @@
 // Paths as a person types them: ~ for home, relative to a folder, spaces around.
-package pearuser
+package host
 
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import ui "libs:libsc2ui/src"
 
 // ~ is home. Temp-allocated.
 home_expand :: proc(path: string) -> string {
@@ -23,21 +22,9 @@ home_shorten :: proc(path: string) -> string {
     return path
 }
 
-// Where a line's bash runs and its relative paths start: the shown tab's folder. The workspace
-// terminal's, and that of the grammar tab, which has none, is the workspace. Temp-allocated.
-// (hole host-lines) the shown tab's folder; a host hook, pome's being its text's folder.
-line_folder :: proc(pearuser: ^Pearuser) -> string {
-    if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
-        if folder, has_folder := tab_folder(&pearuser.tabs[index]); has_folder {
-            return folder
-        }
-    }
-    return ui.path_string(&pearuser.workspace)
-}
-
-// A path in a line: a relative one is under line_folder. Temp-allocated.
-line_path_resolve :: proc(pearuser: ^Pearuser, path: string) -> string {
-    return path_resolve(path, line_folder(pearuser))
+// A path in a line: a relative one is under the app's folder for lines. Temp-allocated.
+line_path_resolve :: proc(host: ^Host, path: string) -> string {
+    return path_resolve(path, host.hooks.folder(host))
 }
 
 // ~ is home; a relative path is under folder. Temp-allocated.

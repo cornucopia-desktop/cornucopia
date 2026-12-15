@@ -12,7 +12,7 @@ import "terminal"
 import "host"
 
 // A one-line textbox in place of a bar, typed in until enter, escape or a click away.
-// (hole host-command-line :tags (extract pearuser pome) :sev gap :needs (host-lines host-config)) Field, the history file and command_line_draw take ^Pearuser; the host holds them and draws the line into a rect the app gives, bash runs staying pearuser's.
+// (hole host-command-line :tags (extract pearuser pome) :sev gap :needs host-config) Field, the history file and command_line_draw take ^Pearuser; the host holds them and draws the line into a rect the app gives, bash runs staying pearuser's.
 Field :: struct {
     typing: bool,
     text:   [1024]u8,
@@ -133,7 +133,7 @@ command_line_completion_fill :: proc(pearuser: ^Pearuser, text: string, word_sta
     case strings.contains(word, "/") || strings.has_prefix(word, "~"):
         folder_part := word[:strings.last_index_byte(word, '/') + 1]
         last := word[len(folder_part):]
-        completion_fill_folder(completion, line_path_resolve(pearuser, folder_part), strings.has_prefix(last, "."))
+        completion_fill_folder(completion, host.line_path_resolve(pearuser, folder_part), strings.has_prefix(last, "."))
     case:
         return false
     }
@@ -147,7 +147,7 @@ BASH_SHOW_AFTER :: 500 * time.Millisecond
 command_line_run :: proc(pearuser: ^Pearuser, line: string) {
     switch pearuser.configuration.language {
     case .Pearline:
-        line_start(pearuser, line)
+        host.line_start(pearuser, line)
     case .Bash:
         if refusal, refused := terminal.run(&pearuser.workspace_terminal, line).?; refused {
             host.say(pearuser, fmt.tprintf("the workspace terminal cannot run it: %s", terminal.REFUSAL_TEXTS[refusal]))

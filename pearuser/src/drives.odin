@@ -18,8 +18,8 @@ Drives :: struct {
     arena:   virtual.Arena,  // the devices'
     devices: []libdrives.Device,
     changed: bool,  // set by the monitor's thread
-    reading: Maybe(Step_Run),  // lsblk
-    doing:   Maybe(Step_Run),  // a quiet udisksctl
+    reading: Maybe(host.Run),  // lsblk
+    doing:   Maybe(host.Run),  // a quiet udisksctl
     opening: Maybe(ui.Path),  // a device's path, opened once a read shows it mounted
 }
 
@@ -52,20 +52,20 @@ drives_start :: proc(pearuser: ^Pearuser) {
 // Takes finished runs and starts a read when one is due.
 drives_take :: proc(pearuser: ^Pearuser) {
     drives := &pearuser.drives
-    if run, running := &drives.doing.?; running && step_run_done(run) {
+    if run, running := &drives.doing.?; running && host.run_done(run) {
         if run.problem != nil {
-            host.say(pearuser, fmt.tprintf("%s does not start: %s", step_run_text(run), os.error_string(run.problem)))
+            host.say(pearuser, fmt.tprintf("%s does not start: %s", host.run_text(run), os.error_string(run.problem)))
             drives.opening = nil
         } else if run.exit_code != 0 {
             host.say(pearuser, strings.trim_space(string(run.errors)))
             drives.opening = nil
         }
-        step_run_free(run)
+        host.run_free(run)
         drives.doing = nil
     }
-    if run, running := &drives.reading.?; running && step_run_done(run) {
+    if run, running := &drives.reading.?; running && host.run_done(run) {
         drives_read_take(pearuser, run)
-        step_run_free(run)
+        host.run_free(run)
         drives.reading = nil
     }
     if _, running := drives.reading.?; !running && sync.atomic_exchange(&drives.changed, false) {
@@ -74,10 +74,10 @@ drives_take :: proc(pearuser: ^Pearuser) {
 }
 
 @(private = "file")
-drives_read_take :: proc(pearuser: ^Pearuser, run: ^Step_Run) {
+drives_read_take :: proc(pearuser: ^Pearuser, run: ^host.Run) {
     drives := &pearuser.drives
     if run.problem != nil {
-        host.say(pearuser, fmt.tprintf("%s does not start: %s", step_run_text(run), os.error_string(run.problem)))
+        host.say(pearuser, fmt.tprintf("%s does not start: %s", host.run_text(run), os.error_string(run.problem)))
         return
     }
     if run.exit_code != 0 {
@@ -213,11 +213,11 @@ drives_quietly :: proc(pearuser: ^Pearuser, verb, path: string) -> (problem: str
 }
 
 @(private = "file")
-drives_run :: proc(slot: ^Maybe(Step_Run), command: ..string) {
+drives_run :: proc(slot: ^Maybe(host.Run), command: ..string) {
     owned := make([]string, len(command))
     for word, index in command {
         owned[index] = strings.clone(word)
     }
-    slot^ = Step_Run{}
-    step_run_start(&slot.?, Program_Work(owned), strings.join(command, " ", context.temp_allocator), "", "/")
+    slot^ = host.Run{}
+    host.run_start(&slot.?, host.Program_Work(owned), strings.join(command, " ", context.temp_allocator), "", "/")
 }

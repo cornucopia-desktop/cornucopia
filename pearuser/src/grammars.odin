@@ -10,15 +10,15 @@ import "host"
 
 // One build of a grammar at a time.
 grammar_build :: proc(pearuser: ^Pearuser, language: grammar.Language) {
-    for build in slots_used(&pearuser.grammar_builds) {
+    for build in host.slots_used(&pearuser.grammar_builds) {
         if build.language.grammar == language.grammar {
             host.say(pearuser, fmt.tprintf("%s is building already", language.name))
             return
         }
     }
-    build, taken := slot_take(&pearuser.grammar_builds)
+    build, taken := host.slot_take(&pearuser.grammar_builds)
     if !taken {
-        host.say(pearuser, fmt.tprintf("%d grammars are building already", JOBS_MAX))
+        host.say(pearuser, fmt.tprintf("%d grammars are building already", host.JOBS_MAX))
         return
     }
     grammar.build_start(build, language)
@@ -45,11 +45,11 @@ highlight_start :: proc(pearuser: ^Pearuser, shown: ^text.Text) {
 // A grammar built: every grammar is read again and the texts colored before, or of its language, are
 // colored again, so a language it injects into colors too.
 grammar_builds_take :: proc(pearuser: ^Pearuser) {
-    for build in slots_used(&pearuser.grammar_builds) {
+    for build in host.slots_used(&pearuser.grammar_builds) {
         if !grammar.build_done(build) {
             continue
         }
-        defer slot_give(&pearuser.grammar_builds, build)
+        defer host.slot_give(&pearuser.grammar_builds, build)
         for &tab in pearuser.tabs {
             if shown, is_grammar := &tab.body.(grammar.Grammar); is_grammar {
                 grammar.built_read(shown)

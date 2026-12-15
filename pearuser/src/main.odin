@@ -52,8 +52,7 @@ Pearuser :: struct { // fat struct gang
     extractions:       host.Slots(archive.Extraction, host.JOBS_MAX),
     temp_folder:       Maybe(temp_folder.Temp_Folder),  // extractions go under it; removed at quit
     extracted:         [dynamic]string,  // an extraction's own folder each, removed once no tab is in it
-    // (hole passwords-fixed :tags (memory pearuser ui) :sev polish) map clones archive and password, cloned again per run, zeroed on free; a [PASSWORDS_MAX :: 16]{archive: Path, secret: ui.Secret} table copied by value.
-    passwords:         map[string]string,  // by archive, once given
+    passwords:         archive.Passwords,  // by archive, once given
     question:          Question,  // the popup, while one is up
     tab_buttons:       [dynamic]Tab_Button,  // as last drawn, for a drag over the tab row
     area_drawn:        mu.Rect,  // as last drawn, for a drag over it

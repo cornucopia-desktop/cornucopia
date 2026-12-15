@@ -84,7 +84,7 @@ display_head_count: int
 display_rows: [dynamic]Display_Row  // in the order of the outline's items
 display_arranged: [dynamic]int       // the head of each box
 display_texts: virtual.Arena         // the items' keys, labels and choices, until the next list
-display_query: string
+display_query: Text
 
 @(init)
 display_register :: proc "contextless" () {
@@ -126,10 +126,8 @@ display_fill :: proc(figer: ^Figer, query: string) {
         display_list()
         display_arrange()
     }
-    if query != display_query {
-        // (hole figer-text-copies) query cloned per change; a Text.
-        delete(display_query)
-        display_query = strings.clone(query)
+    if query != text_string(&display_query) {
+        display_query.length = copy(display_query.buffer[:], query)
         display.monitors.cursor = 0
         display_list()
     }
@@ -223,7 +221,7 @@ display_list :: proc() {
     clear(&display_rows)
     virtual.arena_free_all(&display_texts)
     allocator := virtual.arena_allocator(&display_texts)
-    wanted := strings.to_lower(display_query, context.temp_allocator)
+    wanted := strings.to_lower(text_string(&display_query), context.temp_allocator)
     for &head, index in display_heads[:display_head_count] {
         text := strings.to_lower(strings.concatenate({display_name(head), " ", display_description(head)}, context.temp_allocator), context.temp_allocator)
         if strings.contains(text, wanted) {

@@ -76,7 +76,7 @@ pkg_updates: []Pkg_Update       // of the updates read shown
 pkg_found: []Pkg_Package        // of the search shown, for a query that may be older
 pkg_rows: [dynamic]Pkg_Row        // in the order of the outline's items
 pkg_labels: virtual.Arena         // the items' labels, until the next filter
-pkg_query: string
+pkg_query: Text
 pkg_watch: ui.Watch
 
 @(init)
@@ -101,10 +101,8 @@ pkg_fill :: proc(figer: ^Figer, query: string) {
     read_end(figer, &pkg_read)
     read_end(figer, &pkg_updates_read)
     read_end(figer, &pkg_search_read)
-    if query != pkg_query {
-        // (hole figer-text-copies) query cloned per change; a Text.
-        delete(pkg_query)
-        pkg_query = strings.clone(query)
+    if query != text_string(&pkg_query) {
+        pkg_query.length = copy(pkg_query.buffer[:], query)
         pkg.packages.cursor = 0
         if len(query) >= PKG_SEARCH_LENGTH {
             read_start(&pkg_search_read)
@@ -180,7 +178,7 @@ pkg_updates_read_begin :: proc() {
 
 pkg_search_read_begin :: proc() {
     pkg_report.found = make([dynamic]Pkg_Package, read_allocator(&pkg_search_read))
-    read_job_start(&pkg_search_read, .Search, "xbps-query", "-Rs", pkg_query)
+    read_job_start(&pkg_search_read, .Search, "xbps-query", "-Rs", text_string(&pkg_query))
 }
 
 pkg_take :: proc(figer: ^Figer, part: Pkg_Part, output: string, ran: bool) {
@@ -292,7 +290,7 @@ pkg_filter :: proc() {
     clear(&pkg.packages.items)
     clear(&pkg_rows)
     virtual.arena_free_all(&pkg_labels)
-    wanted := strings.to_lower(pkg_query, context.temp_allocator)
+    wanted := strings.to_lower(text_string(&pkg_query), context.temp_allocator)
     for installed in pkg_installed {
         if _, updatable := pkg_update_find(installed.name); wanted == "" && updatable {
             pkg_list(installed)

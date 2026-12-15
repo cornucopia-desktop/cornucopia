@@ -44,8 +44,8 @@ defaults: Defaults
 defaults_read := Read(Defaults_Category){begin = defaults_read_begin, take = defaults_take, show = defaults_show}
 defaults_report: [Defaults_Category]Maybe(string)  // the desktop id set, of the read running
 defaults_choices: [Defaults_Category][dynamic]Maybe(string)  // the desktop id of each choice; nil for "not set"
-defaults_waiting: [Defaults_Category]Maybe(string)  // a row's pick while another set runs
-defaults_picked: [Defaults_Category]Maybe(string)   // a row's last pick, shown until a read after its set
+defaults_waiting: [Defaults_Category]Text  // a row's pick while another set runs
+defaults_picked: [Defaults_Category]Text   // a row's last pick, shown until a read after its set
 
 @(init)
 defaults_register :: proc "contextless" () {
@@ -64,13 +64,12 @@ defaults_fill :: proc(figer: ^Figer, query: string) {
         return
     }
     for &waiting, category in defaults_waiting {
-        if id, picked := waiting.?; picked {
+        if waiting.length > 0 {
             command := make([dynamic]string, context.temp_allocator)
-            append(&command, "xdg-mime", "default", strings.concatenate({id, ".desktop"}, context.temp_allocator))
+            append(&command, "xdg-mime", "default", strings.concatenate({text_string(&waiting), ".desktop"}, context.temp_allocator))
             append(&command, ..DEFAULTS_ROWS[category].types)
             read_change_start(&defaults_read, ..command[:])
-            delete(id)
-            waiting = nil
+            waiting.length = 0
             return
         }
     }
@@ -91,8 +90,8 @@ defaults_act :: proc(figer: ^Figer, event: Event) {
             defaults_show()
             return
         }
-        defaults_pick(&defaults_waiting[category], id)
-        defaults_pick(&defaults_picked[category], id)
+        defaults_waiting[category].length = copy(defaults_waiting[category].buffer[:], id)
+        defaults_picked[category] = defaults_waiting[category]
     }
 }
 
@@ -112,14 +111,6 @@ defaults_take :: proc(figer: ^Figer, category: Defaults_Category, output: string
     }
 }
 
-// (hole figer-text-copies) waiting and picked desktop ids cloned and deleted; [Defaults_Category]Text, empty for none.
-defaults_pick :: proc(pick: ^Maybe(string), id: string) {
-    if earlier, picked := pick.?; picked {
-        delete(earlier)
-    }
-    pick^ = strings.clone(id)
-}
-
 // Each row's choices: the apps that list any of its types, and the one set when it lists none.
 // While a set waits or runs, or a read follows this one, a picked row shows its pick: this read
 // may be older than the set.
@@ -127,7 +118,7 @@ defaults_show :: proc() {
     allocator := read_allocator(&defaults_read)
     settling := len(defaults_read.changes) > 0 || defaults_read.again
     for waiting in defaults_waiting {
-        settling |= waiting != nil
+        settling |= waiting.length > 0
     }
     for row, category in DEFAULTS_ROWS {
         cycle := row.cycle
@@ -157,7 +148,7 @@ defaults_show :: proc() {
             append(&cycle.choices, strings.clone(current, allocator))
             append(&defaults_choices[category], current)
         }
-        if picked, ok := defaults_picked[category].?; ok && settling {
+        if picked := text_string(&defaults_picked[category]); picked != "" && settling {
             for choice, index in defaults_choices[category] {
                 if choice == picked {
                     cycle.chosen = index
@@ -166,11 +157,6 @@ defaults_show :: proc() {
         }
     }
     if !settling {
-        for &picked in defaults_picked {
-            if earlier, ok := picked.?; ok {
-                delete(earlier)
-            }
-            picked = nil
-        }
+        defaults_picked = {}
     }
 }

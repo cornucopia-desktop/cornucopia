@@ -96,6 +96,16 @@ function pearline.replace_selection()
     host.text.replace_selection(host.shown(), line_input())
 end
 
+-- The shown text whole, to pipe through a program: contents | sed s/a/b/g | replace_contents.
+function pearline.contents()
+    return host.text.contents(host.shown())
+end
+
+-- Put the input in place of the shown text whole, as one undo step changed only where it differs.
+function pearline.replace_contents()
+    host.text.replace_contents(host.shown(), line_input())
+end
+
 -- Move the caret to WHERE: left, right, up, down, word_previous, word_next, paragraph_previous,
 -- paragraph_next, line_start, line_end, page_up, page_down, text_start or text_end.
 function pearline.move_caret(where)

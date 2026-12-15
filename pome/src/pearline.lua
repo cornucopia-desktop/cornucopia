@@ -34,10 +34,19 @@ function pearline.row_down() pome.files.op("row_down") end
 -- In files: the caret's row marked to go to the trash on save, or unmarked.
 function pearline.toggle_trash() pome.files.op("trash") end
 
--- Find in the shown document: a popup on the right, all then each match.
-function pearline.find()
+-- Every match of TEXT in the shown document selected; with no TEXT, a popup on the right, all then
+-- each match.
+function pearline.find(...)
+    if select("#", ...) > 0 then return helpers.matches_select(...) end
     pome.find.open(host.shown())
 end
+
+-- The shown text's selected text.
+function pearline.selection()
+    return host.text.selection(host.shown())
+end
+
+defshorthand("s", pearline.selection)
 
 -- Show each PATH, or each line of the input; PATH:LINE and PATH:LINE:COLUMN put the caret there.
 function pearline.open(...)

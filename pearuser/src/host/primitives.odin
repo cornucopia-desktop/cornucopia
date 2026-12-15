@@ -26,8 +26,7 @@ PRIMITIVES := [?]Primitive {
     {"text", "selection", text_selection},
     {"text", "has_selection", text_has_selection},
     {"text", "replace_selection", text_replace_selection},
-    {"text", "contents", text_contents},
-    {"text", "replace_contents", text_replace_contents},
+    {"text", "select_matches", text_select_matches},
     {"text", "delete_selection", text_delete_selection},
     {"text", "move", text_move},
     {"text", "extend", text_extend},
@@ -265,20 +264,12 @@ text_replace_selection :: proc "c" (state: ^lua.State) -> c.int {
     return 0
 }
 
-// (tab): the whole text.
+// (tab, query): every match selected; false when there is none.
 @(private = "file")
-text_contents :: proc "c" (state: ^lua.State) -> c.int {
+text_select_matches :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    return give(state, text.contents(text_at_argument(state, host_of(state), 1)))
-}
-
-// (tab, text): the whole text becomes text, as one undo step changed only where it differs.
-@(private = "file")
-text_replace_contents :: proc "c" (state: ^lua.State) -> c.int {
-    context = lua_context()
-    value := text_argument(state, 2)
-    text.replace_diffed(text_at_argument(state, host_of(state), 1), value)
-    return 0
+    query := text_argument(state, 2)
+    return give(state, text.matches_select(text_at_argument(state, host_of(state), 1), query))
 }
 
 // Gives false when nothing was selected.

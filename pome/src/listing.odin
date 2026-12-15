@@ -1,7 +1,7 @@
 // A folder as text: an entry a line, a folder's ending in /. A save applies the edits: a line
 // changed renames its entry, a line gone sends it to the trash, a new line makes a file, or a
-// folder when it ends in /. Moving into another folder is mv's. An unedited listing follows its
-// folder.
+// folder when it ends in /. Moving into another folder is mv's. The files view keeps one listing,
+// where it was left; an unedited one follows its folder.
 package pome
 
 import "core:fmt"
@@ -14,70 +14,86 @@ import "pear:listing"
 import "pear:operations"
 import "pear:text"
 
+Files :: struct {
+    listing:       text.Text,
+    names:         [dynamic]string,  // as last read
+    opened:        bool,
+    back, forward: [dynamic]string,  // folders, the nearest last
+}
+
 Listing_Plan :: struct {
     renames: [dynamic][2]string,  // a name, and the name it takes
     trashes: [dynamic]string,
     makes:   [dynamic]string,  // a folder when it ends in /
 }
 
-// folder into the document at index. The problem, else "".
-listing_open :: proc(pome: ^Pome, index: int, folder: string) -> string {
-    names, problem := listing_read(folder)
-    if problem != nil {
-        return fmt.tprintf("cannot list %s: %s", folder, os.error_string(problem))
-    }
-    document := &pome.documents[index]
-    text.open_contents(document, folder, listing_text(names))
-    pome.texts_opened += 1
-    document.id = pome.texts_opened
-    listed_set(pome, index, names)
-    ui.watch_add(&pome.watch, folder)
-    return ""
-}
-
-// Each unedited listing read again, once its folder changed.
-listings_follow :: proc(pome: ^Pome) {
-    if !ui.watch_take(&pome.watch) {
-        return
-    }
-    for &document, index in pome.documents[:pome.document_count] {
-        if _, is_listing := pome.listed[index].?; is_listing && !text.modified(&document) {
-            listing_refresh(pome, index)
+// The listing goes to folder; where it was is kept for back. The problem, else "".
+files_go :: proc(pome: ^Pome, folder: string) -> string {
+    files := &pome.files
+    here := ui.path_string(&files.listing.path)
+    if files.opened && folder != here {
+        if text.modified(&files.listing) {
+            return "save or undo the listing's edits first"
         }
+        append(&files.back, strings.clone(here))
+        strings_clear(&files.forward)
+    }
+    return files_show(pome, folder)
+}
+
+// Back goes to the folder the listing was in before, forward where back left; false when none.
+files_step :: proc(pome: ^Pome, from, to: ^[dynamic]string) -> (problem: string, ok: bool) {
+    files := &pome.files
+    if len(from) == 0 {
+        return "", false
+    }
+    if text.modified(&files.listing) {
+        return "save or undo the listing's edits first", false
+    }
+    folder := pop(from)
+    defer delete(folder)
+    append(to, strings.clone(ui.path_string(&files.listing.path)))
+    return files_show(pome, folder), true
+}
+
+// The listing read again, once its folder changed, unless it is edited.
+listings_follow :: proc(pome: ^Pome) {
+    if ui.watch_take(&pome.watch) && pome.files.opened && !text.modified(&pome.files.listing) {
+        listing_refresh(pome)
     }
 }
 
-// The entry on the caret's line, else false.
+// The entry on the caret's line while files is shown, else false.
 listing_at_caret :: proc(pome: ^Pome) -> (path: string, ok: bool) {
-    if _, is_listing := pome.listed[pome.shown].?; !is_listing {
+    if pome.view != .Files {
         return
     }
-    shown := document_shown(pome)
-    name := strings.trim_right(strings.trim_space(helix.line(shown.document, text.caret(shown).line)), "/")
+    listing := &pome.files.listing
+    name := strings.trim_right(strings.trim_space(helix.line(listing.document, text.caret(listing).line)), "/")
     if name == "" {
         return
     }
-    return filepath.join({ui.path_string(&shown.path), name}, context.temp_allocator) or_else "", true
+    return filepath.join({ui.path_string(&listing.path), name}, context.temp_allocator) or_else "", true
 }
 
 // The listing's edits applied, then the folder read again. What to say, or the problem.
-listing_save :: proc(pome: ^Pome, index: int) -> (said: string, ok: bool) {
-    document := &pome.documents[index]
-    folder := ui.path_string(&document.path)
+listing_save :: proc(pome: ^Pome) -> (said: string, ok: bool) {
+    files := &pome.files
+    folder := ui.path_string(&files.listing.path)
     typed := make([dynamic]string, context.temp_allocator)
-    for line in strings.split_lines(text.contents(document), context.temp_allocator) {
+    for line in strings.split_lines(text.contents(&files.listing), context.temp_allocator) {
         if name := strings.trim_space(line); name != "" {
             append(&typed, name)
         }
     }
-    plan, problem := listing_plan(pome.listed[index].?[:], typed[:])
+    plan, problem := listing_plan(files.names[:], typed[:])
     if problem != "" {
         return fmt.tprintf("not saved: %s", problem), false
     }
     path_of := proc(folder, name: string) -> string {
         return filepath.join({folder, strings.trim_right(name, "/")}, context.temp_allocator) or_else ""
     }
-    defer listing_refresh(pome, index)
+    defer listing_refresh(pome)
     trashed := make([dynamic]string, context.temp_allocator)
     for name in plan.trashes {
         append(&trashed, path_of(folder, name))
@@ -156,15 +172,40 @@ listing_plan :: proc(old, typed: []string) -> (plan: Listing_Plan, problem: stri
     return plan, ""
 }
 
+// folder's names in the listing, its caret at the top.
 @(private = "file")
-listing_refresh :: proc(pome: ^Pome, index: int) {
-    document := &pome.documents[index]
-    names, problem := listing_read(ui.path_string(&document.path))
+files_show :: proc(pome: ^Pome, folder: string) -> string {
+    files := &pome.files
+    names, problem := listing_read(folder)
+    if problem != nil {
+        return fmt.tprintf("cannot list %s: %s", folder, os.error_string(problem))
+    }
+    if files.opened {
+        ui.path_set(&files.listing.path, folder)
+        text.contents_replace(&files.listing, listing_text(names))
+    } else {
+        text.open_contents(&files.listing, folder, listing_text(names))
+        pome.texts_opened += 1
+        files.listing.id = pome.texts_opened
+        files.opened = true
+    }
+    text.go_to(&files.listing, {})
+    files.listing.top_line = 0
+    names_set(&files.names, names)
+    ui.watch_add(&pome.watch, folder)
+    return ""
+}
+
+// The listing read again, its caret's line kept.
+@(private = "file")
+listing_refresh :: proc(pome: ^Pome) {
+    files := &pome.files
+    names, problem := listing_read(ui.path_string(&files.listing.path))
     if problem != nil {
         return
     }
-    text.contents_replace(document, listing_text(names))
-    listed_set(pome, index, names)
+    text.contents_replace(&files.listing, listing_text(names))
+    names_set(&files.names, names)
 }
 
 // The names, a folder's ending in /. Temp-allocated.
@@ -187,18 +228,19 @@ listing_text :: proc(names: []string) -> string {
 }
 
 @(private = "file")
-listed_set :: proc(pome: ^Pome, index: int, names: []string) {
-    if _, is_listing := pome.listed[index].?; !is_listing {
-        pome.listed[index] = make([dynamic]string)
-    }
-    held, _ := &pome.listed[index].?
-    for name in held {
-        delete(name)
-    }
-    clear(held)
+names_set :: proc(held: ^[dynamic]string, names: []string) {
+    strings_clear(held)
     for name in names {
         append(held, strings.clone(name))
     }
+}
+
+@(private = "file")
+strings_clear :: proc(held: ^[dynamic]string) {
+    for each in held {
+        delete(each)
+    }
+    clear(held)
 }
 
 // A new empty file, or folder; never over what is there.

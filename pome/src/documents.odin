@@ -26,25 +26,29 @@ document_shown :: proc(pome: ^Pome) -> ^text.Text {
     return &pome.documents[pome.shown]
 }
 
-// Shows path's document, opening it unless it is open; a folder's is its listing. Where it was
-// is kept for back.
+// Shows path's document in the editor, opening it unless it is open; where it was is kept for
+// back. A folder shows in files instead.
 document_open :: proc(pome: ^Pome, given: string) -> (problem: string, ok: bool) {
     path := filepath.clean(given, context.temp_allocator) or_else given
+    if os.is_dir(path) {
+        if problem = files_go(pome, path); problem != "" {
+            return problem, false
+        }
+        pome.view = .Files
+        return "", true
+    }
     for &document, index in pome.documents[:pome.document_count] {
         if ui.path_string(&document.path) == path {
             remember(pome)
             pome.shown = index
+            pome.view = .Editor
             return "", true
         }
     }
     if pome.document_count == DOCUMENTS_MAX {
         return fmt.tprintf("pome holds %d documents at most", DOCUMENTS_MAX), false
     }
-    if os.is_dir(path) {
-        if listing_problem := listing_open(pome, pome.document_count, path); listing_problem != "" {
-            return listing_problem, false
-        }
-    } else if !host.text_open(pome, &pome.documents[pome.document_count], path) {
+    if !host.text_open(pome, &pome.documents[pome.document_count], path) {
         return host.message_text(pome), false
     }
     pome.unsaved_kept[pome.document_count] = 0
@@ -54,6 +58,7 @@ document_open :: proc(pome: ^Pome, given: string) -> (problem: string, ok: bool)
     }
     pome.shown = pome.document_count
     pome.document_count += 1
+    pome.view = .Editor
     return "", true
 }
 

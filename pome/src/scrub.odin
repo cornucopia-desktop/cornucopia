@@ -63,9 +63,13 @@ link_at_caret :: proc(pome: ^Pome) -> (link: ^links.Link, ok: bool) {
     return &pome.found.links[index], true
 }
 
+// The area's top left while it shows no text.
 @(private = "file")
 caret_cell :: proc(pome: ^Pome) -> links.Cell {
-    shown := document_shown(pome)
+    shown, has_text := area_text(pome)
+    if !has_text {
+        return {}
+    }
     caret := text.caret(shown)
     return {int(pome.body.y) + caret.line - shown.top_line, int(pome.body.x) + text.cell_of(shown.document, caret) - shown.left_cell}
 }

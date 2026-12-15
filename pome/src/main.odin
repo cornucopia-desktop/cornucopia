@@ -1,4 +1,4 @@
-// pome: one text at a time, no chrome. The root ws.md has the plan.
+// pome: one view at a time, no chrome: the editor, files or the terminal. The root ws.md has the plan.
 package pome
 
 import "core:fmt"
@@ -9,6 +9,7 @@ import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 import "pear:helix"
 import "pear:host"
+import "pear:terminal"
 import "pear:text"
 import "links"
 
@@ -29,8 +30,11 @@ Pome :: struct {
     unsaved_kept:  [DOCUMENTS_MAX]u64,  // a hash of each document's text in its ring, 0 for none
     unsaved_timer: ui.Timer,
     unsaved_due_set: bool,
-    listed:        [DOCUMENTS_MAX]Maybe([dynamic]string),  // a listing's names as last read
-    watch:         ui.Watch,  // the listings' folders
+    view:          View,
+    files:         Files,
+    watch:         ui.Watch,  // the folders the listing was in
+    terminal:      terminal.Terminal,
+    terminal_opened: bool,
     lit:           Maybe(links.Cell),  // the link ctrl+alt+arrows lit, until alt is lifted
     find_query:    ui.Fixed_Text(host.FIND_QUERY_BYTES),  // the last find's
 }
@@ -64,7 +68,7 @@ main :: proc() {
     os.exit(code)
 }
 
-// The shown text over all but the bottom row; the strip under it.
+// The shown view over all but the bottom row; the strip under it.
 frame :: proc(app: ^ui.App) {
     pome := (^Pome)(app)
     ctx := pome.ctx
@@ -75,12 +79,11 @@ frame :: proc(app: ^ui.App) {
         pome.lit = nil
     }
     if opening != "" {
-        if problem, opened := document_open(pome, opening); !opened {
+        if problem, opened := unsaved_reopen(pome, opening); !opened {
             fmt.eprintln("pome:", problem)
             ui.quit(pome)
             return
         }
-        unsaved_reopen(pome, ui.path_string(&document_shown(pome).path))
         opening = ""
     }
     unsaved_take(pome)
@@ -91,20 +94,24 @@ frame :: proc(app: ^ui.App) {
     columns, rows := i32(pome.screen.columns), i32(pome.screen.rows)
     under := pome.command_line.typing ? max(rows / 3, 3) : 1  // the pane, its last row the strip
     area := mu.Rect{0, 0, columns, max(rows - under, 1)}
-    shown := document_shown(pome)
     host.popups_draw(pome)
     find_popup_draw(pome, area)
-    if !pome.command_line.typing {
+    if shown, has_text := area_text(pome); has_text && !pome.command_line.typing {
         text.completion_keys_take(pome, shown)
     }
     binds_take(pome)
-    shown = document_shown(pome)  // a bind may show another
-    mu.layout_set_next(ctx, area, false)
-    mu.layout_begin_column(ctx)
-    text.draw(pome, shown)
-    mu.layout_end_column(ctx)
     links.clear(&pome.found)
-    links_scan(pome, shown, text.body_of(shown, area))
+    if pome.view == .Terminal {
+        terminal_draw(pome, area)
+    } else if shown, has_text := area_text(pome); has_text {  // a bind may have shown another
+        mu.layout_set_next(ctx, area, false)
+        mu.layout_begin_column(ctx)
+        text.draw(pome, shown)
+        mu.layout_end_column(ctx)
+        links_scan(pome, shown, text.body_of(shown, area))
+    } else {
+        mu.draw_text(ctx, nil, "nothing open: alt+f lists files", {0, 0}, ctx.style.colors[.TEXT])
+    }
     pome.pane.rect = {}
     if under > 1 {
         pane_draw(pome, {0, area.h, columns, under - 1})
@@ -123,6 +130,11 @@ strip_draw :: proc(pome: ^Pome, rect: mu.Rect) {
         }
         return
     }
-    status := pome.message_length > 0 ? host.message_text(pome) : text.status(document_shown(pome))
+    status := host.message_text(pome)
+    if shown, has_text := area_text(pome); status == "" && has_text {
+        status = text.status(shown)
+    } else if status == "" && pome.view == .Terminal {
+        status = terminal.status(&pome.terminal)
+    }
     mu.draw_text(pome.ctx, nil, ui.label_cut(status, int(rect.w)), {rect.x, rect.y}, pome.ctx.style.colors[.TEXT])
 }

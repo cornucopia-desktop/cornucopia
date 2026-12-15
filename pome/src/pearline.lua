@@ -5,6 +5,11 @@ function pearline.save()
     helpers.save(host.shown(), pome.text.save)
 end
 
+-- Show the editor, files or the terminal, each as it was left.
+function pearline.show_kind(view)
+    pome.views.show(view)
+end
+
 -- Find in the shown document: a popup on the right, all then each match.
 function pearline.find()
     pome.find.open(host.shown())

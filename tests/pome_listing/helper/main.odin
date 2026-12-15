@@ -51,17 +51,23 @@ main :: proc() {
             }
         case "set":
             contents, _ := strings.replace_all(argument, "|", "\n")
-            text.replace_diffed(pome.document_shown(&host), contents)
+            shown, _ := pome.area_text(&host)
+            text.replace_diffed(shown, contents)
         case "caret":
             line, _ := strconv.parse_int(argument)
-            text.go_to(pome.document_shown(&host), {line - 1, 0})
+            shown, _ := pome.area_text(&host)
+            text.go_to(shown, {line - 1, 0})
         case "follow":
             time.sleep(200 * time.Millisecond)
             pome.listings_follow(&host)
         case:
             pearhost.line_start(&host, step)
         }
-        shown := pome.document_shown(&host)
+        shown, has_text := pome.area_text(&host)
+        if !has_text {
+            fmt.printf("\t\t\t%s\n", pearhost.message_text(&host))
+            continue
+        }
         contents, _ := strings.replace_all(text.contents(shown), "\n", "|")
         fmt.printf("%s\t%v\t%s\t%s\n", ui.path_string(&shown.path), text.modified(shown), contents, pearhost.message_text(&host))
     }

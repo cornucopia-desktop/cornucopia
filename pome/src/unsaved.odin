@@ -4,6 +4,8 @@
 package pome
 
 import "core:hash"
+import "core:os"
+import "core:path/filepath"
 import "core:time"
 import ui "libs:libsc2ui/src"
 import "pear:host"
@@ -66,15 +68,17 @@ unsaved_apply :: proc(pome: ^Pome, index: int) {
     pome.unsaved_kept[index] = contents_hash(entry.contents)
 }
 
-// Each document in path's workspace's ring opened, path's shown, with no places to go back to.
-unsaved_reopen :: proc(pome: ^Pome, path: string) {
-    if folder, found := unsaved_folder(pome, path); found {
+// Each document in path's workspace's ring opened, then path shown, with no places to go back to.
+unsaved_reopen :: proc(pome: ^Pome, path: string) -> (problem: string, ok: bool) {
+    inside := os.is_dir(path) ? filepath.join({path, "."}, context.temp_allocator) or_else path : path  // a folder is its own workspace's
+    if folder, found := unsaved_folder(pome, inside); found {
         for entry in unsaved.read(folder) {
             document_open(pome, entry.path)
         }
     }
-    document_open(pome, path)
+    problem, ok = document_open(pome, path)
     pome.back.count, pome.forward.count = 0, 0
+    return
 }
 
 @(private = "file")

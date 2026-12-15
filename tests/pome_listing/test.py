@@ -2,7 +2,7 @@
 """pome's listings: a folder opens as text, an entry a line, a folder's ending in /. A save
 applies the edits: a changed line renames, a line gone goes to the trash, a new line makes a file
 or, ending in /, a folder; a name with a / inside is refused. enter on a line opens its entry. An
-unedited listing follows its folder. Usage: test.py. Needs odin, cargo, and ../build.sh pome run
+unedited listing follows its folder. The files view keeps its folder while another shows. Usage: test.py. Needs odin, cargo, and ../build.sh pome run
 once."""
 import os, shutil, subprocess, sys, tempfile
 
@@ -48,6 +48,10 @@ check(sorted(os.listdir(folder)) == ["made", "new.txt", "renamed.txt", "sub"], "
 check(os.path.exists(scratch + "/.local/share/Trash/files/c.txt"), "a trashed entry is in the trash")
 check(saved[:3] == (folder, "false", "made/|sub/|new.txt|renamed.txt|"), "after a save the listing is read again, unmodified")
 check(run(f"open {folder}", "caret 2", "enter")[-1][0] == folder + "/sub", "enter opens the entry on the caret's line")
+check(run(f"open {folder}", "caret 2", "enter", f"open {folder}/new.txt", "show_kind files")[-1][0] == folder + "/sub",
+      "files keeps its folder while the editor shows")
+check(run(f"open {folder}", "caret 2", "enter", "back")[-1][0] == folder, "back in files goes to the folder before")
+check(run(f"open {folder}", "set x|", f"open {folder}/sub")[-1][3] == "save or undo the listing's edits first", "an edited listing is not left")
 open(folder + "/late.txt", "w").close()
 followed = run(f"open {folder}", "touch late2.txt", "follow")[-1]
 check("late2.txt" in followed[2], "an unedited listing follows its folder")

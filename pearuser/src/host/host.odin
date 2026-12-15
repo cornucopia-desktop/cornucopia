@@ -35,6 +35,10 @@ Host :: struct {
     find:      ^Find,  // while ctrl+f's popup is up
     index_asked: Maybe(Index_Question),
     texts_opened: u64,  // the last text_open's id
+    command_line: Field,  // the bottom strip, while typed in
+    command_line_completion: Completion,
+    command_line_history: [dynamic]string,  // the lines run, oldest first
+    history_path: Maybe(ui.Path),  // none when there is no home for it, or its file could not be read
     language_servers: ^helix.Language_Servers,
     places_asked:     Maybe(Places_Asked),
     formatting_asked: Maybe(Formatting_Asked),

@@ -2,15 +2,14 @@
 // best match nearest the field. The arrows and the mouse move its cursor, as ui.Grid says. Enter
 // or a click puts the cursor's candidate in the field to type on from; tab does too, or puts the
 // best one in while the cursor is on the field. Enter on the field submits it.
-package pearuser
+package host
 
 import "core:os"
 import "core:slice"
 import "core:strings"
 import ui "libs:libsc2ui/src"
-import mu "../../vendor/microui"
-import "fff"
-import "host"
+import mu "../../../vendor/microui"
+import "../fff"
 
 COMPLETION_ROWS :: 10
 COMPLETION_MATCHES :: 200
@@ -92,8 +91,7 @@ completion_fill_folder :: proc(completion: ^Completion, folder: string, hidden: 
 // the op or the earlier one runs.
 // (hole op-name-matches :tags pearuser :sev gap) no test types what people reach for (def, refs, rename, fmt) and checks fff ranks the op they mean first.
 // (hole op-name-ranking :tags pearuser :sev polish :needs (op-name-matches)) an op the test finds ranked low has neither its name nor fff's scoring changed to put it first.
-// (hole host-command-line) takes ^Pearuser only for lua_ops and lua_shorthands; ^Host.
-completion_fill_names :: proc(pearuser: ^Pearuser, completion: ^Completion, names: Completed_Names) {
+completion_fill_names :: proc(host: ^Host, completion: ^Completion, names: Completed_Names) {
     if held, filled := completion.source.(Completed_Names); filled && held == names {
         return
     }
@@ -102,7 +100,7 @@ completion_fill_names :: proc(pearuser: ^Pearuser, completion: ^Completion, name
     switch names {
     case .Ops_And_Programs:
         named := make(map[string]bool, context.temp_allocator)
-        for op in host.lua_ops(pearuser) {
+        for op in lua_ops(host) {
             append(&completion.candidates, Candidate{strings.clone(op.name), strings.clone(op.description), .Name})
             named[op.name] = true
         }
@@ -115,7 +113,7 @@ completion_fill_names :: proc(pearuser: ^Pearuser, completion: ^Completion, name
             }
         }
     case .Shorthands:
-        for shorthand in host.lua_shorthands(pearuser) {
+        for shorthand in lua_shorthands(host) {
             append(&completion.candidates, Candidate{strings.concatenate({"%", shorthand.name}), strings.clone(shorthand.description), .Name})
         }
     }
@@ -166,17 +164,17 @@ completion_clear :: proc(completion: ^Completion) {
 }
 
 // The grid beside field while any candidate matches query; text is the field's, kept + query.
-completion_draw :: proc(pearuser: ^Pearuser, completion: ^Completion, field: ^Field, rect: mu.Rect, side: ui.Side, kept, query: string) {
+completion_draw :: proc(host: ^Host, completion: ^Completion, field: ^Field, rect: mu.Rect, side: ui.Side, kept, query: string) {
     if matched, is_matched := completion.matched.?; !is_matched || matched != {kept, query} {
-        completion_match(pearuser, completion, kept, query)
+        completion_match(host, completion, kept, query)
     }
     count := len(completion.shown)
     if count == 0 {
         return
     }
-    if ui.navigation_presses(pearuser)[.TAB] > 0 {
-        ui.navigation_take(pearuser, .TAB)
-        completion_accept(pearuser, completion, field)
+    if ui.navigation_presses(host)[.TAB] > 0 {
+        ui.navigation_take(host, .TAB)
+        completion_accept(host, completion, field)
         return
     }
     column_width := min(completion.column_width, int(rect.w))
@@ -191,12 +189,12 @@ completion_draw :: proc(pearuser: ^Pearuser, completion: ^Completion, field: ^Fi
         box.y = rect.y - i32(rows)
     }
     completion.grid.side = side
-    ui.overlay_begin(pearuser, "completion", box, side)
-    mu.layout_row(pearuser.ctx, {-1}, i32(rows))
-    taken := .SUBMIT in ui.grid(pearuser, &completion.grid, count, column_width, completion, completion_item)
-    ui.overlay_end(pearuser)
+    ui.overlay_begin(host, "completion", box, side)
+    mu.layout_row(host.ctx, {-1}, i32(rows))
+    taken := .SUBMIT in ui.grid(host, &completion.grid, count, column_width, completion, completion_item)
+    ui.overlay_end(host)
     if taken {
-        completion_accept(pearuser, completion, field)
+        completion_accept(host, completion, field)
     }
 }
 
@@ -204,7 +202,7 @@ completion_draw :: proc(pearuser: ^Pearuser, completion: ^Completion, field: ^Fi
 // has a period (.): that names a file; ops first if (complete :ops-first). An empty query keeps
 // the candidates' own order.
 @(private = "file")
-completion_match :: proc(pearuser: ^Pearuser, completion: ^Completion, kept, query: string) {
+completion_match :: proc(host: ^Host, completion: ^Completion, kept, query: string) {
     clear(&completion.shown)
     if query == "" {
         for index in 0 ..< len(completion.candidates) {
@@ -217,10 +215,10 @@ completion_match :: proc(pearuser: ^Pearuser, completion: ^Completion, kept, que
         }
         append(&completion.shown, ..fff.fuzzy(query, texts, COMPLETION_MATCHES))
     }
-    if pearuser.settings.folders_first && !strings.contains(query, ".") {
+    if host.settings.folders_first && !strings.contains(query, ".") {
         kind_first(completion, .Folder)
     }
-    if pearuser.settings.ops_first {
+    if host.settings.ops_first {
         kind_first(completion, .Name)
     }
     completion_forget_match(completion)
@@ -256,11 +254,11 @@ kind_first :: proc(completion: ^Completion, kind: Candidate_Kind) {
 // The candidate under the cursor, else the best, put in the field to type on from. The next tick
 // matches again, so a folder's own entries come next.
 @(private = "file")
-completion_accept :: proc(pearuser: ^Pearuser, completion: ^Completion, field: ^Field) {
+completion_accept :: proc(host: ^Host, completion: ^Completion, field: ^Field) {
     matched := completion.matched.?
     cursor := completion.grid.cursor.? or_else 0
     candidate := completion.candidates[completion.shown[cursor]]
-    field_set(pearuser, field, strings.concatenate({matched.kept, completion_text(candidate)}, context.temp_allocator))
+    field_set(host, field, strings.concatenate({matched.kept, completion_text(candidate)}, context.temp_allocator))
     completion_forget_match(completion)
     ui.wake()
 }

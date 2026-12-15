@@ -44,10 +44,6 @@ Pearuser :: struct { // fat struct gang
     preview_shown:     bool,  // the panel right of the area
     sidebar_shown:     bool,  // below the corner, which stays
     opening:           [dynamic]string,  // paths the next frame opens, once the config is read
-    command_line:      Field,  // the bottom strip, while typed in
-    command_line_completion: Completion,
-    command_line_history: [dynamic]string,  // the lines run, oldest first
-    history_path:      Maybe(ui.Path),  // none when there is no home for it, or its file could not be read
     file_runs:         host.Slots(File_Waiting, host.JOBS_MAX),  // lines waiting on a file operation
     workspace_terminal_output: strings.Builder,  // lines' last output, until its terminal is at its prompt
     bash_check:        ui.Timer,  // due when bash from the command line has had its time
@@ -93,7 +89,7 @@ main :: proc() {
     if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install(pearuser))
     if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())
     lua_start(pearuser)
-    command_line_history_open(pearuser)
+    host.command_line_history_open(pearuser)
     ui.path_set(&pearuser.workspace, os.get_working_directory(context.temp_allocator) or_else "/")
     listing.tree_open(&pearuser.workspace_tree, ui.path_string(&pearuser.workspace))
     terminal.open(&pearuser.workspace_terminal, ui.path_string(&pearuser.workspace))
@@ -241,7 +237,9 @@ area_draw :: proc(pearuser: ^Pearuser) {
 // A message, else the shown tab's status; the command line takes the strip while it is typed in.
 bottom_strip_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     if pearuser.command_line.typing {
-        command_line_draw(pearuser, rect)
+        if typed, entered := host.command_line_draw(pearuser, rect); entered {
+            command_line_run(pearuser, typed)
+        }
         return
     }
     left := request_row_shown(pearuser) ? rect : request_filter_draw(pearuser, rect)  // a save's is on its row

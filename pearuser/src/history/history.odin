@@ -2,6 +2,7 @@
 // XDG_STATE_HOME. Anything may have written the file, so its read is capped and each line checked.
 package history
 
+import "core:fmt"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -12,9 +13,9 @@ LINES :: 1000
 LINE_BYTES :: 1023  // what the command line's field holds
 FILE_BYTES :: LINES * (LINE_BYTES + 1)
 
-// XDG_STATE_HOME/pearuser/history, else ~/.local/state/pearuser/history. Temp-allocated.
-path :: proc() -> (path: string, found: bool) {
-    return ui.path_expand("~/.local/state/pearuser/history")
+// XDG_STATE_HOME/APP/history, else ~/.local/state/APP/history. Temp-allocated.
+path :: proc(app: string) -> (path: string, found: bool) {
+    return ui.path_expand(fmt.tprintf("~/.local/state/%s/history", app))
 }
 
 // The file's lines that add keeps, from its last FILE_BYTES only. No file is no lines; a path that

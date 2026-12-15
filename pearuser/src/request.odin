@@ -13,7 +13,7 @@ import "host"
 // The file dialog pearuser answers.
 Request :: struct {
     ask:        dialog.Ask,
-    name:       Field,  // a save's name row
+    name:       host.Field,  // a save's name row
     name_asked: bool,  // the name row takes the keys at the first frame
 }
 
@@ -148,7 +148,7 @@ request_row_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     mu.draw_text(ctx, nil, folder_label, {field_rect.x + field_rect.w + 1, left.y}, ctx.style.colors[.TEXT])
     id := mu.get_id(ctx, uintptr(&request.name.text))
     request.name.typing = ctx.focus_id == id
-    typed, entered := field_draw(pearuser, &request.name, field_rect)
+    typed, entered := host.field_draw(pearuser, &request.name, field_rect)
     if ctx.focus_id == id && !request.name.typing {
         mu.set_focus(ctx, 0)  // enter or escape ended it
     }

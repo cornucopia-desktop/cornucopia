@@ -26,7 +26,7 @@ main :: proc() {
         }
         fmt.print(history.text(lines[:]))
     case "path":
-        if path, found := history.path(); found {
+        if path, found := history.path("pearuser"); found {
             fmt.println("found", path)
         } else {
             fmt.println("none")

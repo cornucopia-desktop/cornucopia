@@ -20,6 +20,9 @@ Primitive :: struct {
 @(private = "file")
 PRIMITIVES := [?]Primitive {
     {"binds", "rows", binds_rows},
+    {"command_line", "stage", command_line_stage},
+    {"command_line", "clear", command_line_clear},
+    {"command_line", "type", command_line_type},
     {"text", "selection", text_selection},
     {"text", "has_selection", text_has_selection},
     {"text", "replace_selection", text_replace_selection},
@@ -802,4 +805,32 @@ binds_rows :: proc "c" (state: ^lua.State) -> c.int {
         lua.rawseti(state, -2, lua.Integer(index + 1))
     }
     return 1
+}
+
+// (line): the command line opens holding line and a space, for what comes next.
+@(private = "file")
+command_line_stage :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    host := host_of(state)
+    field_open(host, &host.command_line, strings.concatenate({text_argument(state, 1), " "}, context.temp_allocator))
+    return 0
+}
+
+// The command line opens empty.
+@(private = "file")
+command_line_type :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    host := host_of(state)
+    field_open(host, &host.command_line, "")
+    return 0
+}
+
+// Its text goes, and it closes.
+@(private = "file")
+command_line_clear :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    host := host_of(state)
+    field_set(host, &host.command_line, "")
+    host.command_line.typing = false
+    return 0
 }

@@ -1,7 +1,9 @@
 // A find over a text (ws.md decision 38): its matches, lit while it is up, and where it started.
 package text
 
+import "core:fmt"
 import "core:slice"
+import "core:text/regex"
 import "core:unicode/utf8"
 import "../helix"
 
@@ -73,12 +75,40 @@ found_caret :: proc(text: ^Text, index: int) {
 
 // Every match of query selected; false when there is none.
 matches_select :: proc(text: ^Text, query: string) -> bool {
-    matches := helix.find(text.document, query)
-    if len(matches) == 0 {
+    return ranges_select(text, helix.find(text.document, query))
+}
+
+// Every match of pattern, a regular expression, selected; empty matches are passed over. The
+// problem, else "".
+regex_select :: proc(text: ^Text, pattern: string) -> string {
+    searched := contents(text)
+    matches, problem := regex.create_iterator(searched, pattern, {.Multiline, .Unicode}, context.temp_allocator, context.temp_allocator)
+    if problem != nil {
+        return fmt.tprintf("%s is no regular expression", pattern)
+    }
+    ranges := make([dynamic]helix.Range, context.temp_allocator)
+    byte_at, char_at := 0, 0  // where the last match started, in both
+    for capture in regex.match_iterator(&matches) {
+        from, to := capture.pos[0][0], capture.pos[0][1]
+        char_at += utf8.rune_count(searched[byte_at:from])
+        byte_at = from
+        if to > from {
+            append(&ranges, helix.Range{uint(char_at), uint(char_at + utf8.rune_count(searched[from:to]))})
+        }
+    }
+    if !ranges_select(text, ranges[:]) {
+        return fmt.tprintf("%s matches nothing", pattern)
+    }
+    return ""
+}
+
+@(private = "file")
+ranges_select :: proc(text: ^Text, ranges: []helix.Range) -> bool {
+    if len(ranges) == 0 {
         return false
     }
     helix.commit(text.document)
-    helix.select_ranges(text.document, matches, 0)
+    helix.select_ranges(text.document, ranges, 0)
     text.moved = true
     return true
 }

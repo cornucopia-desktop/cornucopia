@@ -487,9 +487,33 @@ selection :: proc(text: ^Text) -> (selected: string, ok: bool) {
     return helix.selected_text(text.document, context.temp_allocator), true
 }
 
-// In place of each selection, or at each caret; one undo step.
+// In place of each selection, or at each caret; one undo step. A value with as many lines as
+// there are selections puts one in each.
 selection_replace :: proc(text: ^Text, value: string) {
-    edit(text, line_kept(text, value))
+    kept := line_kept(text, value)
+    lines := strings.split_lines(strings.trim_suffix(kept, "\n"), context.temp_allocator)
+    count := helix.range_count(text.document)
+    if count < 2 || len(lines) != count {
+        edit(text, kept)
+        return
+    }
+    runes := utf8.string_to_runes(contents(text), context.temp_allocator)
+    after := strings.builder_make(context.temp_allocator)
+    at := 0
+    for line, index in lines {
+        range := helix.range(text.document, index)
+        from, to := int(min(range.anchor, range.head)), int(max(range.anchor, range.head))
+        for r in runes[at:from] {
+            strings.write_rune(&after, r)
+        }
+        strings.write_string(&after, line)
+        at = to
+    }
+    for r in runes[at:] {
+        strings.write_rune(&after, r)
+    }
+    helix.commit(text.document)
+    replace_diffed(text, strings.to_string(after))
 }
 
 // The primary range's anchor and head, in chars.

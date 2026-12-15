@@ -62,5 +62,14 @@ with open(a, "w") as file:
 check(run("find ab && printf '%s!' %s | put")[0][3] == "ab!", "%s is the selection")
 check(run("find nope")[0][0] == "nope is not found", "find with no match says so")
 
+with open(a, "w") as file:
+    file.write("one one\n")
+check(run("find one && printf 'a\\nb\\n' | put")[0][3] == "a b", "put with a line for each selection puts one in each")
+with open(a, "w") as file:
+    file.write("foo(x) foo_bar(y)\n")
+check(run("match 'foo\\(' && put 'bar('")[0][3] == "bar(x) foo_bar(y)", "match selects every regular expression match")
+check(run("match '('")[0][0].endswith("is no regular expression"), "match says when its pattern is broken")
+check(run("say %f %l %d")[0][0] == f"{a} 1 {scratch}", "%f, %l and %d are the shown file, the caret's line and the file's folder")
+
 shutil.rmtree(scratch)
 sys.exit(1 if headless.failures else 0)

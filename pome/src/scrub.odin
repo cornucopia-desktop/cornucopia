@@ -113,6 +113,7 @@ terminal_links_scan :: proc(pome: ^Pome, area: mu.Rect) {
 // The link nearest the lit one, else the caret, else the region's edge, lit; false when none is
 // that way.
 link_light :: proc(pome: ^Pome, direction: links.Direction) -> bool {
+    direction := direction
     region := pome.command_line.typing ? pome.pane.rect : pome.area
     rows := [2]int{int(region.y), int(region.y + region.h)}
     from, is_lit := pome.lit.?
@@ -122,9 +123,9 @@ link_light :: proc(pome: ^Pome, direction: links.Direction) -> bool {
         case !pome.command_line.typing && has_text:
             from = caret_cell(pome)
         case direction == .Down || direction == .Right:
-            from = {rows[0] - 1, -1}
+            from, direction = {rows[0] - 1, -1}, .Down
         case:
-            from = {rows[1], int(region.x + region.w)}
+            from, direction = {rows[1], 0}, .Up
         }
     }
     index := links.nearest(&pome.found, from, direction, rows) or_return

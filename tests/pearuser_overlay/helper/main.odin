@@ -14,6 +14,7 @@ import "core:strings"
 import "core:time"
 import ui "libs:libsc2ui/src"
 import pearuser "../../../pearuser/src"
+import pearhost "../../../pearuser/src/host"
 import "../../../pearuser/src/text"
 
 main :: proc() {
@@ -29,7 +30,7 @@ main :: proc() {
         return
     }
     for index := 2; index < len(os.args); {
-        pearuser.message_clear(&host)
+        pearhost.message_clear(&host)
         switch os.args[index] {
         case "edit":
             contents := text.contents(&overlay.text, context.temp_allocator)

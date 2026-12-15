@@ -12,6 +12,7 @@ import libdrives "libs:libdrives/src"
 import libterminal "libs:libterminal/src"
 import ui "libs:libsc2ui/src"
 import "terminal"
+import "host"
 
 Drives :: struct {
     arena:   virtual.Arena,  // the devices'
@@ -53,10 +54,10 @@ drives_take :: proc(pearuser: ^Pearuser) {
     drives := &pearuser.drives
     if run, running := &drives.doing.?; running && step_run_done(run) {
         if run.problem != nil {
-            say(pearuser, fmt.tprintf("%s does not start: %s", step_run_text(run), os.error_string(run.problem)))
+            host.say(pearuser, fmt.tprintf("%s does not start: %s", step_run_text(run), os.error_string(run.problem)))
             drives.opening = nil
         } else if run.exit_code != 0 {
-            say(pearuser, strings.trim_space(string(run.errors)))
+            host.say(pearuser, strings.trim_space(string(run.errors)))
             drives.opening = nil
         }
         step_run_free(run)
@@ -76,7 +77,7 @@ drives_take :: proc(pearuser: ^Pearuser) {
 drives_read_take :: proc(pearuser: ^Pearuser, run: ^Step_Run) {
     drives := &pearuser.drives
     if run.problem != nil {
-        say(pearuser, fmt.tprintf("%s does not start: %s", step_run_text(run), os.error_string(run.problem)))
+        host.say(pearuser, fmt.tprintf("%s does not start: %s", step_run_text(run), os.error_string(run.problem)))
         return
     }
     if run.exit_code != 0 {
@@ -85,7 +86,7 @@ drives_read_take :: proc(pearuser: ^Pearuser, run: ^Step_Run) {
     free_all(virtual.arena_allocator(&drives.arena))
     devices, problem := libdrives.devices_read(string(run.output), virtual.arena_allocator(&drives.arena))
     if problem != nil {
-        say(pearuser, fmt.tprint("lsblk gave no JSON:", problem))
+        host.say(pearuser, fmt.tprint("lsblk gave no JSON:", problem))
         drives.devices = nil
         return
     }
@@ -150,10 +151,10 @@ drive_enter :: proc(pearuser: ^Pearuser, index: int) {
     case libdrives.Open:
         folder_open(pearuser, enter.mount)
     case libdrives.Describe:
-        say(pearuser, enter.text)
+        host.say(pearuser, enter.text)
     }
     if !started {
-        say(pearuser, problem)
+        host.say(pearuser, problem)
     }
 }
 

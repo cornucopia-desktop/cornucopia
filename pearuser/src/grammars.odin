@@ -6,25 +6,27 @@ import "core:path/filepath"
 import ui "libs:libsc2ui/src"
 import "grammar"
 import "text"
+import "host"
 
 // One build of a grammar at a time.
 grammar_build :: proc(pearuser: ^Pearuser, language: grammar.Language) {
     for build in slots_used(&pearuser.grammar_builds) {
         if build.language.grammar == language.grammar {
-            say(pearuser, fmt.tprintf("%s is building already", language.name))
+            host.say(pearuser, fmt.tprintf("%s is building already", language.name))
             return
         }
     }
     build, taken := slot_take(&pearuser.grammar_builds)
     if !taken {
-        say(pearuser, fmt.tprintf("%d grammars are building already", JOBS_MAX))
+        host.say(pearuser, fmt.tprintf("%d grammars are building already", JOBS_MAX))
         return
     }
     grammar.build_start(build, language)
-    say(pearuser, fmt.tprintf("building %s…", language.name))
+    host.say(pearuser, fmt.tprintf("building %s…", language.name))
 }
 
 // A text of a language whose grammar is built is colored by it.
+// (hole host-highlight :tags (extract pearuser pome) :sev gap) highlight_start and the grammar builds take ^Pearuser only to say and to walk tabs; the host holds the builds and walks texts through an app hook.
 highlight_start :: proc(pearuser: ^Pearuser, shown: ^text.Text) {
     path := ui.path_string(&shown.path)
     language, known := grammar.language_for_path(path)
@@ -32,11 +34,11 @@ highlight_start :: proc(pearuser: ^Pearuser, shown: ^text.Text) {
         return
     }
     if !os.exists(grammar.library_path(language.grammar)) {
-        say(pearuser, fmt.tprintf("build %s in the grammar tab to color %s", language.name, filepath.base(path)))
+        host.say(pearuser, fmt.tprintf("build %s in the grammar tab to color %s", language.name, filepath.base(path)))
         return
     }
     if problem, colored := text.highlight(shown, language); !colored {
-        say(pearuser, problem)
+        host.say(pearuser, problem)
     }
 }
 
@@ -56,13 +58,13 @@ grammar_builds_take :: proc(pearuser: ^Pearuser) {
         name := build.language.name
         switch build.built {
         case .Failed:
-            say(pearuser, fmt.tprintf("cannot build %s: %s", name, grammar.build_problem(build)))
+            host.say(pearuser, fmt.tprintf("cannot build %s: %s", name, grammar.build_problem(build)))
             continue
         case .Built_Old_Still_Loaded:
-            say(pearuser, fmt.tprintf("built %s; the build loaded before stays in use until pearuser starts again", name))
+            host.say(pearuser, fmt.tprintf("built %s; the build loaded before stays in use until pearuser starts again", name))
             continue
         case .Built:
-            say(pearuser, fmt.tprintf("built %s", name))
+            host.say(pearuser, fmt.tprintf("built %s", name))
         }
         grammar.languages_reload()
         for shown in texts(pearuser) {

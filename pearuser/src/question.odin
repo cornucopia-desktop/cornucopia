@@ -6,6 +6,7 @@ import "core:path/filepath"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 import "terminal"
+import "host"
 
 Question :: union {
     Password_Question,
@@ -84,6 +85,7 @@ paste_ask :: proc(pearuser: ^Pearuser, place: Terminal_Place, bytes: []u8) {
 }
 
 // A question or the picker; one at a time.
+// (hole host-popups :tags (extract pearuser pome) :sev gap :needs host-lines) picker, find, finder and popup_up take ^Pearuser; the host holds them and an app hook for its own questions, Index_Question moving with the picker and password, size, paste and replace staying pearuser's.
 popup_up :: proc(pearuser: ^Pearuser) -> bool {
     return pearuser.question != nil || pearuser.picker != nil || pearuser.find != nil
 }
@@ -91,7 +93,7 @@ popup_up :: proc(pearuser: ^Pearuser) -> bool {
 // popup_up, and the status says so.
 popup_refused :: proc(pearuser: ^Pearuser) -> bool {
     if popup_up(pearuser) {
-        say(pearuser, "answer the popup first")
+        host.say(pearuser, "answer the popup first")
         return true
     }
     return false
@@ -139,7 +141,7 @@ password_question_draw :: proc(pearuser: ^Pearuser, question: ^Password_Question
         }
         question_end(pearuser)
     } else if ui.navigation_presses(pearuser)[.ESCAPE] > 0 {
-        say(pearuser, fmt.tprintf("no password given for %s", name))
+        host.say(pearuser, fmt.tprintf("no password given for %s", name))
         if retry, is_step := question.retry.(Step_Retry); is_step {
             line_drop(pearuser, retry.waiting.line)
             waiting_free(pearuser, retry.waiting)
@@ -182,7 +184,7 @@ replace_question_draw :: proc(pearuser: ^Pearuser, question: ^Replace_Question) 
     switch yes_no_draw(pearuser, fmt.tprintf("%s is there. Replace it?", filepath.base(path))) {
     case .Yes:
         if problem, answered := request_publish(pearuser, {path}); !answered {
-            say(pearuser, problem)
+            host.say(pearuser, problem)
         }
         question_end(pearuser)
     case .No:
@@ -197,9 +199,9 @@ paste_question_draw :: proc(pearuser: ^Pearuser, question: ^Paste_Question) {
     case .Yes:
         shell, open := terminal_placed(pearuser, question.place)
         if !open {
-            say(pearuser, "not pasted: its terminal has closed")
+            host.say(pearuser, "not pasted: its terminal has closed")
         } else if refusal, refused := terminal.paste_unsafe(shell, question.bytes).?; refused {
-            say(pearuser, fmt.tprintf("not pasted: %s", terminal.REFUSAL_TEXTS[refusal]))
+            host.say(pearuser, fmt.tprintf("not pasted: %s", terminal.REFUSAL_TEXTS[refusal]))
         }
         question_end(pearuser)
     case .No:

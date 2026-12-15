@@ -3,7 +3,6 @@
 // wait ends: a run off the frame, the picker, a password popup.
 package pearuser
 
-import "base:runtime"
 import "core:c"
 import "core:fmt"
 import "core:os"
@@ -13,6 +12,7 @@ import pearline "libs:libpearline/src"
 import ui "libs:libsc2ui/src"
 import "terminal"
 import lua "vendor:lua/5.4"
+import "host"
 
 LINES :: "pearuser.lines"  // the registry's table of running lines, which keeps them from the collector
 
@@ -33,6 +33,7 @@ Giving :: enum {
 }
 
 // Runs it until it ends or waits.
+// (hole host-lines :tags (extract pearuser pome) :sev gap) lines, Waiting, the watchdog and Slots take ^Pearuser; they go to the host as line_start(^Host, text), shell and program runs with them, file operations staying pearuser's.
 line_start :: proc(pearuser: ^Pearuser, text: string) {
     state := pearuser.lua
     line := pearline.start(state, strings.clone_to_cstring(text, context.temp_allocator))
@@ -46,10 +47,10 @@ line_start :: proc(pearuser: ^Pearuser, text: string) {
 }
 
 // The wait ended: values go back as what the primitive that waited gives.
-line_give :: proc(pearuser: ^Pearuser, line: ^lua.State, values: ..Lua_Value) {
+line_give :: proc(pearuser: ^Pearuser, line: ^lua.State, values: ..host.Lua_Value) {
     lua.pushboolean(line, true)
     for value in values {
-        lua_value_push(line, value)
+        host.lua_value_push(line, value)
     }
     line_resume(pearuser, line, i32(len(values)) + 1)
 }
@@ -57,7 +58,7 @@ line_give :: proc(pearuser: ^Pearuser, line: ^lua.State, values: ..Lua_Value) {
 // The wait failed: the primitive that waited raises problem.
 line_fail :: proc(pearuser: ^Pearuser, line: ^lua.State, problem: string) {
     lua.pushboolean(line, false)
-    lua_value_push(line, problem)
+    host.lua_value_push(line, problem)
     line_resume(pearuser, line, 2)
 }
 
@@ -99,6 +100,7 @@ wait_resumed :: proc "c" (state: ^lua.State, status: c.int, ctx: lua.KContext) -
 }
 
 // The line's last output goes to the workspace terminal; a problem goes to the status line.
+// (hole host-lines) a line's last output goes to pearuser's workspace terminal; a host hook takes it, pome's pane showing the run.
 @(private = "file")
 line_resume :: proc(pearuser: ^Pearuser, line: ^lua.State, arguments: i32) {
     deadline = time.tick_add(time.tick_now(), LUA_TIME_LIMIT)
@@ -109,11 +111,11 @@ line_resume :: proc(pearuser: ^Pearuser, line: ^lua.State, arguments: i32) {
         return
     case .OK:
         if results > 0 && lua.type(line, -1) == .STRING {
-            strings.write_string(&pearuser.workspace_terminal_output, strings.trim_right_space(lua_string(line, -1)))
+            strings.write_string(&pearuser.workspace_terminal_output, strings.trim_right_space(host.lua_string(line, -1)))
             strings.write_byte(&pearuser.workspace_terminal_output, '\n')
         }
     case .ERRRUN, .ERRSYNTAX, .ERRMEM, .ERRERR, .ERRFILE:
-        say(pearuser, lua_string(line, -1))
+        host.say(pearuser, host.lua_string(line, -1))
     }
     line_drop(pearuser, line)
 }
@@ -148,6 +150,7 @@ waiting_take :: proc(pearuser: ^Pearuser) {
 }
 
 // A file operation that needs an archive's password asks for it, then runs again.
+// (hole host-lines) listings_refresh and the archive password retry are pearuser's; an app hook after each run.
 @(private = "file")
 waiting_finish :: proc(pearuser: ^Pearuser, waiting: ^Waiting) {
     run := &waiting.run
@@ -169,7 +172,7 @@ waiting_finish :: proc(pearuser: ^Pearuser, waiting: ^Waiting) {
     switch waiting.giving {
     case .Piece:
         if run.exit_code != 0 && errors != "" {
-            say(pearuser, failure)
+            host.say(pearuser, failure)
         }
         line_give(pearuser, line, output, run.exit_code)
     case .Test:
@@ -234,9 +237,4 @@ watchdog :: proc "c" (state: ^lua.State, debug: ^lua.Debug) {
         lua.pushstring(state, "a line ran past its 1 second limit")
         lua.error(state)
     }
-}
-
-// A context for Odin code that Lua calls.
-lua_context :: proc "contextless" () -> runtime.Context {
-    return runtime.default_context()
 }

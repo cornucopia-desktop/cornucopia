@@ -48,6 +48,7 @@ Find_Rows :: struct {
 
 // Over the tab at index, which is shown. It opens with the text every selection holds, when they
 // hold the same; else with the tab's last query.
+// (hole host-popups) by Tab_Number into pearuser.tabs, placed over area_drawn; a find over a ^text.Text or ^listing.Listing and a rect the app gives.
 find_popup_open :: proc(pearuser: ^Pearuser, index: Tab_Index) -> (problem: string, ok: bool) {
     tab := &pearuser.tabs[index]
     query := tab.find_query

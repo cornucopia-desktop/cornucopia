@@ -10,7 +10,6 @@ import piece "libs:libpiece/src"
 import ui "libs:libsc2ui/src"
 import shapes "libs:libshapes/src"
 import mu "../../vendor/microui"
-import lua "vendor:lua/5.4"
 import "archive"
 import "conf"
 import "dialog"
@@ -22,11 +21,12 @@ import "preview"
 import "temp_folder"
 import "terminal"
 import "text"
+import "host"
 
 SIDEBAR_COLUMNS :: 21  // places 8, a cell, workspace 11, the rule
 
 Pearuser :: struct { // fat struct gang
-    using app:         ui.App,
+    using host:        host.Host,
     configuration:     Configuration,
     // (hole tabs-fixed :tags (memory pearuser) :sev polish) tabs and tab_buttons are [dynamic]; [TABS_MAX :: 64] arrays and counts, tab_buttons refilled in place each frame.
     tabs:              [dynamic]Tab,
@@ -45,12 +45,10 @@ Pearuser :: struct { // fat struct gang
     preview_shown:     bool,  // the panel right of the area
     sidebar_shown:     bool,  // below the corner, which stays
     opening:           [dynamic]string,  // paths the next frame opens, once the config is read
-    message:           Maybe(string),  // the bottom strip until the next key or click, over the shown tab's status
     command_line:      Field,  // the bottom strip, while typed in
     command_line_completion: Completion,
     command_line_history: [dynamic]string,  // the lines run, oldest first
     history_path:      Maybe(ui.Path),  // none when there is no home for it, or its file could not be read
-    lua:               ^lua.State,  // where lines run
     waiting:           Slots(Waiting, JOBS_MAX),  // lines waiting on a run off the frame
     workspace_terminal_output: strings.Builder,  // lines' last output, until its terminal is at its prompt
     bash_check:        ui.Timer,  // due when bash from the command line has had its time
@@ -109,12 +107,12 @@ main :: proc() {
     listing.tree_open(&pearuser.workspace_tree, ui.path_string(&pearuser.workspace))
     terminal.open(&pearuser.workspace_terminal, ui.path_string(&pearuser.workspace))
     if !ui.timer_open(&pearuser.bash_check) {
-        say(pearuser, "no timer for bash runs, so a slow one does not show the workspace terminal by itself")
+        host.say(pearuser, "no timer for bash runs, so a slow one does not show the workspace terminal by itself")
     }
     if folder, problem := temp_folder.make(); problem == nil {
         pearuser.temp_folder = folder
     } else {
-        say(pearuser, fmt.tprintf("no temp folder, so nothing is extracted from archives: %s", os.error_string(problem)))
+        host.say(pearuser, fmt.tprintf("no temp folder, so nothing is extracted from archives: %s", os.error_string(problem)))
     }
     drives_start(pearuser)
     language_servers_start(pearuser)
@@ -148,7 +146,7 @@ frame :: proc(app: ^ui.App) {
     pearuser := (^Pearuser)(app)
     ctx := pearuser.ctx
     if ui.non_modifier_key_pressed(pearuser) || ctx.mouse_pressed_bits != {} {
-        message_clear(pearuser)  // a message stays until the next input
+        host.message_clear(pearuser)  // a message stays until the next input
     }
     waiting_take(pearuser)
     workspace_terminal_output_take(pearuser)
@@ -269,20 +267,6 @@ progress_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect, percent: u8) {
     if part := eighths % 8; part > 0 {
         mu.draw_text(pearuser.ctx, nil, PROGRESS_EIGHTHS[part - 1], {rect.x + cells, rect.y}, bar)
     }
-}
-
-// Puts message in the status line.
-// (hole message-fixed :tags (memory pearuser) :sev polish) message cloned and freed per say; [MESSAGE_CAPACITY :: 512]u8 and a length, the strip being one row.
-say :: proc(pearuser: ^Pearuser, message: string) {
-    message_clear(pearuser)
-    pearuser.message = strings.clone(message)
-}
-
-message_clear :: proc(pearuser: ^Pearuser) {
-    if message, has := pearuser.message.?; has {
-        delete(message)
-    }
-    pearuser.message = nil
 }
 
 // What the shown tab is: a listing's counts, a text's caret, an image's size, a terminal's folder.

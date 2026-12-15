@@ -6,6 +6,7 @@ package pearuser
 import "core:fmt"
 import ui "libs:libsc2ui/src"
 import "fff"
+import "host"
 
 FINDER_FFF_COMMIT :: "95fd777c2529fc7b4d7572dabff64cc07268f2c5"
 FINDER_WEIGHTS :: fff.Weights {
@@ -36,7 +37,7 @@ finder_place :: proc(pearuser: ^Pearuser, folder: string) -> (finder: ^Finder, o
     }
     if held, made := &pearuser.finder.?; made {
         if problem, moved := fff.move(held.index, folder); !moved {
-            say(pearuser, fmt.tprintf("fff cannot index %s: %s", folder, problem))
+            host.say(pearuser, fmt.tprintf("fff cannot index %s: %s", folder, problem))
             return
         }
         ui.path_set(&held.folder, folder)
@@ -45,7 +46,7 @@ finder_place :: proc(pearuser: ^Pearuser, folder: string) -> (finder: ^Finder, o
     frecency := ui.path_expand("~/.local/share/pearuser/frecency")
     index, problem, opened := fff.open(folder, frecency)
     if !opened {
-        say(pearuser, fmt.tprintf("fff cannot index %s: %s", folder, problem))
+        host.say(pearuser, fmt.tprintf("fff cannot index %s: %s", folder, problem))
         return
     }
     pearuser.finder = Finder{index, ui.path_of(folder)}

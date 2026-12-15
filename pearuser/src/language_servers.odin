@@ -8,6 +8,7 @@ import lua "vendor:lua/5.4"
 import ui "libs:libsc2ui/src"
 import "helix"
 import "text"
+import "host"
 
 // A line waits for the definitions or references it asked for.
 Places_Asked :: struct {
@@ -25,6 +26,7 @@ Formatting_Asked :: struct {
     tab:  Tab_Number,
 }
 
+// (hole host-language-servers :tags (extract pearuser pome) :sev gap :needs (host-lines host-popups)) start, take and the asked places, formatting and edits walk pearuser.tabs; the host holds the servers and asked lines, texts and the workspace folder from app hooks.
 language_servers_start :: proc(pearuser: ^Pearuser) {
     pearuser.language_servers = helix.language_servers_start(language_servers_wake)
     helix.language_servers_workspace(pearuser.language_servers, ui.path_string(&pearuser.workspace))
@@ -38,6 +40,7 @@ language_servers_wake :: proc "c" () {
 
 // The shown text's completion list takes its keys while the area has them and no field is typed
 // in, as a text bind would count.
+// (hole host-language-servers) reads pearuser's pane and path bar; the host's binds hook says whether the area has the keys.
 completion_keys_take :: proc(pearuser: ^Pearuser) {
     index, is_tab := pearuser.shown.(Tab_Index)
     if !is_tab || pearuser.pane != .Area || pearuser.path_bar.field.typing || pearuser.command_line.typing {
@@ -59,7 +62,7 @@ language_servers_take :: proc(pearuser: ^Pearuser) {
     formatting_give(pearuser)
     edit_give(pearuser)
     for message in helix.language_servers_message_take(pearuser.language_servers, context.temp_allocator) {
-        say(pearuser, message)
+        host.say(pearuser, message)
     }
 }
 

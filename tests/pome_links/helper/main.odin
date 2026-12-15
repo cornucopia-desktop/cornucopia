@@ -1,6 +1,6 @@
 // pome's links, with no window.
 // Usage: helper scan LEFT ROW_TEXT...   each row's links: row, kind, first cell, cells, target
-//        helper nearest ROW CELL DIRECTION ROW:CELL:CELLS...   the index lit, or none
+//        helper nearest ROW CELL DIRECTION [rows=FIRST-PAST] ROW:CELL:CELLS...   the index lit, or none
 package main
 
 import "core:fmt"
@@ -30,12 +30,19 @@ main :: proc() {
     case "nearest":
         from := links.Cell{number(os.args[2]), number(os.args[3])}
         direction, _ := fmt.string_to_enum_value(links.Direction, os.args[4])
-        for place in os.args[5:] {
+        rows := [2]int{min(int), max(int)}
+        places := os.args[5:]
+        if strings.has_prefix(places[0], "rows=") {
+            first, _, past := strings.partition(places[0][5:], "-")
+            rows = {number(first), number(past)}
+            places = places[1:]
+        }
+        for place in places {
             parts := strings.split(place, ":")
             found.links[found.count] = {at = {number(parts[0]), number(parts[1])}, cells = number(parts[2])}
             found.count += 1
         }
-        if index, ok := links.nearest(&found, from, direction); ok {
+        if index, ok := links.nearest(&found, from, direction, rows); ok {
             fmt.println(index)
         } else {
             fmt.println("none")

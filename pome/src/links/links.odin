@@ -2,6 +2,7 @@
 // a fixed list; nearest finds the one an alt+arrow lights.
 package links
 
+import "core:slice"
 import "core:strings"
 import "core:unicode/utf8"
 
@@ -74,11 +75,15 @@ under :: proc(found: ^Found, at: Cell) -> (index: int, ok: bool) {
     return
 }
 
-// The link nearest from in direction, never the one under from. A row counts as two cells, as a
-// cell is half as wide as it is tall; a step aside counts twice a step ahead.
-nearest :: proc(found: ^Found, from: Cell, direction: Direction) -> (index: int, ok: bool) {
+// The link nearest from in direction among rows (first, then past the last), never the one
+// under from. A row counts as two cells, as a cell is half as wide as it is tall; a step aside
+// counts twice a step ahead.
+nearest :: proc(found: ^Found, from: Cell, direction: Direction, rows: [2]int) -> (index: int, ok: bool) {
     best := max(int)
     for &link, candidate in found.links[:found.count] {
+        if link.at.row < rows[0] || link.at.row >= rows[1] {
+            continue
+        }
         across := link.at.cell - from.cell
         down := (link.at.row - from.row) * 2
         ahead, aside: int
@@ -98,12 +103,17 @@ nearest :: proc(found: ^Found, from: Cell, direction: Direction) -> (index: int,
     return
 }
 
-// A word is a link when it is a URL, has a slash, or ends in :LINE after a name with a dot.
-// Trailing punctuation is not part of it. first and past are its drawn cells.
+// A word is a link when it is a URL, has a slash, or ends in :LINE after a name with a dot. A
+// word that starts with such a place ends there, as grep -n's and compilers' rows do. Trailing
+// punctuation is not part of it. first and past are its drawn cells.
 @(private = "file")
 add :: proc(found: ^Found, row: int, word: []rune, first, past: int) {
     word := word
     past := past
+    if cut := place_prefix(word); cut > 0 {
+        past -= len(word) - cut
+        word = word[:cut]
+    }
     for len(word) > 0 && strings.index_rune(".,;:!?", word[len(word) - 1]) >= 0 {
         word = word[:len(word) - 1]
         past -= 1
@@ -129,6 +139,30 @@ add :: proc(found: ^Found, row: int, word: []rune, first, past: int) {
     link.kind, link.at, link.cells = kind, {row, shown}, past - shown
     link.length = copy(link.target[:], text)
     found.count += 1
+}
+
+// The runes of the NAME:LINE or NAME:LINE:COL word starts with, when more follows it; else 0.
+@(private = "file")
+place_prefix :: proc(word: []rune) -> int {
+    colon, has_colon := slice.linear_search(word, ':')
+    if !has_colon {
+        return 0
+    }
+    end := colon
+    for _ in 0 ..< 2 {
+        digits_end := end + 1
+        for digits_end < len(word) && word[digits_end] >= '0' && word[digits_end] <= '9' {
+            digits_end += 1
+        }
+        if digits_end == end + 1 {
+            break
+        }
+        end = digits_end
+        if end == len(word) || word[end] != ':' {
+            break
+        }
+    }
+    return end == colon || end == len(word) ? 0 : end
 }
 
 // The length of a trailing :LINE or :LINE:COL, else 0.

@@ -29,6 +29,9 @@ check(scan("see /etc/hosts now") == [("0", "Path", "4", "10", "/etc/hosts")], "a
 check(scan("src/main.odin(23:5) Error") == [("0", "Path", "0", "13", "src/main.odin")], "a bracket ends a path")
 check(scan("main.odin:23:5: Error") == [("0", "Place", "0", "14", "main.odin:23:5")], "name.ext:line:col is a place, its last colon dropped")
 check(scan("at src/a.c:9") == [("0", "Place", "3", "9", "src/a.c:9")], "path:line is a place")
+check(scan('pome/src/main.odin:12:import "core:fmt"') == [("0", "Place", "0", "21", "pome/src/main.odin:12")], "a grep -n row's place ends at its line")
+check(scan("src/a.c:3:4:error: no") == [("0", "Place", "0", "11", "src/a.c:3:4")], "a compiler row's place ends at its column")
+check(scan("see https://example.org:8080/a") == [("0", "Url", "4", "26", "https://example.org:8080/a")], "a URL's port is not a line")
 check(scan("go to https://example.org/a?b=1.") == [("0", "Url", "6", "25", "https://example.org/a?b=1")], "a URL, its trailing period dropped")
 check(scan("ratio 3:4 and plain words.") == [], "words with no slash, dot or scheme are not links")
 check(scan("x", "  ~/notes/today.md") == [("1", "Path", "2", "16", "~/notes/today.md")], "each row is scanned at its own row")
@@ -41,6 +44,7 @@ check(nearest(0, 30, "Right", *row) is None, "no link that way lights nothing")
 check(nearest(0, 11, "Left", *row) == 0, "the lit link is never lit again")
 grid = ["0:20:4", "2:0:4", "3:22:4"]
 check(nearest(0, 21, "Down", *grid) == 2, "down prefers the link below over one further aside")
+check(nearest(0, 0, "Down", "rows=0-2", "0:5:3", "5:0:3", "1:9:3") == 2, "only the links in the rows given are lit")
 check(nearest(3, 0, "Up", *grid) == 1, "up lights the link above nearest across")
 check(nearest(2, 2, "Right", "2:40:4", "3:10:4") == 1, "a row aside costs less than many cells ahead")
 

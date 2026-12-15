@@ -26,6 +26,7 @@ Pome :: struct {
     back, forward: Places,
     found:         links.Found,  // in the rows drawn last
     body:          mu.Rect,  // the shown text's, drawn last
+    area:          mu.Rect,  // the shown view's, drawn last
     pane:          Pane,
     unsaved_kept:  [DOCUMENTS_MAX]u64,  // a hash of each document's text in its ring, 0 for none
     unsaved_timer: ui.Timer,
@@ -102,8 +103,10 @@ frame :: proc(app: ^ui.App) {
     }
     binds_take(pome)
     links.clear(&pome.found)
+    pome.area = area
     if pome.view == .Terminal {
         terminal_draw(pome, area)
+        terminal_links_scan(pome, area)
     } else if shown, has_text := area_text(pome); has_text {  // a bind may have shown another
         mu.layout_set_next(ctx, area, false)
         mu.layout_begin_column(ctx)

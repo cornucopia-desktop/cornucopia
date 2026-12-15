@@ -52,6 +52,16 @@ view_folder :: proc(pome: ^Pome) -> string {
     return ui.path_string(&pome.workspace)
 }
 
+// The shown view's folder's workspace. Temp-allocated.
+view_workspace :: proc(pome: ^Pome) -> string {
+    return host.folder_workspace(pome.settings.workspace, view_folder(pome))
+}
+
+// Where a line runs: the shown document's workspace, else the shown view's folder. Temp-allocated.
+line_folder :: proc(pome: ^Pome) -> string {
+    return pome.view == .Editor ? view_workspace(pome) : view_folder(pome)
+}
+
 // view shown; the files listing and the shell start in the shown view's folder the first time.
 // The problem, else "".
 view_show :: proc(pome: ^Pome, view: View) -> string {

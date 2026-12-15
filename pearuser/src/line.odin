@@ -10,6 +10,7 @@ import "text"
 
 HOOKS :: host.Hooks {
     folder = proc(host: ^host.Host) -> string { return line_folder(pearuser_from(host)) },
+    workspace = proc(host: ^host.Host) -> string { return ui.path_string(&host.workspace) },
     output = proc(host: ^host.Host, line: ^lua.State, text: string) {
         output := &pearuser_from(host).workspace_terminal_output
         strings.write_string(output, text)

@@ -43,12 +43,16 @@ Workspace_Finding :: struct {
     skip:    []string,  // no folder named so, or inside one, is a workspace
 }
 
-// The folder a document's language servers are rooted within: the child of a parents folder that
-// holds path; else the nearest folder above it with a marker, outside skip; else its own folder.
+// The folder a document's language servers are rooted within: its folder's workspace.
 // Temp-allocated.
 document_workspace :: proc(finding: Workspace_Finding, path: string) -> string {
+    return folder_workspace(finding, filepath.dir(filepath.abs(path, context.temp_allocator) or_else path))
+}
+
+// The child of a parents folder that holds folder; else the nearest folder from it up with a
+// marker, outside skip; else folder. Temp-allocated.
+folder_workspace :: proc(finding: Workspace_Finding, folder: string) -> string {
     context.allocator = context.temp_allocator
-    folder := filepath.dir(filepath.abs(path) or_else path)
     for parent in finding.parents {
         prefix := strings.concatenate({strings.trim_right(home_expand(parent), "/"), "/"})
         if strings.has_prefix(folder, prefix) {

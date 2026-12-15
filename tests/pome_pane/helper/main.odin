@@ -9,12 +9,14 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:time"
+import forms "../../../vendor/forms/libforms/src"
 import pome "../../../pome/src"
 import pearhost "../../../pearuser/src/host"
 
 host: pome.Pome
 
 main :: proc() {
+    pome.config_read(&host, forms.read_text("no user file", ""))  // the built-in settings
     pearhost.language_servers_start(&host)
     pome.lua_start(&host)
     if problem, opened := pome.document_open(&host, os.args[1]); !opened {

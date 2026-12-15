@@ -12,8 +12,7 @@ import "../helix"
 import "../listing"
 import "../text"
 
-FIND_COLUMNS :: 40  // at least; half the area, up to FIND_COLUMNS_MAX
-FIND_COLUMNS_MAX :: 100
+FIND_COLUMNS :: 60
 FIND_QUERY_BYTES :: 256
 
 Find :: struct {
@@ -43,7 +42,7 @@ Find_Rows :: struct {
     target:  Find_Target,
     found:   []int,  // a listing's matching entries
     count:   int,
-    columns: int,
+    columns: int,  // an item's
 }
 
 // Over target, which owner names to the app. It opens with the text every selection holds, when
@@ -79,7 +78,7 @@ find_draw :: proc(host: ^Host, target: Find_Target, area: mu.Rect) -> (ended: bo
     find := host.find
     ctx := host.ctx
     presses := ui.navigation_presses(host)
-    columns := clamp(clamp(area.w / 2, FIND_COLUMNS, FIND_COLUMNS_MAX), 3, max(area.w - 1, 3))  // its shadow's column inside the area
+    columns := clamp(i32(FIND_COLUMNS), 4, max(area.w - 1, 4))  // its shadow's column inside the area
     rect := mu.Rect{area.x + area.w - columns - 1, area.y + 1, columns, max(area.h - 2, 4)}
     rows := int(rect.h) - 3  // the margins and the query
     ui.popup_begin_at(host, "find", rect)
@@ -111,7 +110,8 @@ find_draw :: proc(host: ^Host, target: Find_Target, area: mu.Rect) -> (ended: bo
     find.list.keys = .Never
     ui.list_follow(&find.list, rows)
     mu.layout_row(ctx, {-1}, -1)
-    chosen := .SUBMIT in ui.list(host, &find.list, count + 1, Find_Rows{target, found, count, int(columns)}, find_row)
+    item_columns := int(columns) - 3  // the popup's margins and the list's scrollbar
+    chosen := .SUBMIT in ui.list(host, &find.list, count + 1, Find_Rows{target, found, count, item_columns}, find_row)
     ui.popup_end(host)
     ui.input_take(host)
     if find.list.cursor != find.shown || fresh {
@@ -211,7 +211,7 @@ find_row :: proc(app: ^ui.App, rows: Find_Rows, index: int) -> ui.Item {
         trimmed := line_shown(line, start, end, number)
         digits := len(fmt.tprint(helix.line_count(shown.document)))
         prefix := fmt.tprintf("%*d  ", digits, number)
-        room := rows.columns - 1 - int(ui.text_width(nil, prefix))  // the scrollbar
+        room := rows.columns - int(ui.text_width(nil, prefix))
         around := [2]int{0, 0}  // the start kept, the end cut
         if int(ui.text_width(nil, trimmed.text[:trimmed.match_end])) > room {
             around = {trimmed.match_start, trimmed.match_end}

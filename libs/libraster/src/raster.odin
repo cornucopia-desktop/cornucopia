@@ -1,3 +1,4 @@
+// (hole memory-map) this part not mapped yet.
 // Binding for raster.h.
 package raster
 

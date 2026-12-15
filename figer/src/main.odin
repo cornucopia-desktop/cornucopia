@@ -1,3 +1,4 @@
+// (hole memory-map :tags memory :sev polish) not mapped for static memory yet; heap traffic with a known bound gets its own hole, as pearuser's and libsc2ui's did.
 // figer: the launcher and configurer. One sc2 program; every home is one file in this folder.
 // ws.md has the plan.
 package figer

@@ -1,3 +1,4 @@
+// (hole memory-map) this part not mapped yet.
 // currant: cornucopia's status bar. One row on the top edge, laid out by currant.conf in seven slots of
 // pieces: the built-in ones (tags, date, tray, mark, weather, nightlight) and cornucopia's actions. Facts come from
 // kippsrv.

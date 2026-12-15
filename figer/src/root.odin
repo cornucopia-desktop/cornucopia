@@ -4,7 +4,6 @@
 // holds it until it ends.
 package figer
 
-import "core:mem"
 import "core:sys/linux"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
@@ -122,14 +121,13 @@ root_end :: proc(figer: ^Figer) {
     }
 }
 
-// Gives job the password and its newline; the job zeroes its own copy.
+// Gives job the password and its newline; the job zeroes them once written.
 @(private = "file")
 root_begin :: proc(job: ^Job) {
-    input: [len(root.password.buffer) + 1]u8
-    length := copy(input[:], ui.secret_text(&root.password))
-    input[length] = '\n'
-    job_begin_with_input(job, input[:length + 1])
-    mem.zero_explicit(&input, len(input))
+    length := copy(job.input[:], ui.secret_text(&root.password))
+    job.input[length] = '\n'
+    job.input_length = length + 1
+    job_begin(job)
 }
 
 @(private = "file")

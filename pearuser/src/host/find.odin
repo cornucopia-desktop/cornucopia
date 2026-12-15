@@ -8,10 +8,12 @@ import "core:fmt"
 import "core:strings"
 import ui "libs:libsc2ui/src"
 import mu "../../../vendor/microui"
+import "../helix"
 import "../listing"
 import "../text"
 
-FIND_COLUMNS :: 40
+FIND_COLUMNS :: 40  // at least; half the area, up to FIND_COLUMNS_MAX
+FIND_COLUMNS_MAX :: 100
 FIND_QUERY_BYTES :: 256
 
 Find :: struct {
@@ -77,7 +79,7 @@ find_draw :: proc(host: ^Host, target: Find_Target, area: mu.Rect) -> (ended: bo
     find := host.find
     ctx := host.ctx
     presses := ui.navigation_presses(host)
-    columns := clamp(i32(FIND_COLUMNS), 3, max(area.w - 1, 3))  // its shadow's column inside the area
+    columns := clamp(clamp(area.w / 2, FIND_COLUMNS, FIND_COLUMNS_MAX), 3, max(area.w - 1, 3))  // its shadow's column inside the area
     rect := mu.Rect{area.x + area.w - columns - 1, area.y + 1, columns, max(area.h - 2, 4)}
     rows := int(rect.h) - 3  // the margins and the query
     ui.popup_begin_at(host, "find", rect)
@@ -196,8 +198,8 @@ find_leave_at :: proc(target: Find_Target, found: []int, match: int) {
     }
 }
 
-// all and its count, then a text's match as its line number and as much of its line as fits
-// around it, or a listing's entry.
+// all and its count, then a text's match as its line number, aligned, and its line from the start,
+// shifted only so the match shows; or a listing's entry.
 @(private = "file")
 find_row :: proc(app: ^ui.App, rows: Find_Rows, index: int) -> ui.Item {
     if index == 0 {
@@ -207,9 +209,14 @@ find_row :: proc(app: ^ui.App, rows: Find_Rows, index: int) -> ui.Item {
     case ^text.Text:
         line, start, end, number := text.found_line(shown, index - 1)
         trimmed := line_shown(line, start, end, number)
-        prefix := fmt.tprintf("%d: ", number)
+        digits := len(fmt.tprint(helix.line_count(shown.document)))
+        prefix := fmt.tprintf("%*d  ", digits, number)
         room := rows.columns - 1 - int(ui.text_width(nil, prefix))  // the scrollbar
-        return {label = strings.concatenate({prefix, ui.label_around(trimmed.text, trimmed.match_start, trimmed.match_end, room)}, context.temp_allocator)}
+        around := [2]int{0, 0}  // the start kept, the end cut
+        if int(ui.text_width(nil, trimmed.text[:trimmed.match_end])) > room {
+            around = {trimmed.match_start, trimmed.match_end}
+        }
+        return {label = strings.concatenate({prefix, ui.label_around(trimmed.text, around[0], around[1], room)}, context.temp_allocator)}
     case ^listing.Listing:
         entry := shown.entries[rows.found[index - 1]]
         icon := entry.is_directory ? ui.Icon(ui.Icon_Name("folder")) : ui.Icon(ui.Icon_File_Name(entry.name))

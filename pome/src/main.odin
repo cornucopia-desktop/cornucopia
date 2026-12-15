@@ -6,6 +6,7 @@ import "core:os"
 import piece "libs:libpiece/src"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
+import "pear:helix"
 import "pear:host"
 import "pear:text"
 
@@ -14,38 +15,75 @@ NOTICES :: #load("../build/NOTICES", cstring)  // tools/notices.sh writes it
 README :: #load("../README.md", cstring)
 
 Pome :: struct {
-    using shared: host.Host,
-    shown:      text.Text,
+    using shared:  host.Host,
+    configuration: Configuration,
+    shown:         text.Text,
+    opening:       string,  // the path the first frame opens, once the config is read
+    find_query:    ui.Fixed_Text(host.FIND_QUERY_BYTES),  // the last find's
 }
+
+// Too big for main's stack: its job pools are fixed.
+@(private = "file")
+instance: Pome
 
 main :: proc() {
     piece.information_flags("pome", VERSION, NOTICES, README)
-    pome := Pome{shared = {name = "pome", app = {app_id = "pome", config_path = "cornucopia/global.conf", frame = frame}}}
+    pome := &instance
+    pome.app = {app_id = "pome", config_path = "pome/pome.conf", frame = frame, config = config_read, config_built_in = BUILT_IN}
     // (hole pome-listing :tags pome :sev gap) a folder, or no path, is refused; it should open as a listing edited as text, its edits applied on save.
-    if len(os.args) != 2 {
+    if len(os.args) != 2 || !os.is_file(os.args[1]) {
         fmt.eprintln("usage: pome FILE")
         os.exit(1)
     }
-    if problem := text.open(&pome.shown, os.args[1]); problem != nil {
-        fmt.eprintfln("pome: cannot open %s: %s", os.args[1], os.error_string(problem))
-        os.exit(1)
-    }
-    // (hole pome-highlight :tags pome :sev gap) no colors; host.text_open would give them.
-    // (hole pome-language-servers :tags pome :sev gap) the text is never served; host.language_servers_start and host.text_open would.
+    pome.opening = os.args[1]
+    lua_start(pome)
+    host.command_line_history_open(pome)
+    ui.path_set(&pome.workspace, os.get_working_directory(context.temp_allocator) or_else "/")
+    host.language_servers_start(pome)
     // (hole pome-server :tags pome :sev gap) one process per text; should serve windows from fds sent over its socket, a thread and a Pome each, documents, Lua and language servers shared.
-    os.exit(ui.run(&pome))
+    code := ui.run(pome)
+    helix.language_servers_stop(pome.language_servers)
+    os.exit(code)
 }
 
 // The text over all but the bottom row; the strip under it.
 frame :: proc(app: ^ui.App) {
     pome := (^Pome)(app)
     ctx := pome.ctx
+    if ui.non_modifier_key_pressed(pome) || ctx.mouse_pressed_bits != {} {
+        host.message_clear(pome)  // a message stays until the next input
+    }
+    if pome.opening != "" {
+        host.text_open(pome, &pome.shown, pome.opening)
+        pome.opening = ""
+    }
+    host.runs_take(pome)
+    host.grammar_builds_take(pome)
+    host.language_servers_take(pome)
     columns, rows := i32(pome.screen.columns), i32(pome.screen.rows)
-    mu.layout_set_next(ctx, {0, 0, columns, max(rows - 1, 1)}, false)
+    area := mu.Rect{0, 0, columns, max(rows - 1, 1)}
+    host.popups_draw(pome)
+    find_popup_draw(pome, area)
+    if !pome.command_line.typing {
+        text.completion_keys_take(pome, &pome.shown)
+    }
+    binds_take(pome)
+    mu.layout_set_next(ctx, area, false)
     mu.layout_begin_column(ctx)
     text.draw(pome, &pome.shown)
     mu.layout_end_column(ctx)
-    // (hole pome-command-line :tags pome :sev gap) the strip only shows the status; it should take a pearline line, and its binds and popups, as pearuser's does.
+    strip_draw(pome, {0, rows - 1, columns, 1})
+}
+
+// A message, else the text's status; the command line takes the strip while it is typed in.
+@(private = "file")
+strip_draw :: proc(pome: ^Pome, rect: mu.Rect) {
+    if pome.command_line.typing {
+        if typed, entered := host.command_line_draw(pome, rect); entered {
+            host.line_start(pome, typed)
+        }
+        return
+    }
     status := pome.message_length > 0 ? host.message_text(pome) : text.status(&pome.shown)
-    mu.draw_text(ctx, nil, ui.label_cut(status, int(columns)), {0, rows - 1}, ctx.style.colors[.TEXT])
+    mu.draw_text(pome.ctx, nil, ui.label_cut(status, int(rect.w)), {rect.x, rect.y}, pome.ctx.style.colors[.TEXT])
 }

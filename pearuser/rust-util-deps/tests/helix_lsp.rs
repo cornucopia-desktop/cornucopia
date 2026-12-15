@@ -22,7 +22,7 @@ use pearuser_rust_util_deps::helix_language::helix_string_free;
 use pearuser_rust_util_deps::helix_lsp::*;
 
 const SERVER_WAIT: Duration = Duration::from_secs(10);
-const INDENT: HelixIndent = HelixIndent { kind: HelixIndentKind::Tabs, width: 4 };
+const INDENT: HelixIndent = HelixIndent::Tabs;
 
 extern "C" fn wake() {}
 
@@ -210,8 +210,7 @@ fn the_server_has_the_document_text() {
     let opened = "héllo\nwörld\n";
     let document = unsafe { helix_document_open(opened.as_ptr(), opened.len()) };
     unsafe {
-        helix_language_servers_workspace(servers, c_path(&folder).as_ptr());
-        helix_language_servers_open(servers, document, c_path(&folder.join("text.pearuser-fake")).as_ptr());
+        helix_language_servers_open(servers, document, c_path(&folder.join("text.pearuser-fake")).as_ptr(), c_path(&folder).as_ptr());
     }
 
     caret(document, 5);
@@ -306,7 +305,7 @@ fn the_server_has_the_document_text() {
         .iter()
         .map(|(opened, extension)| {
             let each = unsafe { helix_document_open(opened.as_ptr(), opened.len()) };
-            unsafe { helix_language_servers_open(servers, each, c_path(&folder.join(format!("text.{extension}"))).as_ptr()) };
+            unsafe { helix_language_servers_open(servers, each, c_path(&folder.join(format!("text.{extension}"))).as_ptr(), c_path(&folder).as_ptr()) };
             each
         })
         .collect();
@@ -319,7 +318,7 @@ fn the_server_has_the_document_text() {
 
     let missing: Vec<_> = ["first", "second"].iter().map(|name| unsafe { helix_document_open(name.as_ptr(), name.len()) }).collect();
     for (index, each) in missing.iter().enumerate() {
-        unsafe { helix_language_servers_open(servers, *each, c_path(&folder.join(format!("{index}.pearuser-missing"))).as_ptr()) };
+        unsafe { helix_language_servers_open(servers, *each, c_path(&folder.join(format!("{index}.pearuser-missing"))).as_ptr(), c_path(&folder).as_ptr()) };
     }
     let said = messages(servers, Duration::from_secs(1));
     assert_eq!(said.len(), 1, "{said:?}");

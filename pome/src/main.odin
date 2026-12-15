@@ -87,6 +87,7 @@ frame :: proc(app: ^ui.App) {
         opening = ""
     }
     unsaved_take(pome)
+    files_take(pome)
     listings_follow(pome)
     host.runs_take(pome)
     host.grammar_builds_take(pome)

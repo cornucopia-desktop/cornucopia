@@ -37,7 +37,8 @@ check([at for _, at in run("open b.txt:3", "open a.txt")] == [f"{b}:3:1", f"{a}:
 check([at for _, at in run("open b.txt:2:3", "back", "forward")] == [f"{b}:2:3", f"{a}:1:1", f"{b}:2:3"], "back and forward go between the places shown")
 check(run("open b.txt", "back", "open b.txt:3", "forward")[-1] == ("nothing to go forward to", f"{b}:3:1"), "a new place drops the places forward")
 check(run("back")[0][0] == "nothing to go back to", "with no place before, back says so")
-check(run("open folder")[0] == ("", f"{scratch}/folder:1:1"), "a folder opens, as its listing")
+opened = run("open folder")[0]
+check(opened[0] == "" and opened[1].startswith(f"{scratch}/folder:2:"), "an empty folder opens in files, the caret on ..")
 check(run("open latin1.txt")[0] == (f"{scratch}/latin1.txt is not UTF-8 text, so it is not opened", f"{a}:1:1"),
       "a file that is not UTF-8 is refused, not opened empty")
 check(run("save")[0][0] == f"saved {a}", "a save writes its file")

@@ -8,11 +8,14 @@ the `pear` collection, on libsc2ui.
     ../build.sh pome    # sc2, the libs, pearuser for its rust-util-deps, then pome
     ../vendor/sc2/build/sc2 build/pome [FILE or FOLDER]
 
-A folder, or no path for the one pome starts in, opens in files as its listing: an entry a line, a
-folder's ending in /. Edit it as text and save: a changed line renames its entry, a line gone
-goes to the trash, a new line makes a file, or a folder when it ends in /. enter opens the entry
-on its line: a folder in files, a file in the editor. alt+shift+left and right go between the
-folders it was in. Move entries with mv; an unedited listing follows its folder.
+A folder, or no path for the one pome starts in, opens in files, listed as oket lists it: a
+filter row, a `..` row, then mode, size, date and name for each entry, folders first. Only the
+names and the filter take edits, and the caret stays on them. ctrl+s applies the rows: a name
+changed renames, a row marked with ctrl+Delete goes to the trash, a new row from ctrl+n is made, a
+folder when its name ends in /. enter goes into a folder (or up, on `..`) or opens a file in the
+editor; ctrl+backspace goes up, ctrl+f filters, esc clears the filter, ctrl+b leaves dotfiles out,
+f5 drops the edits. Each folder keeps its caret; alt+shift+left and right go between the folders
+it was in. Move entries with mv; a listing follows its folder.
 
 alt+c opens the command line, a pearline line as in pearuser, with the pane above it: the lines
 entered there, one run at a time, with what each gave and said. alt+shift+left and right step

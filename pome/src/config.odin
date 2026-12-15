@@ -1,6 +1,7 @@
 package pome
 
 import "core:mem/virtual"
+import "core:slice"
 import "core:strings"
 import forms "../../vendor/forms/libforms/src"
 import ui "libs:libsc2ui/src"
@@ -22,5 +23,5 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
     }
     free_all(virtual.arena_allocator(&configuration.arena))
     context.allocator = virtual.arena_allocator(&configuration.arena)
-    host.settings_read(pome, configuration.built_in, file, nil)
+    host.settings_read(pome, configuration.built_in, file, {{"view", slice.enumerated_array(&VIEW_NAMES)}})
 }

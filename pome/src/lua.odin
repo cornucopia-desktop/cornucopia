@@ -24,6 +24,7 @@ PRIMITIVES := [?]host.Primitive {
     {"links", "lit", links_lit},
     {"links", "at_caret", links_at_caret},
     {"views", "show", views_show},
+    {"files", "op", files_op},
 }
 
 @(private = "file")
@@ -55,7 +56,9 @@ HOOKS :: host.Hooks {
         return ([^]text.Text)(document)[:1], true
     },
     question_up = proc(host: ^host.Host) -> bool { return false },
-    bind_in_scope = proc(app: ^host.Host, bind: host.Bind) -> bool { return true },
+    bind_in_scope = proc(app: ^host.Host, bind: host.Bind) -> bool {
+        return bind.scope.key == "" || VIEW_NAMES[pome_from(app).view] == bind.scope.word
+    },
 }
 
 DIRECTION_NAMES := [links.Direction]string {
@@ -228,6 +231,31 @@ views_show :: proc "c" (state: ^lua.State) -> c.int {
         }
     }
     return host.fail(state, "editor, files or terminal")
+}
+
+// (op): one of the files view's own, while it shows.
+@(private = "file")
+files_op :: proc "c" (state: ^lua.State) -> c.int {
+    context = host.lua_context()
+    pome := pome_of(state)
+    if pome.view != .Files {
+        return host.fail(state, "files is not shown")
+    }
+    problem := ""
+    switch op := host.text_argument(state, 1); op {
+    case "up": problem = files_up(pome)
+    case "reload": problem = files_reload(pome)
+    case "dotfiles": files_dotfiles_toggle(pome)
+    case "filter": files_filter_focus(pome)
+    case "clear": files_filter_clear(pome)
+    case "new": files_row_new(pome)
+    case "trash": files_trash_toggle(pome)
+    case: problem = fmt.tprintf("no files op %s", op)
+    }
+    if problem != "" {
+        return host.fail(state, problem)
+    }
+    return 0
 }
 
 // (direction): whether a link that way was lit.

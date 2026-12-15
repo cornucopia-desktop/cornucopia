@@ -20,9 +20,7 @@ path :: proc(app: string) -> (path: string, found: bool) {
 
 // The file's lines that add keeps, from its last FILE_BYTES only. No file is no lines; a path that
 // is not a regular file is refused.
-// (hole history-ring :tags (memory pearuser) :sev polish) lines cloned into a [dynamic] through an allocator param, though LINES and LINE_BYTES cap them; a [LINES][LINE_BYTES]u8 ring with lengths.
-read :: proc(path: string, allocator := context.allocator) -> (lines: [dynamic]string, problem: os.Error) {
-    lines = make([dynamic]string, allocator)
+read :: proc(path: string) -> (lines: [dynamic]string, problem: os.Error) {
     bytes, cut, read_problem := tail_read(path)
     if read_problem == .Not_Exist {
         return lines, nil
@@ -48,14 +46,14 @@ add :: proc(lines: ^[dynamic]string, line: string) {
         return
     }
     if index, found := slice.linear_search(lines[:], line); found {
-        delete(lines[index], lines.allocator)
+        delete(lines[index])
         ordered_remove(lines, index)
     }
     if len(lines) == LINES {
-        delete(lines[0], lines.allocator)
+        delete(lines[0])
         ordered_remove(lines, 0)
     }
-    append(lines, strings.clone(line, lines.allocator))
+    append(lines, strings.clone(line))
 }
 
 // The file's text: a line each, oldest first. Temp-allocated.
@@ -66,13 +64,6 @@ text :: proc(lines: []string) -> string {
         strings.write_byte(&builder, '\n')
     }
     return strings.to_string(builder)
-}
-
-destroy :: proc(lines: ^[dynamic]string) {
-    for line in lines^ {
-        delete(line, lines.allocator)
-    }
-    delete(lines^)
 }
 
 // The file's last FILE_BYTES at most, and whether more was before them. Opened without blocking,

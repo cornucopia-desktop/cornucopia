@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pome's files view, as oket lists a folder: a filter row while filtering, a .. row, then mode, size, date and
+"""pome's files view, as oket lists a folder: a .. row, then mode, size, date and
 name for each entry, folders first. Up and down put the caret at
 the end of a name. A mode's rwx flags edited are set on save; other edits to a row's columns are
 ignored. A save renames, trashes the rows marked and makes the new ones. enter goes into a folder or
@@ -95,11 +95,9 @@ check(up[0] == folder and up[1] == 1, "files_up lands on the folder left")
 check(run("caret 3", f"open {folder}/sub", "back")[-1][1] == 3, "each folder keeps its caret")
 check(run("caret 2", "type x", f"open {folder}/sub")[-1][3] == "save or reload the listing's edits first", "an edited listing is not left")
 check(names(run("caret 2", "type x", "files_reload")[-1][2])[1] == ".hid", "files_reload drops what was typed")
-check(names(run("filter", "type c")[-1][2]) == ["c.txt"], "the filter keeps the names holding it")
+check(run("find")[-1][3] == "", "ctrl+f's find opens on the listing")
 check(".hid" not in names(run("toggle_dotfiles")[-1][2]), "dotfiles can be left out")
-check(run("filter")[-1][2][:2] == ["", ".."] and run("filter", "type c", "clear_filter")[-1][2][0] == "..", "the filter's row is up only while filtering")
 check(not run("caret 2", "new_entry", "files_enter", "save")[-1][3].startswith("not saved"), "enter on a row with no entry splits nothing")
-check(not run("filter", "files_enter", "type c", "save")[-1][3].startswith("not saved"), "enter on the filter's row splits nothing")
 open(folder + "/late.txt", "w").close()
 check("late2.txt" in names(run("touch late2.txt", "follow")[-1][2]), "an unedited listing follows its folder")
 

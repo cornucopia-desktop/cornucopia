@@ -113,6 +113,9 @@ Settings :: struct {
     date_format: cstring,
     mark_unread: string,
     mark_read:   string,
+    date_run:    string,          // each :run, a shell command; empty for figer's home
+    mark_run:    string,
+    weather_run: string,
 }
 
 Bar :: struct {
@@ -187,6 +190,9 @@ config :: proc(app: ^ui.App, file: ^forms.File) {
     settings.date_format = strings.clone_to_cstring(setting_text(bar, file, "date", "format"))
     settings.mark_unread = setting_text(bar, file, "mark", "unread")
     settings.mark_read = setting_text(bar, file, "mark", "read")
+    settings.date_run = setting_text(bar, file, "date", "run")
+    settings.mark_run = setting_text(bar, file, "mark", "run")
+    settings.weather_run = setting_text(bar, file, "weather", "run")
 }
 
 // :key's value in the first form of kind that has it: the user's file first, then the built-in one.
@@ -379,18 +385,18 @@ piece_draw :: proc(bar: ^Bar, piece: Piece, column: i32) {
         case .TAGS: tags_draw(bar, column)
         case .DATE:
             if .LEFT in button(bar, "date", column, date_text(bar), colors[TEXT], colors[BAR]) {
-                figer_run(":cal")
+                click_run(bar.settings.date_run, ":cal")
             }
         case .TRAY: tray_draw(bar, column)
         case .MARK:
             unread := unread_count(bar) > 0
             if .LEFT in button(bar, "mark", column, mark_text(bar), unread ? colors[ATTENTION] : colors[DIM], colors[BAR]) {
-                figer_run(":notif")
+                click_run(bar.settings.mark_run, ":notif")
             }
         case .WEATHER:
             _, known := bar.source.facts["weather/now"]
             if .LEFT in button(bar, "weather", column, weather_text(bar), known ? colors[TEXT] : colors[DIM], colors[BAR]) {
-                figer_run(":weather")
+                click_run(bar.settings.weather_run, ":weather")
             }
         case .NIGHTLIGHT:
             mu.layout_set_next(bar.ctx, {column, 0, 2, 1}, false)
@@ -658,6 +664,15 @@ has_menu :: proc(bar: ^Bar, topic: string) -> bool {
 }
 
 // ----------------------------------------------------------------- figer
+
+// A built-in piece's click: its :run, or figer on home when it has none.
+click_run :: proc(run, home: string) {
+    if run != "" {
+        ui.shell_detach(run)
+    } else {
+        figer_run(home)
+    }
+}
 
 // Runs figer on the home these arguments name, as an action runs; a running figer takes it.
 figer_run :: proc(home: string, argument: ..string) {

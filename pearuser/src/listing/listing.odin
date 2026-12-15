@@ -621,6 +621,15 @@ spot_land :: proc(listing: ^Listing) {
     }
 }
 
+// directory's entries, folders first, then by name. Temp-allocated.
+read :: proc(directory: string) -> (entries: []Entry, problem: os.Error) {
+    context.allocator = context.temp_allocator
+    found := make([dynamic]Entry)
+    problem = folder_read(&found, directory)
+    slice.sort_by(found[:], entry_less)
+    return found[:], problem
+}
+
 // directory's entries onto entries, each name cloned. Each entry's kind as the folder gives it,
 // so only a symlink, or an entry of a file system that gives none, is looked at itself.
 // os.read_all_directory opens and stats each one.

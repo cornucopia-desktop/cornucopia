@@ -3,6 +3,7 @@ package pome
 
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import piece "libs:libpiece/src"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
@@ -28,6 +29,8 @@ Pome :: struct {
     unsaved_kept:  [DOCUMENTS_MAX]u64,  // a hash of each document's text in its ring, 0 for none
     unsaved_timer: ui.Timer,
     unsaved_due_set: bool,
+    listed:        [DOCUMENTS_MAX]Maybe([dynamic]string),  // a listing's names as last read
+    watch:         ui.Watch,  // the listings' folders
     lit:           Maybe(links.Cell),  // the link ctrl+alt+arrows lit, until alt is lifted
     find_query:    ui.Fixed_Text(host.FIND_QUERY_BYTES),  // the last find's
 }
@@ -43,17 +46,18 @@ main :: proc() {
     piece.information_flags("pome", VERSION, NOTICES, README)
     pome := &instance
     pome.app = {app_id = "pome", config_path = "pome/pome.conf", frame = frame, config = config_read, config_built_in = BUILT_IN}
-    // (hole pome-listing :tags pome :sev gap) a folder, or no path, is refused; it should open as a listing edited as text, its edits applied on save.
-    if len(os.args) != 2 || !os.is_file(os.args[1]) {
-        fmt.eprintln("usage: pome FILE")
+    if len(os.args) > 2 {
+        fmt.eprintln("usage: pome [FILE or FOLDER]")
         os.exit(1)
     }
-    opening = os.args[1]
+    here := os.get_working_directory(context.temp_allocator) or_else "/"
+    opening = len(os.args) == 2 ? filepath.abs(os.args[1]) or_else os.args[1] : here
     lua_start(pome)
     host.command_line_history_open(pome)
-    ui.path_set(&pome.workspace, os.get_working_directory(context.temp_allocator) or_else "/")
+    ui.path_set(&pome.workspace, here)
     host.language_servers_start(pome)
     ui.timer_open(&pome.unsaved_timer)
+    ui.watch_open(&pome.watch)
     code := ui.run(pome)
     unsaved_write(pome)
     helix.language_servers_stop(pome.language_servers)
@@ -80,6 +84,7 @@ frame :: proc(app: ^ui.App) {
         opening = ""
     }
     unsaved_take(pome)
+    listings_follow(pome)
     host.runs_take(pome)
     host.grammar_builds_take(pome)
     host.language_servers_take(pome)

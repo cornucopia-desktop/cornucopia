@@ -10,7 +10,8 @@ the `pear` collection, on libsc2ui.
 
 A folder, or no path for the one pome starts in, opens in files, listed as oket lists it: a
 filter row, a `..` row, then mode, size (as `ls -h`), date and name for each entry, folders first.
-Up and down put the caret at the end of a name; edits to a row's columns are ignored. ctrl+s
+Up and down put the caret at the end of a name. A mode's rwx flags can be edited in place;
+other edits to a row's columns are ignored. ctrl+s
 applies the rows: a name
 changed renames, a row marked with ctrl+Delete goes to the trash, a new row from ctrl+n is made, a
 folder when its name ends in /. enter goes into a folder (or up, on `..`) or opens a file in the

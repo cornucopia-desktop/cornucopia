@@ -31,6 +31,7 @@ main :: proc() {
     }
     // (hole pome-highlight :tags pome :sev gap) no colors; pearuser's highlight_start is in package pearuser.
     // (hole pome-language-servers :tags pome :sev gap) the text is never served; pearuser's language servers start in package pearuser.
+    // (hole pome-server :tags pome :sev gap :needs (sc2-open-fds window-split wake-per-window key-repeat-timing window-close-frees)) one process per text; should serve windows from fds sent over its socket, one Pome each, from one epoll.
     os.exit(ui.run(&pome))
 }
 

@@ -5,6 +5,7 @@ import "core:thread"
 import "sc2"
 
 // The screen wake ticks, from any thread; nil outside run.
+// (hole wake-per-window :tags ui :sev gap) one wake_screen per process; readers, thumbnail workers, fields and apps' ui.wake() cannot say which window to tick.
 @(private = "file")
 wake_screen: ^sc2.Screen
 

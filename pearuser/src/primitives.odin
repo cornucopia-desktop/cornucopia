@@ -615,7 +615,7 @@ listing_set_shape :: proc "c" (state: ^lua.State) -> c.int {
     form := fmt.tprintf("(listing :folder %s :shape %s)", conf_quote(host.home_shorten(folder)), SHAPE_NAMES[shape])
     written := strings.builder_make(context.temp_allocator)
     replaced := false
-    for piece in conf.cut(config, string(read), context.temp_allocator) {
+    for piece in conf.cut(config, string(read)) {
         if found, is_listing := piece_field(config, piece, "listing", "folder"); is_listing && clean_home_expand(found) == folder {
             strings.write_string(&written, form)
             replaced = true
@@ -678,7 +678,7 @@ bookmarks_remove :: proc "c" (state: ^lua.State) -> c.int {
     }
     kept := strings.builder_make(context.temp_allocator)
     removed, line_end_dropped := false, true
-    for piece in conf.cut(config, string(read), context.temp_allocator) {
+    for piece in conf.cut(config, string(read)) {
         bytes := piece.bytes
         if _, is_filler := piece.kind.(conf.Filler); is_filler && !line_end_dropped {
             newline := strings.index_byte(bytes, '\n')
@@ -715,7 +715,7 @@ bookmarks_order :: proc "c" (state: ^lua.State) -> c.int {
     if read_problem != nil {
         return host.fail(state, fmt.tprintf("cannot read %s: %s", config, os.error_string(read_problem)))
     }
-    pieces := conf.cut(config, string(read), context.temp_allocator)
+    pieces := conf.cut(config, string(read))
     held := make([dynamic]string, context.temp_allocator)
     for piece in pieces {
         if folder, is_bookmark := bookmark_folder(config, piece); is_bookmark {

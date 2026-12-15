@@ -58,7 +58,6 @@ Tab :: struct {
     locked:     bool,  // an unlocked listing or terminal follows the workspace
     body:       Tab_Body,
     shown_last: time.Tick,  // the last frame it was the shown tab
-    find_query: ui.Fixed_Text(host.FIND_QUERY_BYTES),  // its last find's
 }
 
 Tab_Body :: union #no_nil {

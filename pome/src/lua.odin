@@ -29,7 +29,8 @@ PRIMITIVES := [?]host.Primitive {
 @(private = "file")
 HOOKS :: host.Hooks {
     folder = proc(host: ^host.Host) -> string { return os.dir(ui.path_string(&document_shown(pome_from(host)).path)) },
-    output = host.say,
+    output = proc(host: ^host.Host, line: ^lua.State, value: string) { pane_output(pome_from(host), line, value) },
+    line_ended = proc(host: ^host.Host, line: ^lua.State) { pane_line_ended(pome_from(host), line) },
     run_ended = proc(host: ^host.Host) {},
     texts = proc(host: ^host.Host) -> []^text.Text {
         pome := pome_from(host)
@@ -150,11 +151,14 @@ documents_open_at :: proc "c" (state: ^lua.State) -> c.int {
     return 0
 }
 
-// Whether there was a place to go back to.
+// Whether there was a place to go back to; while the command line is typed in, a run.
 @(private = "file")
 history_back :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
     pome := pome_of(state)
+    if pome.command_line.typing {
+        return host.give(state, pane_step(pome, -1))
+    }
     return host.give(state, history_step(pome, &pome.back, &pome.forward))
 }
 
@@ -162,6 +166,9 @@ history_back :: proc "c" (state: ^lua.State) -> c.int {
 history_forward :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
     pome := pome_of(state)
+    if pome.command_line.typing {
+        return host.give(state, pane_step(pome, 1))
+    }
     return host.give(state, history_step(pome, &pome.forward, &pome.back))
 }
 
@@ -182,25 +189,27 @@ links_light :: proc "c" (state: ^lua.State) -> c.int {
 @(private = "file")
 links_lit :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
-    link, lit := link_lit(pome_of(state))
-    return link_give(state, link, lit)
+    pome := pome_of(state)
+    link, lit := link_lit(pome)
+    return link_give(state, pome, link, lit)
 }
 
 // The target and kind of the link under the caret, else nil.
 @(private = "file")
 links_at_caret :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
-    link, under := link_at_caret(pome_of(state))
-    return link_give(state, link, under)
+    pome := pome_of(state)
+    link, under := link_at_caret(pome)
+    return link_give(state, pome, link, under)
 }
 
 @(private = "file")
-link_give :: proc(state: ^lua.State, link: ^links.Link, found: bool) -> c.int {
+link_give :: proc(state: ^lua.State, pome: ^Pome, link: ^links.Link, found: bool) -> c.int {
     if !found {
         lua.pushnil(state)
         return 1
     }
-    host.lua_value_push(state, links.target(link))
+    host.lua_value_push(state, pane_target(pome, link))
     host.lua_value_push(state, KIND_NAMES[link.kind])
     return 2
 }

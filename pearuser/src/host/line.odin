@@ -11,8 +11,8 @@ import lua "vendor:lua/5.4"
 
 LINES :: "host.lines"  // the registry's table of running lines, which keeps them from the collector
 
-// Runs it until it ends or waits.
-line_start :: proc(host: ^Host, text: string) {
+// Runs it until it ends or waits; the line it runs as, which the hooks are given.
+line_start :: proc(host: ^Host, text: string) -> ^lua.State {
     state := host.lua
     line := pearline.start(state, strings.clone_to_cstring(text, context.temp_allocator))
     lua.L_getsubtable(state, lua.REGISTRYINDEX, LINES)
@@ -22,6 +22,7 @@ line_start :: proc(host: ^Host, text: string) {
     lua.pop(state, 2)
     lua.sethook(line, watchdog, lua.MASKCOUNT, 10000)
     line_resume(host, line, 0)
+    return line
 }
 
 // The wait ended: values go back as what the primitive that waited gives.
@@ -94,12 +95,13 @@ line_resume :: proc(host: ^Host, line: ^lua.State, arguments: i32) {
         return
     case .OK:
         if results > 0 && lua.type(line, -1) == .STRING {
-            host.hooks.output(host, strings.trim_right_space(lua_string(line, -1)))
+            host.hooks.output(host, line, strings.trim_right_space(lua_string(line, -1)))
         }
     case .ERRRUN, .ERRSYNTAX, .ERRMEM, .ERRERR, .ERRFILE:
         say(host, lua_string(line, -1))
     }
     line_drop(host, line)
+    host.hooks.line_ended(host, line)
 }
 
 LUA_TIME_LIMIT :: time.Second

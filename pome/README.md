@@ -7,8 +7,10 @@ the `pear` collection, on libsc2ui.
     ../build.sh pome    # sc2, the libs, pearuser for its rust-util-deps, then pome
     ../vendor/sc2/build/sc2 build/pome FILE
 
-alt+c opens the command line in the strip: a pearline line, as in pearuser. `open PATH` shows a
-file; PATH:LINE:COL puts the caret there. alt+shift+left and right go back and forward.
+alt+c opens the command line, a pearline line as in pearuser, with the pane above it: the lines
+entered there, one run at a time, with what each gave and said. alt+shift+left and right step
+the runs while it is open; esc closes both. `open PATH` shows a file; PATH:LINE:COL puts the
+caret there. Otherwise alt+shift+left and right go back and forward between places.
 ctrl+alt+arrows light the nearest link (a path, path:line:col or URL) while alt is held;
 alt+enter follows it, enter the one under the caret, shift+enter is always a new line. ctrl+s
 saves, ctrl+f finds, alt+k lists the binds. They are in ~/.config/pome/pome.conf; your ops go in

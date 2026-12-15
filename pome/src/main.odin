@@ -23,6 +23,8 @@ Pome :: struct {
     shown:         int,  // into documents
     back, forward: Places,
     found:         links.Found,  // in the rows drawn last
+    body:          mu.Rect,  // the shown text's, drawn last
+    pane:          Pane,
     lit:           Maybe(links.Cell),  // the link ctrl+alt+arrows lit, until alt is lifted
     find_query:    ui.Fixed_Text(host.FIND_QUERY_BYTES),  // the last find's
 }
@@ -76,7 +78,8 @@ frame :: proc(app: ^ui.App) {
     host.grammar_builds_take(pome)
     host.language_servers_take(pome)
     columns, rows := i32(pome.screen.columns), i32(pome.screen.rows)
-    area := mu.Rect{0, 0, columns, max(rows - 1, 1)}
+    under := pome.command_line.typing ? max(rows / 3, 3) : 1  // the pane, its last row the strip
+    area := mu.Rect{0, 0, columns, max(rows - under, 1)}
     shown := document_shown(pome)
     host.popups_draw(pome)
     find_popup_draw(pome, area)
@@ -89,7 +92,13 @@ frame :: proc(app: ^ui.App) {
     mu.layout_begin_column(ctx)
     text.draw(pome, shown)
     mu.layout_end_column(ctx)
+    links.clear(&pome.found)
     links_scan(pome, shown, text.body_of(shown, area))
+    pome.pane.rect = {}
+    if under > 1 {
+        pane_draw(pome, {0, area.h, columns, under - 1})
+    }
+    link_lit_draw(pome)
     strip_draw(pome, {0, rows - 1, columns, 1})
 }
 
@@ -98,7 +107,8 @@ frame :: proc(app: ^ui.App) {
 strip_draw :: proc(pome: ^Pome, rect: mu.Rect) {
     if pome.command_line.typing {
         if typed, entered := host.command_line_draw(pome, rect); entered {
-            host.line_start(pome, typed)
+            host.field_open(pome, &pome.command_line, "")  // the pane stays, on the new run
+            pane_line_start(pome, typed)
         }
         return
     }

@@ -31,7 +31,8 @@ list places into the pane, each row a link: `grep PATTERN [FOLDER]` (rg), `files
 Holding alt, the arrows light the nearest link (a path, path:line:col or URL) that way, in the
 pane while the command line is open, else in the shown view; enter follows it and closes the
 command line, and lifting alt drops it. With nothing lit, alt+enter and enter follow the link
-under the caret; shift+enter is always a new line. ctrl+s
-saves, ctrl+f finds, alt+k lists the binds. They are in ~/.config/pome/pome.conf; your ops go in
+under the caret; shift+enter is always a new line. alt+n and alt+p follow the shown run's next
+and previous result, the leftmost link on a row, with no pane open. F12 goes to the definition.
+A file changed on disk is read again, or asked about when it has edits. ctrl+s saves, ctrl+f finds, alt+k lists the binds. They are in ~/.config/pome/pome.conf; your ops go in
 ~/.config/pome/pearline.lua. Unsaved edits are kept per workspace and come back when pome next
 opens a file there.

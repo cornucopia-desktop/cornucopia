@@ -53,7 +53,7 @@ main :: proc() {
         }
         fmt.println(problem == .None ? "ok" : fmt.tprint("problem", problem))
     case "extract-paths":
-        extracted, failure, ok := archive.paths_extract(os.args[3:], os.args[2], {})
+        extracted, failure, ok := archive.paths_extract(os.args[3:], os.args[2], &archive.Passwords{})
         if !ok {
             fmt.println("problem", failure.problem)
             return
@@ -63,7 +63,7 @@ main :: proc() {
             fmt.println(path)
         }
     case "extract-into":
-        placed, failure, ok := archive.extract_into(os.args[3:], os.args[2], {})
+        placed, failure, ok := archive.extract_into(os.args[3:], os.args[2], &archive.Passwords{})
         if !ok {
             fmt.println("problem", failure.problem, failure.message)
             return

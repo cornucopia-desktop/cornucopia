@@ -503,7 +503,7 @@ files_extract :: proc "c" (state: ^lua.State) -> c.int {
     host.waits_check(state, pearuser, "files.extract", false)
     paths := host.texts_argument(state, 1)
     folder := host.home_expand(host.text_argument(state, 2))
-    return file_operation_start(state, pearuser, "extract", paths, Extract_Work{ui.path_of(folder), passwords_clone(pearuser)})
+    return file_operation_start(state, pearuser, "extract", paths, Extract_Work{ui.path_of(folder), pearuser.passwords})
 }
 
 // The freedesktop home trash.

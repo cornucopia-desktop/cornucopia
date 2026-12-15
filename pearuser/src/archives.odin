@@ -33,7 +33,7 @@ archive_open :: proc(pearuser: ^Pearuser, tab: Tab_Number, from, path: string) {
     host.say(pearuser, fmt.tprintf("reading %s…", filepath.base(path)))
     pending.tab = tab
     ui.path_set(&pending.from, from)
-    archive.read_start(&pending.read, path, password_held(pearuser, path))
+    archive.read_start(&pending.read, path, archive.passwords_find(&pearuser.passwords, path))
 }
 
 // Lands each read; each frame.
@@ -96,7 +96,7 @@ extraction_start :: proc(pearuser: ^Pearuser, archive_path, path: string) {
         return
     }
     host.say(pearuser, fmt.tprintf("extracting %s…", filepath.base(path)))
-    archive.extraction_start(extraction, archive_path, path, folder, password_held(pearuser, archive_path))
+    archive.extraction_start(extraction, archive_path, path, folder, archive.passwords_find(&pearuser.passwords, archive_path))
 }
 
 // path, inside the archive at file, opened as enter opens it: a folder in a new listing tab, a
@@ -221,41 +221,13 @@ extraction_percent_shown :: proc(pearuser: ^Pearuser) -> (percent: u8, running: 
     return archive.extraction_percent(used[len(used) - 1]), true
 }
 
-// The password given for the archive, which is forgotten once it proves wrong.
-password_held :: proc(pearuser: ^Pearuser, archive_path: string) -> Maybe(string) {
-    if password, held := pearuser.passwords[archive_path]; held {
-        return password
-    }
-    return nil
-}
-
-// Each held password, by archive, for a step's thread.
-// (hole passwords-fixed) the map cloned for each copy or extract run; a fixed table copies by value.
-passwords_clone :: proc(pearuser: ^Pearuser) -> map[string]string {
-    passwords := make(map[string]string, len(pearuser.passwords))
-    for archive_path, password in pearuser.passwords {
-        passwords[strings.clone(archive_path)] = strings.clone(password)
-    }
-    return passwords
-}
-
-password_keep :: proc(pearuser: ^Pearuser, archive_path, password: string) {
-    password_forget(pearuser, archive_path)
-    pearuser.passwords[strings.clone(archive_path)] = strings.clone(password)
-}
-
-password_forget :: proc(pearuser: ^Pearuser, archive_path: string) {
-    key, password := delete_key(&pearuser.passwords, archive_path)
-    delete(key)
-    ui.secret_copy_delete(password)
-}
-
 password_wanted :: proc(problem: hz.Error) -> bool {
     return problem == .Password || problem == .Wrong_Password
 }
 
 password_ask :: proc(pearuser: ^Pearuser, archive_path: string, problem: hz.Error, retry: Retry) {
-    password_forget(pearuser, archive_path)
+    // the given one proved wrong
+    archive.passwords_forget(&pearuser.passwords, archive_path)
     pearuser.question = Password_Question{archive = ui.path_of(archive_path), wrong = problem == .Wrong_Password, retry = retry}
 }
 

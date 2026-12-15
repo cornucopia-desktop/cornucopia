@@ -5,6 +5,7 @@ import "core:fmt"
 import "core:path/filepath"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
+import "archive"
 import "terminal"
 import "host"
 
@@ -113,7 +114,7 @@ password_question_draw :: proc(pearuser: ^Pearuser, question: ^Password_Question
     given := ui.secret_field(pearuser, &question.secret)
     ui.popup_end(pearuser)
     if given {
-        password_keep(pearuser, archive_path, ui.secret_text(&question.secret))
+        archive.passwords_keep(&pearuser.passwords, archive_path, &question.secret)
         switch &retry in question.retry {
         case Read_Retry:
             archive_open(pearuser, retry.tab, ui.path_string(&retry.from), archive_path)

@@ -36,13 +36,13 @@ FILE_OPERATION_NAMES := [File_Operation]string {
 // Each takes the value's paths, one a line.
 Copy_Work :: struct {
     folder:      ui.Path,
-    passwords:   map[string]string,  // the held ones, by archive
+    passwords:   archive.Passwords,  // the held ones
     temp_folder: Maybe(ui.Path),  // pearuser's, where paths inside an archive are extracted first
 }
 
 // A copy into folder, with the passwords held now.
 copy_work_make :: proc(pearuser: ^Pearuser, folder: string) -> Copy_Work {
-    work := Copy_Work{folder = ui.path_of(folder), passwords = passwords_clone(pearuser)}
+    work := Copy_Work{folder = ui.path_of(folder), passwords = pearuser.passwords}
     if temp, made := &pearuser.temp_folder.?; made {
         work.temp_folder = temp.path
     }
@@ -56,7 +56,7 @@ Move_Work :: struct {
 // Archives whole, and paths inside them, into folder, made if it is not there.
 Extract_Work :: struct {
     folder:    ui.Path,
-    passwords: map[string]string,  // the held ones, by archive
+    passwords: archive.Passwords,  // the held ones
 }
 
 Trash_Work :: struct {}
@@ -124,11 +124,9 @@ file_runs_take :: proc(pearuser: ^Pearuser) {
 file_waiting_restart :: proc(pearuser: ^Pearuser, waiting: ^File_Waiting) {
     #partial switch &each in waiting.work {
     case Copy_Work:
-        passwords_delete(each.passwords)
         each = copy_work_make(pearuser, ui.path_string(&each.folder))
     case Extract_Work:
-        passwords_delete(each.passwords)
-        each.passwords = passwords_clone(pearuser)
+        each.passwords = pearuser.passwords
     }
     old := waiting.run
     file_lock_free(waiting)
@@ -164,11 +162,11 @@ file_lock_free :: proc(waiting: ^File_Waiting) {
 
 @(private = "file")
 file_work_free :: proc(held: ^File_Work) {
-    switch work in held^ {
+    switch &work in held^ {
     case Copy_Work:
-        passwords_delete(work.passwords)
+        archive.passwords_clear(&work.passwords)
     case Extract_Work:
-        passwords_delete(work.passwords)
+        archive.passwords_clear(&work.passwords)
     case Move_Work, Trash_Work:
     case Rename_Work:
         for name in work.names {
@@ -204,7 +202,7 @@ file_work_run :: proc(waiting: ^File_Waiting) -> (placed, problem: string, ok: b
     case Copy_Work:
         return copy_run(waiting, paths, &work)
     case Extract_Work:
-        extracted, failure, extracted_ok := archive.extract_into(paths, ui.path_string(&work.folder), work.passwords)
+        extracted, failure, extracted_ok := archive.extract_into(paths, ui.path_string(&work.folder), &work.passwords)
         if !extracted_ok {
             return "", extract_failure_read(waiting, failure), false
         }
@@ -235,7 +233,7 @@ copy_run :: proc(waiting: ^File_Waiting, paths: []string, work: ^Copy_Work) -> (
         return "", fmt.tprintf("cannot make a folder to extract into: %s", os.error_string(made)), false
     }
     defer os.remove_all(temp)
-    extracted, failure, extracted_ok := archive.paths_extract(paths, temp, work.passwords)
+    extracted, failure, extracted_ok := archive.paths_extract(paths, temp, &work.passwords)
     if !extracted_ok {
         return "", extract_failure_read(waiting, failure), false
     }
@@ -249,14 +247,5 @@ extract_failure_read :: proc(waiting: ^File_Waiting, failure: archive.Extract_Fa
         waiting.archive_locked = Archive_Lock{strings.clone(failure.archive), failure.problem}
     }
     return fmt.tprintf("cannot extract from %s: %s", filepath.base(failure.archive), failure.message)
-}
-
-@(private = "file")
-passwords_delete :: proc(passwords: map[string]string) {
-    for archive_path, password in passwords {
-        delete(archive_path)
-        ui.secret_copy_delete(password)
-    }
-    delete(passwords)
 }
 

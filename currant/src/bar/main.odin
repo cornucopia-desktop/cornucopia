@@ -1,4 +1,3 @@
-// (hole memory-map) this part not mapped yet.
 // currant: cornucopia's status bar. One row on the top edge, laid out by currant.conf in seven slots of
 // pieces: the built-in ones (tags, date, tray, mark, weather, nightlight) and cornucopia's actions. Facts come from
 // kippsrv.
@@ -23,7 +22,7 @@ import "libs:libsc2ui/src/sc2"
 import mu "../../../vendor/microui"
 
 // A key the user's currant.conf leaves out takes this file's value.
-BUILT_IN :: #load("../currant.conf", string)
+BUILT_IN :: #load("../currant.conf", cstring)
 TAG_COUNT :: 9
 NAME_LIMIT :: 15  // the kernel keeps a process name's first 15 bytes
 
@@ -151,9 +150,9 @@ main :: proc() {
             surface = {kind = sc2.SURFACE_PANEL, position = sc2.POSITION_TOP, rows = 1},
             frame   = frame,
             config  = config,
-            config_built_in = BUILT_IN,
+            config_built_in = string(BUILT_IN),
         },
-        built_in = forms.read_text("the built-in currant.conf", strings.clone_to_cstring(BUILT_IN)),
+        built_in = forms.read_text("the built-in currant.conf", BUILT_IN),
         lit      = make(map[string]bool),
     }
     subscriptions := SUBSCRIPTIONS

@@ -131,14 +131,14 @@ defshorthand("w", pearline.workspace)
 ```lua
 -- Open PATH in a new tab.
 function pearline.open_tab(path)
-    pearuser.tabs.open(pearuser.paths.resolve(path))
+    pearuser.tabs.open(host.paths.resolve(path))
 end
 
 -- One of the input's lines, picked in the picker.
 function pearline.pick_line()
     local lines = {}
     for line in line_input():gmatch("[^\n]+") do lines[#lines + 1] = line end
-    return pearuser.pick.line(lines)
+    return host.pick.line(lines)
 end
 
 -- The listing's selected paths.

@@ -14,6 +14,7 @@ import "../grammar"
 import "../helix"
 
 Text :: struct {
+    id:        u64,  // host.text_open's, unique while the app runs; 0 for a text opened otherwise
     path:      ui.Path,
     document:  ^helix.Document,
     top_line:  int,  // the first line shown

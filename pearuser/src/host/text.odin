@@ -14,6 +14,8 @@ text_open :: proc(host: ^Host, shown: ^text.Text, path: string) -> bool {
         say(host, fmt.tprintf("cannot open %s: %s", path, os.error_string(problem)))
         return false
     }
+    host.texts_opened += 1
+    shown.id = host.texts_opened
     shown.caret_centered = host.settings.caret_centered
     shown.completing = host.settings.completion
     shown.hovering = host.settings.hover

@@ -12,7 +12,7 @@ import "terminal"
 import "host"
 
 // A one-line textbox in place of a bar, typed in until enter, escape or a click away.
-// (hole host-command-line :tags (extract pearuser pome) :sev gap) Field, the history file and command_line_draw take ^Pearuser; the host holds them and draws the line into a rect the app gives, bash runs staying pearuser's.
+// (hole host-command-line :tags (extract pearuser pome) :sev gap) Field, the history file and command_line_draw take ^Pearuser; the host holds them and draws the line into a rect the app gives, bash runs staying pearuser's; the Lua group command_line moves to the global host with it.
 Field :: struct {
     typing: bool,
     text:   [1024]u8,

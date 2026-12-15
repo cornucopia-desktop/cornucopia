@@ -24,11 +24,9 @@ HOOKS :: host.Hooks {
         }
         return found[:]
     },
-    text_of = proc(host: ^host.Host, owner: u64) -> (shown: ^text.Text, open: bool) {
-        pearuser := pearuser_from(host)
-        index := tab_numbered(pearuser, Tab_Number(owner)) or_return
-        return tab_text(&pearuser.tabs[index])
-    },
+    shown = shown_hook,
+    text_at = text_at_hook,
+    edited_at = edited_at_hook,
     question_up = proc(host: ^host.Host) -> bool { return pearuser_from(host).question != nil },
 }
 

@@ -75,6 +75,27 @@ function pearline.follow_link()
     helpers.follow(target, kind)
 end
 
+-- Follow the shown run's next result: the leftmost link on its next row with one (grep's,
+-- a build's, references'). The command line closes.
+function pearline.next_result()
+    helpers.result(1)
+end
+
+-- Follow the shown run's previous result.
+function pearline.previous_result()
+    helpers.result(-1)
+end
+
+function helpers.result(step)
+    local target, kind = pome.pane.next(step)
+    if not target then
+        host.say("no more results")
+        return
+    end
+    host.command_line.clear()
+    helpers.follow(target, kind)
+end
+
 -- Follow the link under the caret, else a new line.
 function pearline.enter()
     local target, kind = pome.links.at_caret()

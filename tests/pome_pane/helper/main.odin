@@ -30,6 +30,10 @@ main :: proc() {
         case "enter": pome.pane_line_start(&host, line)
         case "bind": pearhost.line_start(&host, line)
         case "typing": host.command_line.typing = true
+        case "result":
+            target, _, ok := pome.pane_next(&host, line == "next" ? 1 : -1)
+            fmt.println(ok ? target : "none")
+            continue
         }
         for len(pearhost.slots_used(&host.waiting)) > 0 {
             time.sleep(5 * time.Millisecond)

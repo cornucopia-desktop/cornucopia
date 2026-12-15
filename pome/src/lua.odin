@@ -22,6 +22,7 @@ PRIMITIVES := [?]host.Primitive {
     {"history", "back", history_back},
     {"history", "forward", history_forward},
     {"links", "lit", links_lit},
+    {"pane", "next", pane_next_give},
     {"links", "at_caret", links_at_caret},
     {"views", "show", views_show},
     {"files", "op", files_op},
@@ -259,13 +260,30 @@ files_op :: proc "c" (state: ^lua.State) -> c.int {
     return 0
 }
 
-// The lit link's target and kind, else nil.
+// The lit link's target and kind, else nil; alt+n and alt+p go on from a pane link's row.
 @(private = "file")
 links_lit :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
     pome := pome_of(state)
     link, lit := link_lit(pome)
+    if lit {
+        pane_followed_from(pome, link)
+    }
     return link_give(state, pome, link, lit)
+}
+
+// (step): the target and kind of the shown run's next result that way, else nil.
+@(private = "file")
+pane_next_give :: proc "c" (state: ^lua.State) -> c.int {
+    context = host.lua_context()
+    target, kind, ok := pane_next(pome_of(state), int(lua.L_checkinteger(state, 1)))
+    if !ok {
+        lua.pushnil(state)
+        return 1
+    }
+    host.lua_value_push(state, target)
+    host.lua_value_push(state, KIND_NAMES[kind])
+    return 2
 }
 
 // The target and kind of the link under the caret, else nil.

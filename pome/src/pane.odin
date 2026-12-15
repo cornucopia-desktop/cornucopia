@@ -21,6 +21,7 @@ Run :: struct {
     running: ^lua.State,  // until it ends
     done:    bool,
     top:     int,  // the first output row shown
+    followed: int,  // the output row a result was last followed from; -1 for none
 }
 
 Pane :: struct {
@@ -40,7 +41,7 @@ pane_line_start :: proc(pome: ^Pome, typed: string) {
         pane.count -= 1
     }
     run := &pane.runs[pane.count]
-    run^ = {line = strings.clone(typed), folder = ui.path_of(pome.hooks.folder(pome))}
+    run^ = {line = strings.clone(typed), folder = ui.path_of(pome.hooks.folder(pome)), followed = -1}
     strings.builder_init(&run.output)
     pane.shown = pane.count
     pane.count += 1
@@ -126,12 +127,57 @@ pane_draw :: proc(pome: ^Pome, rect: mu.Rect) {
         if run.top + row >= len(rows) {
             break
         }
-        shown, _ := strings.replace_all(rows[run.top + row], "\t", "    ", context.temp_allocator)
+        shown := row_shown(rows[run.top + row])
         at := mu.Vec2{pane.rect.x, pane.rect.y + i32(row)}
         mu.draw_text(ctx, nil, shown, at, ctx.style.colors[.TEXT])
         runes := utf8.string_to_runes(shown, context.temp_allocator)
         links_add(pome, {int(at.y), int(at.x)}, runes, text.cell_starts(runes), 0)
     }
+}
+
+// The leftmost link on the shown run's nearest output row with one, step rows on from the one last
+// followed (from either end at first), its target resolved; that row is followed now.
+pane_next :: proc(pome: ^Pome, step: int) -> (target: string, kind: links.Kind, ok: bool) {
+    pane := &pome.pane
+    if pane.count == 0 {
+        return
+    }
+    run := &pane.runs[pane.shown]
+    rows := strings.split_lines(strings.trim_right_space(strings.to_string(run.output)), context.temp_allocator)
+    row := run.followed
+    if row < 0 {
+        row = step > 0 ? -1 : len(rows)
+    }
+    found := new(links.Found, context.temp_allocator)
+    for row += step; row >= 0 && row < len(rows); row += step {
+        runes := utf8.string_to_runes(row_shown(rows[row]), context.temp_allocator)
+        links.scan(found, row, runes, text.cell_starts(runes), 0)
+        if found.count > 0 {
+            run.followed = row
+            link := &found.links[0]
+            target = links.target(link)
+            if link.kind != .Url {
+                target = host.path_resolve(target, ui.path_string(&run.folder))
+            }
+            return target, link.kind, true
+        }
+    }
+    return
+}
+
+// A lit link in the pane followed: alt+n and alt+p go on from its row.
+pane_followed_from :: proc(pome: ^Pome, link: ^links.Link) {
+    pane := &pome.pane
+    row := i32(link.at.row)
+    if pane.count > 0 && row >= pane.rect.y && row < pane.rect.y + pane.rect.h {
+        pane.runs[pane.shown].followed = pane.runs[pane.shown].top + int(row - pane.rect.y)
+    }
+}
+
+@(private = "file")
+row_shown :: proc(row: string) -> string {
+    shown, _ := strings.replace_all(row, "\t", "    ", context.temp_allocator)
+    return shown
 }
 
 // target, a relative path from where the shown run ran when link is in the pane.

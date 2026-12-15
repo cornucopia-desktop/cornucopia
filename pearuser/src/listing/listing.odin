@@ -186,7 +186,7 @@ renames :: proc(listing: ^Listing) -> (paths, names: []string, renaming: bool) {
     changed_paths := make([dynamic]string, context.temp_allocator)
     changed_names := make([dynamic]string, context.temp_allocator)
     for &each in held.texts {
-        name := text.contents(&each, context.temp_allocator)
+        name := text.contents(&each)
         path := ui.path_string(&each.path)
         if name != filepath.base(path) {
             append(&changed_paths, path)
@@ -367,7 +367,7 @@ row :: proc(app: ^ui.App, rows: Rows, index: int) -> ui.Item {
         if named, typed_in := renaming.by_name[entry.name]; typed_in {
             name := &renaming.texts[named]
             anchor, head := text.primary_ends(name)
-            return {icon = icon(listing, entry), label = text.contents(name, context.temp_allocator), edit = ui.Item_Edit{anchor, head}, size = entry.size}
+            return {icon = icon(listing, entry), label = text.contents(name), edit = ui.Item_Edit{anchor, head}, size = entry.size}
         }
     }
     if _, inside := in_archive(listing); !inside && slice.contains(rows.unsaved, path_of(listing, entry.name)) {

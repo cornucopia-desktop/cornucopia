@@ -33,13 +33,13 @@ main :: proc() {
         pearhost.message_clear(&host)
         switch os.args[index] {
         case "edit":
-            contents := text.contents(&overlay.text, context.temp_allocator)
+            contents := text.contents(&overlay.text)
             edited, _ := strings.replace(contents, os.args[index + 1], os.args[index + 2], 1, context.temp_allocator)
             text.contents_replace(&overlay.text, edited)
             pearhost.line_start(&host, "save")
             index += 3
         case "toggle":
-            contents := text.contents(&overlay.text, context.temp_allocator)
+            contents := text.contents(&overlay.text)
             line := strings.count(contents[:strings.index(contents, os.args[index + 1])], "\n")
             text.contents_replace(&overlay.text, contents)
             text.go_to_line(&overlay.text, line)

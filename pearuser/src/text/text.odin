@@ -194,9 +194,9 @@ modified :: proc(text: ^Text) -> bool {
     return helix.modified(text.document)
 }
 
-// (hole allocator-param) every caller passes context.temp_allocator; drop the param, allocate in temp.
-contents :: proc(text: ^Text, allocator := context.allocator) -> string {
-    return helix.text(text.document, allocator)
+// Temp-allocated.
+contents :: proc(text: ^Text) -> string {
+    return helix.text(text.document, context.temp_allocator)
 }
 
 // Where the caret is, how long the text is, the grammar coloring it, and the diagnostic on the
@@ -349,9 +349,9 @@ colored :: proc(text: ^Text) -> bool {
 // What it says goes to the status line.
 save :: proc(text: ^Text) -> (said: string, ok: bool) {
     path := ui.path_string(&text.path)
-    bytes := contents(text, context.temp_allocator)
+    bytes := contents(text)
     if text.is_forms {
-        for piece in conf.cut(path, bytes, context.temp_allocator) {
+        for piece in conf.cut(path, bytes) {
             if broken, is_broken := piece.kind.(conf.Broken); is_broken {
                 return fmt.tprintf("not saved: %s", broken.problem), false
             }

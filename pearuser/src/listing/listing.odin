@@ -27,7 +27,6 @@ Listing :: struct {
     entries:   [dynamic]Entry,
     list:      ui.List,
     problem:   os.Error,  // from reading the folder
-    // (hole folder-history-ring :tags (memory pearuser) :sev polish) back and forward grow unbounded, each folder cloned; [FOLDER_HISTORY :: 64]Path rings, oldest dropped.
     back:      [dynamic]string,  // folders left, the nearest last
     forward:   [dynamic]string,  // folders gone back from, the nearest last
     renaming:  Maybe(Renaming),
@@ -40,18 +39,21 @@ Renaming :: struct {
     by_name: map[string]int,  // an entry's name, in its text's path, to its text
 }
 
+SPOTS_MAX :: 256
+
 // Where a listing was in a folder: the entry at its cursor, and its scroll.
 @(private = "file")
 Spot :: struct {
-    name:   string,
-    scroll: int,
+    folder, name: ui.Path,
+    scroll:       int,
 }
 
-// Every listing's, by folder: a listing coming back to a folder, by any way, lands on its spot.
-// Previews read folders off the frame, hence the lock.
-// (hole spots-fixed :tags (memory pearuser) :sev polish) grows by every folder ever listed, key and name cloned; a [SPOTS_MAX :: 256] ring of {Path, [NAME_CAPACITY :: 256]u8, scroll}, oldest overwritten.
+// Every listing's: a listing coming back to a folder, by any way, lands on its spot. Past
+// SPOTS_MAX the oldest is overwritten. Previews read folders off the frame, hence the lock.
 @(private = "file")
-spots: map[string]Spot
+spots: [SPOTS_MAX]Spot
+@(private = "file")
+spots_oldest: int
 @(private = "file")
 spots_lock: sync.Mutex
 
@@ -563,10 +565,10 @@ spot_keep :: proc(listing: ^Listing) {
         return
     }
     sync.guard(&spots_lock)
-    spot_put(folder, {listing.entries[listing.list.cursor].name, listing.list.scroll})
+    spot_put(folder, listing.entries[listing.list.cursor].name, listing.list.scroll)
     for parent := parent_of(folder); parent != folder; parent = parent_of(folder) {
-        if parent not_in spots {
-            spot_put(parent, {filepath.base(folder), 0})
+        if spot_find(parent) == nil {
+            spot_put(parent, filepath.base(folder), 0)
         }
         folder = parent
     }
@@ -581,28 +583,37 @@ parent_of :: proc(folder: string) -> string {
 
 // Must hold spots_lock.
 @(private = "file")
-spot_put :: proc(folder: string, spot: Spot) {
-    held, has := &spots[folder]
-    if !has {
-        spots[strings.clone(folder)] = {strings.clone(spot.name), spot.scroll}
-        return
+spot_put :: proc(folder, name: string, scroll: int) {
+    spot := spot_find(folder)
+    if spot == nil {
+        spot = &spots[spots_oldest]
+        spots_oldest = (spots_oldest + 1) % SPOTS_MAX
+        ui.path_set(&spot.folder, folder)
     }
-    if held.name != spot.name {
-        delete(held.name)
-        held.name = strings.clone(spot.name)
+    ui.path_set(&spot.name, name)
+    spot.scroll = scroll
+}
+
+// nil when folder has none. Must hold spots_lock.
+@(private = "file")
+spot_find :: proc(folder: string) -> ^Spot {
+    for &spot in spots {
+        if ui.path_string(&spot.folder) == folder {
+            return &spot
+        }
     }
-    held.scroll = spot.scroll
+    return nil
 }
 
 @(private = "file")
 spot_land :: proc(listing: ^Listing) {
     sync.guard(&spots_lock)
-    spot, has := spots[ui.path_string(&listing.directory)]
-    if !has {
+    spot := spot_find(ui.path_string(&listing.directory))
+    if spot == nil {
         return
     }
     for entry, index in listing.entries {
-        if entry.name == spot.name {
+        if entry.name == ui.path_string(&spot.name) {
             listing.list.scroll = spot.scroll
             ui.list_cursor_put(&listing.list, index)
             return

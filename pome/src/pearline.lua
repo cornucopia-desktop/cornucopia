@@ -81,3 +81,51 @@ function pearline.enter()
         pearline.new_line()
     end
 end
+
+-- The lines holding PATTERN under FOLDER, or the shown view's folder, as rg finds them: one
+-- PATH:LINE:COLUMN:TEXT each, so each is a link in the pane. Case counts once PATTERN has a capital.
+function pearline.grep(pattern, folder)
+    if not pattern then error("grep takes a pattern, then a folder", 0) end
+    local found, problem = pcall(host.programs.run, "rg", "--vimgrep", "--smart-case", "--max-columns", "300", "--", pattern, folder or ".")
+    if not found then error(problem:match("exited 1$") and "nothing holds " .. pattern or problem, 0) end
+    return problem
+end
+
+-- The files and folders under FOLDER, or the shown view's folder, whose names hold PATTERN, as fd
+-- finds them; all of them with no PATTERN.
+function pearline.files(pattern, folder)
+    local found = host.programs.run("fd", "--color", "never", "--", pattern or "", folder or ".")
+    if found == "" then error("no name holds " .. (pattern or ""), 0) end
+    return found
+end
+
+-- Every reference to the name at the caret, from the shown text's language servers, one
+-- PATH:LINE:COLUMN each.
+function pearline.references()
+    return helpers.places_listed(host.language_servers.references(host.shown()), "no references found")
+end
+
+-- The workspace symbols named NAME, from the shown text's language servers, one PATH:LINE:COLUMN
+-- each.
+function pearline.symbols(name)
+    if not name then error("symbols takes a name", 0) end
+    return helpers.places_listed(host.language_servers.symbols(host.shown(), name), "no symbol named " .. name)
+end
+
+-- Every diagnostic a language server reported, one PATH:LINE  SEVERITY  MESSAGE each, in place of
+-- the host's picker.
+function pearline.diagnostics()
+    local rows = {}
+    for _, each in ipairs(host.language_servers.diagnostics()) do
+        rows[#rows + 1] = each.path .. ":" .. each.line .. "  " .. each.severity .. "  " .. each.message:match("[^\n]*")
+    end
+    if #rows == 0 then error("no diagnostics", 0) end
+    return table.concat(rows, "\n")
+end
+
+-- PLACES one a line; NONE as the problem when there are none. Paths stay whole: the pane reads a
+-- relative one from where the line ran.
+function helpers.places_listed(places, none)
+    if #places == 0 then error(none, 0) end
+    return table.concat(places, "\n")
+end

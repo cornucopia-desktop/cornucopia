@@ -32,6 +32,11 @@ check(run("bind echo hi")[-1] == ("0",), "a bind's line is no run")
 stepped = run("enter echo one", "enter echo two", "typing", "bind back", "bind back", "bind forward")
 check([row[1] for row in stepped[-3:]] == ["1", "1", "2"], "back and forward step the runs while the command line is typed in")
 check(run(*[f"enter echo {n}" for n in range(17)])[-1][:3] == ("16", "16", "echo 16"), "past 16 runs the oldest goes")
+with open(scratch + "/b.txt", "w") as file:
+    file.write("x\nneedle here\n")
+check(run("enter grep needle")[-1][3] == "./b.txt:2:1:needle here", "grep gives PATH:LINE:COLUMN:TEXT rows")
+check(run("enter grep zzqqxx")[-1][3] == "nothing holds zzqqxx", "grep with no match says so")
+check(run("enter files b.t")[-1][3] == "./b.txt", "files gives the paths whose names hold the pattern")
 
 shutil.rmtree(scratch)
 sys.exit(1 if headless.failures else 0)

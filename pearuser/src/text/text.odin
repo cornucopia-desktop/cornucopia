@@ -431,8 +431,8 @@ draw :: proc(app: ^ui.App, text: ^Text) {
     area := mu.layout_next(ctx)
     id := mu.get_id(ctx, uintptr(text))
     mu.update_control(ctx, id, area, {.HOLD_FOCUS})
-    gutter := i32(len(fmt.tprint(helix.line_count(text.document)))) + 1
-    body := mu.Rect{area.x + gutter, area.y, max(area.w - gutter, 1), area.h}
+    body := body_of(text, area)
+    gutter := body.x - area.x
     text.rows = int(body.h)
     if (ctx.focus_id == id || ctx.focus_id == 0) && .ALT not_in ctx.key_down_bits {
         type_in(text, strings.to_string(ctx.text_input))
@@ -449,6 +449,12 @@ draw :: proc(app: ^ui.App, text: ^Text) {
     lines_draw(app, text, area, body, gutter)
     completion_draw(app, text, body)
     hover_draw(app, text, body)
+}
+
+// Where its lines are drawn in area: right of the line numbers.
+body_of :: proc(text: ^Text, area: mu.Rect) -> mu.Rect {
+    gutter := i32(len(fmt.tprint(helix.line_count(text.document)))) + 1
+    return {area.x + gutter, area.y, max(area.w - gutter, 1), area.h}
 }
 
 // Typing joins one undo step until whitespace or a text op.

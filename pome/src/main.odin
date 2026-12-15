@@ -25,6 +25,9 @@ Pome :: struct {
     found:         links.Found,  // in the rows drawn last
     body:          mu.Rect,  // the shown text's, drawn last
     pane:          Pane,
+    unsaved_kept:  [DOCUMENTS_MAX]u64,  // a hash of each document's text in its ring, 0 for none
+    unsaved_timer: ui.Timer,
+    unsaved_due_set: bool,
     lit:           Maybe(links.Cell),  // the link ctrl+alt+arrows lit, until alt is lifted
     find_query:    ui.Fixed_Text(host.FIND_QUERY_BYTES),  // the last find's
 }
@@ -50,8 +53,9 @@ main :: proc() {
     host.command_line_history_open(pome)
     ui.path_set(&pome.workspace, os.get_working_directory(context.temp_allocator) or_else "/")
     host.language_servers_start(pome)
-    // (hole pome-session :tags pome :sev gap) unsaved edits live only in memory, so a quit or a panic loses them; they, the open documents and places should go to a recovery file, restored when pome starts.
+    ui.timer_open(&pome.unsaved_timer)
     code := ui.run(pome)
+    unsaved_write(pome)
     helix.language_servers_stop(pome.language_servers)
     os.exit(code)
 }
@@ -72,8 +76,10 @@ frame :: proc(app: ^ui.App) {
             ui.quit(pome)
             return
         }
+        unsaved_reopen(pome, ui.path_string(&document_shown(pome).path))
         opening = ""
     }
+    unsaved_take(pome)
     host.runs_take(pome)
     host.grammar_builds_take(pome)
     host.language_servers_take(pome)

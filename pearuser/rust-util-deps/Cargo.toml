@@ -24,7 +24,7 @@ anyhow = "1"
 libc = "0.2"
 arc-swap = "1"
 helix-core = { path = "../vendor/helix/helix-core" }
-helix-loader = { path = "../vendor/helix/helix-loader" }
+helix-loader = { path = "../vendor/helix/helix-loader" } # find_workspace as given by patches/helix/workspace-as-given.patch
 helix-stdx = { path = "../vendor/helix/helix-stdx" } # set_working_directory_only by patches/helix/working-directory-only.patch
 helix-lsp = { path = "../vendor/helix/helix-lsp" }
 regex-syntax = "0.8"  # escape, for find's exact text

@@ -315,10 +315,11 @@ primary_range :: proc(text: ^Text) -> helix.Range {
     return helix.range(text.document, helix.primary(text.document))
 }
 
-// From now on the language servers languages.toml gives its path follow it.
-serve :: proc(text: ^Text, servers: ^helix.Language_Servers) {
+// From now on the language servers languages.toml gives its path follow it, rooted within
+// workspace.
+serve :: proc(text: ^Text, servers: ^helix.Language_Servers, workspace: string) {
     text.servers = servers
-    helix.language_servers_open(servers, text.document, ui.path_string(&text.path))
+    helix.language_servers_open(servers, text.document, ui.path_string(&text.path), workspace)
 }
 
 // Its changes since the last sync go to its servers.

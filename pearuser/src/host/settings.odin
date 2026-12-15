@@ -18,6 +18,7 @@ Settings :: struct {
     caret_centered: bool,  // a new text keeps its caret's line centered
     completion:     bool,  // typing in a new text opens its servers' completion list
     hover:          bool,  // a new text shows what its servers say of the name the mouse rests on
+    workspace:      Workspace_Finding,
     binds:          []Bind,
 }
 
@@ -68,6 +69,11 @@ settings_read :: proc(host: ^Host, built_in, file: ^forms.File, scopes: []Scope_
     settings.caret_centered = setting_text(built_in, file, "text", "caret-centered") == "true"
     settings.completion = setting_text(built_in, file, "text", "completion") == "true"
     settings.hover = setting_text(built_in, file, "text", "hover") == "true"
+    settings.workspace = {
+        markers = strings.fields(setting_text(built_in, file, "workspace", "markers")),
+        parents = strings.fields(setting_text(built_in, file, "workspace", "parents")),
+        skip    = strings.fields(setting_text(built_in, file, "workspace", "skip")),
+    }
 }
 
 // The forms of these kinds in source. Temp-allocated.

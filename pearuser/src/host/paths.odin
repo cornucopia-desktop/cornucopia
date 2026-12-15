@@ -35,3 +35,61 @@ path_resolve :: proc(path, folder: string) -> string {
     }
     return filepath.join({folder, expanded}, context.temp_allocator) or_else expanded
 }
+
+// (workspace) in the conf: how a document's workspace is found.
+Workspace_Finding :: struct {
+    markers: []string,  // a folder holding one of these names is a workspace
+    parents: []string,  // each child of these folders is a workspace
+    skip:    []string,  // no folder named so, or inside one, is a workspace
+}
+
+// The folder a document's language servers are rooted within: the child of a parents folder that
+// holds path; else the nearest folder above it with a marker, outside skip; else its own folder.
+// Temp-allocated.
+document_workspace :: proc(finding: Workspace_Finding, path: string) -> string {
+    context.allocator = context.temp_allocator
+    folder := filepath.dir(filepath.abs(path) or_else path)
+    for parent in finding.parents {
+        prefix := strings.concatenate({strings.trim_right(home_expand(parent), "/"), "/"})
+        if strings.has_prefix(folder, prefix) {
+            child, _, _ := strings.partition(folder[len(prefix):], "/")
+            return strings.concatenate({prefix, child})
+        }
+    }
+    above := folder
+    for !marked_outside_skip(finding, above) {
+        up := filepath.dir(above)
+        if up == above || up == "" {
+            return folder
+        }
+        above = up
+    }
+    return above
+}
+
+@(private = "file")
+marked_outside_skip :: proc(finding: Workspace_Finding, folder: string) -> bool {
+    return !skipped(finding.skip, folder) && marked(finding.markers, folder)
+}
+
+@(private = "file")
+skipped :: proc(skip: []string, folder: string) -> bool {
+    for name in strings.split(folder, "/") {
+        for skipped in skip {
+            if name == strings.trim_right(skipped, "/") {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+@(private = "file")
+marked :: proc(markers: []string, folder: string) -> bool {
+    for marker in markers {
+        if os.exists(filepath.join({folder, marker}) or_else folder) {
+            return true
+        }
+    }
+    return false
+}

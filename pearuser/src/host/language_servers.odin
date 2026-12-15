@@ -26,7 +26,6 @@ Formatting_Asked :: struct {
 
 language_servers_start :: proc(host: ^Host) {
     host.language_servers = helix.language_servers_start(language_servers_wake)
-    helix.language_servers_workspace(host.language_servers, ui.path_string(&host.workspace))
 }
 
 @(private = "file")

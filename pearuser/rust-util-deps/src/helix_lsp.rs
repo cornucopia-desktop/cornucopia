@@ -266,7 +266,7 @@ pub struct HelixFileDiagnostics {
 }
 
 enum Command {
-    Open { identifier: u64, path: PathBuf, text: Rope },
+    Open { identifier: u64, path: PathBuf, workspace: PathBuf, text: Rope },
     Change { identifier: u64, before: Rope, after: Rope, changes: ChangeSet },
     Save { identifier: u64 },
     Close { identifier: u64 },
@@ -280,7 +280,6 @@ enum Command {
     Rename { identifier: u64, request: u64, caret: usize, name: String },
     RenameAt { identifier: u64, request: u64, path: PathBuf, line: usize, column: usize, name: String },
     Symbols { identifier: u64, request: u64, name: String },
-    Workspace { folder: PathBuf },
     Quit,
 }
 
@@ -350,7 +349,7 @@ impl Worker {
 
     fn command(&mut self, command: Command) {
         match command {
-            Command::Open { identifier, path, text } => self.open(identifier, &path, text),
+            Command::Open { identifier, path, workspace, text } => self.open(identifier, &path, &workspace, text),
             Command::Change { identifier, before, after, changes } => {
                 let Some(served) = self.documents.get_mut(&identifier) else {
                     return;
@@ -438,8 +437,6 @@ impl Worker {
                     }
                 }
             }
-            // (hole document-workspace :tags (pearuser pome editor) :sev gap) one workspace for the process bounds every root search; a file outside it gets a server rooted at the wrong repo. Each document should bring its own, from (workspace :markers :parents :skip).
-            Command::Workspace { folder } => helix_stdx::env::set_working_directory_only(folder),
             Command::Quit => {}
         }
     }
@@ -449,9 +446,9 @@ impl Worker {
         self.documents.values().filter_map(|served| Some((served.uri.to_file_path().ok()?, served.text.clone()))).collect()
     }
 
-    /// Its language's servers, started when none runs for its root. One already initialized is
-    /// told of it now; another once it is.
-    fn open(&mut self, identifier: u64, path: &Path, text: Rope) {
+    /// Its language's servers, started when none runs for its root within workspace. One already
+    /// initialized is told of it now; another once it is.
+    fn open(&mut self, identifier: u64, path: &Path, workspace: &Path, text: Rope) {
         let loader = loader();
         let Some(language) = loader.language_for_filename(path) else {
             return;
@@ -463,6 +460,7 @@ impl Worker {
         let language_id = configuration.language_server_language_id.clone().unwrap_or_else(|| configuration.language_id.clone());
         let mut served = Served { uri, language_id, version: 0, text, servers: Vec::new(), opened: HashSet::new() };
         let mut failed = Vec::new();
+        helix_stdx::env::set_working_directory_only(workspace);  // helix's root search stops there
         for (name, started) in self.registry.get(configuration, Some(path), &[], false) {
             match started {
                 Ok(client) => {
@@ -1206,19 +1204,11 @@ pub unsafe extern "C" fn helix_language_servers_stop(servers: *mut HelixLanguage
     }
 }
 
-/// The folder a server's root is searched from: helix's working folder, the process staying put.
+/// The servers of the language helix's languages.toml gives path follow the document from now on,
+/// each rooted within workspace. Nothing for a language with none, or a document already followed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn helix_language_servers_workspace(servers: *mut HelixLanguageServers, folder: *const c_char) {
-    require(!folder.is_null(), "a null folder");
-    let servers = unsafe { self::servers(servers) };
-    servers.send(Command::Workspace { folder: unsafe { path(folder) }.to_path_buf() });
-}
-
-/// The servers of the language helix's languages.toml gives path follow the document from now on.
-/// Nothing for a language with none, or a document already followed.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn helix_language_servers_open(servers: *mut HelixLanguageServers, document: *mut HelixDocument, path: *const c_char) {
-    require(!path.is_null(), "a null path");
+pub unsafe extern "C" fn helix_language_servers_open(servers: *mut HelixLanguageServers, document: *mut HelixDocument, path: *const c_char, workspace: *const c_char) {
+    require(!path.is_null() && !workspace.is_null(), "a null path");
     let servers = unsafe { self::servers(servers) };
     let document = unsafe { helix_document::document(document) };
     let path = std::path::absolute(unsafe { self::path(path) }).unwrap_or_default();
@@ -1230,7 +1220,8 @@ pub unsafe extern "C" fn helix_language_servers_open(servers: *mut HelixLanguage
     servers.identifiers_given += 1;
     let identifier = servers.identifiers_given;
     document.serve(identifier, path.clone());
-    servers.send(Command::Open { identifier, path, text: document.rope() });
+    let workspace = unsafe { self::path(workspace) }.to_path_buf();
+    servers.send(Command::Open { identifier, path, workspace, text: document.rope() });
 }
 
 /// The document's changes since the last sync go to its servers. Nothing for one not followed.

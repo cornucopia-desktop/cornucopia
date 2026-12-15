@@ -7,7 +7,6 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import lua "vendor:lua/5.4"
-import ui "libs:libsc2ui/src"
 import "pear:host"
 import "pear:text"
 import "links"
@@ -137,7 +136,7 @@ find_open :: proc "c" (state: ^lua.State) -> c.int {
     if host.popup_up(pome) {
         return host.fail(state, "answer the popup first")
     }
-    if problem, opened := host.find_open(pome, document, document.id, ui.fixed_string(&pome.find_query)); !opened {
+    if problem, opened := host.find_open(pome, document, document.id); !opened {
         return host.fail(state, problem)
     }
     return 0

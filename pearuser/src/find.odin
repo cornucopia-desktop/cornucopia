@@ -6,14 +6,14 @@ import "host"
 import "listing"
 import "text"
 
-// Over the tab at index, which is shown; with the tab's last query.
+// Over the tab at index, which is shown.
 find_popup_open :: proc(pearuser: ^Pearuser, index: Tab_Index) -> (problem: string, ok: bool) {
     tab := &pearuser.tabs[index]
     if shown, is_listing := &tab.body.(listing.Listing); is_listing {
-        return host.find_open(pearuser, shown, u64(tab.number), ui.fixed_string(&tab.find_query))
+        return host.find_open(pearuser, shown, u64(tab.number))
     }
     if shown, is_text := tab_text(tab); is_text {
-        return host.find_open(pearuser, shown, u64(tab.number), ui.fixed_string(&tab.find_query))
+        return host.find_open(pearuser, shown, u64(tab.number))
     }
     return "only a text or a listing has a find", false
 }
@@ -28,11 +28,10 @@ find_popup_draw :: proc(pearuser: ^Pearuser) {
     }
 }
 
-// The query is kept as the tab's last; its matches are no longer lit.
+// Its matches are no longer lit.
 find_popup_close :: proc(pearuser: ^Pearuser) {
     if index, open := tab_numbered(pearuser, Tab_Number(pearuser.find.owner)); open {
         tab := &pearuser.tabs[index]
-        ui.fixed_set(&tab.find_query, host.find_query(pearuser))
         if shown, is_text := tab_text(tab); is_text {
             text.find_clear(shown)
         }

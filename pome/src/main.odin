@@ -40,7 +40,6 @@ Pome :: struct {
     ghost_for:     ui.Fixed_Text(host.FIELD_BYTES),  // the text the ghost was found for
     lit:           Maybe(links.Cell),  // the link link mode's arrows lit
     linking:       bool,  // link mode, until a key not an arrow
-    find_query:    ui.Fixed_Text(host.FIND_QUERY_BYTES),  // the last find's
 }
 
 // Too big for main's stack: its job pools are fixed.

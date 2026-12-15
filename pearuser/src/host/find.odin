@@ -45,9 +45,9 @@ Find_Rows :: struct {
 }
 
 // Over target, which owner names to the app. It opens with the text every selection holds, when
-// they hold the same; else with query.
-find_open :: proc(host: ^Host, target: Find_Target, owner: u64, query: string) -> (problem: string, ok: bool) {
-    query := query
+// they hold the same; else empty.
+find_open :: proc(host: ^Host, target: Find_Target, owner: u64) -> (problem: string, ok: bool) {
+    query := ""
     place: Find_Place
     switch shown in target {
     case ^listing.Listing:
@@ -72,8 +72,7 @@ find_open :: proc(host: ^Host, target: Find_Target, owner: u64, query: string) -
     return "", true
 }
 
-// Over the right of area; whether it ended this frame, for the app to keep its query and call
-// find_free.
+// Over the right of area; whether it ended this frame, for the app to call find_free.
 find_draw :: proc(host: ^Host, target: Find_Target, area: mu.Rect) -> (ended: bool) {
     find := host.find
     ctx := host.ctx
@@ -130,10 +129,6 @@ find_draw :: proc(host: ^Host, target: Find_Target, area: mu.Rect) -> (ended: bo
         return true
     }
     return false
-}
-
-find_query :: proc(host: ^Host) -> string {
-    return string(host.find.query[:host.find.length])
 }
 
 find_free :: proc(host: ^Host) {

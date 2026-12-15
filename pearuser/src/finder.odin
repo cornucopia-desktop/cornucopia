@@ -4,7 +4,6 @@
 package pearuser
 
 import "core:fmt"
-import "core:strings"
 import ui "libs:libsc2ui/src"
 import "fff"
 
@@ -18,13 +17,12 @@ FINDER_WEIGHTS :: fff.Weights {
 
 Finder :: struct {
     index:  fff.Finder,
-    // (hole path-fixed) folder cloned per move; a Path.
-    folder: string,
+    folder: ui.Path,
 }
 
 // Whether folder is indexed, or would take no more than (pick :warning) to index.
 finder_within_warning :: proc(pearuser: ^Pearuser, folder: string) -> bool {
-    if held, made := pearuser.finder.?; made && held.folder == folder {
+    if held, made := &pearuser.finder.?; made && ui.path_string(&held.folder) == folder {
         return true
     }
     _, within := fff.count(folder, FINDER_WEIGHTS, f64(pearuser.configuration.pick_warning) * 1e6)
@@ -33,7 +31,7 @@ finder_within_warning :: proc(pearuser: ^Pearuser, folder: string) -> bool {
 
 // The index of folder, made or moved there. A problem goes to the status line.
 finder_place :: proc(pearuser: ^Pearuser, folder: string) -> (finder: ^Finder, ok: bool) {
-    if held, made := &pearuser.finder.?; made && held.folder == folder {
+    if held, made := &pearuser.finder.?; made && ui.path_string(&held.folder) == folder {
         return held, true
     }
     if held, made := &pearuser.finder.?; made {
@@ -41,8 +39,7 @@ finder_place :: proc(pearuser: ^Pearuser, folder: string) -> (finder: ^Finder, o
             say(pearuser, fmt.tprintf("fff cannot index %s: %s", folder, problem))
             return
         }
-        delete(held.folder)
-        held.folder = strings.clone(folder)
+        ui.path_set(&held.folder, folder)
         return held, true
     }
     frecency := ui.path_expand("~/.local/share/pearuser/frecency")
@@ -51,14 +48,13 @@ finder_place :: proc(pearuser: ^Pearuser, folder: string) -> (finder: ^Finder, o
         say(pearuser, fmt.tprintf("fff cannot index %s: %s", folder, problem))
         return
     }
-    pearuser.finder = Finder{index, strings.clone(folder)}
+    pearuser.finder = Finder{index, ui.path_of(folder)}
     return &pearuser.finder.?, true
 }
 
 finder_close :: proc(pearuser: ^Pearuser) {
     if finder, made := pearuser.finder.?; made {
         fff.close(finder.index)
-        delete(finder.folder)
         pearuser.finder = nil
     }
 }

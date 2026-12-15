@@ -175,14 +175,14 @@ find_target :: proc(pearuser: ^Pearuser, find: ^Find) -> (target: Find_Target, v
         return
     }
     tab := &pearuser.tabs[index]
-    switch place in find.place {
+    switch &place in find.place {
     case text.Place:
         shown := tab_text(tab) or_return
         return shown, true
     case listing.Place:
         shown := (&tab.body.(listing.Listing)) or_return
         _, renaming := shown.renaming.?
-        return shown, !renaming && shown.directory == place.directory
+        return shown, !renaming && ui.path_string(&shown.directory) == ui.path_string(&place.directory)
     }
     return
 }
@@ -199,7 +199,7 @@ find_show :: proc(find: ^Find, target: Find_Target, found: []int, row: int) {
         }
     case ^listing.Listing:
         if row == 0 {
-            listing.place_restore(shown, find.place.(listing.Place))
+            listing.place_restore(shown, &find.place.(listing.Place))
         } else {
             listing.found_select(shown, found[row - 1])
         }

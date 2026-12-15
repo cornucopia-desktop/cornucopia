@@ -9,12 +9,13 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:time"
+import ui "libs:libsc2ui/src"
 import forms "../../../vendor/forms/libforms/src"
 import pearuser "../../../pearuser/src"
 
 main :: proc() {
     host: pearuser.Pearuser
-    host.workspace = os.args[1]
+    ui.path_set(&host.workspace, os.args[1])
     host.config_path = "pearuser/pearuser.conf"
     pearuser.language_servers_start(&host)
     pearuser.lua_start(&host)
@@ -25,12 +26,12 @@ main :: proc() {
         pearuser.config_read(&host, file)
         forms.close(file)
         pearuser.message_clear(&host)
-        strings.builder_reset(&host.t0_output)
+        strings.builder_reset(&host.workspace_terminal_output)
         pearuser.line_start(&host, line)
-        for len(host.waiting) > 0 {
+        for len(pearuser.slots_used(&host.waiting)) > 0 {
             time.sleep(5 * time.Millisecond)
             pearuser.waiting_take(&host)
         }
-        fmt.printf("%s\t%s\n", host.message.? or_else "", strings.trim_right(strings.to_string(host.t0_output), "\n"))
+        fmt.printf("%s\t%s\n", host.message.? or_else "", strings.trim_right(strings.to_string(host.workspace_terminal_output), "\n"))
     }
 }

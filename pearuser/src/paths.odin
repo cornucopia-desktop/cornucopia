@@ -4,6 +4,7 @@ package pearuser
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import ui "libs:libsc2ui/src"
 
 // ~ is home. Temp-allocated.
 home_expand :: proc(path: string) -> string {
@@ -30,7 +31,7 @@ line_folder :: proc(pearuser: ^Pearuser) -> string {
             return folder
         }
     }
-    return pearuser.workspace
+    return ui.path_string(&pearuser.workspace)
 }
 
 // A path in a line: a relative one is under line_folder. Temp-allocated.

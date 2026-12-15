@@ -25,7 +25,7 @@ import "text"
 
 SIDEBAR_COLUMNS :: 21  // places 8, a cell, workspace 11, the rule
 
-Pearuser :: struct {
+Pearuser :: struct { // fat struct gang
     using app:         ui.App,
     configuration:     Configuration,
     // (hole tabs-fixed :tags (memory pearuser) :sev polish) tabs and tab_buttons are [dynamic]; [TABS_MAX :: 64] arrays and counts, tab_buttons refilled in place each frame.
@@ -34,7 +34,7 @@ Pearuser :: struct {
     shown:             Shown,
     workspace_terminal_shown_last: time.Tick,
     workspace_terminal: terminal.Terminal,  // terminal 1, pinned; its cwd is the workspace
-    workspace:         string,
+    workspace:         ui.Path,
     sidebar:           Sidebar_Tab,
     pane:              Pane,  // which takes the keys when no field or popup has them
     places:            ui.List,  // the sidebar's places
@@ -49,20 +49,19 @@ Pearuser :: struct {
     command_line:      Field,  // the bottom strip, while typed in
     command_line_completion: Completion,
     command_line_history: [dynamic]string,  // the lines run, oldest first
-    history_path:      Maybe(string),  // none when there is no home for it, or its file could not be read
+    history_path:      Maybe(ui.Path),  // none when there is no home for it, or its file could not be read
     lua:               ^lua.State,  // where lines run
-    // (hole job-slots :tags (memory pearuser) :sev polish) waiting, archive_reads, extractions and grammar_builds hold new'd jobs in [dynamic]; fixed [JOBS_MAX :: 32] slot pools, no new or free.
-    waiting:           [dynamic]^Waiting,  // lines waiting on a run off the frame
+    waiting:           Slots(Waiting, JOBS_MAX),  // lines waiting on a run off the frame
     workspace_terminal_output: strings.Builder,  // lines' last output, until its terminal is at its prompt
     bash_check:        ui.Timer,  // due when bash from the command line has had its time
     drives:            Drives,  // in places
-    archive_reads:     [dynamic]Archive_Read,
-    extractions:       [dynamic]^archive.Extraction,
+    archive_reads:     Slots(Archive_Read, JOBS_MAX),
+    extractions:       Slots(archive.Extraction, JOBS_MAX),
     temp_folder:       Maybe(temp_folder.Temp_Folder),  // extractions go under it; removed at quit
     extracted:         [dynamic]string,  // an extraction's own folder each, removed once no tab is in it
     // (hole passwords-fixed :tags (memory pearuser ui) :sev polish) map clones archive and password, cloned again per run, zeroed on free; a [PASSWORDS_MAX :: 16]{archive: Path, secret: ui.Secret} table copied by value.
     passwords:         map[string]string,  // by archive, once given
-    grammar_builds:    [dynamic]^grammar.Build,
+    grammar_builds:    Slots(grammar.Build, JOBS_MAX),
     question:          Question,  // the popup, while one is up
     finder:            Maybe(Finder),  // fff's index, of the folder the last pick was from
     picker:            ^Picker,  // while a pick is asked
@@ -94,44 +93,49 @@ Tab_Number :: distinct u64  // a tab's own, which no other tab is given
 NOTICES :: #load("../build/NOTICES", cstring)  // tools/notices.sh writes it
 README :: #load("../README.md", cstring)
 
+// Too big for main's stack: its job pools are fixed.
+@(private = "file")
+instance: Pearuser
+
 main :: proc() {
     piece.information_flags("pearuser", VERSION, NOTICES, README)
-    pearuser := Pearuser{app = {app_id = "pearuser", config_path = "pearuser/pearuser.conf", frame = frame, config = config_read, config_built_in = BUILT_IN}}
-    if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install(&pearuser))
+    pearuser := &instance
+    pearuser.app = {app_id = "pearuser", config_path = "pearuser/pearuser.conf", frame = frame, config = config_read, config_built_in = BUILT_IN}
+    if len(os.args) == 2 && os.args[1] == "--install" do os.exit(install(pearuser))
     if len(os.args) == 2 && os.args[1] == "--uninstall" do os.exit(uninstall())
-    lua_start(&pearuser)
-    command_line_history_open(&pearuser)
-    pearuser.workspace = os.get_working_directory(context.allocator) or_else strings.clone("/")
-    listing.tree_open(&pearuser.workspace_tree, pearuser.workspace)
-    terminal.open(&pearuser.workspace_terminal, pearuser.workspace)
+    lua_start(pearuser)
+    command_line_history_open(pearuser)
+    ui.path_set(&pearuser.workspace, os.get_working_directory(context.temp_allocator) or_else "/")
+    listing.tree_open(&pearuser.workspace_tree, ui.path_string(&pearuser.workspace))
+    terminal.open(&pearuser.workspace_terminal, ui.path_string(&pearuser.workspace))
     if !ui.timer_open(&pearuser.bash_check) {
-        say(&pearuser, "no timer for bash runs, so a slow one does not show the workspace terminal by itself")
+        say(pearuser, "no timer for bash runs, so a slow one does not show the workspace terminal by itself")
     }
     if folder, problem := temp_folder.make(); problem == nil {
         pearuser.temp_folder = folder
     } else {
-        say(&pearuser, fmt.tprintf("no temp folder, so nothing is extracted from archives: %s", os.error_string(problem)))
+        say(pearuser, fmt.tprintf("no temp folder, so nothing is extracted from archives: %s", os.error_string(problem)))
     }
-    drives_start(&pearuser)
-    language_servers_start(&pearuser)
+    drives_start(pearuser)
+    language_servers_start(pearuser)
     if len(os.args) == 3 && os.args[1] == "--answer" {
         ask, problem, found := dialog.read(os.args[2], kippsrv_socket())
         if !found {
             fmt.eprintln("pearuser:", problem)
             os.exit(1)
         }
-        request_start(&pearuser, ask)
+        request_start(pearuser, ask)
     } else {
         append(&pearuser.opening, ..os.args[1:])
         if len(os.args) == 1 {
-            append(&pearuser.opening, pearuser.workspace)
+            append(&pearuser.opening, ui.path_string(&pearuser.workspace))
         }
     }
-    code := ui.run(&pearuser)
+    code := ui.run(pearuser)
     helix.language_servers_stop(pearuser.language_servers)
-    finder_close(&pearuser)
+    finder_close(pearuser)
     preview.close(&pearuser.preview)
-    if folder, made := pearuser.temp_folder.?; made {
+    if folder, made := &pearuser.temp_folder.?; made {
         temp_folder.remove(folder)
     }
     os.exit(code)

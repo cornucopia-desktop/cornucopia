@@ -92,7 +92,7 @@ drop_into :: proc(pearuser: ^Pearuser, drop: ui.Drop, folder: string) {
 drop_target_at :: proc(pearuser: ^Pearuser, place: mu.Vec2) -> Drop_Target {
     if index, on_tab := tab_button_at(pearuser, place); on_tab {
         if shown, is_listing := &pearuser.tabs[index].body.(listing.Listing); is_listing && listing.takes_drops(shown) {
-            return Drop_Folder(shown.directory)
+            return Drop_Folder(strings.clone(ui.path_string(&shown.directory), context.temp_allocator))
         }
         return nil
     }

@@ -163,7 +163,6 @@ primitives_open :: proc(state: ^lua.State) {
 }
 
 // Raises problem; it never returns.
-@(private = "file")
 fail :: proc(state: ^lua.State, problem: string) -> c.int {
     lua_value_push(state, problem)
     return c.int(lua.error(state))
@@ -411,7 +410,7 @@ tabs_open_at :: proc "c" (state: ^lua.State) -> c.int {
     column := int(lua.L_optinteger(state, 3, 1))
     tab_open(pearuser, existing_path(state, path))
     if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
-        if shown, is_text := &pearuser.tabs[index].body.(text.Text); is_text && shown.path == path {
+        if shown, is_text := &pearuser.tabs[index].body.(text.Text); is_text && ui.path_string(&shown.path) == path {
             text.go_to(shown, {line - 1, column - 1})
         }
     }
@@ -498,7 +497,7 @@ tabs_folder :: proc "c" (state: ^lua.State) -> c.int {
     pearuser := pearuser_of(state)
     switch index in tab_argument(state, pearuser, 1) {
     case Workspace_Terminal:
-        return give(state, pearuser.workspace)
+        return give(state, ui.path_string(&pearuser.workspace))
     case Tab_Index:
         if folder, has_folder := tab_folder(&pearuser.tabs[index]); has_folder {
             return give(state, folder)
@@ -1084,7 +1083,7 @@ text_redo :: proc "c" (state: ^lua.State) -> c.int {
 @(private = "file")
 workspace_folder :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
-    return give(state, pearuser_of(state).workspace)
+    return give(state, ui.path_string(&pearuser_of(state).workspace))
 }
 
 // The workspace terminal cds there, which makes it the workspace.
@@ -1116,7 +1115,7 @@ files_move :: proc "c" (state: ^lua.State) -> c.int {
     waits_check(state, pearuser, "files.move", false)
     paths := texts_argument(state, 1)
     folder := folder_argument(state, 2)
-    return file_operation_start(state, pearuser, "move", paths, Move_Work{strings.clone(folder)})
+    return file_operation_start(state, pearuser, "move", paths, Move_Work{ui.path_of(folder)})
 }
 
 // (paths, folder): archives whole and paths inside them; folder is made when it is not there.
@@ -1127,7 +1126,7 @@ files_extract :: proc "c" (state: ^lua.State) -> c.int {
     waits_check(state, pearuser, "files.extract", false)
     paths := texts_argument(state, 1)
     folder := home_expand(text_argument(state, 2))
-    return file_operation_start(state, pearuser, "extract", paths, Extract_Work{strings.clone(folder), passwords_clone(pearuser)})
+    return file_operation_start(state, pearuser, "extract", paths, Extract_Work{ui.path_of(folder), passwords_clone(pearuser)})
 }
 
 // The freedesktop home trash.

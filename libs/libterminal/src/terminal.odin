@@ -112,7 +112,7 @@ foreign terminal_library {
 }
 
 Terminal :: struct {
-    folder:         string,  // where the shell starts; set before the first ready
+    folder:         ui.Path,  // where the shell starts, empty for the current folder; set before the first ready
     handle:         ^Handle,
     columns, rows:  u16,
     cells:          []Cell,
@@ -157,7 +157,8 @@ BUTTONS := [?]struct {
 ready :: proc(terminal: ^Terminal, app: ^ui.App, columns, rows: u16) -> bool {
     base16 := ui.palette(app)
     if terminal.handle == nil {
-        terminal.handle = open(columns, rows, strings.clone_to_cstring(terminal.folder, context.temp_allocator))
+        folder := terminal.folder.length > 0 ? ui.path_string(&terminal.folder) : "."
+        terminal.handle = open(columns, rows, strings.clone_to_cstring(folder, context.temp_allocator))
         if terminal.handle == nil {
             return false
         }

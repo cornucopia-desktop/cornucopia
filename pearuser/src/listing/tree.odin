@@ -13,8 +13,7 @@ TREE_INDENT :: 2  // columns a depth, an icon's width
 // A folder's entries, each opened folder's own under it, a depth in. Pure navigation: it never
 // goes anywhere, its folder is the root's alone, and nothing in it is selected.
 Tree :: struct {
-    // (hole path-fixed) root cloned per open; a Path.
-    root:    string,
+    root:    ui.Path,
     problem: os.Error,  // from reading the root
     opened:  map[string]struct {},  // folders whose entries show, by path
     rows:    [dynamic]Tree_Row,
@@ -34,8 +33,7 @@ tree_open :: proc(tree: ^Tree, root: string) {
         delete(folder)
     }
     clear(&tree.opened)
-    delete(tree.root)
-    tree.root = strings.clone(root)
+    ui.path_set(&tree.root, root)
     ui.list_rest(&tree.list)
     tree.list.cursor, tree.list.scroll = 0, 0
     tree_read(tree)
@@ -114,7 +112,7 @@ tree_read :: proc(tree: ^Tree) {
         delete(row.path)
     }
     clear(&tree.rows)
-    tree.problem = tree_rows_append(tree, tree.root, 0)
+    tree.problem = tree_rows_append(tree, ui.path_string(&tree.root), 0)
     if !has_cursor {
         return
     }

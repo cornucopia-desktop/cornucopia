@@ -35,8 +35,7 @@ Completion_Source :: union {
 }
 
 Completed_Folder :: struct {
-    // (hole path-fixed) folder cloned per fill; a Path.
-    folder: string,
+    folder: ui.Path,
     hidden: bool,  // its hidden entries are in
 }
 
@@ -67,11 +66,11 @@ Completion :: struct {
 
 // The entries of folder, read again only when it or hidden changes; hidden ones only if hidden.
 completion_fill_folder :: proc(completion: ^Completion, folder: string, hidden: bool) {
-    if held, filled := completion.source.(Completed_Folder); filled && held.folder == folder && held.hidden == hidden {
+    if held, filled := &completion.source.(Completed_Folder); filled && ui.path_string(&held.folder) == folder && held.hidden == hidden {
         return
     }
     completion_clear(completion)
-    completion.source = Completed_Folder{strings.clone(folder), hidden}
+    completion.source = Completed_Folder{ui.path_of(folder), hidden}
     entries, problem := os.read_all_directory_by_path(folder, context.temp_allocator)
     if problem != nil {
         return
@@ -161,9 +160,6 @@ completion_clear :: proc(completion: ^Completion) {
     clear(&completion.candidates)
     clear(&completion.shown)
     completion_forget_match(completion)
-    if held, filled := completion.source.(Completed_Folder); filled {
-        delete(held.folder)
-    }
     completion.source = nil
 }
 

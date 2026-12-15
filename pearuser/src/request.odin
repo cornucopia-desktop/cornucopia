@@ -4,7 +4,6 @@ package pearuser
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
-import "core:strings"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 import "dialog"
@@ -26,7 +25,7 @@ request_start :: proc(pearuser: ^Pearuser, ask: dialog.Ask) {
     pearuser.request = request
     pearuser.title = ask.title
     pearuser.parent = ask.parent
-    append(&pearuser.opening, ask.folder.? or_else pearuser.workspace)
+    append(&pearuser.opening, ask.folder.? or_else ui.path_string(&pearuser.workspace))
 }
 
 // The shown filter's globs, which every listing hides the other files by.
@@ -60,7 +59,7 @@ request_answer :: proc(pearuser: ^Pearuser, paths: []string) -> (problem: string
         if popup_refused(pearuser) {
             return "answer the popup first", false
         }
-        pearuser.question = Replace_Question{strings.clone(paths[0])}
+        pearuser.question = Replace_Question{ui.path_of(paths[0])}
         return "", true
     }
     return request_publish(pearuser, paths)

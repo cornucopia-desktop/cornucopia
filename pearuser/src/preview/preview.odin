@@ -26,19 +26,18 @@ Preview :: struct {
     loaded:    Maybe(Shown),  // the worker's last, until taken
     closing:   bool,
     worker:    ^thread.Thread,  // started at the first request
-    // (hole path-fixed) following, Request.path and Shown.path cloned per follow; Paths.
-    following: Maybe(string),  // the frame's: the path asked for last
+    following: Maybe(ui.Path),  // the frame's: the path asked for last
     shown:     Maybe(Shown),  // the frame's
 }
 
 Request :: struct {
-    path:          string,
+    path:          ui.Path,
     size:          i32,   // pixels an image's thumbnail fits
     large_allowed: bool,  // a model past MODEL_ASK_BYTES is read
 }
 
 Shown :: struct {
-    path:  string,
+    path:  ui.Path,
     bytes: i64,
     type:  cstring,  // kept by libraster
     body:  Body,
@@ -67,16 +66,16 @@ Text :: struct {
 
 // Asks for path, unless it was the last asked for.
 follow :: proc(preview: ^Preview, path: string, size: i32) {
-    if following, has := preview.following.?; has && following == path {
+    if following, has := &preview.following.?; has && ui.path_string(following) == path {
         return
     }
     unfollow(preview)
-    preview.following = strings.clone(path)
+    preview.following = ui.path_of(path)
     sync.guard(&preview.mutex)
     if preview.worker == nil {
         preview.worker = thread.create_and_start_with_poly_data(preview, work)
     }
-    preview.wanted = Request{strings.clone(path), size, false}
+    preview.wanted = Request{ui.path_of(path), size, false}
     sync.cond_signal(&preview.asked)
 }
 
@@ -90,27 +89,18 @@ follow_large :: proc(preview: ^Preview, size: i32) {
     if preview.worker == nil {
         preview.worker = thread.create_and_start_with_poly_data(preview, work)
     }
-    if wanted, has_wanted := preview.wanted.?; has_wanted {
-        delete(wanted.path)
-    }
-    preview.wanted = Request{strings.clone(following), size, true}
+    preview.wanted = Request{following, size, true}
     sync.cond_signal(&preview.asked)
 }
 
 // Nothing to show: the panel keeps only its frame.
 unfollow :: proc(preview: ^Preview) {
-    if following, has := preview.following.?; has {
-        delete(following)
-    }
     preview.following = nil
     if shown, has := &preview.shown.?; has {
         shown_free(shown)
     }
     preview.shown = nil
     sync.guard(&preview.mutex)
-    if wanted, has := preview.wanted.?; has {
-        delete(wanted.path)
-    }
     preview.wanted = nil
 }
 
@@ -123,7 +113,7 @@ take :: proc(preview: ^Preview) {
     if !has_loaded {
         return
     }
-    if following, has := preview.following.?; !has || following != loaded.path {
+    if following, has := &preview.following.?; !has || ui.path_string(following) != ui.path_string(&loaded.path) {
         shown_free(&loaded)
         return
     }
@@ -161,13 +151,14 @@ draw :: proc(app: ^ui.App, preview: ^Preview, unsaved: []string, rect: mu.Rect) 
     for row in 0 ..< rect.h {
         mu.draw_text(ctx, nil, "│", {rect.x, rect.y + row}, ui.color(palette[3]))
     }
-    following, has_following := preview.following.?
+    held, has_following := &preview.following.?
     if !has_following {
         return
     }
+    following := ui.path_string(held)
     mu.draw_text(ctx, nil, ui.label_cut(filepath.base(following), int(inner.w)), {inner.x, inner.y}, text_color)
     shown, has_shown := &preview.shown.?
-    if !has_shown || shown.path != following || inner.h < 3 {
+    if !has_shown || ui.path_string(&shown.path) != following || inner.h < 3 {
         return
     }
     body_draw(app, preview, shown, unsaved, {inner.x, inner.y + 1, inner.w, inner.h - 2})
@@ -260,7 +251,7 @@ work :: proc(preview: ^Preview) {
         preview.wanted = nil
         sync.mutex_unlock(&preview.mutex)
 
-        loaded := load(request)
+        loaded := load(&request)
         free_all(context.temp_allocator)
         sync.mutex_lock(&preview.mutex)
         if stale, has := &preview.loaded.?; has {
@@ -272,11 +263,12 @@ work :: proc(preview: ^Preview) {
     }
 }
 
-// Takes request's path. Not os.stat, which opens the file and waits forever on a pipe.
+// Not os.stat, which opens the file and waits forever on a pipe.
 @(private = "file")
-load :: proc(request: Request) -> Shown {
-    shown := Shown{path = request.path, type = raster.type_of_name(strings.clone_to_cstring(filepath.base(request.path), context.temp_allocator))}
-    path := strings.clone_to_cstring(request.path, context.temp_allocator)
+load :: proc(request: ^Request) -> Shown {
+    asked := ui.path_string(&request.path)
+    shown := Shown{path = request.path, type = raster.type_of_name(strings.clone_to_cstring(filepath.base(asked), context.temp_allocator))}
+    path := strings.clone_to_cstring(asked, context.temp_allocator)
     status: linux.Stat
     if problem := linux.stat(path, &status); problem != .NONE {
         shown.body = Unreadable{problem}
@@ -287,20 +279,20 @@ load :: proc(request: Request) -> Shown {
     case linux.S_ISDIR(status.mode):
         shown.type = "inode/directory"
         folder: listing.Listing
-        listing.open(&folder, request.path)
+        listing.open(&folder, asked)
         shown.body = folder
     case !linux.S_ISREG(status.mode):
     case raster.model_named(path):
         if i64(status.size) > MODEL_ASK_BYTES && !request.large_allowed {
             shown.body = Large_Model{}
-        } else if model, opened := model_view_open(request.path); opened {
+        } else if model, opened := model_view_open(asked); opened {
             shown.body = model
         } else {
             shown.body = head_read(path)
         }
     case strings.has_prefix(string(shown.type), "image/"):
         picture: image.Image
-        if image.open_thumbnail(&picture, request.path, request.size) {
+        if image.open_thumbnail(&picture, asked, request.size) {
             shown.body = picture
         }
     case:
@@ -338,7 +330,6 @@ head_read :: proc(path: cstring) -> Body {
 
 @(private = "file")
 shown_free :: proc(shown: ^Shown) {
-    delete(shown.path)
     switch &body in shown.body {
     case Unshown, Unreadable:
     case listing.Listing:

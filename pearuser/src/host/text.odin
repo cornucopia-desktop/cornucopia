@@ -26,6 +26,7 @@ text_open :: proc(host: ^Host, shown: ^text.Text, path: string) -> bool {
 
 // Writes its file; the user's Lua is loaded again when it is that. What to say, or the problem.
 text_save :: proc(host: ^Host, shown: ^text.Text) -> (said: string, ok: bool) {
+    // (hole save-over-changed :tags (pearuser pome editor) :sev gap) a save writes over the file whatever changed on disk since it was opened; another window's or git's edits go without a word.
     said = text.save(shown) or_return
     if ui.path_string(&shown.path) != user_lua_path(host) {
         return said, true

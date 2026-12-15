@@ -65,6 +65,7 @@ Images :: struct {
     sequence:    u32,
     cell:        [2]u16,          // the cell size the stored images were drawn for
     font:        Host_Font,       // and sc2's font, which glyphs take
+    // (hole frame-lists-fixed) drawn regrows each frame; past NODES_MAX none shows, so [NODES_MAX]Image and a count.
     drawn:       [dynamic]Image,  // this frame's, by the id in each image command
 }
 
@@ -313,6 +314,7 @@ glyph_paint :: proc(pixels: []u32, key: Image_Key, font: Host_Font) {
     if font.kind == sc2.FONT_BUILT_IN {
         drawn = sc2ui_glyph_built_in(u32(key.glyph), i32(key.width), i32(key.height), i32(key.line), raw_data(coverage))
     } else {
+        // (hole cstring-buffer) font path cloned to a temp cstring per glyph paint; a stack [PATH_CAPACITY]u8.
         path := strings.clone_to_cstring(font.path, context.temp_allocator)
         drawn = sc2ui_glyph(path, u32(key.glyph), i32(key.width), i32(key.height), i32(key.line), raw_data(coverage))
     }

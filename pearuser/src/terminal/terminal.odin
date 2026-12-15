@@ -15,6 +15,7 @@ Terminal :: struct {
 
 // A shell that starts in folder the first time it shows.
 open :: proc(terminal: ^Terminal, folder: string) {
+    // (hole path-fixed) folder cloned into libterminal's shell; a Path there, and starting a [COMMAND_CAPACITY]u8.
     terminal.shell.folder = strings.clone(folder)
 }
 

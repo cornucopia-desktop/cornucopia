@@ -48,6 +48,7 @@ Picker :: struct {
     source:      Picker_Source,
     query:       [256]u8,
     length:      int,
+    // (hole query-fixed :tags (memory pearuser) :sev polish) searched, find's searched, tab.find_query and completion matches clone a query that lives in a fixed buffer; a same-size [N]u8 and a length.
     searched:    Maybe(string),  // the query found holds matches for
     left:        Search_Left,
     found:       [dynamic]Picker_Row,  // their text in found_arena
@@ -414,6 +415,7 @@ picker_row :: proc(app: ^ui.App, picker: ^Picker, index: int) -> ui.Item {
     return {}
 }
 
+// (hole popup-inline) new'd per pick and freed here; one inline Picker slot.
 picker_free :: proc(picker: ^Picker) {
     delete(picker.found)
     virtual.arena_destroy(&picker.found_arena)

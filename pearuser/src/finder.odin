@@ -18,6 +18,7 @@ FINDER_WEIGHTS :: fff.Weights {
 
 Finder :: struct {
     index:  fff.Finder,
+    // (hole path-fixed) folder cloned per move; a Path.
     folder: string,
 }
 

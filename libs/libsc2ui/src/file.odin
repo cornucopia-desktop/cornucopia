@@ -10,6 +10,7 @@ import "core:sys/posix"
 // file's mode; a new file's comes from the umask.
 file_replace :: proc(path: string, bytes: []u8) -> os.Error {
     target := path
+    // (hole cstring-buffer) path cloned to a temp cstring for realpath; a stack [PATH_CAPACITY]u8.
     if resolved := posix.realpath(strings.clone_to_cstring(path, context.temp_allocator)); resolved != nil {
         target = strings.clone(string(resolved), context.temp_allocator)
         posix.free(rawptr(resolved))

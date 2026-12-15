@@ -7,6 +7,7 @@ import ui "libs:libsc2ui/src"
 
 // The folder, cursor, scroll and selection a find started from, to go back to.
 Place :: struct {
+    // (hole path-fixed) directory cloned per find; a Path.
     directory:      string,
     cursor, scroll: int,
     selected:       []bool,

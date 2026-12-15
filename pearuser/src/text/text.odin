@@ -14,6 +14,7 @@ import "../grammar"
 import "../helix"
 
 Text :: struct {
+    // (hole path-fixed) path cloned per open; a Path.
     path:      string,
     document:  ^helix.Document,
     top_line:  int,  // the first line shown
@@ -193,6 +194,7 @@ modified :: proc(text: ^Text) -> bool {
     return helix.modified(text.document)
 }
 
+// (hole allocator-param) every caller passes context.temp_allocator; drop the param, allocate in temp.
 contents :: proc(text: ^Text, allocator := context.allocator) -> string {
     return helix.text(text.document, allocator)
 }

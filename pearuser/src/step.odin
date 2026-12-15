@@ -34,6 +34,7 @@ FILE_OPERATION_NAMES := [File_Operation]string {
 }
 
 // Each takes the value's paths, one a line.
+// (hole path-fixed) Copy, Move and Extract work clone folder and temp_folder; Paths.
 Copy_Work :: struct {
     folder:      string,
     passwords:   map[string]string,  // the held ones, by archive
@@ -116,6 +117,7 @@ step_run_done :: proc(run: ^Step_Run) -> bool {
     return sync.atomic_load(&run.done)
 }
 
+// (hole job-slots) frees a dozen clones one by one; a slot with a Path folder and [COMMAND_CAPACITY :: 4096]u8 text leaves only input and output dynamic.
 step_run_free :: proc(run: ^Step_Run) {
     switch work in run.work {
     case Shell_Work:

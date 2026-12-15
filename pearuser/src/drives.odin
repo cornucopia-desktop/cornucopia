@@ -225,6 +225,7 @@ drives_run :: proc(command: ..string) -> ^Step_Run {
 @(private = "file")
 drives_opening_set :: proc(drives: ^Drives, path: string) {
     drives_opening_drop(drives)
+    // (hole path-fixed) opening cloned per set; a Path.
     drives.opening = strings.clone(path)
 }
 

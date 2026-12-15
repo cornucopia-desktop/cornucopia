@@ -57,6 +57,7 @@ Tab :: struct {
     locked:     bool,  // an unlocked listing or terminal follows the workspace
     body:       Tab_Body,
     shown_last: time.Tick,  // the last frame it was the shown tab
+    // (hole query-fixed) find_query cloned from find.query on close; a [FIND_QUERY_BYTES]u8 and a length.
     find_query: string,  // its last find's
 }
 

@@ -15,6 +15,7 @@ Build :: struct {
     done:     bool,
 }
 
+// (hole job-slots) new(Build) per build, problem cloned; a pool slot with [PROBLEM_CAPACITY :: 512]u8, cut to fit.
 build_start :: proc(language: Language) -> ^Build {
     build := new(Build)
     build.language = language

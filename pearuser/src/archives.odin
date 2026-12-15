@@ -211,6 +211,7 @@ password_held :: proc(pearuser: ^Pearuser, archive_path: string) -> Maybe(string
 }
 
 // Each held password, by archive, for a step's thread.
+// (hole passwords-fixed) the map cloned for each copy or extract run; a fixed table copies by value.
 passwords_clone :: proc(pearuser: ^Pearuser) -> map[string]string {
     passwords := make(map[string]string, len(pearuser.passwords))
     for archive_path, password in pearuser.passwords {

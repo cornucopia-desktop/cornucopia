@@ -65,6 +65,7 @@ config_write :: proc(app: ^App, path: string) {
 // A ~/ path as forms takes one: ~/.config/, ~/.local/share/, ~/.local/state/ and ~/.cache/ follow
 // their XDG variables. Temp-allocated; ok is false with no HOME, or past PATH_EXPANDED_CAPACITY.
 path_expand :: proc(path: string) -> (expanded: string, ok: bool) #optional_ok {
+    // (hole cstring-buffer :tags (memory ui) :sev polish) a fixed-size PATH_EXPANDED_CAPACITY buffer taken from temp; a [PATH_EXPANDED_CAPACITY]u8 on the stack.
     buffer := make([]u8, PATH_EXPANDED_CAPACITY, context.temp_allocator)
     if !forms.path(strings.clone_to_cstring(path, context.temp_allocator), raw_data(buffer), uint(len(buffer))) {
         return "", false

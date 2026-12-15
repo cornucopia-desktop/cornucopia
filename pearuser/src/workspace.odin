@@ -23,6 +23,7 @@ workspace_follow :: proc(pearuser: ^Pearuser) {
     if !ok || folder == pearuser.workspace {
         return
     }
+    // (hole path-fixed :tags (memory pearuser) :sev polish) long-lived paths are cloned strings freed by hand; Path :: struct {bytes: [PATH_CAPACITY :: 4096]u8, length: int} in ui, set by copy.
     delete(pearuser.workspace)
     pearuser.workspace = strings.clone(folder)
     helix.language_servers_workspace(pearuser.language_servers, pearuser.workspace)

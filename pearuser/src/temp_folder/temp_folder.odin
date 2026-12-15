@@ -10,6 +10,7 @@ import "core:strings"
 import "core:sys/linux"
 
 Temp_Folder :: struct {
+    // (hole path-fixed) path cloned; a Path.
     path: string,
     lock: linux.Fd,  // flocked until the folder is removed
 }

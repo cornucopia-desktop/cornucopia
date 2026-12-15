@@ -26,6 +26,7 @@ Preview :: struct {
     loaded:    Maybe(Shown),  // the worker's last, until taken
     closing:   bool,
     worker:    ^thread.Thread,  // started at the first request
+    // (hole path-fixed) following, Request.path and Shown.path cloned per follow; Paths.
     following: Maybe(string),  // the frame's: the path asked for last
     shown:     Maybe(Shown),  // the frame's
 }

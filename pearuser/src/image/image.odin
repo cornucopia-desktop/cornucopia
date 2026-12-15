@@ -8,6 +8,7 @@ import ui "libs:libsc2ui/src"
 import mu "../../../vendor/microui"
 
 Image :: struct {
+    // (hole path-fixed) path cloned per open; a Path.
     path:          string,
     width, height: int,
     pixels:        []u8,  // RGBA

@@ -24,6 +24,7 @@ watch_open :: proc(watch: ^Watch) {
 // A folder that is missing or already watched is passed over.
 watch_add :: proc(watch: ^Watch, directory: string) {
     if watch.events >= 0 {
+        // (hole cstring-buffer) directory cloned to a temp cstring per watch; a stack [PATH_CAPACITY]u8.
         path := strings.clone_to_cstring(directory, context.temp_allocator)
         linux.inotify_add_watch(watch.events, path, {.CLOSE_WRITE, .MOVED_TO, .CREATE, .DELETE})
     }

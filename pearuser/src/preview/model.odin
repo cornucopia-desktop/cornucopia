@@ -20,6 +20,7 @@ STILL_CHUNK :: 20_000                 // triangles of a still between looks for 
 
 Model_View :: struct {
     model:              ^raster.Model,  // nothing changes it once open, so the painter reads it too
+    // (hole path-fixed) path cloned per view; a Path.
     path:               string,
     azimuth, elevation: f32,
     dragged_from:       Maybe([2]i32),  // the mouse, in eighths of a cell, while a drag turns it

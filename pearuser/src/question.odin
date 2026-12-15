@@ -247,6 +247,7 @@ yes_no_draw :: proc(pearuser: ^Pearuser, asked: string) -> Answer {
 @(private = "file")
 question_end :: proc(pearuser: ^Pearuser) {
     switch &question in pearuser.question {
+    // (hole path-fixed) each question clones its archive, path and folder; Paths, and question_end loses its deletes.
     case Password_Question:
         ui.secret_forget(&question.secret)
         delete(question.archive)

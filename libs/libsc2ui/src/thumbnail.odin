@@ -12,6 +12,7 @@ THUMBNAIL_WORKERS :: 4
 Thumbnails :: struct {
     mutex:    sync.Mutex,
     asked:    sync.Cond,  // a request was added, or closing was set
+    // (hole thumbnail-ring :tags (memory ui) :sev polish) requests grow unbounded, each path cloned to a cstring the taker frees; a [THUMBNAIL_QUEUE :: 256] ring of [PATH_CAPACITY]u8, oldest dropped, as newest goes first anyway.
     requests: [dynamic]Thumbnail_Request,  // not started, newest last
     answers:  [dynamic]Thumbnail_Answer,
     closing:  bool,

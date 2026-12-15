@@ -23,10 +23,12 @@ Entry :: struct {
 
 Listing :: struct {
     archive:   Maybe(Archive_Contents),  // the last entered, kept so back and forward reach it
+    // (hole path-fixed) directory cloned on each read; a Path.
     directory: string,
     entries:   [dynamic]Entry,
     list:      ui.List,
     problem:   os.Error,  // from reading the folder
+    // (hole folder-history-ring :tags (memory pearuser) :sev polish) back and forward grow unbounded, each folder cloned; [FOLDER_HISTORY :: 64]Path rings, oldest dropped.
     back:      [dynamic]string,  // folders left, the nearest last
     forward:   [dynamic]string,  // folders gone back from, the nearest last
     renaming:  Maybe(Renaming),
@@ -48,6 +50,7 @@ Spot :: struct {
 
 // Every listing's, by folder: a listing coming back to a folder, by any way, lands on its spot.
 // Previews read folders off the frame, hence the lock.
+// (hole spots-fixed :tags (memory pearuser) :sev polish) grows by every folder ever listed, key and name cloned; a [SPOTS_MAX :: 256] ring of {Path, [NAME_CAPACITY :: 256]u8, scroll}, oldest overwritten.
 @(private = "file")
 spots: map[string]Spot
 @(private = "file")

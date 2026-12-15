@@ -28,7 +28,6 @@ SIDEBAR_COLUMNS :: 21  // places 8, a cell, workspace 11, the rule
 Pearuser :: struct { // fat struct gang
     using shared:      host.Host,
     configuration:     Configuration,
-    // (hole tabs-fixed :tags (memory pearuser) :sev polish) tabs and tab_buttons are [dynamic]; [TABS_MAX :: 64] arrays and counts, tab_buttons refilled in place each frame.
     tabs:              [dynamic]Tab,
     tabs_numbered:     Tab_Number,  // the numbers given so far
     shown:             Shown,

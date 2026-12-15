@@ -65,7 +65,6 @@ Images :: struct {
     sequence:    u32,
     cell:        [2]u16,          // the cell size the stored images were drawn for
     font:        Host_Font,       // and sc2's font, which glyphs take
-    // (hole frame-lists-fixed) drawn regrows each frame; past NODES_MAX none shows, so [NODES_MAX]Image and a count.
     drawn:       [dynamic]Image,  // this frame's, by the id in each image command
 }
 

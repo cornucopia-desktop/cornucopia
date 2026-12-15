@@ -17,7 +17,6 @@ Input :: struct {
     presses:           [Navigation]int, // this tick's, repeats included
     held_since:        [Navigation]time.Tick,
     repeated:          [Navigation]int,
-    // (hole typed-fixed :tags (memory ui) :sev polish) typed is a [dynamic]rune refilled each tick from sc2's text ring; [sc2.TEXT_CAPACITY]rune and a count hold any tick's.
     typed:             [dynamic]rune,  // this tick's text as the host sent it, control codes too
     mouse_moved:       bool,  // this tick, to another cell or by the wheel
 }

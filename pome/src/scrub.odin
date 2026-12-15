@@ -111,24 +111,30 @@ terminal_links_scan :: proc(pome: ^Pome, area: mu.Rect) {
 }
 
 // The link nearest the lit one, else the caret, else the region's edge, lit; false when none is
-// that way.
+// that way. From nothing lit, up and down light the leftmost link on the nearest row.
 link_light :: proc(pome: ^Pome, direction: links.Direction) -> bool {
-    direction := direction
     region := pome.command_line.typing ? pome.pane.rect : pome.area
     rows := [2]int{int(region.y), int(region.y + region.h)}
     from, is_lit := pome.lit.?
-    if !is_lit || from.row < rows[0] || from.row >= rows[1] {
+    first := !is_lit || from.row < rows[0] || from.row >= rows[1]
+    if first {
         _, has_text := area_text(pome)
         switch {
         case !pome.command_line.typing && has_text:
             from = caret_cell(pome)
         case direction == .Down || direction == .Right:
-            from, direction = {rows[0] - 1, -1}, .Down
+            from = {rows[0] - 1, -1}
         case:
-            from, direction = {rows[1], 0}, .Up
+            from = {rows[1], int(region.x + region.w)}
         }
     }
-    index := links.nearest(&pome.found, from, direction, rows) or_return
+    index, found := links.nearest(&pome.found, from, direction, rows)
+    if first && (direction == .Up || direction == .Down) {
+        index, found = links.leftmost(&pome.found, from.row, direction, rows)
+    }
+    if !found {
+        return false
+    }
     pome.lit = pome.found.links[index].at
     return true
 }

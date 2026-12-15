@@ -20,6 +20,11 @@ def scan(*rows, left=0):
     return [tuple(line.split(" ", 4)) for line in run("scan", str(left), *rows).splitlines()]
 
 
+def leftmost(row, direction, *places):
+    found = run("leftmost", str(row), "0", direction, *places).strip()
+    return None if found == "none" else int(found)
+
+
 def nearest(row, cell, direction, *places):
     found = run("nearest", str(row), str(cell), direction, *places).strip()
     return None if found == "none" else int(found)
@@ -42,11 +47,13 @@ row = ["0:0:4", "0:10:4", "0:30:4"]
 check(nearest(0, 0, "Right", *row) == 1, "right lights the next link on the row")
 check(nearest(0, 30, "Right", *row) is None, "no link that way lights nothing")
 check(nearest(0, 11, "Left", *row) == 0, "the lit link is never lit again")
-grid = ["0:20:4", "2:30:4", "2:5:4", "3:22:4"]
-check(nearest(0, 21, "Down", *grid) == 2, "down lights the leftmost link on the nearest row below")
-check(nearest(3, 23, "Up", *grid) == 2, "up lights the leftmost link on the nearest row above")
+grid = ["0:20:4", "2:0:4", "3:22:4"]
+check(nearest(0, 21, "Down", *grid) == 2, "down prefers the link below over one further aside")
 check(nearest(0, 0, "Down", "rows=0-2", "0:5:3", "5:0:3", "1:9:3") == 2, "only the links in the rows given are lit")
-check(nearest(2, 2, "Right", "2:40:4", "3:10:4") == 0, "right stays on the row, however far")
-check(nearest(2, 40, "Right", "2:40:4", "3:50:4") is None, "right never leaves the row")
+check(nearest(3, 0, "Up", *grid) == 1, "up lights the link above nearest across")
+check(nearest(2, 2, "Right", "2:40:4", "3:10:4") == 1, "a row aside costs less than many cells ahead")
+check(leftmost(0, "Down", "0:20:4", "2:30:4", "2:5:4", "3:0:4") == 2, "the first down lights the leftmost link on the nearest row below")
+check(leftmost(3, "Up", "0:0:4", "2:30:4", "2:5:4") == 2, "the first up lights the leftmost link on the nearest row above")
+check(leftmost(0, "Down", "rows=0-2", "5:0:3", "1:9:3") == 1, "the first down keeps to the rows given")
 
 sys.exit(1 if headless.failures else 0)

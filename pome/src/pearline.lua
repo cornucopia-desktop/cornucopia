@@ -61,14 +61,17 @@ function helpers.follow(target, kind)
     end
 end
 
--- Follow the lit link, else the one under the caret.
+-- Follow the lit link, else the one under the caret. A lit link followed closes the command line,
+-- as one lit while it is open is the pane's.
 function pearline.follow_link()
     local target, kind = pome.links.lit()
-    if not target then target, kind = pome.links.at_caret() end
+    local lit = target ~= nil
+    if not lit then target, kind = pome.links.at_caret() end
     if not target then
         host.say("no link here")
         return
     end
+    if lit then host.command_line.clear() end
     helpers.follow(target, kind)
 end
 

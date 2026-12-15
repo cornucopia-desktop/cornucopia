@@ -78,9 +78,9 @@ isremote(const char *line)
 	return !strchr("#\r\n", *line) && strncmp(line, "file://", 7);
 }
 
-/* the received image as a new file; returns its URI, or NULL when it cannot be written */
-static char *
-saveimage(void)
+/* the received image as a new file, its URI in uri; returns 0 when it cannot be written */
+static int
+saveimage(char uri[URIMAX])
 {
 	static unsigned int saved;
 	char path[PATH_MAX];
@@ -102,28 +102,30 @@ saveimage(void)
 		}
 		close(descriptor);
 	}
-	if (written == drop.image.length)
-		return fileuri(path);
+	if (written == drop.image.length) {
+		fileuri(uri, path);
+		return 1;
+	}
 	fprintf(stderr, "oranger: cannot write a dropped image to %s, so it is taken as a link\n", path);
 	if (descriptor >= 0)
 		unlink(path);
-	return NULL;
+	return 0;
 }
 
 /* each line of text/uri-list that is no comment, the remote ones as the image when one came */
 static void
 takedrop(void)
 {
-	char *image = drop.image.length ? saveimage() : NULL;
+	char image[URIMAX];
+	int saved = drop.image.length && saveimage(image);
 	char *line, *rest;
 
 	for (line = strtok_r(drop.uris.bytes, "\r\n", &rest); line; line = strtok_r(NULL, "\r\n", &rest)) {
-		if (*line != '#' && !(image && isremote(line))) /* strtok_r drops blank lines */
+		if (*line != '#' && !(saved && isremote(line))) /* strtok_r drops blank lines */
 			additem(drop.side, line, drop.x, drop.y);
 	}
-	if (image)
+	if (saved)
 		additem(drop.side, image, drop.x, drop.y);
-	free(image);
 }
 
 static int

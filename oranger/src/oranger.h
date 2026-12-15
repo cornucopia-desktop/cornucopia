@@ -87,6 +87,7 @@
 #define TAGCOUNT                (9)
 #define TAGMASK                 ((1u << TAGCOUNT) - 1)
 #define ONETAG(T)               ((T) && !((T) & ((T) - 1)))
+#define URIMAX                  (7 + 3 * PATH_MAX + 1) /* file:// and a path, every byte escaped */
 #define LISTEN(E, L, H)         wl_signal_add((E), ((L)->notify = (H), (L)))
 #define LISTEN_STATIC(E, H)     do { struct wl_listener *_l = ecalloc(1, sizeof(*_l)); _l->notify = (H); wl_signal_add((E), _l); } while (0)
 
@@ -539,7 +540,7 @@ int droponto(Monitor *monitor, int side, double x, double y);
 void additem(int side, const char *uri, double x, double y);
 void closeitems(void);
 void drawitems(Monitor *monitor, int side, PixelBuffer *buffer);
-char *fileuri(const char *path);
+void fileuri(char uri[URIMAX], const char *path);
 int moveitem(double x, double y);
 void openitems(void);
 int pressitem(Monitor *monitor, int side, double x, double y, uint32_t button);

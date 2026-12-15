@@ -21,7 +21,9 @@ it was in. Move entries with mv; a listing follows its folder.
 alt+c opens the command line, a pearline line as in pearuser, with the pane above it: the lines
 entered there, one run at a time, with what each gave and said. alt+shift+left and right step
 the runs while it is open; esc closes both. `open PATH` shows a file; PATH:LINE:COL puts the
-caret there. Otherwise alt+shift+left and right go back and forward between places.
+caret there. Otherwise alt+shift+left and right go back and forward between places. Ops that
+list places into the pane, each row a link: `grep PATTERN [FOLDER]` (rg), `files [PATTERN]
+[FOLDER]` (fd), `references`, `symbols NAME` and `diagnostics` (the language servers').
 ctrl+alt+arrows light the nearest link (a path, path:line:col or URL) while alt is held;
 alt+enter follows it, enter the one under the caret, shift+enter is always a new line. ctrl+s
 saves, ctrl+f finds, alt+k lists the binds. They are in ~/.config/pome/pome.conf; your ops go in

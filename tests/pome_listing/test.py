@@ -55,6 +55,7 @@ check(line == 2, "the caret starts on the first entry")
 down = run("row_down")[-1]
 check(down[1] == 3 and names(run("row_down", "type x")[-1][2])[1] == ".hidx", "down puts the caret at the end of the next name")
 check(run("row_down", "row_up", "row_up")[-1][1] == 1, "up goes over the .. row too")
+check(run("type x")[-1][2][2].endswith("subx/"), "on a folder's row the caret stops before its /")
 check(run("row_down", "row_down", "row_down")[-1][4] == 0, "stepping rows leaves the view where it is while the caret shows")
 saved = run("column 3", "type zz", "save")[-1]
 check(saved[3] == "0 modes set, 0 renamed, 0 trashed, 0 made" and sorted(os.listdir(folder)) == [".hid", "b.txt", "c.txt", "sub"], "edits to a row's columns are ignored")

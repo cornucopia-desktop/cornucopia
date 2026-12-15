@@ -431,12 +431,26 @@ files_row_step :: proc(pome: ^Pome, step: int) {
     listing := &pome.files.listing
     text.move(listing, step < 0 ? .Up : .Down)
     text.move(listing, .Line_End)
+    if folder_row(&pome.files) {
+        text.move(listing, .Left)
+    }
 }
 
+// The caret to the end of line's name, before a folder's /.
 @(private = "file")
 line_end_go :: proc(files: ^Files, line: int) {
     text.go_to(&files.listing, {clamp(line, 0, ROWS_LINE + len(files.shown) - 1), max(int)})
+    if folder_row(files) {
+        text.move(&files.listing, .Left)
+    }
     files.listing.moved = true
+}
+
+// Whether the caret's line is a folder's row, which ends in /.
+@(private = "file")
+folder_row :: proc(files: ^Files) -> bool {
+    shown_line := text.caret(&files.listing).line - ROWS_LINE
+    return shown_line >= 0 && shown_line < len(files.shown) && files.rows[files.shown[shown_line]].is_folder
 }
 
 // The row the caret's line shows, if it shows one.

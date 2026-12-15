@@ -66,9 +66,9 @@ scan :: proc(found: ^Found, row: int, runes: []rune, starts: []int, left: int) {
 
 // The link under cell, if any.
 under :: proc(found: ^Found, at: Cell) -> (index: int, ok: bool) {
-    for &link, index in found.links[:found.count] {
+    for &link, candidate in found.links[:found.count] {
         if link.at.row == at.row && at.cell >= link.at.cell && at.cell < link.at.cell + link.cells {
-            return index, true
+            return candidate, true
         }
     }
     return
@@ -125,8 +125,8 @@ add :: proc(found: ^Found, row: int, word: []rune, first, past: int) {
         return
     }
     link := &found.links[found.count]
-    first := max(first, 0)  // scrolled partly off the left
-    link.kind, link.at, link.cells = kind, {row, first}, past - first
+    shown := max(first, 0)  // scrolled partly off the left
+    link.kind, link.at, link.cells = kind, {row, shown}, past - shown
     link.length = copy(link.target[:], text)
     found.count += 1
 }

@@ -4,14 +4,27 @@ import "core:sync"
 import "core:thread"
 import "sc2"
 
-// The screen wake ticks, from any thread; nil outside run.
-// (hole wake-per-window :tags ui :sev gap) one wake_screen per process; readers, thumbnail workers, fields and apps' ui.wake() cannot say which window to tick.
 @(private = "file")
-wake_screen: ^sc2.Screen
+WINDOWS_MAX :: 64  // libsc2's own cap on open screens
+
+// The screens wake ticks, from any thread; a slot is nil when free.
+@(private = "file")
+wake_screens: [WINDOWS_MAX]^sc2.Screen
 
 @(private)
-wake_screen_set :: proc(screen: ^sc2.Screen) {
-    sync.atomic_store(&wake_screen, screen)
+wake_add :: proc(screen: ^sc2.Screen) {
+    for &slot in wake_screens {
+        if _, ok := sync.atomic_compare_exchange_strong(&slot, nil, screen); ok {
+            return
+        }
+    }
+}
+
+@(private)
+wake_remove :: proc(screen: ^sc2.Screen) {
+    for &slot in wake_screens {
+        sync.atomic_compare_exchange_strong(&slot, screen, nil)
+    }
 }
 
 // The one way to wait outside sc2: a thread runs wait over and over, each true runs a tick,
@@ -29,9 +42,12 @@ reader_loop :: proc(data: ^$T, wait: proc(data: ^T) -> bool) {
     wake()
 }
 
-// Runs one tick; any thread may call it.
+// Runs one tick in every window, since what woke may show in any; any thread may call it. A
+// window with nothing new to draw commits nothing.
 wake :: proc "c" () {
-    if screen := sync.atomic_load(&wake_screen); screen != nil {
-        sc2.wake(screen)
+    for &slot in wake_screens {
+        if screen := sync.atomic_load(&slot); screen != nil {
+            sc2.wake(screen)
+        }
     }
 }

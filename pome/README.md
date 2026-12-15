@@ -9,7 +9,7 @@ the `pear` collection, on libsc2ui.
     ../vendor/sc2/build/sc2 build/pome [FILE or FOLDER]
 
 A folder, or no path for the one pome starts in, opens in files, listed as oket lists it: a
-filter row, a `..` row, then mode, size (as `ls -h`), date and name for each entry, folders first.
+filter row while ctrl+f filters, a `..` row, then mode, size (as `ls -h`), date and name for each entry, folders first.
 Up and down put the caret at the end of a name. A mode's rwx flags can be edited in place;
 other edits to a row's columns are ignored. ctrl+s
 applies the rows: a name

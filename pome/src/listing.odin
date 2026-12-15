@@ -1,4 +1,5 @@
-// The files view: one folder as oket lists it. A filter row, a ".." row, then a row an entry:
+// The files view: one folder as oket lists it. A filter row while it filters, a ".." row, then a
+// row an entry:
 // mode, size and date, then the name from NAME_COLUMN, a folder's ending in /. A row's name is
 // read back from that column, and its rwx flags from the mode while the rest of its columns stand
 // as drawn; other edits are ignored. A save applies the rows: flags changed are set, a name
@@ -22,7 +23,6 @@ import "pear:listing"
 import "pear:operations"
 import "pear:text"
 
-ROWS_LINE :: 2  // the filter's line, then ..'s, then the rows
 NAME_COLUMN :: 36  // where every row's name starts, after its columns
 PERMISSION_FLAGS :: [9]os.Permission_Flag{.Read_User, .Write_User, .Execute_User, .Read_Group, .Write_Group, .Execute_Group, .Read_Other, .Write_Other, .Execute_Other}
 RWX :: "rwx"
@@ -44,6 +44,7 @@ Files :: struct {
     rows:          [dynamic]Row,  // folders first, then by name; a new row where it was made
     shown:         [dynamic]int,  // the rows the filter keeps
     filter:        string,
+    filtering:     bool,  // the filter's row is up, first
     dotfiles_out:  bool,
     split:         bool,  // a row was split or joined, so lines no longer meet rows
     drawn:         [dynamic]string,  // each line as last rendered, for what an edit changed
@@ -101,22 +102,27 @@ files_dotfiles_toggle :: proc(pome: ^Pome) {
     files_harvest(pome)
     pome.files.dotfiles_out = !pome.files.dotfiles_out
     files_refilter(&pome.files)
-    files_render(pome, ROWS_LINE)
+    files_render(pome, rows_line(&pome.files))
 }
 
-// The caret on the filter.
+// The filter's row up first, the caret on it.
 files_filter_focus :: proc(pome: ^Pome) {
+    files_harvest(pome)
+    pome.files.filtering = true
     files_render(pome, 0)
 }
 
+// The filter emptied and its row gone.
 files_filter_clear :: proc(pome: ^Pome) {
+    files := &pome.files
     files_harvest(pome)
-    if pome.files.filter == "" {
+    if !files.filtering {
         return
     }
-    set_text(&pome.files.filter, "")
-    files_refilter(&pome.files)
-    files_render(pome, ROWS_LINE)
+    files.filtering = false
+    set_text(&files.filter, "")
+    files_refilter(files)
+    files_render(pome, rows_line(files))
 }
 
 // A new row under the caret's, the caret in it, its mode a new file's; nothing while the caret
@@ -136,7 +142,7 @@ files_row_new :: proc(pome: ^Pome) {
     permissions := umask_applied()
     inject_at(&files.rows, at, Row{is_new = true, permissions = permissions, typed_permissions = permissions})
     files_refilter(files)
-    line := ROWS_LINE + (slice.linear_search(files.shown[:], at) or_else 0)
+    line := rows_line(files) + (slice.linear_search(files.shown[:], at) or_else 0)
     files_render(pome, line)
 }
 
@@ -186,7 +192,7 @@ listing_at_caret :: proc(pome: ^Pome) -> (path: string, ok: bool) {
         return
     }
     here := ui.path_string(&pome.files.listing.path)
-    if text.caret(&pome.files.listing).line == ROWS_LINE - 1 {
+    if text.caret(&pome.files.listing).line == rows_line(&pome.files) - 1 {
         return filepath.dir(here), true
     }
     index := caret_row(pome) or_return
@@ -294,15 +300,16 @@ files_show :: proc(pome: ^Pome, folder: string) -> string {
         files.opened = true
     }
     set_text(&files.filter, "")
+    files.filtering = false
     if problem := files_read(pome, false); problem != "" {
         return problem
     }
-    line := ROWS_LINE
+    line := rows_line(files)
     for spot in files.spots {
         if spot[0] == folder {
             for index, shown_line in files.shown {
                 if files.rows[index].name == spot[1] {
-                    line = ROWS_LINE + shown_line
+                    line = rows_line(files) + shown_line
                 }
             }
         }
@@ -359,14 +366,16 @@ files_read :: proc(pome: ^Pome, keep: bool) -> string {
 files_harvest :: proc(pome: ^Pome) {
     files := &pome.files
     lines := strings.split_lines(strings.trim_suffix(text.contents(&files.listing), "\n"), context.temp_allocator)
-    files.split = len(lines) != ROWS_LINE + len(files.shown)
+    files.split = len(lines) != rows_line(files) + len(files.shown)
     if files.split {
         return
     }
-    set_text(&files.filter, lines[0])
+    if files.filtering {
+        set_text(&files.filter, lines[0])
+    }
     for index, shown_line in files.shown {
-        now := utf8.string_to_runes(lines[ROWS_LINE + shown_line], context.temp_allocator)
-        was := utf8.string_to_runes(files.drawn[ROWS_LINE + shown_line], context.temp_allocator)
+        now := utf8.string_to_runes(lines[rows_line(files) + shown_line], context.temp_allocator)
+        was := utf8.string_to_runes(files.drawn[rows_line(files) + shown_line], context.temp_allocator)
         same_start, same_end := 0, 0
         for same_start < min(len(now), len(was)) && now[same_start] == was[same_start] {
             same_start += 1
@@ -419,6 +428,12 @@ permissions_read :: proc(now, was: []rune) -> (permissions: os.Permissions, ok: 
     return permissions, true
 }
 
+// The line the rows start on: after the filter's, while it is up, and ..'s.
+@(private = "file")
+rows_line :: proc(files: ^Files) -> int {
+    return files.filtering ? 2 : 1
+}
+
 @(private = "file")
 files_refilter :: proc(files: ^Files) {
     clear(&files.shown)
@@ -435,7 +450,9 @@ files_refilter :: proc(files: ^Files) {
 files_render :: proc(pome: ^Pome, line: int) {
     files := &pome.files
     builder := strings.builder_make(context.temp_allocator)
-    fmt.sbprintln(&builder, files.filter)
+    if files.filtering {
+        fmt.sbprintln(&builder, files.filter)
+    }
     fmt.sbprintln(&builder, "..")
     for index in files.shown {
         row := files.rows[index]
@@ -471,7 +488,7 @@ files_row_step :: proc(pome: ^Pome, step: int) {
 // The caret to the end of line's name, before a folder's /.
 @(private = "file")
 line_end_go :: proc(files: ^Files, line: int) {
-    text.go_to(&files.listing, {clamp(line, 0, ROWS_LINE + len(files.shown) - 1), max(int)})
+    text.go_to(&files.listing, {clamp(line, 0, rows_line(files) + len(files.shown) - 1), max(int)})
     if folder_row(files) {
         text.move(&files.listing, .Left)
     }
@@ -481,7 +498,7 @@ line_end_go :: proc(files: ^Files, line: int) {
 // Whether the caret's line is a folder's row, which ends in /.
 @(private = "file")
 folder_row :: proc(files: ^Files) -> bool {
-    shown_line := text.caret(&files.listing).line - ROWS_LINE
+    shown_line := text.caret(&files.listing).line - rows_line(files)
     return shown_line >= 0 && shown_line < len(files.shown) && files.rows[files.shown[shown_line]].is_folder
 }
 
@@ -489,7 +506,7 @@ folder_row :: proc(files: ^Files) -> bool {
 @(private = "file")
 caret_row :: proc(pome: ^Pome) -> (index: int, ok: bool) {
     files := &pome.files
-    shown_line := text.caret(&files.listing).line - ROWS_LINE
+    shown_line := text.caret(&files.listing).line - rows_line(files)
     if shown_line < 0 || shown_line >= len(files.shown) {
         return
     }

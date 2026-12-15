@@ -68,6 +68,10 @@ Text :: struct {
     length: int,
 }
 
+text_string :: proc(text: ^Text) -> string {
+    return string(text.buffer[:text.length])
+}
+
 Rows :: struct {
     items: [dynamic]ui.Item,
     list:  ui.List,
@@ -260,7 +264,7 @@ text_field_draw :: proc(figer: ^Figer, bound: Bound, text: ^Text, typing: bool, 
         ui.navigation_take(figer, .ESCAPE)
         return .Ended
     }
-    shown := string(text.buffer[:text.length])
+    shown := text_string(text)
     if bound.kind == .Secret {
         shown = strings.repeat("•", utf8.rune_count(shown), context.temp_allocator)
     }

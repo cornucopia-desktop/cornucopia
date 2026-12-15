@@ -64,7 +64,7 @@ svc_read := Read(Svc_Part){begin = svc_read_begin, take = svc_take, show = svc_s
 svc_report: [dynamic]Svc_Service  // what the read running takes
 svc_known: []Svc_Service           // of the read shown, sorted by name
 svc_rows: [dynamic]Svc_Row         // in the order of the outline's items
-svc_query: string
+svc_query: Text
 
 @(init)
 svc_register :: proc "contextless" () {
@@ -79,10 +79,8 @@ svc_start :: proc(figer: ^Figer) {
 
 svc_fill :: proc(figer: ^Figer, query: string) {
     read_end(figer, &svc_read)
-    if query != svc_query {
-        // (hole figer-text-copies) query cloned per change; a Text.
-        delete(svc_query)
-        svc_query = strings.clone(query)
+    if query != text_string(&svc_query) {
+        svc_query.length = copy(svc_query.buffer[:], query)
         svc.services.cursor = 0
         svc_filter()
     }
@@ -208,7 +206,7 @@ svc_folder_names :: proc(folder: string) -> []string {
 svc_filter :: proc() {
     clear(&svc.services.items)
     clear(&svc_rows)
-    wanted := strings.to_lower(svc_query, context.temp_allocator)
+    wanted := strings.to_lower(text_string(&svc_query), context.temp_allocator)
     for service in svc_known {
         shown := wanted == "" ? service.state != .Stopped || service.boot != .Off : strings.contains(strings.to_lower(service.name, context.temp_allocator), wanted)
         if shown {

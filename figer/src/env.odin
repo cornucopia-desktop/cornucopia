@@ -41,7 +41,7 @@ ENV_ROWS := [Env_Variable]Env_Row {
 env: Env
 env_item: Env_Item
 env_directories: [dynamic]string                 // as written: "$HOME/bin", "/opt/bin"
-env_values: [Env_Variable]Maybe(string)          // a program, or nil for no line
+env_values: [Env_Variable]Text                   // a program, or empty for no line
 env_choices: [Env_Variable][dynamic]Maybe(string)
 env_texts: virtual.Arena                         // the dirs' labels, until the next show
 env_said: bool
@@ -69,16 +69,13 @@ env_act :: proc(figer: ^Figer, event: Event) {
             if row.name != event.name {
                 continue
             }
-            if program, set := env_choices[variable][row.cycle.chosen].?; set {
-                env_value_set(variable, program)
-            } else {
-                env_value_clear(variable)
-            }
+            program, _ := env_choices[variable][row.cycle.chosen].?
+            env_value_set(variable, program)
             env_file_write(figer)
         }
     case Press:
         if event.name == "directory" {
-            env_directory_add(figer, string(env.directory.buffer[:env.directory.length]))
+            env_directory_add(figer, text_string(&env.directory))
         }
     case Pick:
         outline_flip(&env.path, event.row)
@@ -134,21 +131,10 @@ env_directory_press :: proc(figer: ^Figer, row: int, name: string) {
     env_file_write(figer)
 }
 
-// program may be the one held, so it is cloned before that goes.
-// (hole figer-text-copies) values cloned, cloned before the held one goes, deleted on clear; [Env_Variable]Text.
+// program may be the one held; copy moves it in place.
 env_value_set :: proc(variable: Env_Variable, program: string) {
-    earlier := env_values[variable]
-    env_values[variable] = strings.clone(program)
-    if held, set := earlier.?; set {
-        delete(held)
-    }
-}
-
-env_value_clear :: proc(variable: Env_Variable) {
-    if held, set := env_values[variable].?; set {
-        delete(held)
-    }
-    env_values[variable] = nil
+    value := &env_values[variable]
+    value.length = copy(value.buffer[:], program)
 }
 
 // figer's own lines; a line it does not write is dropped at the next write.
@@ -182,7 +168,7 @@ env_file_write :: proc(figer: ^Figer) {
         append(&lines, strings.concatenate({"PATH=\"", joined, ":$PATH\""}, context.temp_allocator))
     }
     for row, variable in ENV_ROWS {
-        if program, set := env_values[variable].?; set {
+        if program := text_string(&env_values[variable]); program != "" {
             append(&lines, strings.concatenate({row.key, "=\"", program, "\""}, context.temp_allocator))
         }
     }
@@ -224,7 +210,7 @@ env_show :: proc() {
         append(&cycle.choices, "not set")
         append(&env_choices[variable], nil)
         cycle.chosen = 0
-        current, set := env_values[variable].?
+        current := text_string(&env_values[variable])
         for entry in desktop_entries {
             program := env_program(entry.exec)
             if (row.terminal_only && !entry.terminal) || !desktop_entry_lists_any(entry, row.types) || !env_writable(program) {
@@ -232,7 +218,7 @@ env_show :: proc() {
             }
             env_choice_add(variable, program)
         }
-        if set {
+        if current != "" {
             env_choice_add(variable, current)
             for choice, index in env_choices[variable] {
                 if choice == current {

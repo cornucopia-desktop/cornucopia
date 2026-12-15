@@ -35,7 +35,7 @@ Tray_Row :: union {
 }
 
 tray: Tray
-tray_item: string           // the query's item, whose menu is shown
+tray_item: Text             // the query's item, whose menu is shown
 tray_levels: [dynamic]string // the entry ids opened, the top's "0" first
 tray_told: int              // how many levels kippsrv was told opened
 tray_rows: [dynamic]Tray_Row // each list row's, in its order; the tick's
@@ -52,15 +52,13 @@ tray_start :: proc(figer: ^Figer) {
 
 tray_fill :: proc(figer: ^Figer, query: string) {
     item := strings.trim_space(query)
-    if item != tray_item {
-        // (hole figer-text-copies) query cloned per change; a Text.
-        delete(tray_item)
-        tray_item = strings.clone(item)
+    if item != text_string(&tray_item) {
+        tray_item.length = copy(tray_item.buffer[:], item)
         tray_levels_clear()
         append(&tray_levels, strings.clone("0"))
         tray.entries.list.cursor = 0
     }
-    if tray_item == "" {
+    if tray_item.length == 0 {
         tray.title = "Applications"
         tray_applications_make()
         return
@@ -69,9 +67,9 @@ tray_fill :: proc(figer: ^Figer, query: string) {
     for tray_told < len(tray_levels) && tray_request("open", tray_levels[tray_told]) {
         tray_told += 1
     }
-    item_topic := fmt.tprintf("tray/%s", tray_item)
+    item_topic := fmt.tprintf("tray/%s", text_string(&tray_item))
     title := kipp.value(kippsrv.facts[item_topic] or_else "", "title")
-    tray.title = title != "" ? title : tray_item
+    tray.title = title != "" ? title : text_string(&tray_item)
     tray_rows_make(item_topic)
 }
 
@@ -183,5 +181,5 @@ tray_act :: proc(figer: ^Figer, event: Event) {
 }
 
 tray_request :: proc(action, entry: string) -> bool {
-    return kippsrv_publish("tray/request", fmt.tprintf("action=%s", action), fmt.tprintf("item=%s", tray_item), fmt.tprintf("entry=%s", entry))
+    return kippsrv_publish("tray/request", fmt.tprintf("action=%s", action), fmt.tprintf("item=%s", text_string(&tray_item)), fmt.tprintf("entry=%s", entry))
 }

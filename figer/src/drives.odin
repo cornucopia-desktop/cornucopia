@@ -27,7 +27,7 @@ drives_report: []libdrives.Device
 drives_known: []libdrives.Device  // of the read shown
 drives_labels: []string  // each known device's row
 drives_listed: [dynamic]int  // the known index of each row
-drives_query: string
+drives_query: Text
 drives_watch: Watch
 
 @(init)
@@ -46,10 +46,8 @@ drives_fill :: proc(figer: ^Figer, query: string) {
         read_start(&drives_read)
     }
     read_end(figer, &drives_read)
-    if query != drives_query {
-        // (hole figer-text-copies) query cloned per change; a Text.
-        delete(drives_query)
-        drives_query = strings.clone(query)
+    if query != text_string(&drives_query) {
+        drives_query.length = copy(drives_query.buffer[:], query)
         drives.drives.list.cursor = 0
         drives_filter()
     }
@@ -146,7 +144,7 @@ drives_filter :: proc() {
     clear(&drives.drives.items)
     clear(&drives_listed)
     for disk, index in drives_known {
-        if disk.depth != 0 || (drives_query == "" && libdrives.is_virtual(disk)) {
+        if disk.depth != 0 || (drives_query.length == 0 && libdrives.is_virtual(disk)) {
             continue
         }
         whole := drives_has(disk)
@@ -168,7 +166,7 @@ drives_filter :: proc() {
 }
 
 drives_has :: proc(device: libdrives.Device) -> bool {
-    wanted := strings.to_lower(drives_query, context.temp_allocator)
+    wanted := strings.to_lower(text_string(&drives_query), context.temp_allocator)
     texts := make([dynamic]string, context.temp_allocator)
     append(&texts, device.name, device.label, device.model)
     append(&texts, ..device.mounts)

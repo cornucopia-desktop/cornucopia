@@ -78,7 +78,7 @@ Figer :: struct {
     query:        [256]u8,
     query_length: int,
     area:         Area,
-    said:         [COMMAND_ROWS]string,
+    said:         [COMMAND_ROWS]Text,
     shown:        string,  // the home in the area, whose page the cursor is on
     cursor:       Page_Cursor,
     jump:         Jump,
@@ -183,8 +183,8 @@ frame :: proc(app: ^ui.App) {
     mu.layout_end_column(ctx)
     rule_draw(figer)
     mu.layout_row(ctx, {-1}, 1)
-    for line in figer.said {
-        mu.label(ctx, line)
+    for &line in figer.said {
+        mu.label(ctx, text_string(&line))
     }
 }
 
@@ -294,10 +294,9 @@ rule_draw :: proc(figer: ^Figer) {
 }
 
 say :: proc(figer: ^Figer, line: string) {
-    // (hole figer-text-copies) a line cloned per say, the oldest deleted; [COMMAND_ROWS]Text, cut at the row anyway.
-    delete(figer.said[0])
     copy(figer.said[:], figer.said[1:])
-    figer.said[COMMAND_ROWS - 1] = strings.clone(line)
+    last := &figer.said[COMMAND_ROWS - 1]
+    last.length = copy(last.buffer[:], line)
 }
 
 open :: proc(figer: ^Figer, name: string) {

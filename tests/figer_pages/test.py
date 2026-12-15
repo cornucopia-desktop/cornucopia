@@ -10,6 +10,7 @@ from headless import check
 
 root = os.path.abspath(os.path.join(here, "..", ".."))
 scratch = tempfile.mkdtemp()
+# (hole figer-pages-test-links :tags (figer test) :sev gap) only libs and vendor are linked; figer/build.sh runs ../tools/notices.sh and wants LICENSE, so it stops and 3 checks fail.
 for name in os.listdir(root):
     if name in ("libs", "vendor"):
         os.symlink(os.path.join(root, name), os.path.join(scratch, name))

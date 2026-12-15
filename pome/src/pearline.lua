@@ -19,7 +19,8 @@ function pearline.toggle_dotfiles() pome.files.op("dotfiles") end
 -- In files: the caret on the filter; the rows whose names hold what is typed there show.
 function pearline.filter() pome.files.op("filter") end
 function pearline.clear_filter() pome.files.op("clear") end
--- In files: a new row under the caret's, made on save; a name ending in / makes a folder.
+-- In files: a new row under the caret's, made on save, a name ending in / a folder; nothing while
+-- the caret is inside a name, short of its end.
 function pearline.new_entry() pome.files.op("new") end
 -- In files: the terminal to the folder on the caret's row, or the file's folder.
 function pearline.cd_terminal() pome.files.op("cd") end

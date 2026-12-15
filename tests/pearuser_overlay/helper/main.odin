@@ -23,7 +23,7 @@ main :: proc() {
     pearhost.language_servers_start(&host)
     pearuser.lua_start(&host)
     pearhost.line_start(&host, "edit_lua")
-    fmt.println(host.message.? or_else "")
+    fmt.println(pearhost.message_text(&host))
     overlay, is_overlay := &host.tabs[0].body.(pearuser.Lua_Overlay)
     if !is_overlay {
         fmt.println("plain text")
@@ -58,6 +58,6 @@ main :: proc() {
             }
             index += 2
         }
-        fmt.println(host.message.? or_else "")
+        fmt.println(pearhost.message_text(&host))
     }
 }

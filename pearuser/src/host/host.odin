@@ -24,7 +24,8 @@ Host :: struct {
     name:      string,  // the user's Lua is ~/.config/<name>/pearline.lua
     shipped:   string,  // the app's pearline.lua; lua_start puts the host's in front of it
     lua:       ^lua.State,  // where lines run
-    message:   Maybe(string),  // the bottom strip until the next key or click
+    message:   [MESSAGE_CAPACITY]u8,  // the bottom strip until the next key or click
+    message_length: int,  // 0 for none
     waiting:   Slots(Waiting, JOBS_MAX),  // lines waiting on a run off the frame
     settings:  Settings,
     grammar_builds: Slots(grammar.Build, JOBS_MAX),
@@ -101,18 +102,20 @@ host_of :: proc(state: ^lua.State) -> ^Host {
     return host
 }
 
+MESSAGE_CAPACITY :: 512  // the strip is one row
+
 // Puts message in the status line.
-// (hole message-fixed :tags (memory pearuser) :sev polish) message cloned and freed per say; [MESSAGE_CAPACITY :: 512]u8 and a length, the strip being one row.
 say :: proc(host: ^Host, message: string) {
-    message_clear(host)
-    host.message = strings.clone(message)
+    host.message_length = copy(host.message[:], message)
+}
+
+// Empty for none.
+message_text :: proc(host: ^Host) -> string {
+    return string(host.message[:host.message_length])
 }
 
 message_clear :: proc(host: ^Host) {
-    if message, has := host.message.?; has {
-        delete(message)
-    }
-    host.message = nil
+    host.message_length = 0
 }
 
 // The user's file over the shipped Lua, again; gives what libpearline tells the user.

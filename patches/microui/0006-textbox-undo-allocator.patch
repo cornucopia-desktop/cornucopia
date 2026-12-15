@@ -1,0 +1,11 @@
+diff -ru a/microui.odin b/microui.odin
+--- a/microui.odin
++++ b/microui.odin
+@@ -353,6 +353,7 @@
+ 	ctx.style       = &ctx._style
+ 	ctx.text_input  = strings.builder_from_bytes(ctx._text_store[:])
+ 
++	textedit.init(&ctx.textbox_state, context.allocator, context.allocator)
+ 	ctx.textbox_state.set_clipboard       = set_clipboard
+ 	ctx.textbox_state.get_clipboard       = get_clipboard
+ 	ctx.textbox_state.clipboard_user_data = clipboard_user_data

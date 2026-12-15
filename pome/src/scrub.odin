@@ -1,4 +1,4 @@
-// The links among the drawn rows, in screen cells: link mode's arrows light one, enter follows one.
+// The links among the drawn rows, in screen cells: alt+arrows light one, alt+enter follows it.
 // While the command line is typed in, only the pane's are lit; else only the shown view's.
 package pome
 
@@ -7,8 +7,36 @@ import libterminal "libs:libterminal/src"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 import "pear:helix"
+import "pear:host"
 import "pear:text"
 import "links"
+
+ARROWS := [links.Direction]ui.Navigation {
+    .Left  = .LEFT,
+    .Right = .RIGHT,
+    .Up    = .UP,
+    .Down  = .DOWN,
+}
+
+// alt alone held: the arrows light the nearest link that way, enter follows the lit one. Lifting
+// alt drops it.
+links_take :: proc(pome: ^Pome) {
+    if pome.ctx.key_down_bits & {.ALT, .SHIFT, .CTRL} != {.ALT} {
+        pome.lit = nil
+        return
+    }
+    presses := ui.navigation_presses(pome)
+    for key, direction in ARROWS {
+        for _ in 0 ..< presses[key] {
+            link_light(pome, direction)
+        }
+        ui.navigation_take(pome, key)
+    }
+    if _, lit := link_lit(pome); lit && presses[.ENTER] > 0 {
+        ui.navigation_take(pome, .ENTER)
+        host.line_start(pome, "follow_link")
+    }
+}
 
 // The shown text's rows drawn in body into the found links.
 links_scan :: proc(pome: ^Pome, shown: ^text.Text, body: mu.Rect) {

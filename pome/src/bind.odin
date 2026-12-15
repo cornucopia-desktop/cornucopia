@@ -18,7 +18,7 @@ binds_take :: proc(pome: ^Pome) {
 // bind with :view counts only while that view shows and the command line is not typed in.
 @(private = "file")
 bind_counts :: proc(pome: ^Pome, bind: host.Bind) -> bool {
-    typing := keys_holder(pome) == .Command_Line
+    typing := pome.command_line.typing
     if bind.scope.key == "view" && (typing || VIEW_NAMES[pome.view] != bind.scope.word) {
         return false
     }

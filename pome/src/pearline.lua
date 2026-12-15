@@ -10,6 +10,20 @@ function pearline.show_kind(view)
     pome.views.show(view)
 end
 
+-- In files: the folder above, its caret on the folder left.
+function pearline.files_up() pome.files.op("up") end
+-- In files: the folder read again, typed names, new rows and trash marks dropped.
+function pearline.files_reload() pome.files.op("reload") end
+-- In files: dotfiles left out, or shown again.
+function pearline.toggle_dotfiles() pome.files.op("dotfiles") end
+-- In files: the caret on the filter; the rows whose names hold what is typed there show.
+function pearline.filter() pome.files.op("filter") end
+function pearline.clear_filter() pome.files.op("clear") end
+-- In files: a new row under the caret's, made on save; a name ending in / makes a folder.
+function pearline.new_entry() pome.files.op("new") end
+-- In files: the caret's row marked to go to the trash on save, or unmarked.
+function pearline.toggle_trash() pome.files.op("trash") end
+
 -- Find in the shown document: a popup on the right, all then each match.
 function pearline.find()
     pome.find.open(host.shown())

@@ -40,7 +40,6 @@ PRIMITIVES := [?]host.Primitive {
     {"tabs", "make_listing", tabs_make_listing},
     {"tabs", "grammars", tabs_grammars},
     {"tabs", "save", tabs_save},
-    {"binds", "rows", binds_rows},
     {"listing", "go", listing_go},
     {"listing", "selection", listing_selection},
     {"listing", "cursor", listing_cursor},
@@ -802,41 +801,6 @@ conf_quote :: proc(text: string) -> string {
 @(private = "file")
 config_file :: proc(pearuser: ^Pearuser) -> string {
     return ui.path_expand(fmt.tprintf("~/.config/%s", pearuser.config_path))
-}
-
-// The binds that count in the shown view, as pick.row takes them: a label of the
-// keys, the line and its first word's op's description, and the line as the value.
-@(private = "file")
-binds_rows :: proc "c" (state: ^lua.State) -> c.int {
-    context = host.lua_context()
-    pearuser := pearuser_of(state)
-    shown, has_view := shown_view(pearuser)
-    counting := make([dynamic]Bind, context.temp_allocator)
-    keys_width, line_width := 0, 0
-    for bind in pearuser.configuration.binds {
-        if bind_in_scope(pearuser, bind, shown, has_view) {
-            append(&counting, bind)
-            keys_width, line_width = max(keys_width, len(bind.keys)), max(line_width, len(bind.line))
-        }
-    }
-    descriptions := make(map[string]string, context.temp_allocator)
-    lua.getglobal(state, "pearline")
-    for op in host.described_take(state) {
-        descriptions[op.name] = op.description
-    }
-    lua.createtable(state, c.int(len(counting)), 0)
-    for bind, index in counting {
-        first_word := strings.fields(bind.line, context.temp_allocator)
-        description := len(first_word) > 0 ? descriptions[first_word[0]] : ""
-        label := strings.join({strings.left_justify(bind.keys, keys_width, " ", context.temp_allocator), strings.left_justify(bind.line, line_width, " ", context.temp_allocator), description}, "  ", context.temp_allocator)
-        lua.createtable(state, 0, 2)
-        host.lua_value_push(state, label)
-        lua.setfield(state, -2, "label")
-        host.lua_value_push(state, bind.line)
-        lua.setfield(state, -2, "value")
-        lua.rawseti(state, -2, lua.Integer(index + 1))
-    }
-    return 1
 }
 
 @(private = "file")

@@ -28,6 +28,11 @@ HOOKS :: host.Hooks {
     text_at = text_at_hook,
     edited_at = edited_at_hook,
     question_up = proc(host: ^host.Host) -> bool { return pearuser_from(host).question != nil },
+    bind_in_scope = proc(app: ^host.Host, bind: host.Bind) -> bool {
+        pearuser := pearuser_from(app)
+        shown, has_view := shown_view(pearuser)
+        return bind_in_scope(pearuser, bind, shown, has_view)
+    },
 }
 
 // Where a line's bash runs and its relative paths start: the shown tab's folder. The workspace

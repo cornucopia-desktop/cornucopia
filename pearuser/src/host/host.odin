@@ -51,6 +51,7 @@ Hooks :: struct {
     text_at:   proc(host: ^Host, number: int) -> (^text.Text, bool),  // the text Lua's number names
     edited_at: proc(host: ^Host, number: int) -> ([]text.Text, bool),  // that text, or what it edits as texts
     question_up: proc(host: ^Host) -> bool,  // one of the app's own popups
+    bind_in_scope: proc(host: ^Host, bind: Bind) -> bool,  // whether its scope holds now
 }
 
 // What Odin gives to Lua.

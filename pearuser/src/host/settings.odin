@@ -18,6 +18,7 @@ Settings :: struct {
     caret_centered: bool,  // a new text keeps its caret's line centered
     completion:     bool,  // typing in a new text opens its servers' completion list
     hover:          bool,  // a new text shows what its servers say of the name the mouse rests on
+    binds:          []Bind,
 }
 
 // What the command line runs.
@@ -48,9 +49,11 @@ INDENT_NAMES := [helix.Indent]string {
     .Spaces   = "spaces",
 }
 
-// From file over built_in.
-settings_read :: proc(host: ^Host, built_in, file: ^forms.File) {
+// From file over built_in; scopes are the (bind) fields the app judges. In the caller's allocator,
+// which the app frees at the next read.
+settings_read :: proc(host: ^Host, built_in, file: ^forms.File, scopes: []Scope_Words) {
     settings := &host.settings
+    settings.binds = binds_read(file_of(built_in, file, "bind"), scopes)
     settings.language, _ = choice_read(setting_text(built_in, file, "command-line", "language"), LANGUAGE_NAMES)
     warning: i64
     if !forms.integer(setting_value(built_in, file, "pick", "warning"), 1, i64(max(int)), &warning) {

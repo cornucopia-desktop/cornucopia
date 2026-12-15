@@ -1,6 +1,8 @@
 // The links among the drawn rows, in screen cells: ctrl+alt+arrows light one, enter follows one.
 package pome
 
+import "core:unicode/utf8"
+import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 import "pear:helix"
 import "pear:text"
@@ -28,17 +30,33 @@ links_add :: proc(pome: ^Pome, origin: links.Cell, runes: []rune, starts: []int,
     }
 }
 
-// The lit link drawn over, once every row is scanned.
-link_lit_draw :: proc(pome: ^Pome) {
+// Every link blue and underlined, the lit one over the selection's color, once every row is
+// scanned.
+links_draw :: proc(pome: ^Pome) {
+    ctx := pome.ctx
+    blue := ui.color(ui.palette(pome)[0xD])  // base0D
+    for &link in pome.found.links[:pome.found.count] {
+        link_draw(pome, &link, blue)
+    }
     link, lit := link_lit(pome)
     if !lit {
         pome.lit = nil
         return
     }
-    ctx := pome.ctx
-    at := mu.Vec2{i32(link.at.cell), i32(link.at.row)}
-    mu.draw_rect(ctx, {at.x, at.y, i32(link.cells), 1}, ctx.style.colors[.SELECTION_BG])
-    mu.draw_text(ctx, nil, links.target(link), at, ctx.style.colors[.TEXT])
+    mu.draw_rect(ctx, {i32(link.at.cell), i32(link.at.row), i32(link.cells), 1}, ctx.style.colors[.SELECTION_BG])
+    link_draw(pome, link, ctx.style.colors[.TEXT])
+}
+
+// Its drawn cells' text again, underlined in color; a link scrolled partly off the left keeps
+// only what shows.
+@(private = "file")
+link_draw :: proc(pome: ^Pome, link: ^links.Link, color: mu.Color) {
+    shown := links.target(link)
+    for utf8.rune_count(shown) > link.cells {
+        _, size := utf8.decode_rune(shown)
+        shown = shown[size:]
+    }
+    mu.draw_text(pome.ctx, ui.face_font({.Underline}), shown, {i32(link.at.cell), i32(link.at.row)}, color)
 }
 
 // The link nearest the lit one, else the caret, lit; false when none is that way.

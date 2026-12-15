@@ -116,7 +116,7 @@ frame :: proc(app: ^ui.App) {
     if under > 1 {
         pane_draw(pome, {0, area.h, columns, under - 1})
     }
-    link_lit_draw(pome)
+    links_draw(pome)
     strip_draw(pome, {0, rows - 1, columns, 1})
 }
 

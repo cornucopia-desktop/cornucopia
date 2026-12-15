@@ -1,4 +1,5 @@
-// Steps on pome's files with no window: "open PATH", "caret LINE" (counted from 0), "type TEXT",
+// Steps on pome's files with no window: "open PATH", "caret LINE" (its end, counted from 0),
+// "column LINE" (its start), "type TEXT",
 // "erase N" (N chars back), "follow" (the listing read again if its folder changed), or a line to
 // run. After each, a frame's filter check. Prints, after each step: the area's path, the caret's
 // line, its text with | for line breaks, and the status line.
@@ -30,9 +31,9 @@ main :: proc() {
             if problem, opened := pome.document_open(&host, argument); !opened {
                 pearhost.say(&host, problem)
             }
-        case "caret":
+        case "caret", "column":
             line, _ := strconv.parse_int(argument)
-            text.go_to(shown, {line, 0})
+            text.go_to(shown, {line, kind == "caret" ? max(int) : 0})
         case "type":
             helix.insert(shown.document, argument)
         case "erase":

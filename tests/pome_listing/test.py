@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """pome's files view, as oket lists a folder: a filter row, a .. row, then mode, size, date and
-name for each entry, folders first. Only names and the filter take edits, and the caret stays on
-them. A save renames, trashes the rows marked and makes the new ones. enter goes into a folder or
+name for each entry, folders first. Up and down put the caret at
+the end of a name. Edits to a row's columns are ignored. A save renames, trashes the rows marked and makes the new ones. enter goes into a folder or
 up from .., files_up lands on the folder left, each folder keeps its caret, an edited listing is
 not left, f5 drops the edits, and an unedited listing follows its folder. Usage: test.py. Needs
 odin, cargo, and ../build.sh pome run once."""
@@ -46,10 +46,18 @@ fresh()
 path, line, lines, _ = run()[-1]
 check(lines[:2] == ["", ".."] and names(lines) == ["sub/", ".hid", "b.txt", "c.txt"], "a filter row, a .. row, then folders first")
 check(lines[2].startswith("drwx") and lines[4].startswith("-rw"), "each row starts with its mode, as ls -la")
+with open(folder + "/b.txt", "wb") as file:
+    file.write(b"x" * 3000)
+sizes = [line[11:20].strip() for line in run()[-1][2][2:5]]
+check(sizes[1:] == ["0", "3.0K"], "sizes read as ls -h has them")
 check(line == 2, "the caret starts on the first entry")
-check(names(run("caret 3", "type x")[-1][2])[1] == ".hidx", "typing on a row goes to its name")
-check(run("caret 3", "erase 20")[-1][2][3][:COLUMNS] == run()[-1][2][3][:COLUMNS], "an erase stops at the name: the columns stay")
-check(run("caret 3", "type x", "caret 3", "erase 20")[-1][2][3][COLUMNS:] == "", "a name can be erased whole")
+down = run("row_down")[-1]
+check(down[1] == 3 and names(run("row_down", "type x")[-1][2])[1] == ".hidx", "down puts the caret at the end of the next name")
+check(run("row_down", "row_up", "row_up")[-1][1] == 1, "up goes over the .. row too")
+saved = run("column 3", "type zz", "save")[-1]
+check(saved[3] == "0 renamed, 0 trashed, 0 made" and sorted(os.listdir(folder)) == [".hid", "b.txt", "c.txt", "sub"], "edits to a row's columns are ignored")
+check(run("column 4", "type zz", "caret 4", "type x", "save")[-1][3] == "1 renamed, 0 trashed, 0 made", "a name edited after its columns still renames")
+check(run("caret 3", "type \n", "save")[-1][3].startswith("not saved: a row was split or joined"), "a split row refuses the save")
 
 fresh()
 run("caret 4", "erase 5", "type renamed.txt", "caret 5", "toggle_trash", "caret 2", "new_entry", "type made/", "save")

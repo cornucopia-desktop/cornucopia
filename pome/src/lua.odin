@@ -250,6 +250,8 @@ files_op :: proc "c" (state: ^lua.State) -> c.int {
     case "clear": files_filter_clear(pome)
     case "new": files_row_new(pome)
     case "trash": files_trash_toggle(pome)
+    case "row_up": files_row_step(pome, -1)
+    case "row_down": files_row_step(pome, 1)
     case: problem = fmt.tprintf("no files op %s", op)
     }
     if problem != "" {

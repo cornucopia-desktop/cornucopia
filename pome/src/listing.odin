@@ -1,13 +1,14 @@
 // The files view: one folder as oket lists it. A filter row, a ".." row, then a row an entry:
-// mode, size and date, then the name, a folder's ending in /. Only the names and the filter take
-// edits, and the caret stays on them (pear:text's fields). A save applies the rows: a name changed
-// renames, a row marked trashed goes to the trash, a new row is made, a folder when its name ends
-// in /. Moving into another folder is mv's. The listing stays where it was left, each folder's
-// caret kept; an unedited one follows its folder.
+// mode, size and date, then the name from NAME_COLUMN, a folder's ending in /. A row's name is
+// read back from that column, so edits to the rest are ignored. A save applies the rows: a name
+// changed renames, a row marked trashed goes to the trash, a new row is made, a folder when its
+// name ends in /. Moving into another folder is mv's. The listing stays where it was left, each
+// folder's caret kept; an unedited one follows its folder.
 package pome
 
 import "core:c/libc"
 import "core:fmt"
+import "core:math"
 import "core:os"
 import "core:path/filepath"
 import "core:slice"
@@ -15,17 +16,17 @@ import "core:strings"
 import "core:time"
 import "core:unicode/utf8"
 import ui "libs:libsc2ui/src"
-import "pear:helix"
 import "pear:listing"
 import "pear:operations"
 import "pear:text"
 
 ROWS_LINE :: 2  // the filter's line, then ..'s, then the rows
+NAME_COLUMN :: 36  // where every row's name starts, after its columns
 SPOTS_MAX :: 64  // past it, the oldest folder's caret is forgotten
 
 Row :: struct {
     name:      string,  // on disk; "" for a new row
-    typed:     string,  // its field's text, as last read
+    typed:     string,  // its name as last read from its line
     columns:   string,  // mode, size and date, as shown
     is_folder: bool,
     is_new:    bool,
@@ -38,6 +39,8 @@ Files :: struct {
     shown:         [dynamic]int,  // the rows the filter keeps
     filter:        string,
     dotfiles_out:  bool,
+    split:         bool,  // a row was split or joined, so lines no longer meet rows
+    drawn:         [dynamic]string,  // each line as last rendered, for what an edit changed
     opened:        bool,
     back, forward: [dynamic]string,  // folders, the nearest last
     spots:         [dynamic][2]string,  // a folder and the name its caret was on, oldest first
@@ -186,6 +189,9 @@ listing_at_caret :: proc(pome: ^Pome) -> (path: string, ok: bool) {
 listing_save :: proc(pome: ^Pome) -> (said: string, ok: bool) {
     files := &pome.files
     files_harvest(pome)
+    if files.split {
+        return "not saved: a row was split or joined; f5 reads the listing again", false
+    }
     folder := ui.path_string(&files.listing.path)
     trashed, from, to, made := make([dynamic]string, context.temp_allocator), make([dynamic]string, context.temp_allocator), make([dynamic]string, context.temp_allocator), make([dynamic]string, context.temp_allocator)
     for row in files.rows {
@@ -224,6 +230,9 @@ listing_save :: proc(pome: ^Pome) -> (said: string, ok: bool) {
 // Whether a name is typed, a row new or marked, since the folder was read.
 files_edited :: proc(pome: ^Pome) -> bool {
     files_harvest(pome)
+    if pome.files.split {
+        return true
+    }
     for row in pome.files.rows {
         if row.trashed || (row.is_new ? row.typed != "" : row.typed != row.name) {
             return true
@@ -304,21 +313,36 @@ files_read :: proc(pome: ^Pome, keep: bool) -> string {
     return ""
 }
 
-// Each field's text read back: the filter's, then each shown row's typed name.
+// Each line read back: the filter's, then each shown row's name. A row edited only before
+// NAME_COLUMN keeps its name; one edited only after it takes what is there; one edited across it
+// takes all from the first change. A line split or joined leaves the rows as they were.
 @(private = "file")
 files_harvest :: proc(pome: ^Pome) {
     files := &pome.files
-    fields := helix.fields(files.listing.document)
-    if len(fields) != ROWS_LINE + len(files.shown) {
+    lines := strings.split_lines(strings.trim_suffix(text.contents(&files.listing), "\n"), context.temp_allocator)
+    files.split = len(lines) != ROWS_LINE + len(files.shown)
+    if files.split {
         return
     }
-    runes := utf8.string_to_runes(text.contents(&files.listing), context.temp_allocator)
-    field_text := proc(runes: []rune, field: helix.Field) -> string {
-        return utf8.runes_to_string(runes[field.start:field.end], context.temp_allocator)
-    }
-    set_text(&files.filter, field_text(runes, fields[0]))
+    set_text(&files.filter, lines[0])
     for index, shown_line in files.shown {
-        set_text(&files.rows[index].typed, field_text(runes, fields[ROWS_LINE + shown_line]))
+        now := utf8.string_to_runes(lines[ROWS_LINE + shown_line], context.temp_allocator)
+        was := utf8.string_to_runes(files.drawn[ROWS_LINE + shown_line], context.temp_allocator)
+        same_start, same_end := 0, 0
+        for same_start < min(len(now), len(was)) && now[same_start] == was[same_start] {
+            same_start += 1
+        }
+        for same_end < min(len(now), len(was)) - same_start && now[len(now) - 1 - same_end] == was[len(was) - 1 - same_end] {
+            same_end += 1
+        }
+        if same_start < NAME_COLUMN && max(len(was), len(now)) - same_end <= NAME_COLUMN {
+            continue
+        }
+        name := utf8.runes_to_string(now[min(same_start, NAME_COLUMN):], context.temp_allocator)
+        if files.rows[index].is_folder {
+            name = strings.trim_suffix(name, "/")
+        }
+        set_text(&files.rows[index].typed, name)
     }
 }
 
@@ -333,26 +357,13 @@ files_refilter :: proc(files: ^Files) {
     }
 }
 
-// The rows as text, each name a field; the caret at the end of line's field.
+// The rows as text; the caret at the end of line.
 @(private = "file")
 files_render :: proc(pome: ^Pome, line: int) {
     files := &pome.files
     builder := strings.builder_make(context.temp_allocator)
-    fields := make([dynamic]helix.Field, context.temp_allocator)
-    at := uint(0)
-    field_add := proc(builder: ^strings.Builder, fields: ^[dynamic]helix.Field, at: ^uint, before, inside, after: string, takes_edits: bool) {
-        strings.write_string(builder, before)
-        at^ += uint(utf8.rune_count(before))
-        start := at^
-        strings.write_string(builder, inside)
-        at^ += uint(utf8.rune_count(inside))
-        append(fields, helix.Field{start, at^, takes_edits, true})
-        strings.write_string(builder, after)
-        at^ += uint(utf8.rune_count(after)) + 1
-        strings.write_byte(builder, '\n')
-    }
-    field_add(&builder, &fields, &at, "", files.filter, "", true)
-    field_add(&builder, &fields, &at, "", "..", "", false)
+    fmt.sbprintln(&builder, files.filter)
+    fmt.sbprintln(&builder, "..")
     for index in files.shown {
         row := files.rows[index]
         columns := row.columns
@@ -360,13 +371,27 @@ files_render :: proc(pome: ^Pome, line: int) {
         case row.trashed: columns = columns_text("trash", "", "")
         case row.is_new: columns = columns_text("new", "", "")
         }
-        field_add(&builder, &fields, &at, columns, row.typed, row.is_folder ? "/" : "", true)
+        fmt.sbprintln(&builder, columns, row.typed, row.is_folder ? "/" : "", sep = "")
     }
-    document := files.listing.document
-    text.contents_replace(&files.listing, strings.to_string(builder))
-    helix.fields_set(document, fields[:])
-    caret := fields[clamp(line, 0, len(fields) - 1)].end
-    helix.select(document, int(caret), int(caret))
+    contents := strings.to_string(builder)
+    text.contents_replace(&files.listing, contents)
+    strings_clear(&files.drawn)
+    for drawn_line in strings.split_lines(strings.trim_suffix(contents, "\n"), context.temp_allocator) {
+        append(&files.drawn, strings.clone(drawn_line))
+    }
+    files.split = false
+    line_end_go(files, line)
+}
+
+// The caret to the end of the row line away: where oket's up and down put it.
+files_row_step :: proc(pome: ^Pome, step: int) {
+    files := &pome.files
+    line_end_go(files, clamp(text.caret(&files.listing).line + step, 0, ROWS_LINE + len(files.shown) - 1))
+}
+
+@(private = "file")
+line_end_go :: proc(files: ^Files, line: int) {
+    text.go_to(&files.listing, {clamp(line, 0, ROWS_LINE + len(files.shown) - 1), max(int)})
     files.listing.moved = true
 }
 
@@ -403,7 +428,26 @@ columns_of :: proc(folder, name: string) -> string {
     format: cstring = age < 180 * 24 * time.Hour && age > -time.Minute ? "%b %e %H:%M" : "%b %e  %Y"
     date: [32]u8
     length := libc.strftime(raw_data(date[:]), len(date), format, libc.localtime(&seconds))
-    return strings.clone(columns_text(string(mode[:]), fmt.tprint(info.size), string(date[:length])))
+    return strings.clone(columns_text(string(mode[:]), size_text(info.size), string(date[:length])))
+}
+
+// As ls -h: bytes under 1024, else K, M, G or T of 1024, with a decimal under 10, rounded up.
+@(private = "file")
+size_text :: proc(bytes: i64) -> string {
+    if bytes < 1024 {
+        return fmt.tprint(bytes)
+    }
+    size := f64(bytes)
+    unit := 0
+    for size >= 1024 && unit < 4 {
+        size /= 1024
+        unit += 1
+    }
+    LETTERS := [4]string{"K", "M", "G", "T"}
+    if tenths := math.ceil(size * 10); tenths < 100 {
+        return fmt.tprintf("%.1f%s", tenths / 10, LETTERS[unit - 1])
+    }
+    return fmt.tprintf("%d%s", i64(math.ceil(size)), LETTERS[unit - 1])
 }
 
 // Temp-allocated.

@@ -14,8 +14,8 @@ end
 function pearline.files_up() pome.files.op("up") end
 -- In files: the folder read again, typed names, new rows and trash marks dropped.
 function pearline.files_reload() pome.files.op("reload") end
--- In files: dotfiles left out, or shown again.
-function pearline.toggle_dotfiles() pome.files.op("dotfiles") end
+-- In files: what git ignores shown, or left out again.
+function pearline.toggle_ignored() pome.files.op("ignored") end
 -- In files: a new row under the caret's, made on save, a name ending in / a folder; nothing while
 -- the caret is inside a name, short of its end.
 function pearline.new_entry() pome.files.op("new") end

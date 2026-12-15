@@ -35,6 +35,7 @@ Row :: struct {
     permissions, typed_permissions: os.Permissions,  // on disk; as last read from its mode
     garbled:   bool,  // its columns shifted and its name edited too, so where the name starts is lost
     is_folder: bool,
+    ignored:   bool,  // by git
     is_new:    bool,
     trashed:   bool,
 }
@@ -42,8 +43,8 @@ Row :: struct {
 Files :: struct {
     listing:       text.Text,
     rows:          [dynamic]Row,  // folders first, then by name; a new row where it was made
-    shown:         [dynamic]int,  // the rows shown: all, or all but dotfiles
-    dotfiles_out:  bool,
+    shown:         [dynamic]int,  // the rows shown: all, or all but what git ignores
+    ignored_shown: bool,
     split:         bool,  // a row was split or joined, so lines no longer meet rows
     drawn:         [dynamic]string,  // each line as last rendered, for what an edit changed
     opened:        bool,
@@ -96,9 +97,9 @@ files_reload :: proc(pome: ^Pome) -> string {
     return files_read(pome, false)
 }
 
-files_dotfiles_toggle :: proc(pome: ^Pome) {
+files_ignored_toggle :: proc(pome: ^Pome) {
     files_harvest(pome)
-    pome.files.dotfiles_out = !pome.files.dotfiles_out
+    pome.files.ignored_shown = !pome.files.ignored_shown
     files_refilter(&pome.files)
     files_render(pome, ROWS_LINE)
 }
@@ -296,8 +297,9 @@ files_read :: proc(pome: ^Pome, keep: bool) -> string {
     }
     old := files.rows
     files.rows = make([dynamic]Row)
+    ignored := git_ignored(folder, entries)
     for entry in entries {
-        row := Row{name = strings.clone(entry.name), typed = strings.clone(entry.name), is_folder = entry.is_directory}
+        row := Row{name = strings.clone(entry.name), typed = strings.clone(entry.name), is_folder = entry.is_directory, ignored = entry.name in ignored}
         row.columns, row.permissions = columns_of(folder, entry.name)
         row.typed_permissions = row.permissions
         for &kept in old {
@@ -391,8 +393,7 @@ permissions_read :: proc(now, was: []rune) -> (permissions: os.Permissions, ok: 
 files_refilter :: proc(files: ^Files) {
     clear(&files.shown)
     for row, index in files.rows {
-        name := row.is_new ? row.typed : row.name
-        if row.is_new || !files.dotfiles_out || !strings.has_prefix(name, ".") {
+        if row.is_new || files.ignored_shown || !row.ignored {
             append(&files.shown, index)
         }
     }
@@ -604,4 +605,22 @@ entry_make :: proc(path: string, is_folder: bool) -> os.Error {
     }
     file := os.open(path, {.Write, .Create, .Excl}, os.perm(0o644)) or_return
     return os.close(file)
+}
+
+// The names git ignores among entries; none outside a repository. Temp-allocated.
+@(private = "file")
+git_ignored :: proc(folder: string, entries: []listing.Entry) -> map[string]bool {
+    command := make([dynamic]string, context.temp_allocator)
+    append(&command, "git", "-C", folder, "check-ignore", "--")
+    for entry in entries {
+        append(&command, entry.name)
+    }
+    ignored := make(map[string]bool, context.temp_allocator)
+    _, output, _, problem := os.process_exec({command = command[:]}, context.temp_allocator)
+    if problem == nil {
+        for name in strings.split_lines(string(output), context.temp_allocator) {
+            ignored[name] = true
+        }
+    }
+    return ignored
 }

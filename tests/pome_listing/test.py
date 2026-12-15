@@ -96,7 +96,11 @@ check(run("caret 3", f"open {folder}/sub", "back")[-1][1] == 3, "each folder kee
 check(run("caret 2", "type x", f"open {folder}/sub")[-1][3] == "save or reload the listing's edits first", "an edited listing is not left")
 check(names(run("caret 2", "type x", "files_reload")[-1][2])[1] == ".hid", "files_reload drops what was typed")
 check(run("find")[-1][3] == "", "ctrl+f's find opens on the listing")
-check(".hid" not in names(run("toggle_dotfiles")[-1][2]), "dotfiles can be left out")
+subprocess.run(["git", "init", "-q", folder], check=True)
+with open(folder + "/.gitignore", "w") as file:
+    file.write("c.txt\n")
+check("c.txt" not in names(run("files_reload")[-1][2]), "what git ignores is left out")
+check("c.txt" in names(run("toggle_ignored")[-1][2]), "and shown again on asking")
 check(not run("caret 2", "new_entry", "files_enter", "save")[-1][3].startswith("not saved"), "enter on a row with no entry splits nothing")
 open(folder + "/late.txt", "w").close()
 check("late2.txt" in names(run("touch late2.txt", "follow")[-1][2]), "an unedited listing follows its folder")

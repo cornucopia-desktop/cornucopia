@@ -48,7 +48,7 @@ main :: proc() {
     host.command_line_history_open(pome)
     ui.path_set(&pome.workspace, os.get_working_directory(context.temp_allocator) or_else "/")
     host.language_servers_start(pome)
-    // (hole pome-server :tags pome :sev gap) one process per text; should serve windows from fds sent over its socket, a thread and a Pome each, documents, Lua and language servers shared.
+    // (hole pome-session :tags pome :sev gap) unsaved edits live only in memory, so a quit or a panic loses them; they, the open documents and places should go to a recovery file, restored when pome starts.
     code := ui.run(pome)
     helix.language_servers_stop(pome.language_servers)
     os.exit(code)

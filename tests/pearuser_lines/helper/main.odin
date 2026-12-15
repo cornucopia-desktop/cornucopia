@@ -18,7 +18,7 @@ main :: proc() {
     host: pearuser.Pearuser
     ui.path_set(&host.workspace, os.args[1])
     host.config_path = "pearuser/pearuser.conf"
-    pearuser.language_servers_start(&host)
+    pearhost.language_servers_start(&host)
     pearuser.lua_start(&host)
     fmt.println(host.message.? or_else "")
     for line in os.args[2:] {

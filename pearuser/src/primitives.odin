@@ -315,7 +315,7 @@ waits_check :: proc(state: ^lua.State, pearuser: ^Pearuser, name: string, popup:
     if !host.line_known(state) {
         host.fail(state, fmt.tprintf("%s waits, so it runs only in a line", name))
     }
-    if popup && popup_up(pearuser) {
+    if popup && host.popup_up(pearuser) {
         host.fail(state, "answer the popup first")
     }
 }
@@ -958,7 +958,7 @@ places_wait :: proc(state: ^lua.State, pearuser: ^Pearuser, asked: bool) -> c.in
     if waiting, has := pearuser.places_asked.?; has {
         host.line_drop(pearuser, waiting.line)
     }
-    pearuser.places_asked = Places_Asked{state}
+    pearuser.places_asked = host.Places_Asked{state}
     return host.line_wait(state)
 }
 
@@ -976,7 +976,7 @@ language_servers_format :: proc "c" (state: ^lua.State) -> c.int {
     if waiting, has := pearuser.formatting_asked.?; has {
         host.line_drop(pearuser, waiting.line)
     }
-    pearuser.formatting_asked = Formatting_Asked{state, pearuser.tabs[index].number}
+    pearuser.formatting_asked = host.Formatting_Asked{state, u64(pearuser.tabs[index].number)}
     return host.line_wait(state)
 }
 
@@ -1019,7 +1019,7 @@ edit_wait :: proc(state: ^lua.State, pearuser: ^Pearuser, asked: bool) -> c.int 
     if waiting, has := pearuser.edit_asked.?; has {
         host.line_drop(pearuser, waiting.line)
     }
-    pearuser.edit_asked = Edit_Asked{state}
+    pearuser.edit_asked = host.Edit_Asked{state}
     return host.line_wait(state)
 }
 
@@ -1166,7 +1166,7 @@ find_open :: proc "c" (state: ^lua.State) -> c.int {
     if shown, is_tab := pearuser.shown.(Tab_Index); !is_tab || shown != index {
         return host.fail(state, "a find works on the shown tab")
     }
-    if popup_up(pearuser) {
+    if host.popup_up(pearuser) {
         return host.fail(state, "answer the popup first")
     }
     if problem, opened := find_popup_open(pearuser, index); !opened {

@@ -59,10 +59,6 @@ Pearuser :: struct { // fat struct gang
     // (hole passwords-fixed :tags (memory pearuser ui) :sev polish) map clones archive and password, cloned again per run, zeroed on free; a [PASSWORDS_MAX :: 16]{archive: Path, secret: ui.Secret} table copied by value.
     passwords:         map[string]string,  // by archive, once given
     question:          Question,  // the popup, while one is up
-    language_servers:  ^helix.Language_Servers,
-    places_asked:      Maybe(Places_Asked),
-    formatting_asked:  Maybe(Formatting_Asked),
-    edit_asked:        Maybe(Edit_Asked),
     tab_buttons:       [dynamic]Tab_Button,  // as last drawn, for a drag over the tab row
     area_drawn:        mu.Rect,  // as last drawn, for a drag over it
     drop_preference:   ui.Drop_Action,  // what a drop was last said to do, to tell the compositor's keys apart
@@ -110,7 +106,7 @@ main :: proc() {
         host.say(pearuser, fmt.tprintf("no temp folder, so nothing is extracted from archives: %s", os.error_string(problem)))
     }
     drives_start(pearuser)
-    language_servers_start(pearuser)
+    host.language_servers_start(pearuser)
     if len(os.args) == 3 && os.args[1] == "--answer" {
         ask, problem, found := dialog.read(os.args[2], kippsrv_socket())
         if !found {
@@ -158,7 +154,7 @@ frame :: proc(app: ^ui.App) {
             }
         }
     }
-    language_servers_take(pearuser)
+    host.language_servers_take(pearuser)
     question_draw(pearuser)
     host.popups_draw(pearuser)
     find_popup_draw(pearuser)

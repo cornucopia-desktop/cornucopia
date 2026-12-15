@@ -3,6 +3,7 @@ package pome
 
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import ui "libs:libsc2ui/src"
 import "pear:host"
 import "pear:text"
@@ -25,11 +26,10 @@ document_shown :: proc(pome: ^Pome) -> ^text.Text {
     return &pome.documents[pome.shown]
 }
 
-// Shows path's document, opening it unless it is open; where it was is kept for back.
-document_open :: proc(pome: ^Pome, path: string) -> (problem: string, ok: bool) {
-    if !os.is_file(path) {
-        return fmt.tprintf("pome opens files only, and %s is not one", path), false
-    }
+// Shows path's document, opening it unless it is open; a folder's is its listing. Where it was
+// is kept for back.
+document_open :: proc(pome: ^Pome, given: string) -> (problem: string, ok: bool) {
+    path := filepath.clean(given, context.temp_allocator) or_else given
     for &document, index in pome.documents[:pome.document_count] {
         if ui.path_string(&document.path) == path {
             remember(pome)
@@ -40,7 +40,11 @@ document_open :: proc(pome: ^Pome, path: string) -> (problem: string, ok: bool) 
     if pome.document_count == DOCUMENTS_MAX {
         return fmt.tprintf("pome holds %d documents at most", DOCUMENTS_MAX), false
     }
-    if !host.text_open(pome, &pome.documents[pome.document_count], path) {
+    if os.is_dir(path) {
+        if listing_problem := listing_open(pome, pome.document_count, path); listing_problem != "" {
+            return listing_problem, false
+        }
+    } else if !host.text_open(pome, &pome.documents[pome.document_count], path) {
         return host.message_text(pome), false
     }
     pome.unsaved_kept[pome.document_count] = 0

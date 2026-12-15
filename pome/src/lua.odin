@@ -4,6 +4,7 @@ package pome
 
 import "core:c"
 import "core:fmt"
+import "core:mem"
 import "core:os"
 import lua "vendor:lua/5.4"
 import ui "libs:libsc2ui/src"
@@ -28,7 +29,12 @@ PRIMITIVES := [?]host.Primitive {
 
 @(private = "file")
 HOOKS :: host.Hooks {
-    folder = proc(host: ^host.Host) -> string { return os.dir(ui.path_string(&document_shown(pome_from(host)).path)) },
+    folder = proc(host: ^host.Host) -> string {
+        pome := pome_from(host)
+        path := ui.path_string(&document_shown(pome).path)
+        _, is_listing := pome.listed[pome.shown].?
+        return is_listing ? path : os.dir(path)
+    },
     output = proc(host: ^host.Host, line: ^lua.State, value: string) { pane_output(pome_from(host), line, value) },
     line_ended = proc(host: ^host.Host, line: ^lua.State) { pane_line_ended(pome_from(host), line) },
     run_ended = proc(host: ^host.Host) {},
@@ -101,7 +107,15 @@ document_argument :: proc(state: ^lua.State, pome: ^Pome, position: c.int) -> ^t
 text_save :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
     pome := pome_of(state)
-    said, saved := host.text_save(pome, document_argument(state, pome, 1))
+    document := document_argument(state, pome, 1)
+    index := mem.ptr_sub(document, &pome.documents[0])
+    said: string
+    saved: bool
+    if _, is_listing := pome.listed[index].?; is_listing {
+        said, saved = listing_save(pome, index)
+    } else {
+        said, saved = host.text_save(pome, document)
+    }
     if !saved {
         return host.fail(state, said)
     }
@@ -199,6 +213,11 @@ links_lit :: proc "c" (state: ^lua.State) -> c.int {
 links_at_caret :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
     pome := pome_of(state)
+    if path, on_entry := listing_at_caret(pome); on_entry {
+        host.lua_value_push(state, path)
+        host.lua_value_push(state, KIND_NAMES[.Path])
+        return 2
+    }
     link, under := link_at_caret(pome)
     return link_give(state, pome, link, under)
 }

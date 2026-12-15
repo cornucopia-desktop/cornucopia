@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""pome's links: the scanner finds paths, places and URLs in drawn rows, at the cells drawn, and
+alt+arrow lights the nearest one that way, never the one already lit. Usage: test.py. Needs odin."""
+import os, subprocess, sys, tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import headless
+from headless import check
+
+repository = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+helper = tempfile.mkdtemp() + "/helper"
+subprocess.run(["odin", "build", f"{repository}/tests/pome_links/helper", "-out:" + helper], check=True)
+
+
+def run(*arguments):
+    return subprocess.run([helper, *arguments], capture_output=True, timeout=10, check=True).stdout.decode()
+
+
+def scan(*rows, left=0):
+    return [tuple(line.split(" ", 4)) for line in run("scan", str(left), *rows).splitlines()]
+
+
+def nearest(row, cell, direction, *places):
+    found = run("nearest", str(row), str(cell), direction, *places).strip()
+    return None if found == "none" else int(found)
+
+
+check(scan("see /etc/hosts now") == [("0", "Path", "4", "10", "/etc/hosts")], "a word with a slash is a path")
+check(scan("src/main.odin(23:5) Error") == [("0", "Path", "0", "13", "src/main.odin")], "a bracket ends a path")
+check(scan("main.odin:23:5: Error") == [("0", "Place", "0", "14", "main.odin:23:5")], "name.ext:line:col is a place, its last colon dropped")
+check(scan("at src/a.c:9") == [("0", "Place", "3", "9", "src/a.c:9")], "path:line is a place")
+check(scan("go to https://example.org/a?b=1.") == [("0", "Url", "6", "25", "https://example.org/a?b=1")], "a URL, its trailing period dropped")
+check(scan("ratio 3:4 and plain words.") == [], "words with no slash, dot or scheme are not links")
+check(scan("x", "  ~/notes/today.md") == [("1", "Path", "2", "16", "~/notes/today.md")], "each row is scanned at its own row")
+check(scan("abc /usr/lib", left=6) == [("0", "Path", "0", "6", "/usr/lib")], "a link scrolled partly off the left starts at the first drawn cell")
+check(scan("abc /usr/lib", left=20) == [], "a link scrolled wholly off is not drawn")
+
+row = ["0:0:4", "0:10:4", "0:30:4"]
+check(nearest(0, 0, "Right", *row) == 1, "right lights the next link on the row")
+check(nearest(0, 30, "Right", *row) is None, "no link that way lights nothing")
+check(nearest(0, 11, "Left", *row) == 0, "the lit link is never lit again")
+grid = ["0:20:4", "2:0:4", "3:22:4"]
+check(nearest(0, 21, "Down", *grid) == 2, "down prefers the link below over one further aside")
+check(nearest(3, 0, "Up", *grid) == 1, "up lights the link above nearest across")
+check(nearest(2, 2, "Right", "2:40:4", "3:10:4") == 1, "a row aside costs less than many cells ahead")
+
+sys.exit(1 if headless.failures else 0)

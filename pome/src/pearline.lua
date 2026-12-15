@@ -22,6 +22,13 @@ function pearline.clear_filter() pome.files.op("clear") end
 -- In files: a new row under the caret's, made on save, a name ending in / a folder; nothing while
 -- the caret is inside a name, short of its end.
 function pearline.new_entry() pome.files.op("new") end
+-- In files: open the entry on the caret's line, a folder here; a line with none does nothing, as
+-- a line break would split the listing.
+function pearline.files_enter()
+    local target = pome.links.at_caret()
+    if target then helpers.follow(target, "path") end
+end
+
 -- In files: the terminal to the folder on the caret's row, or the file's folder.
 function pearline.cd_terminal() pome.files.op("cd") end
 -- In files: the caret to the end of the name a row up, or down, as oket moves it.

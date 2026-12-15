@@ -36,6 +36,7 @@ Item :: struct {
     tone:   Tone,
     indent: int,  // columns before it in a line, as a tree's depth; none in a tile
     size:   Maybe(u64),  // bytes, shown where its list shows sizes; none for a folder
+    marked: [2]int,  // bytes of label drawn underlined, as a find's match; none when they are equal
 }
 
 Tone :: enum {
@@ -91,7 +92,12 @@ item_draw :: proc(state: ^State, shown: Item, rect: mu.Rect, plain: mu.Color, ba
         edit_draw(ctx, shown.label, edit, text)
         return
     }
-    mu.draw_text(ctx, ctx.style.font, label_cut(shown.label, int(text.w)), {text.x, text.y}, ink)
+    label := label_cut(shown.label, int(text.w))
+    mu.draw_text(ctx, ctx.style.font, label, {text.x, text.y}, ink)
+    if from, to := shown.marked[0], shown.marked[1]; to > from && to <= len(label) && label == shown.label {
+        at := mu.Vec2{text.x + text_width(nil, label[:from]), text.y}
+        mu.draw_text(ctx, face_font({.Underline}), label[from:to], at, ink)
+    }
 }
 
 @(private = "file")

@@ -1,3 +1,4 @@
+// (hole memory-map) this part not mapped yet.
 // A kipp 2 client: one socket, whole lines in and out. The framing is vendor/kipp/SPEC.md.
 package kipp
 

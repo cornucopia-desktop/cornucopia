@@ -166,11 +166,6 @@ function pearline.select_paths(...)
     pearuser.listing.select(pearuser.tabs.shown(), paths)
 end
 
--- Stage rename_caret_word, for the new name to follow.
-function pearline.stage_rename()
-    pearuser.command_line.stage("rename_caret_word")
-end
-
 -- Find in the shown text or listing: a popup on the right, all then each match.
 function pearline.find()
     pearuser.find.open(pearuser.tabs.shown())
@@ -258,7 +253,7 @@ function pearline.stage_extract()
         local folder = path:gsub("/+$", ""):gsub("%.[^./]+$", ""):gsub("%.tar$", "")
         staged[#staged + 1] = "extract " .. helpers.quoted(path) .. " " .. helpers.quoted(folder .. "/")
     end
-    pearuser.command_line.stage(table.concat(staged, " && "))
+    host.command_line.stage(table.concat(staged, " && "))
 end
 
 -- Eject the drive at the cursor in places: unmount it, lock it, or power off a removable disk.
@@ -310,23 +305,6 @@ end
 -- Take FOLDER's bookmark, or the shown tab's folder's, out of places.
 function pearline.unbookmark(folder)
     pearuser.bookmarks.remove(folder and host.paths.resolve(folder) or pearuser.tabs.folder(pearuser.tabs.shown()))
-end
-
--- Pick one of the binds that count here, by its keys, its line or what it does; its line is
--- staged.
-function pearline.pick_bind()
-    pearuser.command_line.stage(host.pick.row(host.binds.rows()))
-end
-
--- Put WORDS in the command line, for enter to run.
-function pearline.stage(...)
-    if select("#", ...) == 0 then error("stage takes words; type_line opens the command line empty", 0) end
-    pearuser.command_line.stage(table.concat({ ... }, " "))
-end
-
--- Open the command line empty, its history above.
-function pearline.type_line()
-    pearuser.command_line.type()
 end
 
 -- Type a path into the path bar; enter goes there.

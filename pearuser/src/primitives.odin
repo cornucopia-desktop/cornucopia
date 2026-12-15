@@ -74,9 +74,6 @@ PRIMITIVES := [?]host.Primitive {
     {"preview", "shown", preview_shown},
     {"preview", "show", preview_show},
     {"preview", "hide", preview_hide},
-    {"command_line", "stage", command_line_stage},
-    {"command_line", "clear", command_line_clear},
-    {"command_line", "type", command_line_type},
     {"path_bar", "type", path_bar_type_primitive},
     {"request", "answer", request_answer_primitive},
     {"request", "cancel", request_cancel_primitive},
@@ -872,15 +869,6 @@ preview_hide :: proc "c" (state: ^lua.State) -> c.int {
     return 0
 }
 
-// (line): the command line opens holding line and a space, for what comes next.
-@(private = "file")
-command_line_stage :: proc "c" (state: ^lua.State) -> c.int {
-    context = host.lua_context()
-    pearuser := pearuser_of(state)
-    field_open(pearuser, &pearuser.command_line, strings.concatenate({host.text_argument(state, 1), " "}, context.temp_allocator))
-    return 0
-}
-
 // (paths): the file dialog's answer.
 @(private = "file")
 request_answer_primitive :: proc "c" (state: ^lua.State) -> c.int {
@@ -915,25 +903,6 @@ request_next_filter_primitive :: proc "c" (state: ^lua.State) -> c.int {
     if problem, moved := request_filter_next(pearuser_of(state)); !moved {
         return host.fail(state, problem)
     }
-    return 0
-}
-
-// The command line opens empty.
-@(private = "file")
-command_line_type :: proc "c" (state: ^lua.State) -> c.int {
-    context = host.lua_context()
-    pearuser := pearuser_of(state)
-    field_open(pearuser, &pearuser.command_line, "")
-    return 0
-}
-
-// Its text goes, and it closes.
-@(private = "file")
-command_line_clear :: proc "c" (state: ^lua.State) -> c.int {
-    context = host.lua_context()
-    pearuser := pearuser_of(state)
-    field_set(pearuser, &pearuser.command_line, "")
-    pearuser.command_line.typing = false
     return 0
 }
 

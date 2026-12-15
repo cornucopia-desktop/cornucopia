@@ -29,7 +29,7 @@ install :: proc(pearuser: ^Pearuser) -> int {
 uninstall :: proc() -> int {
     paths := make([dynamic]string, context.temp_allocator)
     append(&paths, "~/.local/bin/pearuser", DESKTOP_ENTRY_PATH, DIALOG_SOURCE_PATH, "~/.config/pearuser", "~/.local/share/pearuser")
-    if history_path, found := history.path(); found {
+    if history_path, found := history.path("pearuser"); found {
         append(&paths, os.dir(history_path))
     }
     if grammars := helix.grammars_folder(); os.exists(grammars) && confirmed(fmt.tprintf("remove the grammars in %s too? helix uses them as well [y/N] ", grammars)) {

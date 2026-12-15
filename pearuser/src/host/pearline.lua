@@ -314,3 +314,25 @@ end
 function pearline.say(...)
     host.say(select("#", ...) > 0 and table.concat({ ... }, " ") or line_input())
 end
+
+-- Stage rename_caret_word, for the new name to follow.
+function pearline.stage_rename()
+    host.command_line.stage("rename_caret_word")
+end
+
+-- Pick one of the binds that count here, by its keys, its line or what it does; its line is
+-- staged.
+function pearline.pick_bind()
+    host.command_line.stage(host.pick.row(host.binds.rows()))
+end
+
+-- Put WORDS in the command line, for enter to run.
+function pearline.stage(...)
+    if select("#", ...) == 0 then error("stage takes words; type_line opens the command line empty", 0) end
+    host.command_line.stage(table.concat({ ... }, " "))
+end
+
+-- Open the command line empty, its history above.
+function pearline.type_line()
+    host.command_line.type()
+end

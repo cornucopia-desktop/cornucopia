@@ -45,7 +45,7 @@ frame :: proc(app: ^ui.App) {
     mu.layout_begin_column(ctx)
     text.draw(pome, &pome.shown)
     mu.layout_end_column(ctx)
-    // (hole pome-command-line :tags pome :sev gap :needs host-command-line) the strip only shows the status; it should take a pearline line, and its binds and popups, as pearuser's does.
+    // (hole pome-command-line :tags pome :sev gap) the strip only shows the status; it should take a pearline line, and its binds and popups, as pearuser's does.
     status := pome.message.? or_else text.status(&pome.shown)
     mu.draw_text(ctx, nil, ui.label_cut(status, int(columns)), {0, rows - 1}, ctx.style.colors[.TEXT])
 }

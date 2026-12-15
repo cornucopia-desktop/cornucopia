@@ -12,8 +12,8 @@ TYPING_COLUMNS :: 4  // always empty at the right end; a click there types the p
 
 Path_Bar :: struct {
     scroll:     i32,  // columns the buttons sit right of showing their end
-    field:      Field,
-    completion: Completion,
+    field:      host.Field,
+    completion: host.Completion,
 }
 
 // The shown tab's path as text, each folder in it a button under the mouse; the workspace terminal's is the workspace.
@@ -83,7 +83,7 @@ path_bar_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
 
 // The shown path, typed in from its end.
 path_bar_type :: proc(pearuser: ^Pearuser) {
-    field_open(pearuser, &pearuser.path_bar.field, shown_path(pearuser))
+    host.field_open(pearuser, &pearuser.path_bar.field, shown_path(pearuser))
 }
 
 // Enter goes there: ~ is home, a relative path is under the shown folder. Below it, the entries
@@ -96,11 +96,11 @@ path_typing_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     text := string(bar.field.text[:bar.field.length])
     slash := strings.last_index_byte(text, '/')
     folder_part, last := text[:slash + 1], text[slash + 1:]
-    completion_fill_folder(&bar.completion, host.path_resolve(folder_part, base), strings.has_prefix(last, "."))
-    completion_draw(pearuser, &bar.completion, &bar.field, rect, .Below, folder_part, last)
-    typed, entered := field_draw(pearuser, &bar.field, rect)
+    host.completion_fill_folder(&bar.completion, host.path_resolve(folder_part, base), strings.has_prefix(last, "."))
+    host.completion_draw(pearuser, &bar.completion, &bar.field, rect, .Below, folder_part, last)
+    typed, entered := host.field_draw(pearuser, &bar.field, rect)
     if !bar.field.typing {
-        completion_clear(&bar.completion)
+        host.completion_clear(&bar.completion)
     }
     if entered {
         path_go(pearuser, host.path_resolve(typed, base))

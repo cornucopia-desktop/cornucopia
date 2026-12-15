@@ -48,9 +48,8 @@ Completed_Names :: enum {
 Completed_History :: struct {}
 
 // The field's text, kept + query, that the shown candidates match.
-// (hole query-fixed) kept and query cloned per match, both cut from the 1024-byte Field; Field-sized buffers.
 Matched :: struct {
-    kept, query: string,
+    kept, query: ui.Fixed_Text(FIELD_BYTES),
 }
 
 Completion :: struct {
@@ -159,13 +158,13 @@ completion_clear :: proc(completion: ^Completion) {
     }
     clear(&completion.candidates)
     clear(&completion.shown)
-    completion_forget_match(completion)
+    completion.matched = nil
     completion.source = nil
 }
 
 // The grid beside field while any candidate matches query; text is the field's, kept + query.
 completion_draw :: proc(host: ^Host, completion: ^Completion, field: ^Field, rect: mu.Rect, side: ui.Side, kept, query: string) {
-    if matched, is_matched := completion.matched.?; !is_matched || matched != {kept, query} {
+    if matched, is_matched := completion.matched.?; !is_matched || ui.fixed_string(&matched.kept) != kept || ui.fixed_string(&matched.query) != query {
         completion_match(host, completion, kept, query)
     }
     count := len(completion.shown)
@@ -221,8 +220,7 @@ completion_match :: proc(host: ^Host, completion: ^Completion, kept, query: stri
     if host.settings.ops_first {
         kind_first(completion, .Name)
     }
-    completion_forget_match(completion)
-    completion.matched = Matched{strings.clone(kept), strings.clone(query)}
+    completion.matched = Matched{ui.fixed_of(kept, FIELD_BYTES), ui.fixed_of(query, FIELD_BYTES)}
     completion.name_width, completion.column_width = 0, 0
     for index in completion.shown {
         completion.name_width = max(completion.name_width, int(ui.text_width(nil, completion.candidates[index].text)))
@@ -258,18 +256,9 @@ completion_accept :: proc(host: ^Host, completion: ^Completion, field: ^Field) {
     matched := completion.matched.?
     cursor := completion.grid.cursor.? or_else 0
     candidate := completion.candidates[completion.shown[cursor]]
-    field_set(host, field, strings.concatenate({matched.kept, completion_text(candidate)}, context.temp_allocator))
-    completion_forget_match(completion)
-    ui.wake()
-}
-
-@(private = "file")
-completion_forget_match :: proc(completion: ^Completion) {
-    if matched, is_matched := completion.matched.?; is_matched {
-        delete(matched.kept)
-        delete(matched.query)
-    }
+    field_set(host, field, strings.concatenate({ui.fixed_string(&matched.kept), completion_text(candidate)}, context.temp_allocator))
     completion.matched = nil
+    ui.wake()
 }
 
 @(private = "file")

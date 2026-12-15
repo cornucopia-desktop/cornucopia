@@ -17,13 +17,14 @@ COMPLETION_ROWS :: 8
 COMPLETION_COLUMNS :: 60  // at most
 COMPLETION_MATCHES :: 200
 
-// Its arena holds the offers and the query.
+WORD_CAPACITY :: 256
+
+// Its arena holds the offers.
 Completion :: struct {
     start:  int,  // the char the completed word starts at
     offers: []helix.Offer,
     shown:  [dynamic]int,  // into offers, best first for query
-    // (hole query-fixed) query cloned into the arena per keystroke, which grows until close; a [WORD_CAPACITY :: 256]u8. shown, capped by COMPLETION_MATCHES, a fixed array too.
-    query:  string,
+    query:  ui.Fixed_Text(WORD_CAPACITY),
     cursor: int,  // into shown
     top:    int,  // the first row of shown in view
     arena:  virtual.Arena,
@@ -131,7 +132,7 @@ completion_update :: proc(text: ^Text) {
         completion_close(text)
         return
     }
-    if query != listed.query || len(listed.shown) == 0 {
+    if query != ui.fixed_string(&listed.query) || len(listed.shown) == 0 {
         narrow(listed, query)
     }
     if len(listed.shown) == 0 {
@@ -181,7 +182,6 @@ completion_draw :: proc(app: ^ui.App, text: ^Text, body: mu.Rect) {
 
 @(private = "file")
 completion_take :: proc(text: ^Text) -> bool {
-    // (hole popup-inline) new'd per arrival; Maybe(Completion) inline in Text.
     listed := new(Completion)
     allocator := virtual.arena_allocator(&listed.arena)
     taken, arrived := helix.language_servers_completion_take(text.servers.?, text.document, allocator)
@@ -198,7 +198,7 @@ completion_take :: proc(text: ^Text) -> bool {
 // Best first by fff's matcher; an empty query keeps the servers' order.
 @(private = "file")
 narrow :: proc(listed: ^Completion, query: string) {
-    listed.query = strings.clone(query, virtual.arena_allocator(&listed.arena))
+    ui.fixed_set(&listed.query, query)
     listed.cursor, listed.top = 0, 0
     clear(&listed.shown)
     if query == "" {

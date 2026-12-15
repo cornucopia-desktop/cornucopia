@@ -58,8 +58,7 @@ Tab :: struct {
     locked:     bool,  // an unlocked listing or terminal follows the workspace
     body:       Tab_Body,
     shown_last: time.Tick,  // the last frame it was the shown tab
-    // (hole query-fixed) find_query cloned from find.query on close; a [FIND_QUERY_BYTES]u8 and a length.
-    find_query: string,  // its last find's
+    find_query: ui.Fixed_Text(host.FIND_QUERY_BYTES),  // its last find's
 }
 
 Tab_Body :: union #no_nil {
@@ -201,7 +200,6 @@ editor_tab_open :: proc(pearuser: ^Pearuser, editor: Terminal_Editor, path: stri
 tab_close :: proc(pearuser: ^Pearuser, index: Tab_Index) {
     kind := tab_kind(&pearuser.tabs[index])
     tab_body_close(&pearuser.tabs[index].body)
-    delete(pearuser.tabs[index].find_query)
     ordered_remove(&pearuser.tabs, int(index))
     extracted_release(pearuser)
     shown, is_tab := pearuser.shown.(Tab_Index)

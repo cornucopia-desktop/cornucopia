@@ -10,9 +10,11 @@ import mu "../../../vendor/microui"
 import "../history"
 
 // A one-line textbox in place of a bar, typed in until enter, escape or a click away.
+FIELD_BYTES :: 1024
+
 Field :: struct {
     typing: bool,
-    text:   [1024]u8,
+    text:   [FIELD_BYTES]u8,
     length: int,
 }
 

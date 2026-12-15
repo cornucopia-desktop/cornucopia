@@ -1,7 +1,6 @@
 // ctrl+f over the shown tab: the popup is the host's; which tab it is over is pearuser's.
 package pearuser
 
-import "core:strings"
 import ui "libs:libsc2ui/src"
 import "host"
 import "listing"
@@ -11,10 +10,10 @@ import "text"
 find_popup_open :: proc(pearuser: ^Pearuser, index: Tab_Index) -> (problem: string, ok: bool) {
     tab := &pearuser.tabs[index]
     if shown, is_listing := &tab.body.(listing.Listing); is_listing {
-        return host.find_open(pearuser, shown, u64(tab.number), tab.find_query)
+        return host.find_open(pearuser, shown, u64(tab.number), ui.fixed_string(&tab.find_query))
     }
     if shown, is_text := tab_text(tab); is_text {
-        return host.find_open(pearuser, shown, u64(tab.number), tab.find_query)
+        return host.find_open(pearuser, shown, u64(tab.number), ui.fixed_string(&tab.find_query))
     }
     return "only a text or a listing has a find", false
 }
@@ -33,8 +32,7 @@ find_popup_draw :: proc(pearuser: ^Pearuser) {
 find_popup_close :: proc(pearuser: ^Pearuser) {
     if index, open := tab_numbered(pearuser, Tab_Number(pearuser.find.owner)); open {
         tab := &pearuser.tabs[index]
-        delete(tab.find_query)
-        tab.find_query = strings.clone(host.find_query(pearuser))
+        ui.fixed_set(&tab.find_query, host.find_query(pearuser))
         if shown, is_text := tab_text(tab); is_text {
             text.find_clear(shown)
         }

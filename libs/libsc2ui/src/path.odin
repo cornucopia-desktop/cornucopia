@@ -27,3 +27,22 @@ path_of :: proc(text: string) -> (path: Path) {
     path_set(&path, text)
     return
 }
+
+// Text held by value, as a Path is, of at most N bytes.
+Fixed_Text :: struct($N: int) {
+    bytes:  [N]u8,
+    length: int,
+}
+
+fixed_set :: proc(fixed: ^Fixed_Text($N), text: string) {
+    fixed.length = copy(fixed.bytes[:], text)
+}
+
+fixed_string :: proc(fixed: ^Fixed_Text($N)) -> string {
+    return string(fixed.bytes[:fixed.length])
+}
+
+fixed_of :: proc(text: string, $N: int) -> (fixed: Fixed_Text(N)) {
+    fixed_set(&fixed, text)
+    return
+}

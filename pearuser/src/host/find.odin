@@ -19,8 +19,7 @@ Find :: struct {
     place:    Find_Place,
     query:    [FIND_QUERY_BYTES]u8,
     length:   int,
-    // (hole query-fixed) searched cloned per search from query; a [FIND_QUERY_BYTES]u8 and a length.
-    searched: string,  // the query the matches are of
+    searched: ui.Fixed_Text(FIND_QUERY_BYTES),  // the query the matches are of
     list:     ui.List,
     shown:    int,  // the row the tab shows
 }
@@ -62,11 +61,10 @@ find_open :: proc(host: ^Host, target: Find_Target, owner: u64, query: string) -
         }
         place = text.place_keep(shown)
     }
-    // (hole popup-inline :tags (memory pearuser) :sev polish) Find, Picker and text Completion are new'd and freed, though only one is up at a time; inline Maybe values, no new or free.
     find := new(Find)
     find.owner, find.place = owner, place
     find.length = copy(find.query[:], query)
-    find.searched = strings.clone(query)
+    ui.fixed_set(&find.searched, query)
     host.find = find
     if shown, is_text := target.(^text.Text); is_text {
         text.find(shown, query)
@@ -88,7 +86,7 @@ find_draw :: proc(host: ^Host, target: Find_Target, area: mu.Rect) -> (ended: bo
     mu.set_focus(ctx, mu.get_id(ctx, uintptr(&find.query[0])))
     entered := .SUBMIT in mu.textbox(ctx, find.query[:], &find.length)
     query := string(find.query[:find.length])
-    fresh := query != find.searched
+    fresh := query != ui.fixed_string(&find.searched)
     found: []int
     count: int
     switch shown in target {
@@ -99,8 +97,7 @@ find_draw :: proc(host: ^Host, target: Find_Target, area: mu.Rect) -> (ended: bo
         count = len(found)
     }
     if fresh {
-        delete(find.searched)
-        find.searched = strings.clone(query)
+        ui.fixed_set(&find.searched, query)
         find.list.cursor, find.list.scroll = 0, 0
     }
     step := presses[.DOWN] - presses[.UP]
@@ -148,7 +145,6 @@ find_free :: proc(host: ^Host) {
     case listing.Place:
         listing.place_free(place)
     }
-    delete(find.searched)
     delete(find.list.selected)
     free(find)
 }

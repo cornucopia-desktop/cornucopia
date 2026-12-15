@@ -36,6 +36,7 @@ Host :: struct {
     find:      ^Find,  // while ctrl+f's popup is up
     index_asked: Maybe(Index_Question),
     save_asked:  ^text.Text,  // a save over its changed file, until answered
+    reload_asked: Maybe(Reload_Question),  // until answered
     texts_opened: u64,  // the last text_open's id
     command_line: Field,  // the bottom strip, while typed in
     command_line_completion: Completion,

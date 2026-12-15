@@ -168,24 +168,65 @@ TEXT_BYTES_MAX :: 64 * 1024 * 1024  // a bigger file is not opened
 // path's file into text, unless it is too big or not UTF-8: helix would take it as empty, and a
 // save would wipe it. The problem, else "".
 open :: proc(text: ^Text, path: string) -> (problem: string) {
+    contents: string
+    contents, problem = file_read(path, &text.written)
+    if problem == "" {
+        open_contents(text, path, contents)
+    }
+    return
+}
+
+// Its file read again as one undo step, counted as saved. The problem, else "".
+reload :: proc(text: ^Text) -> (problem: string) {
+    contents: string
+    contents, problem = file_read(ui.path_string(&text.path), &text.written)
+    if problem == "" {
+        replace_diffed(text, contents)
+        helix.saved(text.document)
+    }
+    return
+}
+
+// How many of its lines its file does not hold, and how many of the file's it does not; the edits
+// a reload drops, near enough.
+lines_differing :: proc(text: ^Text) -> int {
+    bytes, problem := os.read_entire_file(ui.path_string(&text.path), context.temp_allocator)
+    if problem != nil {
+        return 0
+    }
+    counts := make(map[string]int, context.temp_allocator)
+    for line in strings.split_lines(contents(text), context.temp_allocator) {
+        counts[line] += 1
+    }
+    for line in strings.split_lines(string(bytes), context.temp_allocator) {
+        counts[line] -= 1
+    }
+    differing := 0
+    for _, count in counts {
+        differing += abs(count)
+    }
+    return differing
+}
+
+// path's contents, temp-allocated, and when they were written; the problem, else "".
+@(private = "file")
+file_read :: proc(path: string, written: ^time.Time) -> (contents, problem: string) {
     info, stat_problem := os.stat(path, context.temp_allocator)
     if stat_problem != nil {
-        return fmt.tprintf("cannot open %s: %s", path, os.error_string(stat_problem))
+        return "", fmt.tprintf("cannot open %s: %s", path, os.error_string(stat_problem))
     }
     if info.size > TEXT_BYTES_MAX {
-        return fmt.tprintf("%s is over %d MB, so it is not opened", path, TEXT_BYTES_MAX / (1024 * 1024))
+        return "", fmt.tprintf("%s is over %d MB, so it is not opened", path, TEXT_BYTES_MAX / (1024 * 1024))
     }
-    bytes, read_problem := os.read_entire_file(path, context.allocator)
+    bytes, read_problem := os.read_entire_file(path, context.temp_allocator)
     if read_problem != nil {
-        return fmt.tprintf("cannot open %s: %s", path, os.error_string(read_problem))
+        return "", fmt.tprintf("cannot open %s: %s", path, os.error_string(read_problem))
     }
-    defer delete(bytes)
     if !utf8.valid_string(string(bytes)) {
-        return fmt.tprintf("%s is not UTF-8 text, so it is not opened", path)
+        return "", fmt.tprintf("%s is not UTF-8 text, so it is not opened", path)
     }
-    text.written = info.modification_time
-    open_contents(text, path, string(bytes))
-    return ""
+    written^ = info.modification_time
+    return string(bytes), ""
 }
 
 // Shows contents, which no file holds as they are; path names it.
@@ -386,6 +427,11 @@ save :: proc(text: ^Text) -> (said: string, ok: bool) {
         helix.language_servers_saved(servers, text.document)
     }
     return fmt.tprintf("saved %s", path), true
+}
+
+// Its file's change on disk passed over: a save writes over it.
+disk_change_kept :: proc(text: ^Text) {
+    text.written, _ = os.modification_time_by_path(ui.path_string(&text.path))
 }
 
 // Whether its file changed on disk since it was last read or written.

@@ -1,4 +1,3 @@
-// (hole memory-map) this part not mapped yet.
 #include <dirent.h>
 #include <fcntl.h>
 #include <limits.h>

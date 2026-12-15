@@ -82,6 +82,7 @@ job_begin :: proc(job: ^Job) {
     thread.create_and_start_with_poly_data(job, job_run, self_cleanup = true)
 }
 
+// (hole figer-root-input :tags (memory figer) :sev polish) the input cloned to the heap, after root already copied it from its Secret; a [len(ui.Secret{}.buffer) + 1]u8 in Job, filled by root once.
 job_begin_with_input :: proc(job: ^Job, input: []byte) {
     job.input = slice.clone(input, runtime.heap_allocator())
     job_begin(job)

@@ -69,6 +69,7 @@ percentdecode(const char *text)
 	return result;
 }
 
+/* (hole fileuri-buffer :tags (memory oranger) :sev polish) a heap uri each caller frees; a caller [URIMAX] buffer, URIMAX 7 + 3 * PATH_MAX + 1. */
 char *
 fileuri(const char *path)
 {

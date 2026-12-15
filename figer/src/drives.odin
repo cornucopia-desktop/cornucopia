@@ -47,6 +47,7 @@ drives_fill :: proc(figer: ^Figer, query: string) {
     }
     read_end(figer, &drives_read)
     if query != drives_query {
+        // (hole figer-text-copies) query cloned per change; a Text.
         delete(drives_query)
         drives_query = strings.clone(query)
         drives.drives.list.cursor = 0

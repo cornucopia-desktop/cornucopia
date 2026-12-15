@@ -40,6 +40,7 @@ apps_fill :: proc(figer: ^Figer, query: string) {
 // The rows for the query: home names after a ':', else the apps whose name has it, those it
 // starts first.
 apps_filter :: proc(query: string) {
+    // (hole figer-text-copies :tags (memory figer) :sev polish) each home's query, said lines, default picks and env values are cloned and deleted, though each fits a Text; Text copies, no delete.
     delete(apps_query)
     apps_query = strings.clone(query)
     clear(&apps.apps.items)

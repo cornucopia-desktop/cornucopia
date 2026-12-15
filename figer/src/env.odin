@@ -135,6 +135,7 @@ env_directory_press :: proc(figer: ^Figer, row: int, name: string) {
 }
 
 // program may be the one held, so it is cloned before that goes.
+// (hole figer-text-copies) values cloned, cloned before the held one goes, deleted on clear; [Env_Variable]Text.
 env_value_set :: proc(variable: Env_Variable, program: string) {
     earlier := env_values[variable]
     env_values[variable] = strings.clone(program)

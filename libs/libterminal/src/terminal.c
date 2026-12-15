@@ -1,4 +1,3 @@
-// (hole memory-map) this part not mapped yet.
 #include <errno.h>
 #include <limits.h>
 #include <pthread.h>

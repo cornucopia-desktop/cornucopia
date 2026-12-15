@@ -1,4 +1,3 @@
-// (hole memory-map :tags memory :sev polish) not mapped for static memory yet; heap traffic with a known bound gets its own hole, as pearuser's and libsc2ui's did.
 // figer: the launcher and configurer. One sc2 program; every home is one file in this folder.
 // ws.md has the plan.
 package figer
@@ -295,6 +294,7 @@ rule_draw :: proc(figer: ^Figer) {
 }
 
 say :: proc(figer: ^Figer, line: string) {
+    // (hole figer-text-copies) a line cloned per say, the oldest deleted; [COMMAND_ROWS]Text, cut at the row anyway.
     delete(figer.said[0])
     copy(figer.said[:], figer.said[1:])
     figer.said[COMMAND_ROWS - 1] = strings.clone(line)

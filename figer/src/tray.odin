@@ -53,6 +53,7 @@ tray_start :: proc(figer: ^Figer) {
 tray_fill :: proc(figer: ^Figer, query: string) {
     item := strings.trim_space(query)
     if item != tray_item {
+        // (hole figer-text-copies) query cloned per change; a Text.
         delete(tray_item)
         tray_item = strings.clone(item)
         tray_levels_clear()

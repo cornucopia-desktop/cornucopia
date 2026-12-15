@@ -127,6 +127,7 @@ display_fill :: proc(figer: ^Figer, query: string) {
         display_arrange()
     }
     if query != display_query {
+        // (hole figer-text-copies) query cloned per change; a Text.
         delete(display_query)
         display_query = strings.clone(query)
         display.monitors.cursor = 0

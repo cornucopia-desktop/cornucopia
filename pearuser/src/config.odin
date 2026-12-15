@@ -3,6 +3,7 @@ package pearuser
 import "core:fmt"
 import "core:mem/virtual"
 import "core:path/filepath"
+import "core:slice"
 import "core:strings"
 import forms "../../vendor/forms/libforms/src"
 import ui "libs:libsc2ui/src"
@@ -34,22 +35,6 @@ Row_Entry :: union #no_nil {
     Separator,
 }
 
-// Where a bind's chord counts.
-Everywhere :: struct {}
-
-// In which tab mode a bind's chord counts.
-// A chord that runs a line.
-Bind :: struct {
-    keys:  string,  // as written
-    chord: ui.Chord,
-    scope: union #no_nil {
-        Everywhere,
-        View_Kind,
-        dialog.Kind,  // while answering that kind of file dialog
-    },
-    line:  string,
-}
-
 // What opens a text file: the text view, or a program in a terminal tab.
 Built_In_Editor :: struct {}
 
@@ -74,7 +59,6 @@ Configuration :: struct {
     built_in:  ^forms.File,
     views:     []View_Rule,
     row:       []Row_Entry,  // every view's, in file order
-    binds:     []Bind,
     bookmarks: []string,
     shape_rules: []Shape_Rule,  // the user's, then the built-in ones
     locked:    bool,  // a new tab starts locked
@@ -110,12 +94,11 @@ config_read :: proc(app: ^ui.App, file: ^forms.File) {
     context.allocator = virtual.arena_allocator(&configuration.arena)
     configuration.views = views_read(host.file_of(configuration.built_in, file, "view"))
     configuration.row = row_read(host.file_of(configuration.built_in, file, "action", "separator"))
-    configuration.binds = binds_read(host.file_of(configuration.built_in, file, "bind"))
     configuration.bookmarks = bookmarks_read(file)
     configuration.shape_rules = shape_rules_read(configuration, file)
     configuration.locked = host.setting_text(configuration.built_in, file, "tabs", "locked") == "true"
     configuration.sidebar_starts_shown = host.setting_text(configuration.built_in, file, "sidebar", "shown") == "true"
-    host.settings_read(pearuser, configuration.built_in, file)
+    host.settings_read(pearuser, configuration.built_in, file, {{"view", slice.enumerated_array(&VIEW_NAMES)}, {"request", slice.enumerated_array(&dialog.KIND_NAMES)}})
     configuration.editor = editor_read(host.setting_text(configuration.built_in, file, "text", "editor"))
     configuration.preview_starts_shown = host.setting_text(configuration.built_in, file, "preview", "shown") == "true"
     percent: i64
@@ -171,29 +154,6 @@ row_read :: proc(source: ^forms.File) -> []Row_Entry {
         append(&row, Action{view, text(source, &form, "name"), text(source, &form, "glyph"), text(source, &form, "line"), text(source, &form, "description")})
     }
     return row[:]
-}
-
-// (hole host-binds) a bind's scope is pearuser's View_Kind or dialog.Kind; the host reads (bind) forms and leaves the scope word for the app to judge.
-@(private = "file")
-binds_read :: proc(source: ^forms.File) -> []Bind {
-    binds := make([dynamic]Bind)
-    for &form in host.forms_of(source, {"bind"}) {
-        keys := string(forms.field_text(source, &form, "keys"))
-        chord, chord_known := ui.chord_read(keys)
-        if !chord_known {
-            fmt.eprintfln("pearuser: no such chord %q, at line %d", keys, form.line)
-            continue
-        }
-        bind := Bind{keys = strings.clone(keys), chord = chord, scope = Everywhere{}}
-        if forms.field(source, &form, "view") != nil {
-            bind.scope = host.choice_read(string(forms.field_text(source, &form, "view")), VIEW_NAMES) or_continue
-        } else if forms.field(source, &form, "request") != nil {
-            bind.scope = host.choice_read(string(forms.field_text(source, &form, "request")), dialog.KIND_NAMES) or_continue
-        }
-        bind.line = strings.clone(string(forms.field_text(source, &form, "line")))
-        append(&binds, bind)
-    }
-    return binds[:]
 }
 
 // From the user's file only.

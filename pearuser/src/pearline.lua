@@ -315,7 +315,7 @@ end
 -- Pick one of the binds that count here, by its keys, its line or what it does; its line is
 -- staged.
 function pearline.pick_bind()
-    pearuser.command_line.stage(host.pick.row(pearuser.binds.rows()))
+    pearuser.command_line.stage(host.pick.row(host.binds.rows()))
 end
 
 -- Put WORDS in the command line, for enter to run.

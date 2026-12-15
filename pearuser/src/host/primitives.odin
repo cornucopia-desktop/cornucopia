@@ -19,6 +19,7 @@ Primitive :: struct {
 
 @(private = "file")
 PRIMITIVES := [?]Primitive {
+    {"binds", "rows", binds_rows},
     {"text", "selection", text_selection},
     {"text", "has_selection", text_has_selection},
     {"text", "replace_selection", text_replace_selection},
@@ -767,4 +768,38 @@ paths_resolve :: proc "c" (state: ^lua.State) -> c.int {
 paths_exists :: proc "c" (state: ^lua.State) -> c.int {
     context = lua_context()
     return give(state, os.exists(text_argument(state, 1)))
+}
+
+// The binds that count where the app is now, as pick.row takes them: a label of the
+// keys, the line and its first word's op's description, and the line as the value.
+@(private = "file")
+binds_rows :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    host := host_of(state)
+    counting := make([dynamic]Bind, context.temp_allocator)
+    keys_width, line_width := 0, 0
+    for bind in host.settings.binds {
+        if host.hooks.bind_in_scope(host, bind) {
+            append(&counting, bind)
+            keys_width, line_width = max(keys_width, len(bind.keys)), max(line_width, len(bind.line))
+        }
+    }
+    descriptions := make(map[string]string, context.temp_allocator)
+    lua.getglobal(state, "pearline")
+    for op in described_take(state) {
+        descriptions[op.name] = op.description
+    }
+    lua.createtable(state, c.int(len(counting)), 0)
+    for bind, index in counting {
+        first_word := strings.fields(bind.line, context.temp_allocator)
+        description := len(first_word) > 0 ? descriptions[first_word[0]] : ""
+        label := strings.join({strings.left_justify(bind.keys, keys_width, " ", context.temp_allocator), strings.left_justify(bind.line, line_width, " ", context.temp_allocator), description}, "  ", context.temp_allocator)
+        lua.createtable(state, 0, 2)
+        lua_value_push(state, label)
+        lua.setfield(state, -2, "label")
+        lua_value_push(state, bind.line)
+        lua.setfield(state, -2, "value")
+        lua.rawseti(state, -2, lua.Integer(index + 1))
+    }
+    return 1
 }

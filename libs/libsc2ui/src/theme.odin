@@ -50,11 +50,6 @@ theme_open :: proc(theme: ^Theme, app: ^App) {
     }
 }
 
-theme_close :: proc(theme: ^Theme) {
-    watch_close(&theme.watch)
-    forms.close(theme.built_in)
-}
-
 // The config at path, made from the built-in one when missing. Delete it to get the built-in one
 // back.
 config_write :: proc(app: ^App, path: string) {

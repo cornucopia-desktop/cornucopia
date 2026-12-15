@@ -240,7 +240,7 @@ files_op :: proc "c" (state: ^lua.State) -> c.int {
     switch op := host.text_argument(state, 1); op {
     case "up": problem = files_up(pome)
     case "reload": problem = files_reload(pome)
-    case "dotfiles": files_dotfiles_toggle(pome)
+    case "ignored": files_ignored_toggle(pome)
     case "new": files_row_new(pome)
     case "trash": files_trash_toggle(pome)
     case "cd":

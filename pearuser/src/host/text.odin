@@ -20,7 +20,7 @@ text_open :: proc(host: ^Host, shown: ^text.Text, path: string) -> bool {
     shown.completing = host.settings.completion
     shown.hovering = host.settings.hover
     highlight_start(host, shown)
-    text.serve(shown, host.language_servers)
+    text.serve(shown, host.language_servers, document_workspace(host.settings.workspace, path))
     return true
 }
 

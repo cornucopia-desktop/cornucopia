@@ -6,7 +6,6 @@ import "core:path/filepath"
 import libterminal "libs:libterminal/src"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
-import "helix"
 import "listing"
 import "terminal"
 import "host"
@@ -25,7 +24,6 @@ workspace_follow :: proc(pearuser: ^Pearuser) {
     }
     ui.path_set(&pearuser.workspace, folder)
     workspace := ui.path_string(&pearuser.workspace)
-    helix.language_servers_workspace(pearuser.language_servers, workspace)
     listing.tree_open(&pearuser.workspace_tree, workspace)
     for &tab in pearuser.tabs {
         if tab.locked {

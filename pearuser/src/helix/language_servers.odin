@@ -138,8 +138,7 @@ C_Slice :: struct($Item: typeid) {
 foreign rust_util_deps {
     helix_language_servers_start :: proc(wake: proc "c" ()) -> ^Language_Servers ---
     helix_language_servers_stop :: proc(servers: ^Language_Servers) ---
-    helix_language_servers_workspace :: proc(servers: ^Language_Servers, folder: cstring) ---
-    helix_language_servers_open :: proc(servers: ^Language_Servers, document: ^Document, path: cstring) ---
+    helix_language_servers_open :: proc(servers: ^Language_Servers, document: ^Document, path, workspace: cstring) ---
     helix_language_servers_sync :: proc(servers: ^Language_Servers, document: ^Document) ---
     helix_language_servers_saved :: proc(servers: ^Language_Servers, document: ^Document) ---
     helix_language_servers_close :: proc(servers: ^Language_Servers, document: ^Document) ---
@@ -176,15 +175,10 @@ language_servers_stop :: proc(servers: ^Language_Servers) {
     helix_language_servers_stop(servers)
 }
 
-// Where a server's root is searched from, as helix searches from its working folder.
-language_servers_workspace :: proc(servers: ^Language_Servers, folder: string) {
-    helix_language_servers_workspace(servers, strings.clone_to_cstring(folder, context.temp_allocator))
-}
-
-// The servers languages.toml gives path's language follow document from now on; none for a
-// language with none.
-language_servers_open :: proc(servers: ^Language_Servers, document: ^Document, path: string) {
-    helix_language_servers_open(servers, document, strings.clone_to_cstring(path, context.temp_allocator))
+// The servers languages.toml gives path's language follow document from now on, each rooted
+// within workspace; none for a language with none.
+language_servers_open :: proc(servers: ^Language_Servers, document: ^Document, path, workspace: string) {
+    helix_language_servers_open(servers, document, strings.clone_to_cstring(path, context.temp_allocator), strings.clone_to_cstring(workspace, context.temp_allocator))
 }
 
 language_servers_sync :: proc(servers: ^Language_Servers, document: ^Document) {

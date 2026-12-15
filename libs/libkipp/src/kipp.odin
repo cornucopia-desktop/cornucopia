@@ -1,4 +1,3 @@
-// (hole memory-map) this part not mapped yet.
 // A kipp 2 client: one socket, whole lines in and out. The framing is vendor/kipp/SPEC.md.
 package kipp
 
@@ -33,6 +32,7 @@ Message :: struct {
     payload: string,
 }
 
+// (hole kipp-client-fixed :tags memory :sev polish) path and name cloned and never freed, will cloned per set, received grows by append; an address filled once, [LINE_LIMIT]u8 name and will, a [2 * LINE_LIMIT]u8 receive buffer.
 client_make :: proc(path, name: string) -> Client {
     return {path = strings.clone(path), name = strings.clone(name), socket = -1, backoff = BACKOFF_FIRST}
 }
@@ -125,6 +125,7 @@ unsubscribe :: proc(client: ^Client, pattern: string) -> bool {
 }
 
 // The line the broker acts on when this connection ends: `retain\tstatus/bar\tstate=offline`.
+// (hole kipp-client-fixed) delete and clone per set; dialog.odin leaks the aprintf it passes.
 will_set :: proc(client: ^Client, line: string) -> bool {
     delete(client.will)
     client.will = strings.clone(line)

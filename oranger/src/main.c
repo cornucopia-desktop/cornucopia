@@ -1,4 +1,3 @@
-// (hole memory-map) this part not mapped yet.
 /* See LICENSE file for copyright and license details. */
 #include "oranger.h"
 #include "piece.h"

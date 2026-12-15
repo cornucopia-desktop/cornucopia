@@ -102,6 +102,7 @@ pkg_fill :: proc(figer: ^Figer, query: string) {
     read_end(figer, &pkg_updates_read)
     read_end(figer, &pkg_search_read)
     if query != pkg_query {
+        // (hole figer-text-copies) query cloned per change; a Text.
         delete(pkg_query)
         pkg_query = strings.clone(query)
         pkg.packages.cursor = 0

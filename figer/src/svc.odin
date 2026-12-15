@@ -80,6 +80,7 @@ svc_start :: proc(figer: ^Figer) {
 svc_fill :: proc(figer: ^Figer, query: string) {
     read_end(figer, &svc_read)
     if query != svc_query {
+        // (hole figer-text-copies) query cloned per change; a Text.
         delete(svc_query)
         svc_query = strings.clone(query)
         svc.services.cursor = 0

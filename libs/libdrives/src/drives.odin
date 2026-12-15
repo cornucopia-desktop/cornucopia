@@ -1,4 +1,3 @@
-// (hole memory-map) this part not mapped yet.
 // Disks as `lsblk -J` gives them, for figer and pearuser: each disk with what is on it, how to
 // show one, and what entering or ejecting one does. Running lsblk and udisksctl is each
 // program's own.

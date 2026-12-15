@@ -112,6 +112,7 @@ defaults_take :: proc(figer: ^Figer, category: Defaults_Category, output: string
     }
 }
 
+// (hole figer-text-copies) waiting and picked desktop ids cloned and deleted; [Defaults_Category]Text, empty for none.
 defaults_pick :: proc(pick: ^Maybe(string), id: string) {
     if earlier, picked := pick.?; picked {
         delete(earlier)

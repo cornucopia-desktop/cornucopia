@@ -39,6 +39,7 @@ static struct {
 } state;
 
 // A copy of line's value when it is `key=value`, else 0.
+// (hole icon-theme-fixed :tags (memory raster) :sev polish) values, section names and theme names strdup'd and freed in swaps and loops, though LINE_CAPACITY, SECTIONS_MAXIMUM and THEMES_MAXIMUM cap them; caller buffers and fixed arrays.
 static char *key_value(const char *line, const char *key) {
     size_t length = strlen(key);
     if (strncmp(line, key, length) != 0 || line[length] != '=')
@@ -119,6 +120,7 @@ static void theme_load(const char *name, int depth) {
             in_theme = strncmp(line, "[Icon Theme]", 12) == 0;
             if (in_theme || section_count == SECTIONS_MAXIMUM)
                 continue;
+            // (hole icon-theme-fixed) grown per section, names strndup'd beside; a static [SECTIONS_MAXIMUM] of {Folder, name}.
             Folder *grown = realloc(sections, (section_count + 1) * sizeof *sections);
             if (!grown)
                 continue;
@@ -152,6 +154,7 @@ static void theme_load(const char *name, int depth) {
     }
     fclose(index_file);
 
+    // (hole icon-theme-fixed) themes and state.name strdup'd; [THEMES_MAXIMUM][NAME_MAX + 1] and a [NAME_MAX + 1].
     state.themes[state.theme_count] = strdup(name);
     const char *lists[] = {folders, scaled};
     for (int list_index = 0; list_index < 2; list_index++) {

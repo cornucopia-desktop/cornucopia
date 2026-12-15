@@ -241,8 +241,6 @@ files_op :: proc "c" (state: ^lua.State) -> c.int {
     case "up": problem = files_up(pome)
     case "reload": problem = files_reload(pome)
     case "dotfiles": files_dotfiles_toggle(pome)
-    case "filter": files_filter_focus(pome)
-    case "clear": files_filter_clear(pome)
     case "new": files_row_new(pome)
     case "trash": files_trash_toggle(pome)
     case "cd":

@@ -9,13 +9,13 @@ the `pear` collection, on libsc2ui.
     ../vendor/sc2/build/sc2 build/pome [FILE or FOLDER]
 
 A folder, or no path for the one pome starts in, opens in files, listed as oket lists it: a
-filter row while ctrl+f filters, a `..` row, then mode, size (as `ls -h`), date and name for each entry, folders first.
+`..` row, then mode, size (as `ls -h`), date and name for each entry, folders first.
 Up and down put the caret at the end of a name. A mode's rwx flags can be edited in place;
 other edits to a row's columns are ignored. ctrl+s
 applies the rows: a name
 changed renames, a row marked with ctrl+Delete goes to the trash, a new row from shift+enter (at
 the end of a name) is made with a new file's mode, a folder when its name ends in /. enter goes into a folder (or up, on `..`) or opens a file in the
-editor; alt+enter cds the terminal to the row's folder; ctrl+backspace goes up, ctrl+f filters, esc clears the filter, ctrl+b leaves dotfiles out,
+editor; alt+enter cds the terminal to the row's folder; ctrl+backspace goes up, ctrl+f finds as in a text, ctrl+b leaves dotfiles out,
 f5 drops the edits. Each folder keeps its caret; alt+shift+left and right go between the folders
 it was in. Move entries with mv; a listing follows its folder.
 

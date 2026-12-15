@@ -1,7 +1,7 @@
 // Steps on pome's files with no window: "open PATH", "caret LINE" (its end, counted from 0),
 // "column LINE" (its start), "at LINE COLUMN", "type TEXT",
 // "erase N" (N chars back), "follow" (the listing read again if its folder changed), or a line to
-// run. After each, a frame's filter check. Prints, after each step: the area's path, the caret's
+// run. Prints, after each step: the area's path, the caret's
 // line, its text with | for line breaks, the status line, and the first line shown.
 package main
 
@@ -50,7 +50,6 @@ main :: proc() {
         case:
             pearhost.line_start(&host, step)
         }
-        pome.files_take(&host)
         shown, _ = pome.area_text(&host)
         contents, _ := strings.replace_all(text.contents(shown), "\n", "|")
         fmt.printf("%s\t%d\t%s\t%s\t%d\n", ui.path_string(&shown.path), text.caret(shown).line, contents, pearhost.message_text(&host), shown.top_line)

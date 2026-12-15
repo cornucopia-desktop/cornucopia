@@ -91,19 +91,17 @@ end
 
 defshorthand("w", pearline.workspace)
 
--- Put the input in place of the shown text tab's selection, or at the caret.
-function pearline.replace_selection()
-    host.text.replace_selection(host.shown(), line_input())
+-- Put TEXT, else the input, in place of each selection, or at each caret: find foo && put bar,
+-- selection | sort | put.
+function pearline.put(...)
+    local value = select("#", ...) > 0 and table.concat({...}, " ") or line_input()
+    host.text.replace_selection(host.shown(), value)
 end
 
--- The shown text whole, to pipe through a program: contents | sed s/a/b/g | replace_contents.
-function pearline.contents()
-    return host.text.contents(host.shown())
-end
-
--- Put the input in place of the shown text whole, as one undo step changed only where it differs.
-function pearline.replace_contents()
-    host.text.replace_contents(host.shown(), line_input())
+-- Every match of TEXT in the shown text selected.
+function helpers.matches_select(...)
+    local query = table.concat({...}, " ")
+    if not host.text.select_matches(host.shown(), query) then error(query .. " is not found", 0) end
 end
 
 -- Move the caret to WHERE: left, right, up, down, word_previous, word_next, paragraph_previous,

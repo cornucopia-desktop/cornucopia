@@ -71,6 +71,18 @@ found_caret :: proc(text: ^Text, index: int) {
     caret_put(text, start)
 }
 
+// Every match of query selected; false when there is none.
+matches_select :: proc(text: ^Text, query: string) -> bool {
+    matches := helix.find(text.document, query)
+    if len(matches) == 0 {
+        return false
+    }
+    helix.commit(text.document)
+    helix.select_ranges(text.document, matches, 0)
+    text.moved = true
+    return true
+}
+
 // Every match selected; the view follows primary's.
 found_select_all :: proc(text: ^Text, primary: int) {
     helix.commit(text.document)

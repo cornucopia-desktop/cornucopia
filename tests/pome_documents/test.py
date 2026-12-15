@@ -53,8 +53,14 @@ check(asked[2:] == ("3", "xone"), "an edited one is not read again, but asked ab
 
 with open(a, "w") as file:
     file.write("one\ntwo\nthree\n")
-check(run("contents | sed s/one/uno/ | replace_contents")[0][3] == "uno", "a text piped whole through a program takes what it gives")
-check(run("contents | sed s/one/uno/ | replace_contents", "undo")[-1][3] == "one", "as one undo step")
+with open(a, "w") as file:
+    file.write("one one\ntwo\n")
+check(run("find one && put uno")[0][3] == "uno uno", "find TEXT selects every match, and put puts its words in place of each")
+check(run("find one && printf uno | put")[0][3] == "uno uno", "put puts its input when given no words")
+with open(a, "w") as file:
+    file.write("ab\n")
+check(run("find ab && printf '%s!' %s | put")[0][3] == "ab!", "%s is the selection")
+check(run("find nope")[0][0] == "nope is not found", "find with no match says so")
 
 shutil.rmtree(scratch)
 sys.exit(1 if headless.failures else 0)

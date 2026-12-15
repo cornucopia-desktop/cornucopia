@@ -153,8 +153,10 @@ function pearline.select_paths(...)
     pearuser.listing.select(pearuser.tabs.shown(), paths)
 end
 
--- Find in the shown text or listing: a popup on the right, all then each match.
-function pearline.find()
+-- Every match of TEXT in the shown text selected; with no TEXT, a popup on the right over the text
+-- or listing, all then each match.
+function pearline.find(...)
+    if select("#", ...) > 0 then return helpers.matches_select(...) end
     pearuser.find.open(pearuser.tabs.shown())
 end
 

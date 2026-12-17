@@ -116,6 +116,7 @@ pane_draw :: proc(pome: ^Pome, rect: mu.Rect) {
     state := run.done ? "" : " (running)"
     header := fmt.tprintf("run %d of %d%s: %s", pane.shown + 1, pane.count, state, run.line)
     mu.draw_text(ctx, nil, ui.label_cut(header, int(rect.w)), {rect.x, rect.y}, ctx.style.colors[.TITLE_TEXT])
+    // (hole pome-pane-per-frame-split :tags pome :sev polish) pane_draw splits the entire run.output string into lines and re-decodes visible rows every frame; large build logs should cache line offsets as output arrives.
     rows := strings.split_lines(strings.trim_right_space(strings.to_string(run.output)), context.temp_allocator)
     if mu.mouse_over(ctx, pane.rect) {
         run.top = clamp(run.top + int(ctx.scroll_delta.y) * 3 / 8, 0, max(len(rows) - 1, 0))

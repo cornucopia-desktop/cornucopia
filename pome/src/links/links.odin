@@ -6,6 +6,7 @@ import "core:slice"
 import "core:strings"
 import "core:unicode/utf8"
 
+// (hole pome-links-cap :tags pome :sev gap) LINKS_MAX is fixed at 256 per frame, silently dropping links near the bottom of dense screens such as files or grep output.
 LINKS_MAX :: 256  // past it, a frame's links are dropped
 TARGET_BYTES :: 512  // a longer link is not one
 
@@ -143,6 +144,7 @@ add :: proc(found: ^Found, row: int, word: []rune, first, past: int) {
         kind = .Url
     case name != text && strings.contains_any(name, "./"):
         kind = .Place
+    // (hole pome-links-false-positives :tags pome :sev polish) any word containing / is lit as a path link (ratios, MIME types, yes/no in prose and comments), without checking whether the path exists or looks like one.
     case strings.contains_rune(text, '/'):
         kind = .Path
     case:

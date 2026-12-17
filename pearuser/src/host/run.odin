@@ -193,6 +193,7 @@ work_free :: proc(held: ^Work) {
     }
 }
 
+// (hole pearline-stream-and-cancel :tags (pome pearuser) :sev gap) program_run reads stdout and stderr to EOF before reporting any output and has no way to cancel a running job, so slow builds show nothing until exit and a hung run stays stuck.
 @(private = "file")
 program_run :: proc(run: ^Run, command: []string) {
     Pipe :: struct {

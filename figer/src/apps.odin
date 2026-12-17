@@ -53,6 +53,7 @@ apps_filter :: proc(query: string) {
         }
         return
     }
+    // (hole figer-apps-fuzzy-frecency :tags (figer post-release-feature) :sev gap) :apps matches by plain substring on entry.name only; it ignores GenericName, Keywords and Exec, does no fuzzy matching (frizbee is already vendored), and has no frecency ranking.
     wanted := strings.to_lower(query, context.temp_allocator)
     for starts in ([?]bool{true, false}) {
         for entry in desktop_entries {

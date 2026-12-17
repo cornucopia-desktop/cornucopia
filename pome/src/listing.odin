@@ -53,6 +53,7 @@ Files :: struct {
     spots:         [dynamic][2]string,  // a folder and the name its caret was on, oldest first
 }
 
+// (hole listing-leave-unsaved :tags pome :sev gap) an edited listing cannot be left without a save or a reload; a small popup should ask, and let it be left with the edits unsaved.
 // The listing goes to folder; where it was is kept for back. The problem, else "".
 files_go :: proc(pome: ^Pome, folder: string) -> string {
     files := &pome.files
@@ -93,6 +94,7 @@ files_up :: proc(pome: ^Pome) -> string {
     return files_go(pome, parent)
 }
 
+// (hole listing-reload-name :tags pome :sev polish) reload is hard to find: F5 is not an intuitive bind, the op is files_reload, and the refusal to leave names neither.
 // The folder read again, typed names, new rows and trash marks dropped.
 files_reload :: proc(pome: ^Pome) -> string {
     return files_read(pome, false)

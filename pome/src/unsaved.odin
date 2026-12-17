@@ -13,6 +13,7 @@ import "pear:unsaved"
 
 UNSAVED_AFTER :: time.Second
 
+// (hole pome-unsaved-dirty-check :tags pome :sev polish) unsaved_take arms its 1s timer on any keypress or mouse click and serializes and hashes every modified document's full text; it should only run when a document was actually edited.
 // The ring written a second after the first input since it was last written.
 unsaved_take :: proc(pome: ^Pome) {
     if !pome.unsaved_due_set && (ui.non_modifier_key_pressed(pome) || pome.ctx.mouse_pressed_bits != {}) {

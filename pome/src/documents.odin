@@ -8,6 +8,7 @@ import ui "libs:libsc2ui/src"
 import "pear:host"
 import "pear:text"
 
+// (hole pome-documents-cap :tags pome :sev gap) DOCUMENTS_MAX is fixed at 64 with no close op or eviction; opening a 65th file in a session fails until restart.
 DOCUMENTS_MAX :: 64
 PLACES_MAX :: 64  // past it, the oldest is dropped
 

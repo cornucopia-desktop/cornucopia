@@ -1,3 +1,4 @@
+// (hole pear-shared-out :tags (extract pome pearuser build) :sev polish) pome imports host, text, helix, grammar, unsaved and rust-util-deps from pearuser's folder; the shared editor core should live in libs/ so neither app reaches into the other.
 // What pearuser and pome share: the Lua state lines run in and the status message. Each app
 // embeds a Host, as it embeds ui.App.
 package host

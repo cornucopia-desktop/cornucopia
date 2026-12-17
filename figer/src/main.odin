@@ -16,11 +16,13 @@ import mu "../../vendor/microui"
 DEFAULT_HOME :: "apps"
 COMMAND_ROWS :: 3
 FRAME_ROWS :: 1 + 1 + 1 + COMMAND_ROWS  // the query row, two rules and the CL
+// (hole figer-popup-size :tags (figer post-release-feature) :sev polish) popup size is hardcoded to 100 by 30 cells with no config override or clamping to smaller monitors.
 COLUMNS :: 100
 ROWS :: 30
 PROMPT :: " >"
 GUTTER_COLUMNS :: 2  // under the prompt: the jump keys
 
+// (hole figer-backend-abstraction :tags (figer post-release-feature) :sev gap) pkg, svc and nm fuse UI state and page data models directly to xbps, dinit and nmcli and register unconditionally in @(init); each needs a backend interface and startup probing so non-Void systems can switch backends or hide unavailable homes.
 // One file in this folder: a :name that owns the area while it heads the query. The file's
 // @(init) proc appends it to homes.
 Home :: struct {

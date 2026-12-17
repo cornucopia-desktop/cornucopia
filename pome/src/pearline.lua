@@ -62,6 +62,7 @@ function pearline.forward()
     if not pome.history.forward() then host.say("nothing to go forward to") end
 end
 
+-- (hole pome-url-follow :tags pome :sev gap) URLs light up when scrubbing links but following one does nothing; it should open through xdg-open.
 function helpers.follow(target, kind)
     if kind == "url" then
         host.say("a URL does nothing yet")

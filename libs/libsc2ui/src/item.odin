@@ -295,7 +295,7 @@ icon_source :: proc(state: ^State, icon: Icon, size: i32) -> string {
         }
         return fmt.tprintf("type %d %s", size, shown.type)
     case Icon_File_Name:
-        return fmt.tprintf("type %d %s", size, type_of_name(state, string(source)))
+        return fmt.tprintf("type %d %s", size, type_of_name(string(source)))
     }
     return ""
 }
@@ -305,8 +305,8 @@ path_source :: proc(size: i32, path: string) -> string {
     return fmt.tprintf("path %d %s", size, path)
 }
 
-// What a file's icon at size is so far. Its thumbnail at size is asked for the first time it is
-// drawn.
+// What a file's icon at size is so far. The thumbnail of an image or a 3D model is asked for at size
+// the first time it is drawn.
 @(private)
 path_icon :: proc(state: ^State, path: string, size: i32) -> Path_Icon {
     paths := &state.images.paths
@@ -314,13 +314,14 @@ path_icon :: proc(state: ^State, path: string, size: i32) -> Path_Icon {
     if shown, known := paths[key]; known {
         return shown
     }
-    shown := Path_Icon{type_of_name(state, filepath.base(path)), .None}
+    shown := Path_Icon{type_of_name(filepath.base(path)), .None}
+    file := strings.clone_to_cstring(path, context.temp_allocator)
     status: linux.Stat  // not os.stat, which opens the file and waits forever on a pipe
-    if linux.stat(strings.clone_to_cstring(path, context.temp_allocator), &status) == .NONE {
+    if linux.stat(file, &status) == .NONE {
         switch {
         case linux.S_ISDIR(status.mode):
             shown.type = "inode/directory"
-        case linux.S_ISREG(status.mode):
+        case linux.S_ISREG(status.mode) && (strings.has_prefix(string(shown.type), "image/") || raster.model_named(file)):
             shown.thumbnail = .Asked
             thumbnail_ask(&state.images.thumbnails, path, size)
         }
@@ -329,16 +330,10 @@ path_icon :: proc(state: ^State, path: string, size: i32) -> Path_Icon {
     return shown
 }
 
-// The name's mime type, kept by libraster; looked up once per name.
+// The name's mime type, kept by libraster, whose lookup is cheap enough to ask each time.
 @(private = "file")
-type_of_name :: proc(state: ^State, name: string) -> cstring {
-    types := &state.images.types
-    type, known := types[name]
-    if !known {
-        type = raster.type_of_name(strings.clone_to_cstring(name, context.temp_allocator))
-        types[strings.clone(name)] = type
-    }
-    return type
+type_of_name :: proc(name: string) -> cstring {
+    return raster.type_of_name(strings.clone_to_cstring(name, context.temp_allocator))
 }
 
 // Pixels of a square that fits rect's cells.
@@ -364,7 +359,7 @@ icon_load :: proc(state: ^State, icon: Icon, size: i32) -> Maybe(raster.Image) {
     case Icon_Path:
         ok = raster.icon_by_type(path_icon(state, string(source), size).type, size, &found)
     case Icon_File_Name:
-        ok = raster.icon_by_type(type_of_name(state, string(source)), size, &found)
+        ok = raster.icon_by_type(type_of_name(string(source)), size, &found)
     }
     if !ok {
         return nil
@@ -391,12 +386,14 @@ icon_paint :: proc(state: ^State, found: raster.Image, background: u32, rect: mu
     left, top := (width - int(found.width)) / 2, (height - int(found.height)) / 2
     for row in 0 ..< int(found.height) {
         for column in 0 ..< int(found.width) {
-            color := pixel(found.pixels[row * int(found.width) + column])
+            source := found.pixels[row * int(found.width) + column]
             target := &pixels[(top + row) * width + left + column]
-            if background != 0 {
-                color = shapes.mix(background, color | 0xff, i32(color & 0xff), 255)
+            alpha := source >> 24
+            if background == 0 || alpha == 255 {
+                target^ = source
+            } else if alpha > 0 {
+                target^ = pixel(shapes.mix(background, pixel(source) | 0xff, i32(alpha), 255))
             }
-            target^ = pixel(color)
         }
     }
     return image, true

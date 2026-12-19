@@ -56,7 +56,7 @@ NAVIGATION_SCANCODES := [Navigation]int {
 REPEATING :: bit_set[Navigation]{.UP, .DOWN, .LEFT, .RIGHT, .PAGE_UP, .PAGE_DOWN}
 REPEAT_DELAY :: 250 * time.Millisecond
 REPEAT_RATE :: 40  // a second
-HELD_TICK_RATE :: 120  // ticks a second while a key repeats, since an idle program sleeps
+HELD_TICK_RATE :: 120  // ticks a second at most while a key is held, since an idle program sleeps
 
 DIGIT_SCANCODE :: 2  // evdev's 1; 2 to 9 follow it
 CTRL_SCANCODES :: [2]int{29, 97}
@@ -277,7 +277,7 @@ navigation_take :: proc(app: ^App, key: Navigation) {
 
 navigation_feed :: proc(input: ^Input, screen: ^sc2.Screen) {
     now := time.tick_now()
-    repeating := false
+    tick_rate := 0
     for key in Navigation {
         transitions_now := screen.key_transitions[NAVIGATION_SCANCODES[key]]
         pressed, _ := transitions(&input.navigation[key], transitions_now)
@@ -286,14 +286,21 @@ navigation_feed :: proc(input: ^Input, screen: ^sc2.Screen) {
             input.held_since[key], input.repeated[key] = now, 0
         }
         if transitions_now % 2 == 1 && key in REPEATING {
-            repeating = true
             elapsed := time.tick_diff(input.held_since[key], now)
             if elapsed > REPEAT_DELAY {
                 due := 1 + int((elapsed - REPEAT_DELAY) * REPEAT_RATE / time.Second)
                 input.presses[key] += due - input.repeated[key]
                 input.repeated[key] = due
             }
+            tick_rate = max(tick_rate, held_tick_rate(elapsed))
         }
     }
-    screen.idle_tick_rate = repeating ? HELD_TICK_RATE : 0
+    screen.idle_tick_rate = u16(tick_rate)
+}
+
+// Before a held key repeats, an idle tick waits for what is left of its delay; then HELD_TICK_RATE.
+@(private = "file")
+held_tick_rate :: proc(elapsed: time.Duration) -> int {
+    left := REPEAT_DELAY - elapsed
+    return left > 0 ? min(int((time.Second + left - 1) / left), HELD_TICK_RATE) : HELD_TICK_RATE
 }

@@ -12,7 +12,8 @@ THUMBNAIL_QUEUE :: 256  // past it the oldest request goes, the last to be start
 Thumbnails :: struct {
     mutex:    sync.Mutex,
     asked:    sync.Cond,  // a request was added, or closing was set
-    requests: [THUMBNAIL_QUEUE]Thumbnail_Request,  // not started, newest last
+    requests: [THUMBNAIL_QUEUE]Thumbnail_Request,  // a ring of those not started
+    oldest:   int,  // index in requests
     requested: int,
     answers:  [dynamic]Thumbnail_Answer,
     closing:  bool,
@@ -37,10 +38,10 @@ thumbnail_ask :: proc(thumbnails: ^Thumbnails, path: string, size: i32) {
         }
     }
     if thumbnails.requested == THUMBNAIL_QUEUE {
-        copy(thumbnails.requests[:], thumbnails.requests[1:])
+        thumbnails.oldest = (thumbnails.oldest + 1) % THUMBNAIL_QUEUE
         thumbnails.requested -= 1
     }
-    thumbnails.requests[thumbnails.requested] = {path_of(path), size}
+    thumbnails.requests[(thumbnails.oldest + thumbnails.requested) % THUMBNAIL_QUEUE] = {path_of(path), size}
     thumbnails.requested += 1
     sync.cond_signal(&thumbnails.asked)
 }
@@ -97,7 +98,7 @@ thumbnail_work :: proc(thumbnails: ^Thumbnails) {
             return
         }
         thumbnails.requested -= 1
-        answer := Thumbnail_Answer{request = thumbnails.requests[thumbnails.requested]}
+        answer := Thumbnail_Answer{request = thumbnails.requests[(thumbnails.oldest + thumbnails.requested) % THUMBNAIL_QUEUE]}
         sync.mutex_unlock(&thumbnails.mutex)
 
         image: raster.Image

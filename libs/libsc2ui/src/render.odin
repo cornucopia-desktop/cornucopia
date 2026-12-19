@@ -193,6 +193,8 @@ cells_commit :: proc(picture: ^Picture, screen: ^sc2.Screen) {
     screen.nodes[0] = {kind = sc2.NODE_EMPTY, columns = screen.columns, rows = screen.rows,
                        content_width = screen.columns, content_height = screen.rows}
     next, storage := 1, 0
+    last: Maybe(Cell_Style)  // the cell before's, whose index style is: most cells repeat it
+    style: u16
     for &layer in picture.layers {
         if layer.parent < 0 {
             layer.frame = 0
@@ -223,14 +225,8 @@ cells_commit :: proc(picture: ^Picture, screen: ^sc2.Screen) {
         }
         for glyph, cell in layer.glyphs {
             cell_style := Cell_Style{layer.foregrounds[cell], layer.backgrounds[cell], layer.faces[cell]}
-            style, known := picture.styles[cell_style]
-            if !known && len(picture.styles) < sc2.STYLE_CAPACITY {
-                style = u16(len(picture.styles))
-                picture.styles[cell_style] = style
-                screen.styles[style] = {
-                    foreground = cell_style.foreground, background = cell_style.background,
-                    bold = u8(.Bold in cell_style.face), italic = u8(.Italic in cell_style.face), underline = u8(.Underline in cell_style.face),
-                }
+            if last != cell_style {
+                style, last = style_index(picture, screen, cell_style), cell_style
             }
             screen.cells[storage + cell] = sc2.cell(glyph, style, layer.wide[cell])
         }
@@ -243,6 +239,20 @@ cells_commit :: proc(picture: ^Picture, screen: ^sc2.Screen) {
         }
         storage += len(layer.glyphs)
     }
+}
+
+// A new style takes the next index; once sc2's styles run out, the first.
+style_index :: proc(picture: ^Picture, screen: ^sc2.Screen, cell_style: Cell_Style) -> u16 {
+    style, known := picture.styles[cell_style]
+    if !known && len(picture.styles) < sc2.STYLE_CAPACITY {
+        style = u16(len(picture.styles))
+        picture.styles[cell_style] = style
+        screen.styles[style] = {
+            foreground = cell_style.foreground, background = cell_style.background,
+            bold = u8(.Bold in cell_style.face), italic = u8(.Italic in cell_style.face), underline = u8(.Underline in cell_style.face),
+        }
+    }
+    return style
 }
 
 // False once sc2's nodes run out; what is left is not drawn.

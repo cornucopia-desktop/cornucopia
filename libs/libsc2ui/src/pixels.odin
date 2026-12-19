@@ -58,7 +58,6 @@ Images :: struct {
     stored:      map[Image_Key]Image,
     icons:       map[string]Image,  // an icon over a background, by icon_draw's key; and pictures
     sources:     map[string]Maybe(raster.Image),  // icons as libraster gives them, by icon_source; nil for none found
-    types:       map[string]cstring,  // each file name's mime type, which libraster keeps
     paths:       map[string]Path_Icon,  // by path_source
     thumbnails:  Thumbnails,
     used:        int,
@@ -99,10 +98,6 @@ images_begin :: proc(images: ^Images, app: ^App) {
             }
         }
         clear(&images.sources)
-        for key in images.types {
-            delete(key)
-        }
-        clear(&images.types)
         for key in images.paths {
             delete(key)
         }
@@ -217,8 +212,18 @@ picture_store :: proc(app: ^App, key: string, width, height: int) -> (image: Ima
     if !ok {
         return
     }
-    images.icons[strings.concatenate({"picture ", key})] = image
+    picture_keep(images, strings.concatenate({"picture ", key}, context.temp_allocator), image)
     return image, slice.to_bytes(words), true
+}
+
+// name is copied only when it is new.
+@(private = "file")
+picture_keep :: proc(images: ^Images, name: string, image: Image) {
+    if name in images.icons {
+        images.icons[name] = image
+    } else {
+        images.icons[strings.clone(name)] = image
+    }
 }
 
 // Room for key's next frame, width × height, as a turning model's view is painted again and again:
@@ -247,11 +252,7 @@ picture_next_frame :: proc(app: ^App, key: string, width, height: int) -> (image
     if !ok {
         return
     }
-    if name := names[older]; name in images.icons {
-        images.icons[name] = image
-    } else {
-        images.icons[strings.clone(name)] = image
-    }
+    picture_keep(images, names[older], image)
     return image, slice.to_bytes(words), true
 }
 
@@ -292,16 +293,22 @@ image_store :: proc(images: ^Images, screen: ^sc2.Screen, width, height: int) ->
     return image, ([^]u32)(&screen.pixels[image.offset])[:width * height], true
 }
 
-// A cut corner is see-through.
+// Each row is one color between its two borders, so libshapes is asked for two pixels a row.
 box_paint :: proc(pixels: []u32, key: Image_Key) {
-    width, height := i32(key.width), i32(key.height)
-    for row in 0 ..< height {
-        for column in 0 ..< width {
-            color: u32
-            shown := shapes.box_pixel(key.box, width, height, i32(key.line), column, row, &color)
-            pixels[row * width + column] = shown ? pixel(color) : 0
+    for row in 0 ..< key.height {
+        border, middle := box_pixel(key, 0, row), box_pixel(key, key.line, row)
+        for &target, column in pixels[row * key.width:][:key.width] {
+            target = column < key.line || column >= key.width - key.line ? border : middle
         }
     }
+}
+
+// A cut corner is see-through.
+@(private = "file")
+box_pixel :: proc(key: Image_Key, column, row: int) -> u32 {
+    color: u32
+    shown := shapes.box_pixel(key.box, i32(key.width), i32(key.height), i32(key.line), i32(column), i32(row), &color)
+    return shown ? pixel(color) : 0
 }
 
 // The glyph over the box, blended in by coverage; glyph.c places it inside the border.
@@ -318,7 +325,9 @@ glyph_paint :: proc(pixels: []u32, key: Image_Key, font: Host_Font) {
         return
     }
     for &target, index in pixels {
-        target = pixel(shapes.mix(pixel(target), key.ink, i32(coverage[index]), 255))
+        if coverage[index] != 0 {
+            target = pixel(shapes.mix(pixel(target), key.ink, i32(coverage[index]), 255))
+        }
     }
 }
 

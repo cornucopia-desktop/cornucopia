@@ -2,6 +2,8 @@
 // While the command line is typed in, only the pane's are lit; else only the shown view's.
 package pome
 
+import "core:slice"
+import "core:strings"
 import "core:unicode/utf8"
 import libterminal "libs:libterminal/src"
 import ui "libs:libsc2ui/src"
@@ -38,9 +40,50 @@ links_take :: proc(pome: ^Pome) {
     }
 }
 
-// The shown text's rows drawn in body into the found links.
-links_scan :: proc(pome: ^Pome, shown: ^text.Text, body: mu.Rect) {
-    pome.body = body
+// What the found links were scanned from; the terminal's cells are kept beside it.
+Links_Scanned :: struct {
+    area, pane:          mu.Rect,
+    view:                View,
+    document:            ^helix.Document,  // nil when no text was drawn
+    revision:            u64,
+    top_line, left_cell: int,
+    run, run_top, run_length: int,
+}
+
+// The links in the rows just drawn, shown's when a text was, scanned again only when those rows
+// change.
+links_follow :: proc(pome: ^Pome, shown: Maybe(^text.Text)) {
+    pane := &pome.pane
+    now := Links_Scanned{area = pome.area, pane = pane.rect, view = pome.view}
+    if drawn, has_text := shown.?; has_text {
+        pome.body = text.body_of(drawn, pome.area)
+        now.document, now.revision = drawn.document, helix.revision(drawn.document)
+        now.top_line, now.left_cell = drawn.top_line, drawn.left_cell
+    }
+    if pane.rect != {} && pane.count > 0 {
+        run := &pane.runs[pane.shown]
+        now.run, now.run_top, now.run_length = pane.dropped + pane.shown, run.top, strings.builder_len(run.output)
+    }
+    cells := pome.view == .Terminal ? pome.terminal.shell.cells : nil
+    if now == pome.scanned && slice.equal(cells, pome.scanned_cells[:]) {
+        return
+    }
+    pome.scanned = now
+    clear(&pome.scanned_cells)
+    append(&pome.scanned_cells, ..cells)
+    links.clear(&pome.found)
+    if drawn, has_text := shown.?; has_text {
+        text_links_scan(pome, drawn)
+    } else if pome.view == .Terminal {
+        terminal_links_scan(pome)
+    }
+    pane_links_scan(pome)
+}
+
+// The text's rows drawn in the body into the found links.
+@(private = "file")
+text_links_scan :: proc(pome: ^Pome, shown: ^text.Text) {
+    body := pome.body
     for row in 0 ..< int(body.h) {
         line := shown.top_line + row
         if line >= helix.line_count(shown.document) {
@@ -82,15 +125,18 @@ links_draw :: proc(pome: ^Pome) {
 @(private = "file")
 link_draw :: proc(pome: ^Pome, link: ^links.Link, color: mu.Color) {
     shown := links.target(link)
-    for utf8.rune_count(shown) > link.cells {
+    hidden := utf8.rune_count(shown) - link.cells
+    for _ in 0 ..< hidden {
         _, size := utf8.decode_rune(shown)
         shown = shown[size:]
     }
     mu.draw_text(pome.ctx, ui.face_font({.Underline}), shown, {i32(link.at.cell), i32(link.at.row)}, color)
 }
 
-// The shell's rows drawn in area into the found links.
-terminal_links_scan :: proc(pome: ^Pome, area: mu.Rect) {
+// The shell's rows drawn in the area into the found links.
+@(private = "file")
+terminal_links_scan :: proc(pome: ^Pome) {
+    area := pome.area
     shell := &pome.terminal.shell
     columns := int(shell.columns)
     for row in 0 ..< min(int(shell.rows), int(area.h)) {

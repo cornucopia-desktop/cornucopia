@@ -6,6 +6,7 @@ import "core:os"
 import "core:path/filepath"
 import piece "libs:libpiece/src"
 import ui "libs:libsc2ui/src"
+import libterminal "libs:libterminal/src"
 import mu "../../vendor/microui"
 import "pear:helix"
 import "pear:host"
@@ -25,19 +26,23 @@ Pome :: struct {
     shown:         int,  // into documents
     back, forward: Places,
     found:         links.Found,  // in the rows drawn last
+    scanned:       Links_Scanned,
+    scanned_cells: [dynamic]libterminal.Cell,  // the terminal's, as scanned
     body:          mu.Rect,  // the shown text's, drawn last
     area:          mu.Rect,  // the shown view's, drawn last
     pane:          Pane,
-    unsaved_kept:  [DOCUMENTS_MAX]u64,  // a hash of each document's text in its ring, 0 for none
+    unsaved_seen:  [DOCUMENTS_MAX]Unsaved_Seen,
+    unsaved_kept:  [DOCUMENTS_MAX]Unsaved_Kept,
     unsaved_timer: ui.Timer,
     unsaved_due_set: bool,
     view:          View,
     files:         Files,
-    watch:         ui.Watch,  // the folders the listing was in
+    watch:         ui.Watch,  // the listing's folder
     terminal:      terminal.Terminal,
     terminal_opened: bool,
     ghost:         int,  // the candidate up and down reached, for ghost_for
-    ghost_for:     ui.Fixed_Text(host.FIELD_BYTES),  // the text the ghost was found for
+    ghost_for:     ui.Fixed_Text(host.FIELD_BYTES),  // the text the ghosts were found for
+    ghosts:        [dynamic]string,
     lit:           Maybe(links.Cell),  // the link alt+arrows lit, until alt is lifted
 }
 
@@ -100,17 +105,16 @@ frame :: proc(app: ^ui.App) {
     }
     links_take(pome)
     binds_take(pome)
-    links.clear(&pome.found)
     pome.area = area
+    drawn: Maybe(^text.Text)
     if pome.view == .Terminal {
         terminal_draw(pome, area)
-        terminal_links_scan(pome, area)
     } else if shown, has_text := area_text(pome); has_text {  // a bind may have shown another
         mu.layout_set_next(ctx, area, false)
         mu.layout_begin_column(ctx)
         text.draw(pome, shown)
         mu.layout_end_column(ctx)
-        links_scan(pome, shown, text.body_of(shown, area))
+        drawn = shown
     } else {
         mu.draw_text(ctx, nil, "nothing open: alt+f lists files", {0, 0}, ctx.style.colors[.TEXT])
     }
@@ -118,8 +122,10 @@ frame :: proc(app: ^ui.App) {
     if under > 1 {
         pane_draw(pome, {0, area.h, columns, under - 1})
     }
+    links_follow(pome, drawn)
     links_draw(pome)
     strip_draw(pome, {0, rows - 1, columns, 1})
+    unsaved_follow(pome)  // last, to see this frame's edits: no other frame may come
 }
 
 // A message, else the text's status; the command line takes the strip while it is typed in.

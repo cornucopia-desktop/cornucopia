@@ -19,6 +19,7 @@ import "core:time"
 import "core:unicode/utf8"
 import ui "libs:libsc2ui/src"
 import "pear:helix"
+import "pear:host"
 import "pear:listing"
 import "pear:operations"
 import "pear:text"
@@ -28,6 +29,10 @@ NAME_COLUMN :: 36  // where every row's name starts, after its columns
 PERMISSION_FLAGS :: [9]os.Permission_Flag{.Read_User, .Write_User, .Execute_User, .Read_Group, .Write_Group, .Execute_Group, .Read_Other, .Write_Other, .Execute_Other}
 RWX :: "rwx"
 SPOTS_MAX :: 64  // past it, the oldest folder's caret is forgotten
+IGNORED_WAIT :: 100 * time.Millisecond  // git is mostly done in a few; past it, the rows show and what it ignores goes once it ends
+IGNORED_SCRIPT :: "git check-ignore --stdin -z; cat > /dev/null"  // cat: git can end with names unread, and writing them then kills pome by SIGPIPE
+WATCH_WAIT :: time.Millisecond
+WATCHED_EVENTS :: linux.Inotify_Event_Mask{.CLOSE_WRITE, .MOVED_TO, .CREATE, .DELETE}  // ui.watch_add's
 
 Row :: struct {
     name:      string,  // on disk; "" for a new row
@@ -46,6 +51,9 @@ Files :: struct {
     rows:          [dynamic]Row,  // folders first, then by name; a new row where it was made
     shown:         [dynamic]int,  // the rows shown: all, or all but what git ignores
     ignored_shown: bool,
+    ignored_run:   host.Run,  // git check-ignore on the rows' names, in the folder it ran for
+    ignored_running, ignored_again: bool,  // again: the rows were read while it ran
+    watched:       linux.Wd,  // the listing's folder in pome's watch; 0 for none
     split:         bool,  // a row was split or joined, so lines no longer meet rows
     drawn:         [dynamic]string,  // each line as last rendered, for what an edit changed
     opened:        bool,
@@ -147,11 +155,27 @@ files_trash_toggle :: proc(pome: ^Pome) {
     files_render(pome, line)
 }
 
-// The listing read again once its folder changed, typed names and marks kept.
+// The listing read again once its folder changed, typed names and marks kept; and what git ignores
+// left out once a slow check ends.
 listings_follow :: proc(pome: ^Pome) {
-    if ui.watch_take(&pome.watch) && pome.files.opened {
+    files := &pome.files
+    if ui.watch_take(&pome.watch) && files.opened {
         files_read(pome, true)
     }
+    if !ignored_take(files) {
+        return
+    }
+    files_harvest(pome)
+    if files.split {
+        return  // rendering would drop the split line; the next read filters
+    }
+    line := text.caret(&files.listing).line
+    index, on_row := caret_row(pome)
+    files_refilter(files)
+    if on_row {
+        line = ROWS_LINE + (slice.linear_search(files.shown[:], index) or_else line - ROWS_LINE)
+    }
+    files_render(pome, line)
 }
 
 // The entry on the caret's line while files is shown: the folder above on .., else false.
@@ -267,7 +291,8 @@ files_show :: proc(pome: ^Pome, folder: string) -> string {
         files.listing.id = pome.texts_opened
         files.opened = true
     }
-    if problem := files_read(pome, false); problem != "" {
+    folder_watch(pome, folder)
+    if problem := rows_read(pome, false); problem != "" {
         return problem
     }
     line := ROWS_LINE
@@ -281,14 +306,42 @@ files_show :: proc(pome: ^Pome, folder: string) -> string {
         }
     }
     files_render(pome, line)
-    ui.watch_add(&pome.watch, folder)
+    return ""
+}
+
+// Only the listing's folder is watched. ui.Watch only adds, so the folder left is removed here;
+// the kernel reports the removal as an event, taken here so that it reads nothing again.
+@(private = "file")
+folder_watch :: proc(pome: ^Pome, folder: string) {
+    events, files := pome.watch.events, &pome.files
+    if events <= 0 {
+        return
+    }
+    left := files.watched
+    added, problem := linux.inotify_add_watch(events, strings.clone_to_cstring(folder, context.temp_allocator), WATCHED_EVENTS)
+    files.watched = problem == .NONE ? added : 0
+    if left == 0 || left == files.watched || linux.inotify_rm_watch(events, left) != .NONE {
+        return
+    }
+    for start := time.tick_now(); !ui.watch_take(&pome.watch) && time.tick_since(start) < WATCH_WAIT; {
+        time.sleep(20 * time.Microsecond)
+    }
+}
+
+// The rows read and drawn again; the caret keeps its line.
+@(private = "file")
+files_read :: proc(pome: ^Pome, keep: bool) -> string {
+    if problem := rows_read(pome, keep); problem != "" {
+        return problem
+    }
+    files_render(pome, text.caret(&pome.files.listing).line)
     return ""
 }
 
 // The folder's entries as rows; with keep, each typed name and mark stays on its entry and new
-// rows stay. The caret keeps its line.
+// rows stay.
 @(private = "file")
-files_read :: proc(pome: ^Pome, keep: bool) -> string {
+rows_read :: proc(pome: ^Pome, keep: bool) -> string {
     files := &pome.files
     folder := ui.path_string(&files.listing.path)
     entries, problem := listing.read(folder)
@@ -299,18 +352,26 @@ files_read :: proc(pome: ^Pome, keep: bool) -> string {
         files_harvest(pome)
     }
     old := files.rows
-    files.rows = make([dynamic]Row)
-    ignored := git_ignored(folder, entries)
-    for entry in entries {
-        row := Row{name = strings.clone(entry.name), typed = strings.clone(entry.name), is_folder = entry.is_directory, ignored = entry.name in ignored}
-        row.columns, row.permissions = columns_of(folder, entry.name)
-        row.typed_permissions = row.permissions
-        for &kept in old {
-            if keep && !kept.is_new && kept.name == entry.name {
-                set_text(&row.typed, kept.typed)
-                row.trashed = kept.trashed
-                row.typed_permissions = kept.typed_permissions
+    files.rows = make([dynamic]Row, 0, len(entries))
+    old_indices := make(map[string]int, context.temp_allocator)  // by name
+    if keep {
+        for row, index in old {
+            if !row.is_new {
+                old_indices[row.name] = index
             }
+        }
+    }
+    now := time.now()
+    for entry in entries {
+        row := Row{name = strings.clone(entry.name), typed = strings.clone(entry.name), is_folder = entry.is_directory}
+        row.columns, row.permissions = columns_of(path_in(folder, entry.name), now)
+        row.typed_permissions = row.permissions
+        if index, was_read := old_indices[entry.name]; was_read {
+            kept := old[index]
+            set_text(&row.typed, kept.typed)
+            row.trashed = kept.trashed
+            row.ignored = kept.ignored
+            row.typed_permissions = kept.typed_permissions
         }
         append(&files.rows, row)
     }
@@ -321,8 +382,8 @@ files_read :: proc(pome: ^Pome, keep: bool) -> string {
         row_free(row)
     }
     delete(old)
+    ignored_find(files)
     files_refilter(files)
-    files_render(pome, text.caret(&files.listing).line)
     return ""
 }
 
@@ -490,19 +551,19 @@ caret_row :: proc(pome: ^Pome) -> (index: int, ok: bool) {
 
 // Mode, size and date as ls -la has them; a date past 180 days, or ahead, with its year.
 @(private = "file")
-columns_of :: proc(folder, name: string) -> (columns: string, permissions: os.Permissions) {
-    info, problem := os.stat(path_in(folder, name), context.temp_allocator)
-    if problem != nil {
+columns_of :: proc(path: string, now: time.Time) -> (columns: string, permissions: os.Permissions) {
+    status: linux.Stat
+    if linux.stat(strings.clone_to_cstring(path, context.temp_allocator), &status) != .NONE {
         return strings.clone(columns_text("?", "", "")), {}
     }
-    permissions = info.mode & os.Permissions_All
-    seconds := libc.time_t(time.to_unix_seconds(info.modification_time))
-    age := time.diff(info.modification_time, time.now())
+    permissions = transmute(os.Permissions)transmute(u32)status.mode & os.Permissions_All
+    seconds := libc.time_t(status.mtime.time_sec)
+    age := time.diff(time.unix(i64(status.mtime.time_sec), i64(status.mtime.time_nsec)), now)
     format: cstring = age < 180 * 24 * time.Hour && age > -time.Minute ? "%b %e %H:%M" : "%b %e  %Y"
     date: [32]u8
     length := libc.strftime(raw_data(date[:]), len(date), format, libc.localtime(&seconds))
-    kind: u8 = info.type == .Directory ? 'd' : '-'
-    return strings.clone(columns_text(mode_text(kind, permissions), size_text(info.size), string(date[:length]))), permissions
+    kind: u8 = linux.S_ISDIR(status.mode) ? 'd' : '-'
+    return strings.clone(columns_text(mode_text(kind, permissions), size_text(i64(status.size)), string(date[:length]))), permissions
 }
 
 // A mode as ls -la shows it: kind, then each rwx slot's letter or -. Temp-allocated.
@@ -590,7 +651,6 @@ row_free :: proc(row: Row) {
     delete(row.columns)
 }
 
-@(private = "file")
 strings_clear :: proc(held: ^[dynamic]string) {
     for each in held {
         delete(each)
@@ -631,20 +691,87 @@ entry_make :: proc(path: string, is_folder: bool) -> os.Error {
     return os.close(file)
 }
 
-// The names git ignores among entries; none outside a repository. Temp-allocated.
+// The rows git ignores marked, if it says which within IGNORED_WAIT; else ignored_take marks them
+// later. One git runs at a time.
 @(private = "file")
-git_ignored :: proc(folder: string, entries: []listing.Entry) -> map[string]bool {
-    command := make([dynamic]string, context.temp_allocator)
-    append(&command, "git", "-C", folder, "check-ignore", "--")
-    for entry in entries {
-        append(&command, entry.name)
+ignored_find :: proc(files: ^Files) {
+    folder := ui.path_string(&files.listing.path)
+    if !in_repository(folder) {
+        files.ignored_again = false
+        for &row in files.rows {
+            row.ignored = false
+        }
+        return
     }
-    ignored := make(map[string]bool, context.temp_allocator)
-    _, output, _, problem := os.process_exec({command = command[:]}, context.temp_allocator)
-    if problem == nil {
-        for name in strings.split_lines(string(output), context.temp_allocator) {
-            ignored[name] = true
+    if files.ignored_running {
+        files.ignored_again = true
+    } else {
+        ignored_start(files, folder)
+    }
+    for start := time.tick_now(); files.ignored_running && time.tick_since(start) < IGNORED_WAIT; {
+        ignored_take(files)
+        time.sleep(200 * time.Microsecond)
+    }
+}
+
+@(private = "file")
+ignored_start :: proc(files: ^Files, folder: string) {
+    names := make([dynamic]string, context.temp_allocator)
+    for row in files.rows {
+        if !row.is_new {
+            append(&names, row.name)
         }
     }
-    return ignored
+    if len(names) == 0 {
+        return
+    }
+    files.ignored_run = {}
+    files.ignored_running = true
+    host.run_start(&files.ignored_run, host.Shell_Work(strings.clone(IGNORED_SCRIPT)), IGNORED_SCRIPT, strings.join(names[:], "\x00", context.temp_allocator), folder)
+}
+
+// The rows marked as an ended check found them, and the next check started if one is due; true
+// when a mark changed.
+@(private = "file")
+ignored_take :: proc(files: ^Files) -> (changed: bool) {
+    run := &files.ignored_run
+    if !files.ignored_running || !host.run_done(run) {
+        return
+    }
+    files.ignored_running = false
+    folder := ui.path_string(&files.listing.path)
+    if ui.path_string(&run.folder) == folder {
+        ignored := make(map[string]bool, context.temp_allocator)
+        for name in strings.split(string(run.output), "\x00", context.temp_allocator) {
+            ignored[name] = true
+        }
+        for &row in files.rows {
+            if !row.is_new && row.ignored != (row.name in ignored) {
+                row.ignored = !row.ignored
+                changed = true
+            }
+        }
+    }
+    host.run_free(run)
+    if files.ignored_again {
+        files.ignored_again = false
+        ignored_start(files, folder)
+    }
+    return
+}
+
+// Whether folder or one above holds a .git, so git is not run where it ignores nothing.
+@(private = "file")
+in_repository :: proc(folder: string) -> bool {
+    at := folder
+    for {
+        if os.exists(path_in(at, ".git")) {
+            return true
+        }
+        parent := filepath.dir(at)
+        if parent == at {
+            return false
+        }
+        at = parent
+    }
 }

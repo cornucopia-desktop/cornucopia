@@ -3,6 +3,7 @@
 package pome
 
 import "core:fmt"
+import "core:slice"
 import "core:strings"
 import "core:unicode/utf8"
 import ui "libs:libsc2ui/src"
@@ -18,6 +19,7 @@ Run :: struct {
     line:    string,  // as entered
     folder:  ui.Path,  // where it ran; its links' relative paths start here
     output:  strings.Builder,
+    starts:  [dynamic]int,  // each output row's first byte
     running: ^lua.State,  // until it ends
     done:    bool,
     top:     int,  // the first output row shown
@@ -27,6 +29,7 @@ Run :: struct {
 Pane :: struct {
     runs:     [RUNS_MAX]Run,
     count:    int,
+    dropped:  int,  // runs past the cap, so a run's number is its own
     shown:    int,  // into runs
     starting: bool,  // a line ending now is the newest run's
     rect:     mu.Rect,  // its output rows at the last draw; empty while closed
@@ -39,10 +42,12 @@ pane_line_start :: proc(pome: ^Pome, typed: string) {
         run_free(&pane.runs[0])
         copy(pane.runs[:], pane.runs[1:])
         pane.count -= 1
+        pane.dropped += 1
     }
     run := &pane.runs[pane.count]
     run^ = {line = strings.clone(typed), folder = ui.path_of(pome.hooks.folder(pome)), followed = -1}
     strings.builder_init(&run.output)
+    append(&run.starts, 0)
     pane.shown = pane.count
     pane.count += 1
     pane.starting = true
@@ -74,8 +79,7 @@ pane_output :: proc(pome: ^Pome, line: ^lua.State, value: string) {
         host.say(pome, value)
         return
     }
-    strings.write_string(&run.output, value)
-    strings.write_byte(&run.output, '\n')
+    output_add(run, value)
 }
 
 // What the line said, its problem too, goes under its output.
@@ -85,8 +89,7 @@ pane_line_ended :: proc(pome: ^Pome, line: ^lua.State) {
         return
     }
     if said := host.message_text(pome); said != "" {
-        strings.write_string(&run.output, said)
-        strings.write_byte(&run.output, '\n')
+        output_add(run, said)
     }
     run.done, run.running = true, nil
 }
@@ -102,7 +105,7 @@ pane_step :: proc(pome: ^Pome, step: int) -> bool {
     return true
 }
 
-// The shown run in rect: a header row, then its output rows, scanned for links.
+// The shown run in rect: a header row, then its output rows.
 pane_draw :: proc(pome: ^Pome, rect: mu.Rect) {
     ctx := pome.ctx
     pane := &pome.pane
@@ -116,23 +119,23 @@ pane_draw :: proc(pome: ^Pome, rect: mu.Rect) {
     state := run.done ? "" : " (running)"
     header := fmt.tprintf("run %d of %d%s: %s", pane.shown + 1, pane.count, state, run.line)
     mu.draw_text(ctx, nil, ui.label_cut(header, int(rect.w)), {rect.x, rect.y}, ctx.style.colors[.TITLE_TEXT])
-    // (hole pome-pane-per-frame-split :tags pome :sev polish) pane_draw splits the entire run.output string into lines and re-decodes visible rows every frame; large build logs should cache line offsets as output arrives.
-    rows := strings.split_lines(strings.trim_right_space(strings.to_string(run.output)), context.temp_allocator)
     if mu.mouse_over(ctx, pane.rect) {
-        run.top = clamp(run.top + int(ctx.scroll_delta.y) * 3 / 8, 0, max(len(rows) - 1, 0))
+        run.top = clamp(run.top + int(ctx.scroll_delta.y) * 3 / 8, 0, max(row_count(run) - 1, 0))
         ctx.scroll_delta.y = 0
     }
     mu.push_clip_rect(ctx, pane.rect)
     defer mu.pop_clip_rect(ctx)
-    for row in 0 ..< int(pane.rect.h) {
-        if run.top + row >= len(rows) {
-            break
-        }
-        shown := row_shown(rows[run.top + row])
-        at := mu.Vec2{pane.rect.x, pane.rect.y + i32(row)}
-        mu.draw_text(ctx, nil, shown, at, ctx.style.colors[.TEXT])
-        runes := utf8.string_to_runes(shown, context.temp_allocator)
-        links_add(pome, {int(at.y), int(at.x)}, runes, text.cell_starts(runes), 0)
+    for row, index in rows_visible(pane) {
+        mu.draw_text(ctx, nil, row, {pane.rect.x, pane.rect.y + i32(index)}, ctx.style.colors[.TEXT])
+    }
+}
+
+// The shown run's rows drawn into the found links.
+pane_links_scan :: proc(pome: ^Pome) {
+    pane := &pome.pane
+    for row, index in rows_visible(pane) {
+        runes := utf8.string_to_runes(row, context.temp_allocator)
+        links_add(pome, {int(pane.rect.y) + index, int(pane.rect.x)}, runes, text.cell_starts(runes), 0)
     }
 }
 
@@ -144,14 +147,14 @@ pane_next :: proc(pome: ^Pome, step: int) -> (target: string, kind: links.Kind, 
         return
     }
     run := &pane.runs[pane.shown]
-    rows := strings.split_lines(strings.trim_right_space(strings.to_string(run.output)), context.temp_allocator)
+    rows := row_count(run)
     row := run.followed
     if row < 0 {
-        row = step > 0 ? -1 : len(rows)
+        row = step > 0 ? -1 : rows
     }
     found := new(links.Found, context.temp_allocator)
-    for row += step; row >= 0 && row < len(rows); row += step {
-        runes := utf8.string_to_runes(row_shown(rows[row]), context.temp_allocator)
+    for row += step; row >= 0 && row < rows; row += step {
+        runes := utf8.string_to_runes(row_shown(run, row), context.temp_allocator)
         links.scan(found, row, runes, text.cell_starts(runes), 0)
         if found.count > 0 {
             run.followed = row
@@ -175,10 +178,52 @@ pane_followed_from :: proc(pome: ^Pome, link: ^links.Link) {
     }
 }
 
+// text and a line break onto run's output.
 @(private = "file")
-row_shown :: proc(row: string) -> string {
-    shown, _ := strings.replace_all(row, "\t", "    ", context.temp_allocator)
+output_add :: proc(run: ^Run, text: string) {
+    from := strings.builder_len(run.output)
+    strings.write_string(&run.output, text)
+    strings.write_byte(&run.output, '\n')
+    for character, index in run.output.buf[from:] {
+        if character == '\n' {
+            append(&run.starts, from + index + 1)
+        }
+    }
+}
+
+// The output less its trailing blanks, which no row shows.
+@(private = "file")
+output_shown :: proc(run: ^Run) -> string {
+    return strings.trim_right_space(strings.to_string(run.output))
+}
+
+@(private = "file")
+row_count :: proc(run: ^Run) -> int {
+    count, _ := slice.binary_search(run.starts[:], len(output_shown(run)) + 1)
+    return count
+}
+
+// One output row as drawn, its tabs as spaces. Temp-allocated.
+@(private = "file")
+row_shown :: proc(run: ^Run, row: int) -> string {
+    output := output_shown(run)
+    end := row + 1 < len(run.starts) ? min(run.starts[row + 1] - 1, len(output)) : len(output)
+    shown, _ := strings.replace_all(strings.trim_suffix(output[run.starts[row]:end], "\r"), "\t", "    ", context.temp_allocator)
     return shown
+}
+
+// The shown run's rows that fit in the pane. Temp-allocated.
+@(private = "file")
+rows_visible :: proc(pane: ^Pane) -> []string {
+    if pane.count == 0 {
+        return nil
+    }
+    run := &pane.runs[pane.shown]
+    rows := make([]string, clamp(row_count(run) - run.top, 0, int(pane.rect.h)), context.temp_allocator)
+    for &row, index in rows {
+        row = row_shown(run, run.top + index)
+    }
+    return rows
 }
 
 // target, a relative path from where the shown run ran when link is in the pane.
@@ -196,4 +241,5 @@ pane_target :: proc(pome: ^Pome, link: ^links.Link) -> string {
 run_free :: proc(run: ^Run) {
     delete(run.line)
     strings.builder_destroy(&run.output)
+    delete(run.starts)
 }

@@ -7,6 +7,7 @@ import "core:path/filepath"
 import ui "libs:libsc2ui/src"
 import "pear:host"
 import "pear:text"
+import "pear:unsaved"
 
 // (hole pome-documents-cap :tags pome :sev gap) DOCUMENTS_MAX is fixed at 64 with no close op or eviction; opening a 65th file in a session fails until restart.
 DOCUMENTS_MAX :: 64
@@ -28,8 +29,8 @@ document_shown :: proc(pome: ^Pome) -> ^text.Text {
 }
 
 // Shows path's document in the editor, opening it unless it is open; where it was is kept for
-// back. A folder shows in files instead.
-document_open :: proc(pome: ^Pome, given: string) -> (problem: string, ok: bool) {
+// back. A folder shows in files instead. held is its ring's entry when it was read already.
+document_open :: proc(pome: ^Pome, given: string, held: Maybe(unsaved.Entry) = nil) -> (problem: string, ok: bool) {
     path := filepath.clean(given, context.temp_allocator) or_else given
     if os.is_dir(path) {
         if problem = files_go(pome, path); problem != "" {
@@ -52,8 +53,8 @@ document_open :: proc(pome: ^Pome, given: string) -> (problem: string, ok: bool)
     if !host.text_open(pome, &pome.documents[pome.document_count], path) {
         return host.message_text(pome), false
     }
-    pome.unsaved_kept[pome.document_count] = 0
-    unsaved_apply(pome, pome.document_count)
+    pome.unsaved_kept[pome.document_count] = {}
+    unsaved_apply(pome, pome.document_count, held)
     if pome.document_count > 0 {
         remember(pome)
     }

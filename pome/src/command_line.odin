@@ -27,10 +27,6 @@ command_line_draw :: proc(pome: ^Pome, rect: mu.Rect) -> (typed: string, entered
             history_step(pome, text, step)
         }
     } else if kept, ghosts := command_line_ghosts(pome, text); len(ghosts) > 0 {
-        if ui.fixed_string(&pome.ghost_for) != text {
-            ui.fixed_set(&pome.ghost_for, text)
-            pome.ghost = 0
-        }
         if step != 0 {
             ui.navigation_take(pome, .UP)
             ui.navigation_take(pome, .DOWN)
@@ -47,6 +43,9 @@ command_line_draw :: proc(pome: ^Pome, rect: mu.Rect) -> (typed: string, entered
         }
     }
     typed, entered = host.field_draw(pome, field, rect)
+    if !field.typing {
+        host.completion_clear(&pome.command_line_completion)
+    }
     if entered {
         host.command_line_history_add(pome, typed)
     }
@@ -63,9 +62,11 @@ history_step :: proc(pome: ^Pome, text: string, step: int) {
 }
 
 // What the last word's candidates put in place of what is typed of them, each starting with it,
-// best first; kept is the text before them. Temp-allocated.
+// best first; kept is the text before them. Matched again only when text or the candidates change,
+// and valid until then.
 command_line_ghosts :: proc(pome: ^Pome, text: string) -> (kept: string, ghosts: []string) {
     word_start := strings.last_index_byte(text, ' ') + 1
+    source := pome.command_line_completion.source
     if !host.command_line_completion_fill(pome, text, word_start) {
         return
     }
@@ -75,16 +76,21 @@ command_line_ghosts :: proc(pome: ^Pome, text: string) -> (kept: string, ghosts:
         return
     }
     kept = text[:len(text) - len(query)]
+    if text == ui.fixed_string(&pome.ghost_for) && source == pome.command_line_completion.source {
+        return kept, pome.ghosts[:]
+    }
+    ui.fixed_set(&pome.ghost_for, text)
+    pome.ghost = 0
+    strings_clear(&pome.ghosts)
     candidates := pome.command_line_completion.candidates[:]
     texts := make([]string, len(candidates), context.temp_allocator)
     for candidate, index in candidates {
         texts[index] = candidate.text
     }
-    found := make([dynamic]string, context.temp_allocator)
     for index in fff.fuzzy(query, texts, GHOSTS_MAX) {
         if strings.has_prefix(texts[index], query) && texts[index] != query {
-            append(&found, host.completion_text(candidates[index]))
+            append(&pome.ghosts, strings.clone(host.completion_text(candidates[index])))
         }
     }
-    return kept, found[:]
+    return kept, pome.ghosts[:]
 }

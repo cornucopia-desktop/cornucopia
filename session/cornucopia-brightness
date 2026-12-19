@@ -42,18 +42,25 @@ panel_set() {
 		string:backlight "string:$(basename "$1")" "uint32:$((value > 0 ? value : 1))" >/dev/null
 }
 
-ddc_bus() {
-	printf '%s\n' "$displays" | awk -v monitor="$1" '$1 == monitor { print $2; found = 1; exit } END { exit !found }'
+# BUS MAXIMUM of a monitor in ddc_monitors.
+ddc_find() {
+	printf '%s' "$ddc_monitors" | awk -v monitor="$1" '$1 == monitor { print $2, $3; found = 1; exit } END { exit !found }'
 }
 
-# getvcp's terse line: VCP 10 C CURRENT MAX
-ddc_percent() {
-	ddcutil --bus "$1" getvcp 10 --terse 2>/dev/null | awk '{ print int($4 * 100 / $5) }'
+# Sets current and maximum, both 0 when the monitor does not answer. getvcp's terse line: VCP 10 C CURRENT MAX
+ddc_read() {
+	set -- $(ddcutil --bus "$1" getvcp 10 --terse 2>/dev/null | awk '$5 > 0 { print $4, $5 }')
+	current=${1:-0} maximum=${2:-0}
 }
 
-ddc_set() {
-	maximum=$(ddcutil --bus "$1" getvcp 10 --terse 2>/dev/null | awk '{ print $5 }')
-	ddcutil --bus "$1" --noverify setvcp 10 $(($2 * maximum / 100)) >/dev/null
+# BUS MAXIMUM ACTION NUMBER: sets the monitor and prints the percent. DDC/CI is slow, so only a step
+# or an unknown maximum reads first.
+ddc_request() {
+	current=0 maximum=$2
+	if [ "$3" = step ] || [ "$maximum" -eq 0 ]; then ddc_read "$1"; fi
+	[ "$maximum" -gt 0 ] || return 1
+	percent=$(target "$3" "$4" $((current * 100 / maximum)))
+	ddcutil --bus "$1" --noverify setvcp 10 $((percent * maximum / 100)) >/dev/null && echo "$percent"
 }
 
 # The percent a request asks for, from 1 to 100.
@@ -68,17 +75,24 @@ for connector in /sys/class/drm/card*-*; do
 	monitor=${name#card*-}
 	folder=$(panel "$monitor") && printf 'level\t%s\tpanel\t%s\n' "$monitor" "$(panel_percent "$folder")"
 done
-printf '%s\n' "$displays" | while read -r monitor bus_number; do
-	[ -n "$monitor" ] && printf 'level\t%s\tddc\t%s\n' "$monitor" "$(ddc_percent "$bus_number")"
-done
+# MONITOR BUS MAXIMUM, a line each; MAXIMUM is 0 when the monitor did not say.
+ddc_monitors=""
+while read -r monitor bus_number; do
+	[ -n "$monitor" ] || continue
+	ddc_read "$bus_number"
+	[ "$maximum" -gt 0 ] && printf 'level\t%s\tddc\t%s\n' "$monitor" $((current * 100 / maximum))
+	ddc_monitors="$ddc_monitors$monitor $bus_number $maximum
+"
+done <<EOF
+$displays
+EOF
 
 while IFS=$tab read -r monitor action number; do
 	if folder=$(panel "$monitor"); then
 		panel_set "$folder" "$(target "$action" "$number" "$(panel_percent "$folder")")"
 		printf 'level\t%s\tpanel\t%s\n' "$monitor" "$(panel_percent "$folder")"
-	elif bus_number=$(ddc_bus "$monitor"); then
-		ddc_set "$bus_number" "$(target "$action" "$number" "$(ddc_percent "$bus_number")")"
-		printf 'level\t%s\tddc\t%s\n' "$monitor" "$(ddc_percent "$bus_number")"
+	elif ddc=$(ddc_find "$monitor"); then
+		percent=$(ddc_request $ddc "$action" "$number") && printf 'level\t%s\tddc\t%s\n' "$monitor" "$percent"
 	else
 		printf 'dim\t%s\t%s\t%s\n' "$monitor" "$action" "$number"
 	fi

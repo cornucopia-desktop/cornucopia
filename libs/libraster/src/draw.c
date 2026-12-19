@@ -24,7 +24,7 @@ typedef struct {
     int32_t   width, height;  // in samples
     uint32_t *colors;
     float    *depths;
-    float    *projected;  // each vertex of the shape drawn: x, y in samples, depth toward the viewer
+    float    *projected;  // as in Scratch
     Basis     basis;
     float     scale, center_x, center_y;  // in samples
     float     light[3];
@@ -34,6 +34,7 @@ typedef struct {
 struct raster_still {
     const raster_model *model;
     Frame               frame;
+    Scratch             scratch;  // the frame's
     int32_t             width, height;  // in pixels
     int64_t             drawn;          // triangles of whole drawn so far
 };
@@ -91,8 +92,16 @@ static void shade_of(const float lit[3], float shade[3]) {
     shade[2] = to_encoded(-0.0042960863f * long_cone - 0.7034186f * middle_cone + 1.7076147f * short_cone);
 }
 
-// Each tenth from ink's shade to ink, opaque, as R, G, B, A bytes.
+// Each tenth from ink's shade to ink, opaque, as R, G, B, A bytes; the thread's last ink's are kept.
 static void tones_make(uint32_t ink, uint32_t tones[11]) {
+    static _Thread_local struct {
+        bool     made;
+        uint32_t ink, tones[11];
+    } last;
+    if (last.made && last.ink == ink) {
+        memcpy(tones, last.tones, sizeof last.tones);
+        return;
+    }
     float lit[3], shade[3];
     for (int channel = 0; channel < 3; channel++)
         lit[channel] = (float)(ink >> (channel * 8) & 0xff) / 255;
@@ -105,15 +114,33 @@ static void tones_make(uint32_t ink, uint32_t tones[11]) {
         }
         tones[step] = tone;
     }
+    last.made = true, last.ink = ink;
+    memcpy(last.tones, tones, sizeof last.tones);
 }
 
-static bool frame_begin(Frame *frame, raster_view view, uint32_t ink, int32_t width, int32_t height,
-                        int32_t samples) {
+// Room for count floats, the ones before not kept; nullptr when memory is short.
+static float *floats_room(Floats *floats, size_t count) {
+    if (count > floats->capacity) {
+        free(floats->items);
+        floats->items = malloc(count * sizeof *floats->items);
+        floats->capacity = floats->items ? count : 0;
+    }
+    return floats->items;
+}
+
+void scratch_free(Scratch *scratch) {
+    free(scratch->depths.items);
+    free(scratch->projected.items);
+    *scratch = (Scratch){0};
+}
+
+static bool frame_begin(Frame *frame, Scratch *scratch, raster_view view, uint32_t ink, int32_t width,
+                        int32_t height, int32_t samples) {
     size_t count = (size_t)width * samples * height * samples;
     *frame = (Frame){.width = width * samples, .height = height * samples, .basis = basis_of(view),
                      .scale = view.scale * samples, .center_x = view.center_x * samples,
                      .center_y = view.center_y * samples};
-    frame->depths = malloc(count * sizeof *frame->depths);
+    frame->depths = floats_room(&scratch->depths, count);
     if (!frame->depths)
         return false;
     for (size_t sample = 0; sample < count; sample++)
@@ -127,9 +154,9 @@ static bool frame_begin(Frame *frame, raster_view view, uint32_t ink, int32_t wi
 }
 
 // Every vertex of shape, in samples and its depth toward the viewer, once a frame.
-static bool frame_project(Frame *frame, const raster_model *model, const Shape *shape) {
+static bool frame_project(Frame *frame, Scratch *scratch, const raster_model *model, const Shape *shape) {
     const Mesh *mesh = &shape->mesh;
-    frame->projected = malloc((size_t)mesh->vertex_count * 3 * sizeof *frame->projected);
+    frame->projected = floats_room(&scratch->projected, (size_t)mesh->vertex_count * 3);
     if (!frame->projected)
         return false;
     for (int64_t vertex = 0; vertex < mesh->vertex_count; vertex++) {
@@ -207,18 +234,19 @@ bool raster_model_draw_moving(const raster_model *model, raster_view view, uint3
                               int32_t height, uint32_t *pixels) {
     if (!model || !pixels || !side_fits(width) || !side_fits(height))
         return false;
-    Frame frame;
-    if (!frame_begin(&frame, view, ink, width, height, 1))
-        return false;
-    bool projected = frame_project(&frame, model, model->moving);
-    if (projected) {
+    raster_model *owner = (raster_model *)model;  // const to the caller, but raster_model_open's to write
+    Scratch      *scratch = &owner->moving_scratch;
+    Frame         frame;
+    pthread_mutex_lock(&owner->moving_mutex);
+    bool ready = frame_begin(&frame, scratch, view, ink, width, height, 1) &&
+                 frame_project(&frame, scratch, model, model->moving);
+    if (ready) {
         frame.colors = pixels;
         memset(pixels, 0, (size_t)width * height * sizeof *pixels);
         triangles_draw(&frame, model->moving, 0, model->moving->mesh.triangle_count);
     }
-    free(frame.projected);
-    free(frame.depths);
-    return projected;
+    pthread_mutex_unlock(&owner->moving_mutex);
+    return ready;
 }
 
 raster_still *raster_still_begin(const raster_model *model, raster_view view, uint32_t ink, int32_t width,
@@ -229,9 +257,9 @@ raster_still *raster_still_begin(const raster_model *model, raster_view view, ui
     if (!still)
         return nullptr;
     *still = (raster_still){.model = model, .width = width, .height = height};
-    if (!frame_begin(&still->frame, view, ink, width, height, STILL_SAMPLES) ||
+    if (!frame_begin(&still->frame, &still->scratch, view, ink, width, height, STILL_SAMPLES) ||
         !(still->frame.colors = calloc((size_t)still->frame.width * still->frame.height, sizeof(uint32_t))) ||
-        !frame_project(&still->frame, model, &model->whole)) {
+        !frame_project(&still->frame, &still->scratch, model, &model->whole)) {
         raster_still_end(still);
         return nullptr;
     }
@@ -281,7 +309,6 @@ void raster_still_end(raster_still *still) {
     if (!still)
         return;
     free(still->frame.colors);
-    free(still->frame.depths);
-    free(still->frame.projected);
+    scratch_free(&still->scratch);
     free(still);
 }

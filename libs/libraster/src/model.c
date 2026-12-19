@@ -111,8 +111,17 @@ bool raster_model_named(const char *name) {
     return false;
 }
 
-// Each vertex and triangle polysmelt read, held to the caps.
+// Each vertex and triangle polysmelt read, held to the caps. False for none of either.
 static bool mesh_take(Mesh *mesh, const ModelsMesh *read) {
+    if (!read->vertex_count || read->vertex_count > MODEL_VERTICES_MAXIMUM || !read->triangle_count ||
+        read->triangle_count > MODEL_TRIANGLES_MAXIMUM)
+        return false;
+    mesh->positions = malloc(read->vertex_count * 3 * sizeof *mesh->positions);
+    mesh->corners = malloc(read->triangle_count * 3 * sizeof *mesh->corners);
+    if (!mesh->positions || !mesh->corners)
+        return false;
+    mesh->vertex_capacity = (int64_t)read->vertex_count;
+    mesh->triangle_capacity = (int64_t)read->triangle_count;
     for (size_t vertex = 0; vertex < read->vertex_count; vertex++) {
         const float *position = read->positions + vertex * 3;
         if (!mesh_vertex(mesh, position[0], position[1], position[2]))
@@ -136,11 +145,13 @@ raster_model *raster_model_open(const char *path) {
     const char   *name = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
     ModelsMesh    read = {0};
     bool          parsed = raster_models_read(bytes, length, name, &read);
+    free(bytes);  // read owns its arrays
     raster_model *model = parsed ? calloc(1, sizeof *model) : nullptr;
-    bool          taken = model && mesh_take(&model->whole.mesh, &read) && model->whole.mesh.triangle_count > 0;
+    if (model)
+        pthread_mutex_init(&model->moving_mutex, nullptr);
+    bool taken = model && mesh_take(&model->whole.mesh, &read);
     if (parsed)
         raster_models_free(&read);
-    free(bytes);
     if (!taken || !model_shapes_make(model)) {
         raster_model_close(model);
         return nullptr;
@@ -157,5 +168,7 @@ void raster_model_close(raster_model *model) {
         return;
     shape_free(&model->whole);
     shape_free(&model->cut);
+    scratch_free(&model->moving_scratch);
+    pthread_mutex_destroy(&model->moving_mutex);
     free(model);
 }

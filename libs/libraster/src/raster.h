@@ -49,8 +49,8 @@ bool raster_stack(const raster_image *images, int32_t image_count, int64_t count
                   int32_t size, raster_image *stack);
 void raster_free(raster_image *image);
 
-// A 3D model's triangles, whole and cut down for a moving view. Nothing changes it once open, so
-// any thread may draw it.
+// A 3D model's triangles, whole and cut down for a moving view. Any thread may draw it; moving
+// frames of one model wait for each other, as they share its buffers.
 typedef struct raster_model raster_model;
 // Where a model is seen from: turned by azimuth and elevation (radians), scale pixels to a model
 // unit, the model's center at center_x, center_y pixels. Orthographic.

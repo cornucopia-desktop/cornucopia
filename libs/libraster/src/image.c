@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -79,12 +80,15 @@ static unsigned char *pixels_from_memory(const unsigned char *bytes, size_t leng
     return pixels ? pixels : dds_from_memory(bytes, length, width, height);
 }
 
-// Takes pixels, pixels_load's, and frees them.
-static bool pixels_fit(unsigned char *pixels, int source_width, int source_height, int32_t size, raster_image *image) {
+bool pixels_fit(unsigned char *pixels, int source_width, int source_height, int32_t size, raster_image *image) {
     if (!pixels)
         return false;
     int width, height;
     image_fit(source_width, source_height, size, &width, &height);
+    if (width == source_width && height == source_height) {
+        *image = (raster_image){width, height, (uint32_t *)pixels};
+        return true;
+    }
     uint32_t *fitted = malloc((size_t)width * height * 4);
     if (fitted)
         image_scale(pixels, source_width, source_height, (unsigned char *)fitted, width, height);
@@ -95,6 +99,17 @@ static bool pixels_fit(unsigned char *pixels, int source_width, int source_heigh
     return true;
 }
 
+static _Atomic(NSVGrasterizer *) spare_rasterizer;  // kept for the next svg, as its buffers are grown
+
+NSVGrasterizer *rasterizer_take(void) {
+    NSVGrasterizer *spare = atomic_exchange(&spare_rasterizer, nullptr);
+    return spare ? spare : nsvgCreateRasterizer();
+}
+
+void rasterizer_put(NSVGrasterizer *rasterizer) {
+    nsvgDeleteRasterizer(atomic_exchange(&spare_rasterizer, rasterizer));
+}
+
 static bool svg_load(const char *path, int32_t size, raster_image *image) {
     NSVGimage *svg = nsvgParseFromFile(path, "px", 96);
     if (!svg)
@@ -103,7 +118,7 @@ static bool svg_load(const char *path, int32_t size, raster_image *image) {
     if (svg->width > 0 && svg->height > 0) {
         int             width, height;
         float           factor = image_fit(svg->width, svg->height, size, &width, &height);
-        NSVGrasterizer *rasterizer = nsvgCreateRasterizer();
+        NSVGrasterizer *rasterizer = rasterizer_take();
         uint32_t       *pixels = calloc((size_t)width * height, 4);
         if (rasterizer && pixels) {
             nsvgRasterize(rasterizer, svg, 0, 0, factor, (unsigned char *)pixels, width, height, width * 4);
@@ -112,7 +127,7 @@ static bool svg_load(const char *path, int32_t size, raster_image *image) {
             ok = true;
         }
         free(pixels);
-        nsvgDeleteRasterizer(rasterizer);
+        rasterizer_put(rasterizer);
     }
     nsvgDelete(svg);
     return ok;

@@ -1,7 +1,9 @@
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "md5.h"
 #include "stb_image.h"
@@ -141,6 +143,22 @@ static bool thumbnail_read(const char *uri, int64_t mtime, int32_t size, raster_
     return false;
 }
 
+// piece_file_publish without the sync: a thumbnail a crash cuts short is only made again.
+static void file_publish(const char *path, const unsigned char *bytes, size_t length) {
+    char staged[PATH_CAPACITY * 2 + 8];
+    snprintf(staged, sizeof staged, "%s.XXXXXX", path);
+    int descriptor = mkostemp(staged, O_CLOEXEC);  // 0600
+    if (descriptor < 0)
+        return;
+    FILE *file = fdopen(descriptor, "w");
+    if (!file)
+        close(descriptor);
+    bool written = file && fwrite(bytes, 1, length, file) == length;
+    written = file && fclose(file) == 0 && written;
+    if (!written || rename(staged, path) != 0)
+        unlink(staged);
+}
+
 // Through a temporary file and a rename, so no reader sees half a thumbnail; 0600 in 0700 folders,
 // as the spec has it. Not for relative paths (the URI would be wrong) or files inside the cache
 // (thumbnails of thumbnails pile up).
@@ -154,7 +172,7 @@ static void thumbnail_write(const char *path, const char *uri, const char *folde
         return;
     thumbnail_path(thumbnails, folder, uri, target);
     piece_parents_make(target, 0700);
-    piece_file_publish(target, png, length, 0600);
+    file_publish(target, png, length);
 }
 
 int32_t thumbnail_made_size(int32_t size) {
@@ -169,14 +187,12 @@ bool thumbnail_store(const char *path, const struct stat *status, int32_t size, 
     const char *const text[][2] = {{"Thumb::URI", uri}, {"Thumb::MTime", mtime_text}};
     size_t            length;
     unsigned char    *png = png_with_text(made, text, 2, &length);
-    int               folder = folder_for(size);  // where a read at size looks first
-    raster_free(made);
-    if (!png)
-        return false;
-    thumbnail_write(path, uri, folders[folder].folder, png, length);
-    bool ok = image_from_memory(png, length, size, image);
+    if (png)
+        thumbnail_write(path, uri, folders[folder_for(size)].folder, png, length);  // where a read at size looks first
     free(png);
-    return ok;
+    unsigned char *pixels = (unsigned char *)made->pixels;
+    made->pixels = nullptr;
+    return pixels_fit(pixels, made->width, made->height, size, image);
 }
 
 // From the image, at its folder's size or its own when smaller (never scaled up). None for an

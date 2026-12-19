@@ -50,15 +50,12 @@ static bool key_value(const char *line, const char *key, char *value, size_t cap
 }
 
 static void folder_add(FolderList *list, Folder folder) {
-    if (list->count == list->capacity) {
-        int     capacity = list->capacity ? list->capacity * 2 : 64;
-        Folder *grown = realloc(list->folders, capacity * sizeof *grown);
-        if (!grown) {
-            free(folder.path);
-            return;
-        }
-        list->folders = grown, list->capacity = capacity;
+    Folder *room = items_room(list->folders, &list->capacity, list->count, sizeof *room);
+    if (!room) {
+        free(folder.path);
+        return;
     }
+    list->folders = room;
     list->folders[list->count++] = folder;
 }
 
@@ -153,16 +150,18 @@ static void theme_load(const char *name, int depth) {
 
     snprintf(state.themes[state.theme_count], NAME_MAX + 1, "%s", name);
     const char *lists[] = {folders, scaled};
+    int         next = 0;  // the section after the last found: most themes list folders in the sections' order
     for (int list_index = 0; list_index < 2; list_index++) {
         const char *list = lists[list_index];
         char        folder_name[PATH_CAPACITY];
         while (list_next(&list, folder_name, sizeof folder_name)) {
-            int found = 0;
-            while (found < section_count && strcmp(sections[found].name, folder_name) != 0)
-                found++;
-            if (found == section_count)
+            int tried = 0;
+            while (tried < section_count && strcmp(sections[(next + tried) % section_count].name, folder_name) != 0)
+                tried++;
+            if (tried == section_count)
                 continue;
-            Folder folder = sections[found].folder;
+            Folder folder = sections[(next + tried) % section_count].folder;
+            next = (next + tried + 1) % section_count;
             folder.minimum = folder.minimum < 0 ? folder.size : folder.minimum;
             folder.maximum = folder.maximum < 0 ? folder.size : folder.maximum;
             snprintf(path, sizeof path, "%s/%s", name, folder_name);
@@ -224,17 +223,28 @@ static bool file_find(const char *folder, const char *name, char path[PATH_CAPAC
     return false;
 }
 
-// The file for name among the list's folders: in the first theme that has it, from a folder of
-// the size, else the closest.
-static bool folders_find(const FolderList *list, const char *name, int32_t size, char path[PATH_CAPACITY]) {
-    char candidate[PATH_CAPACITY];
+// The file for name among the list's folders, each under base when there is one: in the first theme
+// that has it, from a folder of the size, else the closest.
+static bool folders_find(const FolderList *list, const char *base, const char *name, int32_t size,
+                         char path[PATH_CAPACITY]) {
+    char candidate[PATH_CAPACITY], under[PATH_CAPACITY * 2];
     for (int theme = 0, first = 0; theme < state.theme_count; first = list->theme_ends[theme++]) {
+        if (base) {
+            snprintf(under, sizeof under, "%s/%s", base, state.themes[theme]);
+            if (access(under, X_OK) != 0)
+                continue;
+        }
         int best = -1;
         for (int index = first; index < list->theme_ends[theme]; index++) {
             int distance = folder_distance(&list->folders[index], size);
             if (best >= 0 && distance >= best)
                 continue;
-            if (file_find(list->folders[index].path, name, candidate)) {
+            const char *folder = list->folders[index].path;
+            if (base) {
+                snprintf(under, sizeof under, "%s/%s", base, folder);
+                folder = under;
+            }
+            if (file_find(folder, name, candidate)) {
                 best = distance;
                 memcpy(path, candidate, PATH_CAPACITY);
             }
@@ -249,7 +259,7 @@ static bool folders_find(const FolderList *list, const char *name, int32_t size,
 
 static bool icon_find(const char *name, int32_t size, char path[PATH_CAPACITY]) {
     themes_load();
-    return folders_find(&state.found, name, size, path) ||
+    return folders_find(&state.found, nullptr, name, size, path) ||
            file_find("/usr/share/pixmaps", name, path);
 }
 
@@ -275,80 +285,108 @@ bool raster_icon_by_name_in(const char *folder, const char *name, int32_t size, 
     if (file_find(folder, name, path))
         return image_load(path, size, image);
     themes_load();
-    FolderList under = {0};
-    for (int theme = 0, first = 0; theme < state.theme_count; first = state.declared.theme_ends[theme++]) {
-        for (int index = first; index < state.declared.theme_ends[theme]; index++) {
-            Folder declared = state.declared.folders[index];
-            snprintf(path, PATH_CAPACITY, "%s/%s", folder, declared.path);
-            if (access(path, X_OK) == 0 && (declared.path = strdup(path)))
-                folder_add(&under, declared);
-        }
-        under.theme_ends[theme] = under.count;
-    }
-    bool found = folders_find(&under, name, size, path) && image_load(path, size, image);
-    folders_free(&under);
-    return found;
+    return folders_find(&state.declared, folder, name, size, path) && image_load(path, size, image);
 }
 
-// The value of key in a desktop entry's [Desktop Entry] group, or false.
-static bool entry_value(const char *path, const char *key, char *value, size_t capacity) {
+typedef struct {
+    char *id, *wm_class, *icon;  // the file name without .desktop; wm_class empty for none
+} DesktopEntry;
+
+// Every desktop entry with an Icon=, in lookup order.
+static struct {
+    DesktopEntry   *entries;
+    int             count, capacity;
+    bool            loaded;
+    struct timespec changed[DIRECTORIES_MAXIMUM];  // each applications folder, when it was read
+} desktop;
+
+static void desktop_entry_free(DesktopEntry *entry) {
+    free(entry->id);
+    free(entry->wm_class);
+    free(entry->icon);
+}
+
+// Adds the entry at path, named file_name, when its [Desktop Entry] group has an Icon=.
+static void desktop_entry_add(const char *path, const char *file_name) {
     FILE *file = fopen(path, "r");
     if (!file)
-        return false;
-    char line[LINE_CAPACITY];
-    bool in_entry = false, found = false;
-    while (!found && fgets(line, sizeof line, file)) {
+        return;
+    char line[LINE_CAPACITY], icon[PATH_CAPACITY], wm_class[256] = "";
+    bool in_entry = false, has_icon = false, has_class = false;
+    while (!(has_icon && has_class) && fgets(line, sizeof line, file)) {
         if (line[0] == '[')
             in_entry = strncmp(line, "[Desktop Entry]", 15) == 0;
-        else if (in_entry)
-            found = key_value(line, key, value, capacity);
+        else if (in_entry && !has_icon && key_value(line, "Icon", icon, sizeof icon))
+            has_icon = true;
+        else if (in_entry && !has_class)
+            has_class = key_value(line, "StartupWMClass", wm_class, sizeof wm_class);
     }
     fclose(file);
-    return found;
+    if (!has_icon)
+        return;
+    DesktopEntry *room = items_room(desktop.entries, &desktop.capacity, desktop.count, sizeof *room);
+    if (!room)
+        return;
+    desktop.entries = room;
+    DesktopEntry entry = {strndup(file_name, strlen(file_name) - strlen(".desktop")), strdup(wm_class), strdup(icon)};
+    if (entry.id && entry.wm_class && entry.icon)
+        desktop.entries[desktop.count++] = entry;
+    else
+        desktop_entry_free(&entry);
+}
+
+// Reads every entry once, and again when an applications folder changed, as an install does.
+static void desktop_load(void) {
+    char            data[DIRECTORIES_MAXIMUM][PATH_CAPACITY], folders[DIRECTORIES_MAXIMUM][PATH_CAPACITY + 16];
+    struct timespec changed[DIRECTORIES_MAXIMUM] = {0};
+    int             count = data_directories(data);
+    for (int index = 0; index < count; index++) {
+        struct stat status;
+        snprintf(folders[index], sizeof folders[index], "%s/applications", data[index]);
+        if (stat(folders[index], &status) == 0)
+            changed[index] = status.st_mtim;
+    }
+    if (desktop.loaded && memcmp(changed, desktop.changed, sizeof changed) == 0)
+        return;
+    for (int index = 0; index < desktop.count; index++)
+        desktop_entry_free(&desktop.entries[index]);
+    desktop.count = 0, desktop.loaded = true;
+    memcpy(desktop.changed, changed, sizeof changed);
+    for (int index = 0; index < count; index++) {
+        DIR *folder = opendir(folders[index]);
+        if (!folder)
+            continue;
+        for (struct dirent *file; (file = readdir(folder));) {
+            char        path[PATH_CAPACITY * 2];
+            const char *extension = strrchr(file->d_name, '.');
+            if (!extension || strcmp(extension, ".desktop") != 0)
+                continue;
+            snprintf(path, sizeof path, "%s/%s", folders[index], file->d_name);
+            desktop_entry_add(path, file->d_name);
+        }
+        closedir(folder);
+    }
 }
 
 // The Icon= of the app's desktop entry: <app_id>.desktop, else one whose name matches in any case
-// or whose StartupWMClass is the app id.
-static bool app_icon(const char *app_id, char icon[PATH_CAPACITY]) {
-    char data[DIRECTORIES_MAXIMUM][PATH_CAPACITY], path[PATH_CAPACITY * 2];
-    int  count = data_directories(data);
-    for (int index = 0; index < count; index++) {
-        snprintf(path, sizeof path, "%s/applications/%s.desktop", data[index], app_id);
-        if (entry_value(path, "Icon", icon, PATH_CAPACITY))
-            return true;
-    }
-    size_t app_length = strlen(app_id);
-    for (int index = 0; index < count; index++) {
-        snprintf(path, sizeof path, "%s/applications", data[index]);
-        DIR *folder = opendir(path);
-        if (!folder)
-            continue;
-        bool           found = false;
-        struct dirent *entry;
-        while (!found && (entry = readdir(folder))) {
-            const char *extension = strrchr(entry->d_name, '.');
-            if (!extension || strcmp(extension, ".desktop") != 0)
-                continue;
-            char wm_class[256];
-            snprintf(path, sizeof path, "%s/applications/%s", data[index], entry->d_name);
-            bool named = (size_t)(extension - entry->d_name) == app_length &&
-                         strncasecmp(entry->d_name, app_id, app_length) == 0;
-            bool classed = !named && entry_value(path, "StartupWMClass", wm_class, sizeof wm_class) &&
-                           strcasecmp(wm_class, app_id) == 0;
-            found = (named || classed) && entry_value(path, "Icon", icon, PATH_CAPACITY);
-        }
-        closedir(folder);
-        if (found)
-            return true;
-    }
-    return false;
+// or whose StartupWMClass is the app id. nullptr for none.
+static const char *app_icon(const char *app_id) {
+    desktop_load();
+    for (int index = 0; index < desktop.count; index++)
+        if (strcmp(desktop.entries[index].id, app_id) == 0)
+            return desktop.entries[index].icon;
+    for (int index = 0; index < desktop.count; index++)
+        if (strcasecmp(desktop.entries[index].id, app_id) == 0 ||
+            strcasecmp(desktop.entries[index].wm_class, app_id) == 0)
+            return desktop.entries[index].icon;
+    return nullptr;
 }
 
 bool raster_icon_by_app(const char *app_id, int32_t size, raster_image *image) {
     if (!app_id[0] || strchr(app_id, '/'))
         return false;
-    char icon[PATH_CAPACITY];
-    if (app_icon(app_id, icon) && (icon[0] == '/' ? image_load(icon, size, image) : raster_icon_by_name(icon, size, image)))
+    const char *icon = app_icon(app_id);
+    if (icon && (icon[0] == '/' ? image_load(icon, size, image) : raster_icon_by_name(icon, size, image)))
         return true;
     char lower[PATH_CAPACITY];
     snprintf(lower, sizeof lower, "%s", app_id);
@@ -360,15 +398,16 @@ bool raster_icon_by_app(const char *app_id, int32_t size, raster_image *image) {
 // The mime database's icon for the type, then the type's own name, its generic icon, then
 // <media>-x-generic.
 bool raster_icon_by_type(const char *type, int32_t size, raster_image *image) {
-    char name[GLOB_CAPACITY];
-    if (mime_pair("icons", type, name, sizeof name) && raster_icon_by_name(name, size, image))
+    const char *icon = type_icon(type), *generic = type_generic_icon(type);
+    if (icon && raster_icon_by_name(icon, size, image))
         return true;
+    char name[GLOB_CAPACITY];
     snprintf(name, sizeof name, "%s", type);
     for (char *slash = strchr(name, '/'); slash; slash = strchr(slash, '/'))
         *slash = '-';
     if (raster_icon_by_name(name, size, image))
         return true;
-    if (mime_pair("generic-icons", type, name, sizeof name) && raster_icon_by_name(name, size, image))
+    if (generic && raster_icon_by_name(generic, size, image))
         return true;
     snprintf(name, sizeof name, "%.*s-x-generic", (int)strcspn(type, "/"), type);
     return raster_icon_by_name(name, size, image);

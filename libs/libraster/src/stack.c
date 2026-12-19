@@ -94,7 +94,7 @@ static bool badge_place(raster_image *stack, int64_t count, uint32_t badge, uint
     if (written <= 0 || (size_t)written >= sizeof svg)
         return false;
     NSVGimage *image = nsvgParse(svg, "px", 96);  // parses in place
-    NSVGrasterizer *rasterizer = nsvgCreateRasterizer();
+    NSVGrasterizer *rasterizer = rasterizer_take();
     uint8_t *drawn = calloc((size_t)stack->width * stack->height, 4);
     bool ok = image && rasterizer && drawn;
     if (ok) {
@@ -103,7 +103,7 @@ static bool badge_place(raster_image *stack, int64_t count, uint32_t badge, uint
             over((uint8_t *)&stack->pixels[index], &drawn[index * 4]);
     }
     free(drawn);
-    nsvgDeleteRasterizer(rasterizer);
+    rasterizer_put(rasterizer);
     nsvgDelete(image);
     return ok;
 }

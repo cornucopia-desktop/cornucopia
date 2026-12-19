@@ -2,6 +2,7 @@
 #ifndef RASTER_COMMON_H
 #define RASTER_COMMON_H
 
+#include <pthread.h>
 #include <stddef.h>
 
 #include "raster.h"
@@ -23,8 +24,17 @@ float image_fit(float width, float height, int32_t size, int *fitted_width, int 
 // RGBA bytes scaled into width by height, each pixel the average of those it covers.
 void  image_scale(const unsigned char *source, int source_width, int source_height, unsigned char *target, int width,
                   int height);
-// key's value in a `key:value` file of the mime database, or false.
-bool  mime_pair(const char *file_name, const char *key, char *value, size_t capacity);
+// Takes pixels, RGBA freed with free, and fits them into image at size; nullptr pixels give false.
+bool  pixels_fit(unsigned char *pixels, int source_width, int source_height, int32_t size, raster_image *image);
+// An svg rasterizer for this thread until it is put back; nullptr when memory is short.
+struct NSVGrasterizer;
+struct NSVGrasterizer *rasterizer_take(void);
+void                   rasterizer_put(struct NSVGrasterizer *rasterizer);
+// The mime database's icon for a type, and its generic one; nullptr when it names none.
+const char *type_icon(const char *type);
+const char *type_generic_icon(const char *type);
+// items with room for one more after count, moved when it grew; nullptr when memory is short, items kept.
+void *items_room(void *items, int *capacity, int count, size_t item_size);
 // A regular file's thumbnail from the shared cache, else made and stored for an image file; a 3D
 // model's is made by raster_thumbnail alone (thumbnail_model.c), so a program that never asks for
 // one never links raster-models.
@@ -32,7 +42,7 @@ struct stat;
 bool    thumbnail_of(const char *path, const struct stat *status, int32_t size, raster_image *image);
 // The shared cache's side for a thumbnail asked at size: its folder's, at or above size.
 int32_t thumbnail_made_size(int32_t size);
-// made, path's thumbnail, stored in the shared cache and fit into image at size; made is freed.
+// made, path's thumbnail, stored in the shared cache and fit into image at size; made's pixels are taken.
 bool    thumbnail_store(const char *path, const struct stat *status, int32_t size, raster_image *made,
                         raster_image *image);
 
@@ -54,12 +64,24 @@ typedef struct {
     Mesh   mesh;
     float *normals;  // x, y, z of each triangle's
 } Shape;
+// What drawing a model works in, kept between frames and grown only when a frame needs more.
+typedef struct {
+    float *items;
+    size_t capacity;
+} Floats;
+typedef struct {
+    Floats depths;     // one a sample
+    Floats projected;  // each vertex of the shape drawn: x, y in samples, depth toward the viewer
+} Scratch;
+void scratch_free(Scratch *scratch);
 enum { MOVING_TRIANGLES_MAXIMUM = 100000 };  // flea's: a moving frame near one 120 Hz frame on a CPU
 struct raster_model {
     Shape        whole;
     Shape        cut;     // whole clustered down to MOVING_TRIANGLES_MAXIMUM; made only when whole is past it
     const Shape *moving;  // what a moving view draws: cut, or whole when whole is under the maximum
     float        center[3], radius;  // the bounding box's center and half its diagonal
+    pthread_mutex_t moving_mutex;  // held while a moving view draws in moving_scratch
+    Scratch         moving_scratch;
 };
 // whole's normals, the center and radius, and cut when whole needs one; false when memory is short.
 bool model_shapes_make(raster_model *model);

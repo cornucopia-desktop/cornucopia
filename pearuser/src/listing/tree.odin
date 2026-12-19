@@ -45,7 +45,8 @@ tree_refresh :: proc(tree: ^Tree) {
 }
 
 // Return, or a double click, on a folder opens it in place, or closes it; left closes the
-// cursor's folder, else the one holding its row. A file entered is handed back, for a tab.
+// cursor's folder, else the one holding its row. A file entered is handed back, for a tab,
+// temp-allocated.
 tree_draw :: proc(app: ^ui.App, tree: ^Tree, unsaved: []string) -> (file: string, opened: bool) {
     ctx := app.ctx
     mu.layout_row(ctx, {-1}, -1)
@@ -62,7 +63,7 @@ tree_draw :: proc(app: ^ui.App, tree: ^Tree, unsaved: []string) -> (file: string
     if .SUBMIT in result && row.is_directory {
         tree_toggle(tree, row.path)
     } else if .SUBMIT in result {
-        return strings.clone(row.path), true
+        return strings.clone(row.path, context.temp_allocator), true  // a refresh frees the row's
     } else if ui.navigation_presses(app)[.LEFT] > 0 {
         tree_fold(tree)
     }

@@ -34,7 +34,14 @@ Text :: struct {
     hover:     Maybe(Hover),
     one_line:  bool,  // a name: a line break typed or put in is dropped
     found:     [dynamic]helix.Range,  // a find's matches, lit while it is up
+    diagnostics_held: Maybe(Diagnostics_Held),
     written:   time.Time,  // its file's change time when last read or written; zero for no file
+}
+
+// Its servers' diagnostics, against its text at revision.
+Diagnostics_Held :: struct {
+    version, revision: u64,
+    found:             []helix.Diagnostic,
 }
 
 // Where a text op takes the caret, by its name in an op's line.
@@ -308,13 +315,31 @@ SEVERITY_SLOTS := [helix.Severity]u8 {
     .Hint        = 0xC,
 }
 
-// Its servers', in order of where they start; none when no server follows it. Temp-allocated.
+// Its servers', in order of where they start; none when no server follows it. Taken again only
+// once they or the text changed, and valid until then.
 diagnostics :: proc(text: ^Text) -> []helix.Diagnostic {
     servers, served := text.servers.?
     if !served {
         return {}
     }
-    return helix.language_servers_diagnostics(servers, text.document)
+    version, revision := helix.language_servers_diagnostics_version(servers), helix.revision(text.document)
+    if held, has := text.diagnostics_held.?; has && held.version == version && held.revision == revision {
+        return held.found
+    }
+    diagnostics_drop(text)
+    found := helix.language_servers_diagnostics(servers, text.document)
+    text.diagnostics_held = Diagnostics_Held{version, revision, found}
+    return found
+}
+
+@(private = "file")
+diagnostics_drop :: proc(text: ^Text) {
+    held := text.diagnostics_held.? or_else {}
+    for each in held.found {
+        delete(each.message)
+    }
+    delete(held.found)
+    text.diagnostics_held = nil
 }
 
 // The caret goes to the start of the first diagnostic past it, from the last to the first. false,
@@ -394,6 +419,7 @@ close :: proc(text: ^Text) {
         helix.language_servers_close(servers, text.document)
     }
     helix.close(text.document)
+    diagnostics_drop(text)
     delete(text.found)
 }
 
@@ -497,23 +523,8 @@ selection_replace :: proc(text: ^Text, value: string) {
         edit(text, kept)
         return
     }
-    runes := utf8.string_to_runes(contents(text), context.temp_allocator)
-    after := strings.builder_make(context.temp_allocator)
-    at := 0
-    for line, index in lines {
-        range := helix.range(text.document, index)
-        from, to := int(min(range.anchor, range.head)), int(max(range.anchor, range.head))
-        for r in runes[at:from] {
-            strings.write_rune(&after, r)
-        }
-        strings.write_string(&after, line)
-        at = to
-    }
-    for r in runes[at:] {
-        strings.write_rune(&after, r)
-    }
-    helix.commit(text.document)
-    replace_diffed(text, strings.to_string(after))
+    helix.replace_each(text.document, lines)
+    changed(text)
 }
 
 // The primary range's anchor and head, in chars.
@@ -779,7 +790,7 @@ mouse_take :: proc(app: ^ui.App, text: ^Text, body: mu.Rect) -> (moved: bool) {
 char_under :: proc(text: ^Text, body: mu.Rect, mouse: mu.Vec2) -> int {
     line := text.top_line + int(mouse.y - body.y)
     cell := text.left_cell + int(mouse.x - body.x)
-    return char_of(text.document, {line, column_at(line_runes(text.document, line), cell)})
+    return char_of(text.document, {line, column_at(line_runes(text.document, line, max(cell + 1, 0)), cell)})
 }
 
 LINES_ABOVE :: 3  // shown above a line gone to
@@ -837,8 +848,8 @@ shown_ranges :: proc(document: ^helix.Document) -> []Shown_Range {
     return shown
 }
 
-// Line numbers in the gutter, then each shown line, colored by its grammar, with a find's lit
-// matches, its selections and carets.
+// Line numbers in the gutter, then each shown line up to the right edge, colored by its grammar,
+// with a find's lit matches, its selections and carets.
 @(private = "file")
 lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) {
     ctx := app.ctx
@@ -862,7 +873,7 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
             number_color = ui.color(ui.palette(app)[SEVERITY_SLOTS[severity]])
         }
         mu.draw_text(ctx, nil, fmt.tprintf("%*d", gutter - 1, line + 1), {area.x, y}, number_color)
-        runes := line_runes(document, line)
+        runes := line_runes(document, line, text.left_cell + int(body.w) + 1)  // one past the edge, so a line cut there never ends in view
         starts := cell_starts(runes)
         line_start := helix.line_start(document, line)
         for match in found_between(text, line_start, line_start + len(runes)) {
@@ -876,14 +887,14 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
             if range.start == range.end || line < range.start.line || line > range.end.line {
                 continue
             }
-            first := line == range.start.line ? starts[range.start.column] : 0
-            last := line == range.end.line ? starts[range.end.column] : starts[len(runes)] + 1  // the line ending shows as a cell
+            first := line == range.start.line ? starts[min(range.start.column, len(runes))] : 0
+            last := line == range.end.line ? starts[min(range.end.column, len(runes))] : starts[len(runes)] + 1  // the line ending shows as a cell
             shown_first := max(first - text.left_cell, 0)
             if shown_last := last - text.left_cell; shown_last > shown_first {
                 mu.draw_rect(ctx, {body.x + i32(shown_first), y, i32(shown_last - shown_first), 1}, colors[.SELECTION_BG])
             }
         }
-        cell_colors := line_colors(app, len(runes), line_start, spans)
+        cell_colors := line_colors(app, len(runes), line_start, &spans)
         start := 0  // the first column wholly shown
         for start < len(runes) && starts[start] < text.left_cell {
             start += 1
@@ -904,7 +915,7 @@ lines_draw :: proc(app: ^ui.App, text: ^Text, area, body: mu.Rect, gutter: i32) 
         }
         for range in ranges {
             column := range.head.column
-            if range.head.line != line || starts[column] < text.left_cell {
+            if range.head.line != line || column > len(runes) || starts[column] < text.left_cell {
                 continue
             }
             at := mu.Rect{body.x + i32(starts[column] - text.left_cell), y, 1, 1}
@@ -932,13 +943,20 @@ worst_severities :: proc(text: ^Text, rows: int) -> []Maybe(helix.Severity) {
     return worst
 }
 
-// Each cell of the line starting at char start: text, unless a span paints it. Temp-allocated.
+// Each cell of the line starting at char start: text, unless a span paints it. The spans that end
+// before it are taken off spans, so lines go in order. Temp-allocated.
 @(private = "file")
-line_colors :: proc(app: ^ui.App, cell_count, start: int, spans: []helix.Span) -> []mu.Color {
+line_colors :: proc(app: ^ui.App, cell_count, start: int, spans: ^[]helix.Span) -> []mu.Color {
     cell_colors := make([]mu.Color, cell_count, context.temp_allocator)
     slice.fill(cell_colors, app.ctx.style.colors[.TEXT])
     palette := ui.palette(app)
+    for len(spans) > 0 && int(spans[0].to) <= start {
+        spans^ = spans[1:]
+    }
     for span in spans {
+        if int(span.from) >= start + cell_count {
+            break
+        }
         first := clamp(int(span.from) - start, 0, cell_count)
         last := clamp(int(span.to) - start, 0, cell_count)
         slice.fill(cell_colors[first:last], ui.color(palette[span.slot]))

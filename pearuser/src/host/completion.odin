@@ -7,6 +7,7 @@ package host
 import "core:os"
 import "core:slice"
 import "core:strings"
+import "core:time"
 import ui "libs:libsc2ui/src"
 import mu "../../../vendor/microui"
 import "../fff"
@@ -63,6 +64,14 @@ Completion :: struct {
     grid:         ui.Grid,
 }
 
+// The programs on PATH in its order, the first of each name alone, each described by its folder.
+// Read again only when PATH or a folder's change time is not as it was.
+Programs :: struct {
+    path:    string,
+    written: []time.Time,  // each of PATH's folders', zero for one that cannot be looked at
+    found:   [dynamic]Candidate,
+}
+
 // The entries of folder, read again only when it or hidden changes; hidden ones only if hidden.
 completion_fill_folder :: proc(completion: ^Completion, folder: string, hidden: bool) {
     if held, filled := &completion.source.(Completed_Folder); filled && ui.path_string(&held.folder) == folder && held.hidden == hidden {
@@ -85,9 +94,8 @@ completion_fill_folder :: proc(completion: ^Completion, folder: string, hidden: 
     }
 }
 
-// The ops and the programs on PATH, or the shorthands, each with its description: a program's is
-// its folder. A program named as an op, or after one of its name earlier on PATH, is left out:
-// the op or the earlier one runs.
+// The ops and the programs on PATH, or the shorthands, each with its description. A program named
+// as an op is left out: the op runs.
 // (hole op-name-matches :tags pearuser :sev gap) no test types what people reach for (def, refs, rename, fmt) and checks fff ranks the op they mean first.
 // (hole op-name-ranking :tags pearuser :sev polish :needs (op-name-matches)) an op the test finds ranked low has neither its name nor fff's scoring changed to put it first.
 completion_fill_names :: proc(host: ^Host, completion: ^Completion, names: Completed_Names) {
@@ -103,12 +111,9 @@ completion_fill_names :: proc(host: ^Host, completion: ^Completion, names: Compl
             append(&completion.candidates, Candidate{strings.clone(op.name), strings.clone(op.description), .Name})
             named[op.name] = true
         }
-        for folder in strings.split(os.get_env("PATH", context.temp_allocator), ":", context.temp_allocator) {
-            for program in programs_in(folder) {
-                if !named[program] {
-                    append(&completion.candidates, Candidate{strings.clone(program), strings.clone(folder), .Program})
-                    named[program] = true
-                }
+        for program in programs_on_path(&host.programs) {
+            if !named[program.text] {
+                append(&completion.candidates, Candidate{strings.clone(program.text), strings.clone(program.description), .Program})
             }
         }
     case .Shorthands:
@@ -131,6 +136,34 @@ completion_fill_history :: proc(completion: ^Completion, lines: []string) {
     }
 }
 
+// Valid until the next call.
+@(private = "file")
+programs_on_path :: proc(programs: ^Programs) -> []Candidate {
+    path := os.get_env("PATH", context.temp_allocator)
+    folders := strings.split(path, ":", context.temp_allocator)
+    written := make([]time.Time, len(folders), context.temp_allocator)
+    for folder, index in folders {
+        written[index], _ = os.modification_time_by_path(folder)
+    }
+    if path == programs.path && slice.equal(written, programs.written) {
+        return programs.found[:]
+    }
+    delete(programs.path)
+    delete(programs.written)
+    programs.path, programs.written = strings.clone(path), slice.clone(written)
+    candidates_clear(&programs.found)
+    named := make(map[string]bool, context.temp_allocator)
+    for folder in folders {
+        for program in programs_in(folder) {
+            if !named[program] {
+                append(&programs.found, Candidate{strings.clone(program), strings.clone(folder), .Program})
+                named[program] = true
+            }
+        }
+    }
+    return programs.found[:]
+}
+
 // The names of folder's files anyone may run, a link's by what it points to. Temp-allocated.
 @(private = "file")
 programs_in :: proc(folder: string) -> []string {
@@ -151,12 +184,17 @@ programs_in :: proc(folder: string) -> []string {
     return programs[:]
 }
 
-completion_clear :: proc(completion: ^Completion) {
-    for candidate in completion.candidates {
+@(private = "file")
+candidates_clear :: proc(candidates: ^[dynamic]Candidate) {
+    for candidate in candidates {
         delete(candidate.text)
         delete(candidate.description)
     }
-    clear(&completion.candidates)
+    clear(candidates)
+}
+
+completion_clear :: proc(completion: ^Completion) {
+    candidates_clear(&completion.candidates)
     clear(&completion.shown)
     completion.matched = nil
     completion.source = nil
@@ -199,7 +237,7 @@ completion_draw :: proc(host: ^Host, completion: ^Completion, field: ^Field, rec
 
 // Best first by fff's matcher, then folders first if (complete :folders-first), unless the query
 // has a period (.): that names a file; ops first if (complete :ops-first). An empty query keeps
-// the candidates' own order.
+// the candidates' own order. At most COMPLETION_MATCHES are shown.
 @(private = "file")
 completion_match :: proc(host: ^Host, completion: ^Completion, kept, query: string) {
     clear(&completion.shown)
@@ -220,6 +258,7 @@ completion_match :: proc(host: ^Host, completion: ^Completion, kept, query: stri
     if host.settings.ops_first {
         kind_first(completion, .Name)
     }
+    resize(&completion.shown, min(len(completion.shown), COMPLETION_MATCHES))
     completion.matched = Matched{ui.fixed_of(kept, FIELD_BYTES), ui.fixed_of(query, FIELD_BYTES)}
     completion.name_width, completion.column_width = 0, 0
     for index in completion.shown {

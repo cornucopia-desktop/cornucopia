@@ -7,7 +7,8 @@ use std::future::Future;
 use std::ffi::c_char;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -39,6 +40,7 @@ pub struct HelixLanguageServers {
     commands: UnboundedSender<Command>,
     messages: Arc<Mutex<VecDeque<String>>>,
     diagnostics: Arc<Mutex<Diagnostics>>,
+    diagnostics_version: Arc<AtomicU64>,
     worker: Option<JoinHandle<()>>,
     identifiers_given: u64,
     handed_out: Vec<HelixDiagnostic>, // the last diagnostics handed out, valid until the next hand out
@@ -298,6 +300,7 @@ struct Worker {
     documents: HashMap<u64, Served>,
     messages: Arc<Mutex<VecDeque<String>>>,
     diagnostics: Arc<Mutex<Diagnostics>>,
+    diagnostics_version: Arc<AtomicU64>, // one more after each change of them
     wake: extern "C" fn(),
     said: HashSet<String>, // servers whose failure to start was said, once each
     offered: Arc<Mutex<HashMap<u64, Offered>>>,
@@ -549,8 +552,7 @@ impl Worker {
         if file.is_empty() {
             diagnostics.remove(&path);
         }
-        drop(diagnostics);
-        (self.wake)();
+        self.diagnostics_changed(diagnostics);
     }
 
     /// Every diagnostic server published goes.
@@ -558,7 +560,12 @@ impl Worker {
         let mut diagnostics = self.diagnostics.lock().unwrap();
         diagnostics.values_mut().for_each(|file| file.retain(|each| each.server != server));
         diagnostics.retain(|_, file| !file.is_empty());
-        drop(diagnostics);
+        self.diagnostics_changed(diagnostics);
+    }
+
+    fn diagnostics_changed(&self, changed: MutexGuard<Diagnostics>) {
+        self.diagnostics_version.fetch_add(1, Ordering::Release);
+        drop(changed);
         (self.wake)();
     }
 }
@@ -1117,6 +1124,8 @@ pub extern "C" fn helix_language_servers_start(wake: Option<extern "C" fn()>) ->
     let worker_messages = messages.clone();
     let diagnostics = Arc::new(Mutex::new(Diagnostics::new()));
     let worker_diagnostics = diagnostics.clone();
+    let diagnostics_version = Arc::new(AtomicU64::new(0));
+    let worker_diagnostics_version = diagnostics_version.clone();
     let offered = Arc::new(Mutex::new(HashMap::new()));
     let worker_offered = offered.clone();
     let places: Answer<Vec<Place>> = Arc::new(Mutex::new(None));
@@ -1142,6 +1151,7 @@ pub extern "C" fn helix_language_servers_start(wake: Option<extern "C" fn()>) ->
                 documents: HashMap::new(),
                 messages: worker_messages,
                 diagnostics: worker_diagnostics,
+                diagnostics_version: worker_diagnostics_version,
                 wake,
                 said: HashSet::new(),
                 offered: worker_offered,
@@ -1165,6 +1175,7 @@ pub extern "C" fn helix_language_servers_start(wake: Option<extern "C" fn()>) ->
         commands,
         messages,
         diagnostics,
+        diagnostics_version,
         worker: worker.ok(),
         identifiers_given: 0,
         handed_out: Vec::new(),
@@ -1367,6 +1378,12 @@ fn text_of(text: &str) -> HelixText {
     HelixText { pointer: text.as_ptr(), length: text.len() }
 }
 
+/// Changes after every file's diagnostics do. Read before them, it is never newer than they are.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_language_servers_diagnostics_version(servers: *mut HelixLanguageServers) -> u64 {
+    unsafe { self::servers(servers) }.diagnostics_version.load(Ordering::Acquire)
+}
+
 /// The document's diagnostics, in order of where they start, against its text now: a server's
 /// lines and columns are mapped by its encoding, held to the text. Valid until the next call that
 /// hands out diagnostics. None for a document not followed.
@@ -1385,15 +1402,14 @@ pub unsafe extern "C" fn helix_language_servers_diagnostics(servers: *mut HelixL
         }
     }
     found.sort_by_key(|(start, severity, _)| (*start, *severity));
-    servers.handed_out_texts = found.iter().map(|(_, _, message)| message.clone()).collect();
     servers.handed_out = found
         .iter()
-        .zip(&servers.handed_out_texts)
-        .map(|((start, severity, _), message)| {
+        .map(|(start, severity, message)| {
             let line = rope.char_to_line(*start);
             HelixDiagnostic { line, column: start - rope.line_to_char(line), severity: *severity, message: text_of(message) }
         })
         .collect();
+    servers.handed_out_texts = found.into_iter().map(|(_, _, message)| message).collect(); // a moved String keeps its bytes' place
     HelixDiagnostics { pointer: servers.handed_out.as_ptr(), length: servers.handed_out.len() }
 }
 

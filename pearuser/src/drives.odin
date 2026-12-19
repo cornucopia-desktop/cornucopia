@@ -21,22 +21,26 @@ Drives :: struct {
     reading: Maybe(host.Run),  // lsblk
     doing:   Maybe(host.Run),  // a quiet udisksctl
     opening: Maybe(ui.Path),  // a device's path, opened once a read shows it mounted
+    monitor: Maybe(os.Process),  // udisksctl monitor, until drives_stop, which alone waits for it
 }
 
 // The first read, and the monitor that asks for each one after.
 drives_start :: proc(pearuser: ^Pearuser) {
-    pearuser.drives.changed = true
-    thread.create_and_start_with_poly_data(&pearuser.drives, proc(drives: ^Drives) {
-        process_read, process_write, pipe_problem := os.pipe()
-        if pipe_problem != nil {
-            return
-        }
-        process, problem := os.process_start({command = {"udisksctl", "monitor"}, stdout = process_write})
-        os.close(process_write)
+    drives := &pearuser.drives
+    drives.changed = true
+    process_read, process_write, pipe_problem := os.pipe()
+    if pipe_problem != nil {
+        return
+    }
+    process, problem := os.process_start({command = {"udisksctl", "monitor"}, stdout = process_write})
+    os.close(process_write)
+    if problem != nil {
+        os.close(process_read)
+        return
+    }
+    drives.monitor = process
+    thread.create_and_start_with_poly_data2(drives, process_read, proc(drives: ^Drives, process_read: ^os.File) {
         defer os.close(process_read)
-        if problem != nil {
-            return
-        }
         buffer: [4096]u8
         for {
             if _, read_problem := os.read(process_read, buffer[:]); read_problem != nil {
@@ -45,8 +49,15 @@ drives_start :: proc(pearuser: ^Pearuser) {
             sync.atomic_store(&drives.changed, true)
             ui.wake()
         }
-        _, _ = os.process_wait(process)
     }, self_cleanup = true)
+}
+
+drives_stop :: proc(pearuser: ^Pearuser) {
+    if process, started := pearuser.drives.monitor.?; started {
+        _ = os.process_kill(process)
+        _, _ = os.process_wait(process)
+        pearuser.drives.monitor = nil
+    }
 }
 
 // Takes finished runs and starts a read when one is due.

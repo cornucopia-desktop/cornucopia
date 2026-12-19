@@ -23,6 +23,8 @@ Find :: struct {
     searched: ui.Fixed_Text(FIND_QUERY_BYTES),  // the query the matches are of
     list:     ui.List,
     shown:    int,  // the row the tab shows
+    found:    [dynamic]int,  // a listing's entries that match searched
+    read:     u64,  // the listing's read they are of
 }
 
 Find_Place :: union #no_nil {
@@ -93,7 +95,12 @@ find_draw :: proc(host: ^Host, target: Find_Target, area: mu.Rect) -> (ended: bo
     case ^text.Text:
         count = fresh ? text.find(shown, query) : len(shown.found)
     case ^listing.Listing:
-        found = listing.find(shown, query)  // each frame: a refresh may read its folder again
+        if fresh || find.read != shown.read {
+            clear(&find.found)
+            append(&find.found, ..listing.find(shown, query))
+            find.read = shown.read
+        }
+        found = find.found[:]
         count = len(found)
     }
     if fresh {
@@ -143,6 +150,7 @@ find_free :: proc(host: ^Host) {
         listing.place_free(place)
     }
     delete(find.list.selected)
+    delete(find.found)
     free(find)
 }
 

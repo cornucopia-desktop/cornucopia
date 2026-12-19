@@ -206,6 +206,7 @@ extract_into :: proc(paths: []string, folder: string, passwords: ^Passwords) -> 
     groups := groups_make(paths, archive_whole_or_through)
     picks := make([][]string, len(groups), context.temp_allocator)
     targets := make([dynamic]string, context.temp_allocator)
+    taken := make(map[string]struct {}, context.temp_allocator)
     for group, number in groups {
         password := passwords_find(passwords, group.file)
         group_picks := make([dynamic]string, context.temp_allocator)
@@ -226,9 +227,10 @@ extract_into :: proc(paths: []string, folder: string, passwords: ^Passwords) -> 
             if os.exists(target) {
                 return nil, {group.file, .Failed, fmt.tprintf("%s is there already", target)}, false
             }
-            if slice.contains(targets[:], target) {
+            if target in taken {
                 return nil, {group.file, .Failed, fmt.tprintf("two of the paths are called %s", filepath.base(pick))}, false
             }
+            taken[target] = {}
             append(&targets, target)
         }
     }

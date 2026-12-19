@@ -3,6 +3,7 @@ package host
 
 import "core:fmt"
 import "core:strings"
+import "core:time"
 import ui "libs:libsc2ui/src"
 import "../text"
 
@@ -28,13 +29,32 @@ Reload_Question :: struct {
     differing: int,  // lines, as asked
 }
 
+DISK_CHECK_EVERY :: time.Second
+
+// The text whose file was looked at last, by its path, and when.
+Disk_Checked :: struct {
+    path: ui.Path,
+    at:   time.Tick,
+}
+
 // The shown text read again when its file changed on disk: at once while unmodified, else asked.
+// Its file is looked at as it comes to show and after a run, else at most once each
+// DISK_CHECK_EVERY.
 text_disk_check :: proc(host: ^Host) {
     if host.reload_asked != nil || host.save_asked != nil {
         return
     }
     shown, has_text := host.hooks.text_at(host, host.hooks.shown(host))
-    if !has_text || !text.changed_on_disk(shown) {
+    if !has_text {
+        return
+    }
+    checked, path := &host.disk_checked, ui.path_string(&shown.path)
+    if time.tick_since(checked.at) < DISK_CHECK_EVERY && ui.path_string(&checked.path) == path {
+        return
+    }
+    checked.at = time.tick_now()
+    ui.path_set(&checked.path, path)
+    if !text.changed_on_disk(shown) {
         return
     }
     if text.modified(shown) {

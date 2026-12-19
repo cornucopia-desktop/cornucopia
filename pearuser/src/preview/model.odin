@@ -178,8 +178,10 @@ newer :: proc(painter: ^Painter) -> bool {
 @(private = "file")
 frame_finish :: proc(painter: ^Painter, paint: Paint, pixels: []u32) {
     sync.mutex_lock(&painter.mutex)
-    delete(painter.frame)
-    painter.frame = make([]u32, len(pixels))
+    if len(painter.frame) != len(pixels) {
+        delete(painter.frame)
+        painter.frame = make([]u32, len(pixels))
+    }
     copy(painter.frame, pixels)
     painter.frame_paint = paint
     painter.count += 1

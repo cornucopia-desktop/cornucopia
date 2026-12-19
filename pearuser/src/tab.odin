@@ -144,10 +144,7 @@ tab_make :: proc(pearuser: ^Pearuser, path: string, view: View_Kind) {
         text_tab_open(pearuser, path)
     case .Image:
         shown: image.Image
-        if !image.open(&shown, path) {
-            host.say(pearuser, fmt.tprintf("cannot read %s as an image", path))
-            return
-        }
+        image.open(&shown, path)
         tab_add(pearuser, shown)
     case:
         host.say(pearuser, fmt.tprintf("no view opens %s yet", path))

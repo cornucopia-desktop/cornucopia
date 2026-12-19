@@ -112,6 +112,7 @@ runs_take :: proc(host: ^Host) {
         if !run_done(&waiting.run) {
             continue
         }
+        host.disk_checked = {}  // it may have written the shown text's file
         host.hooks.run_ended(host)
         run_give(host, waiting.line, waiting.giving, &waiting.run)
         run_free(&waiting.run)
@@ -225,16 +226,22 @@ program_run :: proc(run: ^Run, command: []string) {
         return
     }
     // stdin and stderr each on a thread of their own, so a full pipe never stalls the others
-    writer := thread.create_and_start_with_poly_data2(stdin_write, run.input, proc(stdin_write: ^os.File, input: string) {
-        os.write_string(stdin_write, input)
+    writer: ^thread.Thread
+    if run.input == "" {
         os.close(stdin_write)
-    })
+    } else {
+        writer = thread.create_and_start_with_poly_data2(stdin_write, run.input, proc(stdin_write: ^os.File, input: string) {
+            os.write_string(stdin_write, input)
+            os.close(stdin_write)
+        })
+    }
     reader := thread.create_and_start_with_poly_data2(stderr_read, &run.errors, proc(stderr_read: ^os.File, errors: ^[]u8) {
         errors^, _ = os.read_entire_file_from_file(stderr_read, context.allocator)
     })
     run.output, _ = os.read_entire_file_from_file(stdout_read, context.allocator)
-    thread.join_multiple(writer, reader)
-    thread.destroy(writer)
+    if writer != nil {
+        thread.destroy(writer)  // joins it
+    }
     thread.destroy(reader)
     state, _ := os.process_wait(process)
     run.exit_code = state.exit_code

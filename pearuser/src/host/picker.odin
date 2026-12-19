@@ -8,6 +8,7 @@ import "core:fmt"
 import "core:mem/virtual"
 import "core:path/filepath"
 import "core:strings"
+import "core:time"
 import ui "libs:libsc2ui/src"
 import mu "../../../vendor/microui"
 import lua "vendor:lua/5.4"
@@ -25,6 +26,7 @@ PICKER_COLUMNS :: 80
 PICKER_ROWS :: 16
 PICKER_FOUND :: PICKER_ROWS * 4  // at most
 GREP_BUDGET :: 20  // milliseconds of grep a frame
+SCAN_SEARCH_AFTER :: 100 * time.Millisecond  // between searches while fff scans, which each slow
 
 // What a picker picks from: fff's index, its files or its folders, given rows, or an edit to
 // accept.
@@ -62,7 +64,7 @@ Picker :: struct {
 // What the last search left for the next frame, the query unchanged.
 Search_Left :: union #no_nil {
     Search_Done,
-    Search_Again,  // fff was still scanning: search from the start
+    Search_Again,  // fff was still scanning: search from the start, once host.scan_timer is due
     Grep_From,  // the file grep goes on from
 }
 
@@ -145,6 +147,9 @@ picker_show :: proc(host: ^Host, picker: ^Picker, folder: string) {
         picker_free(picker)
         return
     }
+    if host.scan_timer.events == nil && !ui.timer_open(&host.scan_timer) {
+        say(host, "no timer for fff's scan, so what it finds shows as you type")
+    }
     host.picker = picker
 }
 
@@ -156,8 +161,15 @@ picker_draw :: proc(host: ^Host) {
     }
     ctx := host.ctx
     query := string(picker.query[:picker.length])
-    _, settled := picker.left.(Search_Done)
-    if searched, done := picker.searched.?; !done || ui.fixed_string(&searched) != query || !settled {
+    due: bool
+    switch _ in picker.left {
+    case Search_Done:
+    case Search_Again:
+        due = ui.timer_take(&host.scan_timer)
+    case Grep_From:
+        due = true
+    }
+    if searched, done := picker.searched.?; !done || ui.fixed_string(&searched) != query || due {
         picker_search(host, picker, query)
     }
     presses := ui.navigation_presses(host)
@@ -238,8 +250,8 @@ picker_close :: proc(host: ^Host) {
 }
 
 // A new query, or one fff was still scanning for, searches from the start; else grep goes on from
-// the file it stopped at. Either wakes the next frame while more may come. Given rows keep their
-// order for an empty query.
+// the file it stopped at. Grep wakes the next frame while more may come, a scan a later one. Given
+// rows keep their order for an empty query.
 @(private = "file")
 picker_search :: proc(host: ^Host, picker: ^Picker, query: string) {
     searched, done := picker.searched.?
@@ -287,7 +299,11 @@ picker_search :: proc(host: ^Host, picker: ^Picker, query: string) {
     }
     picker.searched = ui.fixed_of(query, PICKER_QUERY_BYTES)
     picker.list.cursor = min(picker.list.cursor, max(len(picker.found) - 1, 0))
-    if _, settled := picker.left.(Search_Done); !settled {
+    switch _ in picker.left {
+    case Search_Done:
+    case Search_Again:
+        ui.timer_set(&host.scan_timer, SCAN_SEARCH_AFTER)
+    case Grep_From:
         ui.wake()
     }
 }

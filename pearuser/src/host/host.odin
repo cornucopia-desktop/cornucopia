@@ -34,13 +34,16 @@ Host :: struct {
     workspace: ui.Path,  // the folder the app started in, unless changed since
     finder:    Maybe(Finder),  // fff's index, of the folder the last pick was from
     picker:    ^Picker,  // while a pick is asked
+    scan_timer: ui.Timer,  // due when the picker searches a folder still scanned again; opened at the first pick
     find:      ^Find,  // while ctrl+f's popup is up
     index_asked: Maybe(Index_Question),
     save_asked:  ^text.Text,  // a save over its changed file, until answered
     reload_asked: Maybe(Reload_Question),  // until answered
+    disk_checked: Disk_Checked,
     texts_opened: u64,  // the last text_open's id
     command_line: Field,  // the bottom strip, while typed in
     command_line_completion: Completion,
+    programs:     Programs,
     command_line_history: [dynamic]string,  // the lines run, oldest first
     history_path: Maybe(ui.Path),  // none when there is no home for it, or its file could not be read
     language_servers: ^helix.Language_Servers,
@@ -230,10 +233,11 @@ lua_shorthands :: proc(host: ^Host) -> []Described {
 // The functions in the table on top of the stack, which is popped. Temp-allocated.
 described_take :: proc(state: ^lua.State) -> []Described {
     found := make([dynamic]Described, context.temp_allocator)
+    sources := make(map[string][]string, context.temp_allocator)
     lua.pushnil(state)
     for lua.next(state, -2) != 0 {
         if lua.type(state, -2) == .STRING && lua.type(state, -1) == .FUNCTION {
-            append(&found, Described{lua_string(state, -2), description_take(state)})
+            append(&found, Described{lua_string(state, -2), description_take(state, &sources)})
         } else {
             lua.pop(state, 1)
         }
@@ -244,35 +248,41 @@ described_take :: proc(state: ^lua.State) -> []Described {
 }
 
 // The -- lines right above the function on top of the stack, which is popped, joined by spaces.
-// Temp-allocated.
+// sources holds each source's lines, read once. Temp-allocated.
 @(private = "file")
-description_take :: proc(state: ^lua.State) -> string {
+description_take :: proc(state: ^lua.State, sources: ^map[string][]string) -> string {
     debug: lua.Debug
     lua.getinfo(state, ">S", &debug)
     source := string(debug.source)
-    text := ""
-    switch {
-    case source == SHIPPED_CHUNK:
-        text = host_of(state).shipped
-    case strings.has_prefix(source, "@"):
-        read, problem := os.read_entire_file(source[1:], context.temp_allocator)
-        if problem != nil {
-            return ""
-        }
-        text = string(read)
-    case:
+    if source not_in sources {
+        sources[strings.clone(source, context.temp_allocator)] = source_lines(host_of(state), source)
+    }
+    lines, defined := sources[source], int(debug.linedefined)
+    if defined < 1 || defined > len(lines) {
         return ""
     }
-    lines := strings.split_lines(text, context.temp_allocator)
-    first := int(debug.linedefined) - 1
+    first := defined - 1
     for first > 0 && strings.has_prefix(strings.trim_left_space(lines[first - 1]), "--") {
         first -= 1
     }
     comments := make([dynamic]string, context.temp_allocator)
-    for line in lines[first:max(first, int(debug.linedefined) - 1)] {
+    for line in lines[first:defined - 1] {
         append(&comments, strings.trim_space(strings.trim_left(strings.trim_left_space(line), "-")))
     }
     return strings.join(comments[:], " ", context.temp_allocator)
+}
+
+// None for a source that is neither the shipped Lua nor a file that can be read. Temp-allocated.
+@(private = "file")
+source_lines :: proc(host: ^Host, source: string) -> []string {
+    if source == SHIPPED_CHUNK {
+        return strings.split_lines(host.shipped, context.temp_allocator)
+    }
+    if !strings.has_prefix(source, "@") {
+        return nil
+    }
+    text, _ := os.read_entire_file(source[1:], context.temp_allocator)
+    return strings.split_lines(string(text), context.temp_allocator)
 }
 
 // libpearline's say(text), and the primitive say(text).

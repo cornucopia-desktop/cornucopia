@@ -17,12 +17,13 @@ position_of :: proc(document: ^helix.Document, at: int) -> Position {
 // Held inside the text.
 char_of :: proc(document: ^helix.Document, position: Position) -> int {
     line := clamp(position.line, 0, helix.line_count(document) - 1)
-    return helix.line_start(document, line) + clamp(position.column, 0, utf8.rune_count(helix.line(document, line)))
+    return helix.line_start(document, line) + utf8.rune_count(helix.line_head(document, line, max(position.column, 0)))
 }
 
-// Temp-allocated.
-line_runes :: proc(document: ^helix.Document, line: int) -> []rune {
-    return utf8.string_to_runes(helix.line(document, line), context.temp_allocator)
+// The line's first count chars, or all it has. A char takes a cell at least, so the first count
+// hold its first count cells. Temp-allocated.
+line_runes :: proc(document: ^helix.Document, line: int, count := max(int)) -> []rune {
+    return utf8.string_to_runes(helix.line_head(document, line, count), context.temp_allocator)
 }
 
 // The cell each column of runes starts at, then the cell past the last. Temp-allocated.
@@ -36,8 +37,8 @@ cell_starts :: proc(runes: []rune) -> []int {
 
 // The cell position's column starts at.
 cell_of :: proc(document: ^helix.Document, position: Position) -> int {
-    runes := line_runes(document, position.line)
-    return cell_starts(runes)[clamp(position.column, 0, len(runes))]
+    starts := cell_starts(line_runes(document, position.line, max(position.column, 0)))
+    return starts[len(starts) - 1]
 }
 
 // The column whose cells hold cell; len(runes) past the last.

@@ -111,6 +111,8 @@ foreign rust_util_deps {
     helix_document_char_count :: proc(document: ^Document) -> uint ---
     helix_document_line_count :: proc(document: ^Document) -> uint ---
     helix_document_line :: proc(document: ^Document, line: uint) -> C_Text ---
+    helix_document_line_head :: proc(document: ^Document, line, count: uint) -> C_Text ---
+    helix_document_revision :: proc(document: ^Document) -> u64 ---
     helix_document_line_start :: proc(document: ^Document, line: uint) -> uint ---
     helix_document_line_of :: proc(document: ^Document, position: uint) -> uint ---
     helix_document_range_count :: proc(document: ^Document) -> uint ---
@@ -130,6 +132,7 @@ foreign rust_util_deps {
     helix_document_delete :: proc(document: ^Document, motion: Motion, count: uint) -> bool ---
     helix_document_comment_toggle :: proc(document: ^Document) ---
     helix_document_insert_indent :: proc(document: ^Document, indent: Indent) ---
+    helix_document_replace_each :: proc(document: ^Document, texts: [^]string, count: uint) ---
     helix_document_replace_diffed :: proc(document: ^Document, text: [^]u8, length: uint) ---
     helix_document_indent :: proc(document: ^Document, indent: Indent) ---
     helix_document_dedent :: proc(document: ^Document, indent: Indent) ---
@@ -181,6 +184,16 @@ line_count :: proc(document: ^Document) -> int {
 // Without its line ending. Temp-allocated.
 line :: proc(document: ^Document, line: int) -> string {
     return taken(helix_document_line(document, uint(line)), context.temp_allocator)
+}
+
+// Its first count chars, or all it has. Temp-allocated.
+line_head :: proc(document: ^Document, line, count: int) -> string {
+    return taken(helix_document_line_head(document, uint(line), uint(count)), context.temp_allocator)
+}
+
+// Changes each time the text or its syntax does.
+revision :: proc(document: ^Document) -> u64 {
+    return helix_document_revision(document)
 }
 
 // The char the line starts at.
@@ -336,6 +349,12 @@ replace_whole :: proc(document: ^Document, text: string) {
     helix_document_replace_whole(document, raw_data(text), uint(len(text)))
 }
 
+// Each range's text becomes its own of texts, as many as there are ranges, as one undo step; the
+// selection follows them.
+replace_each :: proc(document: ^Document, texts: []string) {
+    helix_document_replace_each(document, raw_data(texts), uint(len(texts)))  // a string is laid out as C_Text
+}
+
 // The text becomes text as one undo step, changed only where a diff finds it differs, so the
 // selection keeps its place.
 replace_diffed :: proc(document: ^Document, text: string) {
@@ -361,8 +380,9 @@ syntax_language :: proc(document: ^Document) -> (language: string, ok: bool) {
     return taken(name, context.temp_allocator), true
 }
 
-// The colored spans over lines [first, last), in order and apart. Temp-allocated.
+// The colored spans over lines [first, last), in order and apart, made again only when they may
+// have changed. Valid until the next call, or the document changes.
 spans :: proc(document: ^Document, first, last: int) -> []Span {
     given := helix_document_spans(document, uint(first), uint(last))
-    return slice.clone(given.pointer[:given.length], context.temp_allocator)
+    return given.pointer[:given.length]
 }

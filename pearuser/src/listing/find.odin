@@ -24,6 +24,7 @@ place_restore :: proc(listing: ^Listing, place: ^Place) {
     }
     listing.list.cursor, listing.list.scroll = place.cursor, place.scroll
     copy(listing.list.selected[:], place.selected)
+    chosen_count(listing)
 }
 
 place_free :: proc(place: Place) {
@@ -51,6 +52,7 @@ find :: proc(listing: ^Listing, query: string) -> []int {
 found_select :: proc(listing: ^Listing, index: int) {
     found_cursor(listing, index)
     listing.list.selected[index] = true
+    chosen_count(listing)
 }
 
 // The cursor on the entry, nothing selected.
@@ -58,6 +60,7 @@ found_cursor :: proc(listing: ^Listing, index: int) {
     ui.list_cursor_put(&listing.list, index)
     resize(&listing.list.selected, len(listing.entries))
     slice.fill(listing.list.selected[:], false)
+    chosen_count(listing)
 }
 
 // These entries selected and no other; the cursor stays.
@@ -67,6 +70,7 @@ found_select_all :: proc(listing: ^Listing, found: []int) {
     for index in found {
         listing.list.selected[index] = true
     }
+    chosen_count(listing)
 }
 
 // The first of found at or past the place's cursor; the first of all when none is.

@@ -38,12 +38,11 @@ drop :: proc(folder, path: string) {
 
 // path's entry in folder, if it has one. Temp-allocated.
 find :: proc(folder, path: string) -> (entry: Entry, found: bool) {
-    for candidate in read(folder) {
-        if candidate.path == path {
-            return candidate, true
-        }
+    file, problem := os.lstat(entry_path(folder, path), context.temp_allocator)
+    if problem != nil {
+        return
     }
-    return
+    return entry_read(file)
 }
 
 // Every entry in folder; one unreadable is passed over. Temp-allocated.
@@ -52,17 +51,23 @@ read :: proc(folder: string) -> []Entry {
     entries := make([dynamic]Entry)
     files, _ := os.read_all_directory_by_path(folder, context.temp_allocator)
     for file in files {
-        if file.type != .Regular || file.size > ENTRY_BYTES_MAX {
-            continue
-        }
-        bytes, problem := os.read_entire_file(file.fullpath, context.temp_allocator)
-        nanoseconds, _, contents := strings.partition(string(bytes), "\n")
-        written, is_number := strconv.parse_i64(nanoseconds)
-        if problem == nil && is_number {
-            append(&entries, Entry{unescape(file.name), time.from_nanoseconds(written), contents})
+        if entry, readable := entry_read(file); readable {
+            append(&entries, entry)
         }
     }
     return entries[:]
+}
+
+// Temp-allocated.
+@(private = "file")
+entry_read :: proc(file: os.File_Info) -> (entry: Entry, ok: bool) {
+    if file.type != .Regular || file.size > ENTRY_BYTES_MAX {
+        return
+    }
+    bytes, problem := os.read_entire_file(file.fullpath, context.temp_allocator)
+    nanoseconds, _, contents := strings.partition(string(bytes), "\n")
+    written, is_number := strconv.parse_i64(nanoseconds)
+    return {unescape(file.name), time.from_nanoseconds(written), contents}, problem == nil && is_number
 }
 
 @(private = "file")

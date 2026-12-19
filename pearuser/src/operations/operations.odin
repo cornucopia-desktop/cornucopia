@@ -5,20 +5,22 @@ package operations
 import "core:c/libc"
 import "core:fmt"
 import "core:os"
-import "core:path/filepath"
 import "core:slice"
+import "core:path/filepath"
 import "core:strings"
 import "core:sys/linux"
 import ui "libs:libsc2ui/src"
 
+BATCH_BYTES :: 128 * 1024  // of paths one cp or mv is given: the least Linux ever lets a command hold
+
 // Each path into folder under its own name. A name already there stops it before anything is
-// done. The new paths, one a line.
+// done; a later problem does not stop the rest of its batch. The new paths that are there, one a line.
 copy :: proc(paths: []string, folder: string) -> (placed, problem: string, ok: bool) {
-    return send(paths, folder, {"cp", "-aT", "--update=none", "--"})
+    return send(paths, folder, {"cp", "-a", "--update=none"})
 }
 
 move :: proc(paths: []string, folder: string) -> (placed, problem: string, ok: bool) {
-    return send(paths, folder, {"mv", "-T", "--update=none", "--"})
+    return send(paths, folder, {"mv", "--update=none"})
 }
 
 // Each path takes the name beside it, in its own folder. A name that is empty, . or .., or has a
@@ -30,6 +32,7 @@ rename :: proc(paths, names: []string) -> (placed, problem: string, ok: bool) {
     }
     context.allocator = context.temp_allocator
     targets := make([dynamic]string)
+    taken := make(map[string]struct {})
     for path, index in paths {
         name := names[index]
         if name == "" || name == "." || name == ".." || strings.contains_any(name, "/\x00") {
@@ -39,9 +42,10 @@ rename :: proc(paths, names: []string) -> (placed, problem: string, ok: bool) {
         if present(target) {
             return "", fmt.tprintf("%s is there already", target), false
         }
-        if slice.contains(targets[:], target) {
+        if target in taken {
             return "", fmt.tprintf("two of the paths are given the name %s", name), false
         }
+        taken[target] = {}
         append(&targets, target)
     }
     for path, index in paths {
@@ -77,7 +81,11 @@ trash :: proc(paths: []string) -> (placed, problem: string, ok: bool) {
             return strings.join(placed_paths[:], "\n", context.temp_allocator), fmt.tprintf("cannot write a .trashinfo for %s", path), false
         }
         target := fmt.tprintf("%s/%s", files, name)
-        if errors, moved := program_run({"mv", "-T", "--", path, target}); !moved {
+        if os.rename(path, target) == nil {
+            append(&placed_paths, target)
+            continue
+        }
+        if errors, moved := program_run({"mv", "-T", "--", path, target}); !moved {  // the trash is on another file system
             os.remove(fmt.tprintf("%s/%s.trashinfo", info, name))
             return strings.join(placed_paths[:], "\n", context.temp_allocator), errors, false
         }
@@ -89,26 +97,35 @@ trash :: proc(paths: []string) -> (placed, problem: string, ok: bool) {
 @(private = "file")
 send :: proc(paths: []string, folder: string, program: []string) -> (placed, problem: string, ok: bool) {
     targets := make([dynamic]string, context.temp_allocator)
+    taken := make(map[string]struct {}, context.temp_allocator)
     for path in paths {
         target := fmt.tprintf("%s/%s", strings.trim_right(folder, "/"), filepath.base(path))
         if os.exists(target) {
             return "", fmt.tprintf("%s is there already", target), false
         }
-        if slice.contains(targets[:], target) {
+        if target in taken {
             return "", fmt.tprintf("two of the paths are called %s", filepath.base(path)), false
         }
         if folder == path || strings.has_prefix(folder, strings.concatenate({path, "/"}, context.temp_allocator)) {
             return "", fmt.tprintf("%s cannot go inside itself", path), false
         }
+        taken[target] = {}
         append(&targets, target)
     }
-    for path, index in paths {
+    for first := 0; first < len(paths); {
         command := make([dynamic]string, context.temp_allocator)
         append(&command, ..program)
-        append(&command, path, targets[index])
-        if errors, ran := program_run(command[:]); !ran {
-            return strings.join(targets[:index], "\n", context.temp_allocator), errors, false
+        append(&command, "-t", folder, "--")
+        end := first
+        for bytes := 0; end < len(paths) && (end == first || bytes + len(paths[end]) <= BATCH_BYTES); end += 1 {
+            append(&command, paths[end])
+            bytes += len(paths[end])
         }
+        if errors, ran := program_run(command[:]); !ran {
+            there := slice.filter(targets[:end], present, context.temp_allocator)
+            return strings.join(there, "\n", context.temp_allocator), errors, false
+        }
+        first = end
     }
     return strings.join(targets[:], "\n", context.temp_allocator), "", true
 }

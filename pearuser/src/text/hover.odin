@@ -109,7 +109,7 @@ char_at :: proc(text: ^Text, body: mu.Rect, mouse: mu.Vec2) -> (at: int, ok: boo
     if line < 0 || line >= helix.line_count(text.document) || cell < 0 {
         return
     }
-    runes := line_runes(text.document, line)
+    runes := line_runes(text.document, line, cell + 1)
     column := column_at(runes, cell)
     if column >= len(runes) {
         return

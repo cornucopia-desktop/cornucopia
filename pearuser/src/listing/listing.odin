@@ -27,6 +27,9 @@ Listing :: struct {
     entries:   [dynamic]Entry,
     list:      ui.List,
     problem:   os.Error,  // from reading the folder
+    read:      u64,  // entries' own number, new each time they are read, which no other listing's has
+    folders:   int,  // of entries
+    chosen:    int,  // of list.selected, counted after each change
     back:      [dynamic]string,  // folders left, the nearest last
     forward:   [dynamic]string,  // folders gone back from, the nearest last
     renaming:  Maybe(Renaming),
@@ -40,6 +43,10 @@ Renaming :: struct {
 }
 
 SPOTS_MAX :: 256
+
+// Every listing's so far; previews read folders off the frame.
+@(private = "file")
+reads: u64
 
 // Where a listing was in a folder: the entry at its cursor, and its scroll.
 @(private = "file")
@@ -266,7 +273,8 @@ forward :: proc(listing: ^Listing) -> bool {
 }
 
 // Enter, or right in lines, goes into a folder; backspace, or left in lines, to the parent: in a
-// grid the arrows move the cursor. A file entered is handed back, for a tab. While it renames, typed text goes into every name, and the keys are binds.
+// grid the arrows move the cursor. A file entered is handed back, for a tab, temp-allocated. While it
+// renames, typed text goes into every name, and the keys are binds.
 draw :: proc(app: ^ui.App, listing: ^Listing, unsaved: []string) -> (file: string, opened: bool) {
     ctx := app.ctx
     mu.layout_row(ctx, {-1}, -1)
@@ -284,12 +292,17 @@ draw :: proc(app: ^ui.App, listing: ^Listing, unsaved: []string) -> (file: strin
                 text.type_in(&each, strings.to_string(ctx.text_input))
             }
         }
-        ui.list(app, &listing.list, len(listing.entries), Rows{listing, unsaved}, row)
+        if .CHANGE in ui.list(app, &listing.list, len(listing.entries), Rows{listing, unsaved}, row) {
+            chosen_count(listing)
+        }
         return
     }
     listing.list.keys = .Unfocused_Too
     focused := ui.list_focused(app, &listing.list)
     result := ui.list(app, &listing.list, len(listing.entries), Rows{listing, unsaved}, row)
+    if .CHANGE in result {
+        chosen_count(listing)
+    }
     presses := ui.navigation_presses(app)  // after a grid takes its arrows
     if _, inside := in_archive(listing); listing.list.held && !inside {
         ui.drag_paths_offer(app, selected_paths(listing))  // a left drag carries the selection
@@ -308,7 +321,7 @@ draw :: proc(app: ^ui.App, listing: ^Listing, unsaved: []string) -> (file: strin
     if entry.is_directory {
         go(listing, path_of(listing, entry.name))
     } else if .SUBMIT in result {
-        return strings.clone(path_of(listing, entry.name)), true
+        return path_of(listing, entry.name), true
     }
     return
 }
@@ -390,18 +403,17 @@ icon :: proc(listing: ^Listing, entry: Entry) -> ui.Icon {
 
 // How many folders, files and selected. Temp-allocated.
 status :: proc(listing: ^Listing) -> string {
-    folders, selected := 0, 0
-    for entry in listing.entries {
-        folders += int(entry.is_directory)
-    }
-    for chosen in listing.list.selected {
-        selected += int(chosen)
-    }
-    shown := fmt.tprintf("%d folders, %d files", folders, len(listing.entries) - folders)
-    if selected > 0 {
-        return fmt.tprintf("%s, %d selected", shown, selected)
+    shown := fmt.tprintf("%d folders, %d files", listing.folders, len(listing.entries) - listing.folders)
+    if listing.chosen > 0 {
+        return fmt.tprintf("%s, %d selected", shown, listing.chosen)
     }
     return shown
+}
+
+// After each change of the selection.
+@(private)
+chosen_count :: proc(listing: ^Listing) {
+    listing.chosen = slice.count(listing.list.selected[:], true)
 }
 
 // Temp-allocated.
@@ -430,6 +442,7 @@ select_paths :: proc(listing: ^Listing, paths: []string) -> (missing: string, ok
     for index in indexes {
         listing.list.selected[index] = true
     }
+    chosen_count(listing)
     return "", true
 }
 
@@ -517,6 +530,7 @@ entries_read :: proc(listing: ^Listing, directory: string) {
     }
     clear(&listing.entries)
     clear(&listing.list.selected)
+    chosen_count(listing)
     listing.list.cursor, listing.list.scroll = 0, 0
     ui.path_set(&listing.directory, directory)
     if contents, inside := in_archive(listing); inside {
@@ -528,6 +542,11 @@ entries_read :: proc(listing: ^Listing, directory: string) {
         }
     }
     slice.sort_by(listing.entries[:], entry_less)
+    listing.read = sync.atomic_add(&reads, 1) + 1
+    listing.folders = 0
+    for entry in listing.entries {
+        listing.folders += int(entry.is_directory)
+    }
     spot_land(listing)
 }
 

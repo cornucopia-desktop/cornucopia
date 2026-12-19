@@ -31,9 +31,11 @@ pub struct HelixDocument {
     saved_revision: usize, // the history's revision as last opened or saved
     pending: Option<Pending>,
     syntax: Option<DocumentSyntax>,
+    revision: u64, // new each time the text or the syntax changes
     expansions: Vec<Selection>, // the selection before each expand, for shrink to go back to
     handed_out: String, // the last text handed out, valid until the next call that hands out text
     handed_out_spans: Vec<HelixSpan>, // likewise for spans
+    spans_key: Option<SpansKey>, // what they are of, so they are made again only when it changes
     handed_out_ranges: Vec<HelixRange>, // likewise for found ranges
     served: Option<Served>,
 }
@@ -49,6 +51,13 @@ pub(crate) struct Served {
 pub(crate) struct Unsent {
     pub before: Rope,
     pub changes: ChangeSet,
+}
+
+#[derive(PartialEq)]
+struct SpansKey {
+    revision: u64,
+    first: usize,
+    last: usize,
 }
 
 struct DocumentSyntax {
@@ -282,6 +291,7 @@ impl HelixDocument {
         transaction.apply(&mut self.text);
         self.selection = transaction.selection().cloned().unwrap_or_else(|| self.selection.clone().map(transaction.changes()));
         self.expansions.clear();
+        self.revision += 1;
         if let Some(syntax) = &mut self.syntax {
             if syntax.syntax.update(before.slice(..), self.text.slice(..), transaction.changes(), &crate::helix_language::loader()).is_err() {
                 self.syntax = None;
@@ -393,9 +403,11 @@ pub unsafe extern "C" fn helix_document_open(text: *const u8, length: usize) -> 
         saved_revision: 0,
         pending: None,
         syntax: None,
+        revision: 0,
         expansions: Vec::new(),
         handed_out: String::new(),
         handed_out_spans: Vec::new(),
+        spans_key: None,
         handed_out_ranges: Vec::new(),
         served: None,
     }))
@@ -441,6 +453,24 @@ pub unsafe extern "C" fn helix_document_line(document: *mut HelixDocument, line:
     let slice = document.text.slice(..);
     let text = slice.slice(slice.line_to_char(line)..line_end_char_index(&slice, line)).to_string();
     document.hand_out(text)
+}
+
+/// The line's first count chars, or all it has, without its line ending.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_line_head(document: *mut HelixDocument, line: usize, count: usize) -> HelixText {
+    let document = unsafe { self::document(document) };
+    require(line < document.text.len_lines(), "a line past the last");
+    let slice = document.text.slice(..);
+    let start = slice.line_to_char(line);
+    let end = line_end_char_index(&slice, line).min(start.saturating_add(count));
+    let text = slice.slice(start..end).to_string();
+    document.hand_out(text)
+}
+
+/// Changes each time the text or its syntax does.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_revision(document: *mut HelixDocument) -> u64 {
+    unsafe { self::document(document) }.revision
 }
 
 /// The char a line starts at.
@@ -799,6 +829,20 @@ pub unsafe extern "C" fn helix_document_redo(document: *mut HelixDocument) -> bo
     true
 }
 
+/// Each range's text becomes its own of texts (UTF-8), as many as there are ranges, as one undo
+/// step; the selection follows them.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn helix_document_replace_each(document: *mut HelixDocument, texts: *const HelixText, count: usize) {
+    let document = unsafe { self::document(document) };
+    require(!texts.is_null() && count == document.selection.len(), "not a text for each range");
+    let slice = document.text.slice(..);
+    let texts = unsafe { std::slice::from_raw_parts(texts, count) }.iter().map(|text| unsafe { self::text(text.pointer, text.length) });
+    let changes = document.selection.ranges().iter().zip(texts).map(|(range, text)| (range.from(), range.to(), text));
+    let changed = changes.filter(|(from, to, text)| slice.slice(*from..*to) != **text).map(|(from, to, text)| (from, to, Some(text.into())));
+    let changes = Transaction::change(&document.text, changed).changes().clone();
+    document.changes_apply(changes);
+}
+
 /// The text becomes text (UTF-8) as one undo step, changed only where a diff finds it differs, so
 /// the selection keeps its place.
 #[unsafe(no_mangle)]
@@ -824,6 +868,7 @@ pub unsafe extern "C" fn helix_document_replace_whole(document: *mut HelixDocume
     document.saved_revision = 0;
     document.pending = None;
     document.expansions.clear();
+    document.revision += 1;
     if let Some(language) = document.syntax.take().map(|syntax| syntax.language) {
         document.syntax_start(&language).ok();
     }
@@ -836,6 +881,7 @@ pub unsafe extern "C" fn helix_document_syntax_start(document: *mut HelixDocumen
     require(!language.is_null() && !problem.is_null(), "a null language or problem");
     let document = unsafe { self::document(document) };
     document.syntax = None;
+    document.revision += 1;
     let language = unsafe { CStr::from_ptr(language) }.to_str().unwrap_or_default();
     match document.syntax_start(language) {
         Ok(()) => true,
@@ -863,9 +909,13 @@ pub unsafe extern "C" fn helix_document_syntax_language(document: *mut HelixDocu
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn helix_document_spans(document: *mut HelixDocument, first: usize, last: usize) -> HelixSpans {
     let document = unsafe { self::document(document) };
-    document.handed_out_spans = match &document.syntax {
-        Some(syntax) => helix_syntax::spans(&syntax.syntax, document.text.slice(..), first, last),
-        None => Vec::new(),
-    };
+    let key = Some(SpansKey { revision: document.revision, first, last });
+    if document.spans_key != key {
+        document.handed_out_spans = match &document.syntax {
+            Some(syntax) => helix_syntax::spans(&syntax.syntax, document.text.slice(..), first, last),
+            None => Vec::new(),
+        };
+        document.spans_key = key;
+    }
     HelixSpans { pointer: document.handed_out_spans.as_ptr(), length: document.handed_out_spans.len() }
 }

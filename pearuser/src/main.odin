@@ -105,6 +105,7 @@ main :: proc() {
         ask, problem, found := dialog.read(os.args[2], kippsrv_socket())
         if !found {
             fmt.eprintln("pearuser:", problem)
+            drives_stop(pearuser)
             os.exit(1)
         }
         request_start(pearuser, ask)
@@ -115,6 +116,7 @@ main :: proc() {
         }
     }
     code := ui.run(pearuser)
+    drives_stop(pearuser)
     helix.language_servers_stop(pearuser.language_servers)
     host.finder_close(pearuser)
     preview.close(&pearuser.preview)

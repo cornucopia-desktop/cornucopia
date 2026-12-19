@@ -143,6 +143,7 @@ foreign rust_util_deps {
     helix_language_servers_saved :: proc(servers: ^Language_Servers, document: ^Document) ---
     helix_language_servers_close :: proc(servers: ^Language_Servers, document: ^Document) ---
     helix_language_servers_message_take :: proc(servers: ^Language_Servers, message: ^cstring) -> bool ---
+    helix_language_servers_diagnostics_version :: proc(servers: ^Language_Servers) -> u64 ---
     helix_language_servers_diagnostics :: proc(servers: ^Language_Servers, document: ^Document) -> C_Slice(C_Diagnostic) ---
     helix_language_servers_file_diagnostics :: proc(servers: ^Language_Servers) -> C_Slice(C_File_Diagnostic) ---
     helix_language_servers_complete :: proc(servers: ^Language_Servers, document: ^Document) ---
@@ -203,12 +204,17 @@ language_servers_message_take :: proc(servers: ^Language_Servers, allocator := c
     return strings.clone_from_cstring(taken, allocator), true
 }
 
-// document's, in order of where they start, against its text now. Temp-allocated.
-language_servers_diagnostics :: proc(servers: ^Language_Servers, document: ^Document) -> []Diagnostic {
+// Changes after any file's diagnostics do: read it before them, to know when to take them again.
+language_servers_diagnostics_version :: proc(servers: ^Language_Servers) -> u64 {
+    return helix_language_servers_diagnostics_version(servers)
+}
+
+// document's, in order of where they start, against its text now. Allocated with allocator.
+language_servers_diagnostics :: proc(servers: ^Language_Servers, document: ^Document, allocator := context.allocator) -> []Diagnostic {
     given := helix_language_servers_diagnostics(servers, document)
-    diagnostics := make([]Diagnostic, given.length, context.temp_allocator)
+    diagnostics := make([]Diagnostic, given.length, allocator)
     for each, index in given.pointer[:given.length] {
-        diagnostics[index] = {int(each.line), int(each.column), each.severity, taken(each.message, context.temp_allocator)}
+        diagnostics[index] = {int(each.line), int(each.column), each.severity, taken(each.message, allocator)}
     }
     return diagnostics
 }

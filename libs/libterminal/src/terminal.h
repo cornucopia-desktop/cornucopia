@@ -115,14 +115,15 @@ void      terminal_text_free(uint8_t *text, size_t length);
 // terminal_paste_unsafe sends those too. bytes are changed in place.
 bool      terminal_paste(terminal *terminal, char *bytes, size_t length);
 void      terminal_paste_unsafe(terminal *terminal, char *bytes, size_t length);
-// The shell's working folder as last seen when it wrote, so still there once it has ended.
+// The shell's working folder; once it has ended, the last one seen.
 void      terminal_folder(terminal *terminal, char *path, size_t size);
 bool      terminal_ended(terminal *terminal);
 // Whether a job, not the shell, has the terminal.
 bool      terminal_busy(terminal *terminal);
 // The theme's base16, 0xRRGGBBAA: base00 to base0F become the 16 ANSI colors and the defaults.
 void      terminal_theme_set(terminal *terminal, const uint32_t base16[16]);
-// The screen as it stands, in a view whose cells hold the size last given.
+// The screen as it stands, in a view whose cells hold the size last given. Only rows that changed
+// are written, so the caller keeps the cells as they are from one take to the next.
 void      terminal_view_take(terminal *terminal, terminal_view *view);
 
 #endif

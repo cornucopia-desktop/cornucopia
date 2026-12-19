@@ -278,7 +278,8 @@ mouse :: proc(terminal: ^Terminal, app: ^ui.App, area: mu.Rect) {
     row := u16(clamp(ctx.mouse_pos.y - area.y, 0, area.h - 1))
     held := modifiers_held(ctx)
     over := mu.mouse_over(ctx, area)
-    programs := over && .Shift not_in held && mouse_tracked(terminal.handle)
+    acted := ctx.mouse_delta != {} || ctx.mouse_pressed_bits != {}
+    programs := acted && over && .Shift not_in held && mouse_tracked(terminal.handle)
     for entry in BUTTONS {
         if entry.mouse not_in ctx.mouse_pressed_bits || !over {
             continue

@@ -1,5 +1,6 @@
 #include <errno.h>
 #include <limits.h>
+#include <poll.h>
 #include <pthread.h>
 #include <pty.h>
 #include <stdio.h>
@@ -17,7 +18,10 @@
 
 extern char **environ;
 
-enum { HISTORY_LINES = 10000 };
+enum {
+    HISTORY_LINES = 10000,
+    SETTLE_MS = 20,  // output this long quiet is a burst's end
+};
 static const uint64_t DOUBLE_CLICK_NS = 400000000;  // as libsc2ui's DOUBLE_CLICK
 
 static void terminal_free(terminal *opened);
@@ -27,6 +31,10 @@ struct terminal {
     pid_t              shell;
     GhosttyTerminal    vt;
     GhosttyRenderState render;
+    GhosttyRenderStateRowIterator row_iterator;
+    GhosttyRenderStateRowCells    row_cells;
+    const terminal_cell *filled;  // the caller's cells the last view filled, 0 after a resize
+    uint32_t           filled_foreground, filled_background;  // the default colors they were filled with
     GhosttyKeyEncoder  key_encoder;
     GhosttyKeyEvent    key_event;
     GhosttyMouseEncoder mouse_encoder;
@@ -37,12 +45,29 @@ struct terminal {
     uint16_t           columns, rows;
     bool               ended, closed;  // under lock: the shell has ended, the app let go
     char               folder[PATH_MAX];  // under lock: the shell's, as last seen
+    char              *answers;  // under lock: the vt's, until unlock_and_answer sends them
+    size_t             answers_length;
 };
 
 // The vt's answers to the shell's queries.
 static void answer(GhosttyTerminal vt, void *userdata, const uint8_t *data, size_t length) {
     (void)vt;
-    terminal_send(userdata, (const char *)data, length);
+    terminal *terminal = userdata;
+    char     *grown = realloc(terminal->answers, terminal->answers_length + length);
+    if (!grown)
+        return;
+    memcpy(grown + terminal->answers_length, data, length);
+    terminal->answers = grown, terminal->answers_length += length;
+}
+
+// Ends a lock the vt was written under. The answers go outside it, as terminal_wheel's bytes.
+static void unlock_and_answer(terminal *terminal) {
+    char  *answers = terminal->answers;
+    size_t length = terminal->answers_length;
+    terminal->answers = nullptr, terminal->answers_length = 0;
+    pthread_mutex_unlock(&terminal->lock);
+    terminal_send(terminal, answers, length);
+    free(answers);
 }
 
 // The environment with TERM set, built before the fork, since the child may only exec.
@@ -71,6 +96,10 @@ terminal *terminal_open(uint16_t columns, uint16_t rows, const char *folder) {
     if (ghostty_terminal_new(nullptr, &opened->vt, columns, rows) != GHOSTTY_SUCCESS)
         goto failed;
     if (ghostty_render_state_new(nullptr, &opened->render) != GHOSTTY_SUCCESS)
+        goto failed;
+    if (ghostty_render_state_row_iterator_new(nullptr, &opened->row_iterator) != GHOSTTY_SUCCESS)
+        goto failed;
+    if (ghostty_render_state_row_cells_new(nullptr, &opened->row_cells) != GHOSTTY_SUCCESS)
         goto failed;
     if (ghostty_key_encoder_new(nullptr, &opened->key_encoder) != GHOSTTY_SUCCESS)
         goto failed;
@@ -158,32 +187,62 @@ static void terminal_free(terminal *opened) {
         ghostty_key_event_free(opened->key_event);
     if (opened && opened->key_encoder)
         ghostty_key_encoder_free(opened->key_encoder);
+    if (opened && opened->row_cells)
+        ghostty_render_state_row_cells_free(opened->row_cells);
+    if (opened && opened->row_iterator)
+        ghostty_render_state_row_iterator_free(opened->row_iterator);
     if (opened && opened->render)
         ghostty_render_state_free(opened->render);
     if (opened && opened->vt)
         ghostty_terminal_free(opened->vt);
+    if (opened)
+        free(opened->answers);
     free(opened);
 }
 
-bool terminal_wait(terminal *terminal) {
-    uint8_t bytes[65536];
+// The shell's folder as it is now. /proc has none once the shell has ended, so the last one stays.
+static void folder_look(terminal *terminal) {
+    char link[64];
+    snprintf(link, sizeof link, "/proc/%d/cwd", terminal->shell);
+    pthread_mutex_lock(&terminal->lock);
+    ssize_t length = readlink(link, terminal->folder, sizeof terminal->folder - 1);
+    if (length > 0)
+        terminal->folder[length] = 0;
+    pthread_mutex_unlock(&terminal->lock);
+}
+
+// Whether a read returns at once, waiting up to timeout_ms for that.
+static bool pty_ready(terminal *terminal, int timeout_ms) {
+    struct pollfd waiting = {.fd = terminal->pty, .events = POLLIN};
+    return poll(&waiting, 1, timeout_ms) > 0;
+}
+
+static ssize_t pty_read(terminal *terminal, uint8_t *bytes, size_t size) {
     ssize_t length;
     do
-        length = read(terminal->pty, bytes, sizeof bytes);
+        length = read(terminal->pty, bytes, size);
     while (length < 0 && errno == EINTR);
+    return length;
+}
+
+bool terminal_wait(terminal *terminal) {
+    if (!pty_ready(terminal, SETTLE_MS))
+        folder_look(terminal);  // for terminal_folder, should the shell end before it asks
+    uint8_t bytes[65536];
+    ssize_t length = pty_read(terminal, bytes, sizeof bytes);
     if (length <= 0) {  // EIO once the shell has ended
         terminal_let_go(terminal, &terminal->ended);
         return false;
     }
-    // Read while the shell lives: /proc has no cwd for it once it has ended.
-    char link[64], folder[PATH_MAX];
-    snprintf(link, sizeof link, "/proc/%d/cwd", terminal->shell);
-    ssize_t folder_length = readlink(link, folder, sizeof folder - 1);
+    while ((size_t)length < sizeof bytes && pty_ready(terminal, 0)) {
+        ssize_t more = pty_read(terminal, bytes + length, sizeof bytes - length);
+        if (more <= 0)
+            break;  // the next wait reads the end again
+        length += more;
+    }
     pthread_mutex_lock(&terminal->lock);
     ghostty_terminal_vt_write(terminal->vt, bytes, length);
-    if (folder_length > 0)
-        memcpy(terminal->folder, folder, folder_length), terminal->folder[folder_length] = 0;
-    pthread_mutex_unlock(&terminal->lock);
+    unlock_and_answer(terminal);
     return true;
 }
 
@@ -215,11 +274,12 @@ void terminal_print(terminal *terminal, const char *bytes, size_t length) {
         ghostty_terminal_vt_write(terminal->vt, (const uint8_t *)"\r\n", 2);
         bytes += line + (newline != nullptr), length -= line + (newline != nullptr);
     }
-    pthread_mutex_unlock(&terminal->lock);
+    unlock_and_answer(terminal);
     kill(terminal->shell, SIGWINCH);
 }
 
 void terminal_folder(terminal *terminal, char *path, size_t size) {
+    folder_look(terminal);
     pthread_mutex_lock(&terminal->lock);
     snprintf(path, size, "%s", terminal->folder);
     pthread_mutex_unlock(&terminal->lock);
@@ -235,7 +295,8 @@ void terminal_resize(terminal *terminal, uint16_t columns, uint16_t rows) {
     pthread_mutex_lock(&terminal->lock);
     ghostty_terminal_resize(terminal->vt, columns, rows, 0, 0);
     terminal->columns = columns, terminal->rows = rows;
-    pthread_mutex_unlock(&terminal->lock);
+    terminal->filled = nullptr;
+    unlock_and_answer(terminal);  // a program may ask to be told of its size
     struct winsize size = {.ws_col = columns, .ws_row = rows};
     ioctl(terminal->pty, TIOCSWINSZ, &size);
 }
@@ -580,38 +641,48 @@ static terminal_cell cell_take(GhosttyRenderStateRowCells cells, const GhosttyRe
     return taken;
 }
 
-void terminal_view_take(terminal *terminal, terminal_view *view) {
-    GhosttyRenderStateRowIterator rows = nullptr;
-    GhosttyRenderStateRowCells    cells = nullptr;
-    GhosttyRenderStateColors      colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
-    GhosttyRenderStateCursor      cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
-    memset(view->cells, 0, sizeof *view->cells * terminal->columns * terminal->rows);
-    if (ghostty_render_state_row_iterator_new(nullptr, &rows) != GHOSTTY_SUCCESS ||
-        ghostty_render_state_row_cells_new(nullptr, &cells) != GHOSTTY_SUCCESS)
-        goto done;
+// The iterator's row, its selection marked, into cells.
+static void row_take(terminal *terminal, const GhosttyRenderStateColors *colors, terminal_cell *cells) {
+    ghostty_render_state_row_get(terminal->row_iterator, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &terminal->row_cells);
+    uint16_t column = 0;
+    for (; column < terminal->columns && ghostty_render_state_row_cells_next(terminal->row_cells); column++)
+        cells[column] = cell_take(terminal->row_cells, colors);
+    if (column < terminal->columns)
+        memset(cells + column, 0, sizeof *cells * (terminal->columns - column));
+    GhosttyRenderStateRowSelection selected = GHOSTTY_INIT_SIZED(GhosttyRenderStateRowSelection);
+    if (ghostty_render_state_row_get(terminal->row_iterator, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &selected) == GHOSTTY_SUCCESS)
+        for (uint16_t column = selected.start_x; column <= selected.end_x && column < terminal->columns; column++)
+            cells[column].flags |= TERMINAL_SELECTED;
+}
 
+// Marks every row dirty when the cells or the default colors are not the last view's. The vt does
+// not do so for a new default color, which inverse cells hold.
+static void cells_refill(terminal *terminal, const GhosttyRenderStateColors *colors, terminal_cell *cells) {
+    uint32_t foreground = word(colors->foreground), background = word(colors->background);
+    if (cells == terminal->filled && foreground == terminal->filled_foreground && background == terminal->filled_background)
+        return;
+    GhosttyRenderStateDirty full = GHOSTTY_RENDER_STATE_DIRTY_FULL;
+    ghostty_render_state_set(terminal->render, GHOSTTY_RENDER_STATE_OPT_DIRTY, &full);
+    memset(cells, 0, sizeof *cells * terminal->columns * terminal->rows);
+    terminal->filled = cells, terminal->filled_foreground = foreground, terminal->filled_background = background;
+}
+
+void terminal_view_take(terminal *terminal, terminal_view *view) {
+    GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
+    GhosttyRenderStateCursor cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
     pthread_mutex_lock(&terminal->lock);
-    ghostty_render_state_update(terminal->render, terminal->vt);
+    GhosttyResult updated = ghostty_render_state_update(terminal->render, terminal->vt);
     pthread_mutex_unlock(&terminal->lock);
+    if (updated != GHOSTTY_SUCCESS)
+        return;  // its rows stay dirty for the next view
     ghostty_render_state_get(terminal->render, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors);
     ghostty_render_state_get(terminal->render, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor);
-    ghostty_render_state_get(terminal->render, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &rows);
-    for (uint16_t row = 0; row < terminal->rows && ghostty_render_state_row_iterator_next(rows); row++) {
-        ghostty_render_state_row_get(rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &cells);
-        for (uint16_t column = 0; column < terminal->columns && ghostty_render_state_row_cells_next(cells); column++)
-            view->cells[row * terminal->columns + column] = cell_take(cells, &colors);
-        GhosttyRenderStateRowSelection selected = GHOSTTY_INIT_SIZED(GhosttyRenderStateRowSelection);
-        if (ghostty_render_state_row_get(rows, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &selected) == GHOSTTY_SUCCESS)
-            for (uint16_t column = selected.start_x; column <= selected.end_x && column < terminal->columns; column++)
-                view->cells[row * terminal->columns + column].flags |= TERMINAL_SELECTED;
-    }
+    cells_refill(terminal, &colors, view->cells);
+    ghostty_render_state_get(terminal->render, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &terminal->row_iterator);
+    uint16_t row;
+    while (ghostty_render_state_row_iterator_next_dirty(terminal->row_iterator, &row) && row < terminal->rows)
+        row_take(terminal, &colors, view->cells + (size_t)row * terminal->columns);
     view->cursor_shown = cursor.visible && cursor.viewport_has_value;
     view->cursor_column = cursor.viewport_x, view->cursor_row = cursor.viewport_y;
     ghostty_render_state_clean(terminal->render);
-
-done:
-    if (cells)
-        ghostty_render_state_row_cells_free(cells);
-    if (rows)
-        ghostty_render_state_row_iterator_free(rows);
 }

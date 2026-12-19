@@ -97,7 +97,9 @@ sc2_fields *sc2_fields_open(void (*app_wake)(void)) {
 }
 
 int sc2_fields_set(sc2_fields *fields, const char *name, const char *value) {
-    char  *pair = pair_find(fields->fields, fields->fields_length, name);
+    char *pair = pair_find(fields->fields, fields->fields_length, name);
+    if (pair && value && strcmp(pair + strlen(name) + 1, value) == 0)
+        return 1;
     size_t pair_length = strlen(name) + 1 + (value ? strlen(value) : 0) + 1;
     sequence_write_step(&fields->sequence);
     if (pair) {
@@ -148,8 +150,13 @@ static Process *process_list(size_t *count) {
         int32_t parent;
         if (!after_name || sscanf(after_name, ") %*c %d", &parent) != 1)
             continue;
-        if (*count == capacity)
-            processes = realloc(processes, (capacity = capacity ? capacity * 2 : 256) * sizeof *processes);
+        if (*count == capacity) {
+            capacity = capacity ? capacity * 2 : 256;
+            Process *grown = realloc(processes, capacity * sizeof *grown);
+            if (!grown)
+                break;
+            processes = grown;
+        }
         processes[(*count)++] = (Process){pid, parent};
     }
     if (directory)
@@ -197,41 +204,46 @@ static sc2_fields *fields_map(int32_t pid) {
 sc2_fields *sc2_fields_attach(int32_t pid) {
     if (pid <= 0)
         return nullptr;
-    size_t      count;
-    Process    *processes = process_list(&count);
-    int32_t    *tree = malloc((count + 1) * sizeof *tree);
-    size_t      tree_count = 0;
-    sc2_fields *fields = nullptr;
-    tree[tree_count++] = pid;
-    for (size_t index = 0; index < tree_count && !fields; index++) {
-        fields = fields_map(tree[index]);
-        for (size_t other = 0; other < count && tree_count <= count; other++)
-            if (processes[other].parent == tree[index])
+    sc2_fields *fields = fields_map(pid);
+    if (fields)
+        return fields;
+    size_t   count;
+    Process *processes = process_list(&count);
+    int32_t *tree = malloc((count + 1) * sizeof *tree);
+    size_t   tree_count = 0;
+    if (tree)
+        tree[tree_count++] = pid;
+    for (size_t index = 0; index < tree_count && !fields; index++)
+        for (size_t other = 0; other < count && tree_count <= count && !fields; other++)
+            if (processes[other].parent == tree[index]) {
                 tree[tree_count++] = processes[other].pid;
-    }
+                fields = fields_map(processes[other].pid);
+            }
     free(tree);
     free(processes);
     return fields;
 }
 
+// Finds the pair in the shared memory and copies it alone. Until the sequence shows no write came
+// between, both may be torn, so every read stays within length.
 const char *sc2_fields_get(sc2_fields *fields, const char *name) {
-    uint32_t length = 0;
-    for (int tries = 0;; tries++) {
-        if (tries == READ_TRIES)
-            return nullptr;
+    for (int tries = 0; tries < READ_TRIES; tries++) {
         uint32_t begun = atomic_load_explicit(atomic_word(&fields->sequence), memory_order_acquire);
-        length = fields->fields_length;
+        uint32_t length = atomic_load_explicit(atomic_word(&fields->fields_length), memory_order_relaxed);
         if (length > SC2_FIELDS_CAPACITY)
             length = SC2_FIELDS_CAPACITY;
-        memcpy(fields_copy, fields->fields, length);
+        char *pair = pair_find(fields->fields, length, name);
+        if (pair) {
+            size_t pair_length = strnlen(pair, fields->fields + length - pair);
+            memcpy(fields_copy, pair, pair_length);
+            fields_copy[pair_length] = 0;
+        }
         atomic_thread_fence(memory_order_acquire);
         if (begun % 2 == 0 && atomic_load_explicit(atomic_word(&fields->sequence), memory_order_relaxed) == begun)
-            break;
+            return pair ? fields_copy + strlen(name) + 1 : nullptr;
         sched_yield();
     }
-    fields_copy[length] = 0;
-    char *pair = pair_find(fields_copy, length, name);
-    return pair ? pair + strlen(name) + 1 : nullptr;
+    return nullptr;
 }
 
 int sc2_inbox_put(sc2_fields *fields, const char *line, const char *feed, uint32_t feed_length) {

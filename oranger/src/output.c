@@ -41,12 +41,11 @@ cleanupmon(struct wl_listener *listener, void *data)
 	wlr_output_layout_remove(output_layout, monitor->wlr_output);
 	wlr_scene_output_destroy(monitor->scene_output);
 	wlr_scene_node_destroy(&monitor->tabrowbuffer->node);
-	wlr_scene_node_destroy(&monitor->trays[TrayLeft].buffer->node);
-	wlr_scene_node_destroy(&monitor->trays[TrayRight].buffer->node);
+	wlr_scene_node_destroy(&monitor->trays[TrayLeft].pane.tree->node);
+	wlr_scene_node_destroy(&monitor->trays[TrayRight].pane.tree->node);
 	destroywallpaper(monitor);
 	wlr_color_transform_unref(monitor->color);
-	if (monitor->fontloaded)
-		font_close(&monitor->font);
+	closefont(monitor);
 
 	closemon(monitor);
 	free(monitor);
@@ -124,8 +123,8 @@ createmon(struct wl_listener *listener, void *data)
 
 	/* updatemons() will resize and set correct position */
 	monitor->tabrowbuffer = wlr_scene_buffer_create(layers[LyrBottom], NULL);
-	monitor->trays[TrayLeft].buffer = wlr_scene_buffer_create(layers[LyrBottom], NULL);
-	monitor->trays[TrayRight].buffer = wlr_scene_buffer_create(layers[LyrBottom], NULL);
+	monitor->trays[TrayLeft].pane = createpane(layers[LyrBottom]);
+	monitor->trays[TrayRight].pane = createpane(layers[LyrBottom]);
 	createwallpaper(monitor);
 
 	/* Adds this to the output layout in the order it was configured.
@@ -170,6 +169,7 @@ dropunchanged(struct wlr_output *output, struct wlr_output_state *state)
 void
 configuremonitors(void)
 {
+	struct wlr_output_layout_output *place;
 	struct wlr_output_state state;
 	MonitorForm form;
 	Monitor *monitor;
@@ -191,7 +191,9 @@ configuremonitors(void)
 				wlr_output_commit_state(monitor->wlr_output, &state);
 			wlr_output_state_finish(&state);
 		}
-		if (form.hasposition)
+		/* adding one to the layout runs updatemons, even where it is already */
+		place = wlr_output_layout_get(output_layout, monitor->wlr_output);
+		if (form.hasposition && (!place || place->auto_configured || place->x != form.x || place->y != form.y))
 			wlr_output_layout_add(output_layout, monitor->wlr_output, form.x, form.y);
 	}
 	updatemons(NULL, NULL);
@@ -318,10 +320,7 @@ rendermon(struct wl_listener *listener, void *data)
 	struct wlr_scene_output_state_options options = {0};
 	struct timespec now;
 
-	wl_list_for_each(client, &clients, link) {
-		if (client->opacity < 1 && client_is_rendered_on_mon(client, monitor))
-			setopacity(client);
-	}
+	drawtrays(monitor);
 
 	/* Render if no XDG clients have an outstanding resize and are visible on
 	 * this monitor. */

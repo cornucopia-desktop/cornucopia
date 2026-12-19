@@ -46,7 +46,6 @@ recolor(Monitor *monitor)
 		wlr_color_transform_unref(stages[1]);
 	}
 	wlr_output_update_needs_frame(monitor->wlr_output);
-	printstatus();
 }
 
 /* A blackbody's color at temperature kelvin, by Tanner Helland's fit: white at 6600. */
@@ -105,6 +104,7 @@ recolorall(void)
 	Monitor *monitor;
 	wl_list_for_each(monitor, &monitors, link)
 		recolor(monitor);
+	printstatus();
 }
 
 void
@@ -112,6 +112,7 @@ setdim(Monitor *monitor, int percent)
 {
 	monitor->dim = MIN(100, MAX(DIMFLOOR, percent));
 	recolor(monitor);
+	printstatus();
 }
 
 void

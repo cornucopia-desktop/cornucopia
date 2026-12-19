@@ -6,6 +6,7 @@ static void applyrules(Client *client);
 static void commitnotify(struct wl_listener *listener, void *data);
 static void commitpopup(struct wl_listener *listener, void *data);
 static void destroydecoration(struct wl_listener *listener, void *data);
+static void destroynewpopup(struct wl_listener *listener, void *data);
 static void destroynotify(struct wl_listener *listener, void *data);
 static void adopt(Client *client, Client *parent);
 static void focusintab(Client *client);
@@ -23,6 +24,13 @@ static void configurex11(struct wl_listener *listener, void *data);
 static void dissociatex11(struct wl_listener *listener, void *data);
 static void sethints(struct wl_listener *listener, void *data);
 #endif
+
+/* a popup before its first commit */
+typedef struct {
+	struct wlr_xdg_popup *popup;
+	struct wl_listener commit;
+	struct wl_listener destroy;
+} NewPopup;
 
 static unsigned int lastnumber;
 
@@ -111,8 +119,8 @@ commitnotify(struct wl_listener *listener, void *data)
 void
 commitpopup(struct wl_listener *listener, void *data)
 {
-	struct wlr_surface *surface = data;
-	struct wlr_xdg_popup *popup = wlr_xdg_popup_try_from_wlr_surface(surface);
+	NewPopup *newpopup = wl_container_of(listener, newpopup, commit);
+	struct wlr_xdg_popup *popup = newpopup->popup;
 	LayerSurface *layer = NULL;
 	Client *client = NULL;
 	struct wlr_box box;
@@ -120,6 +128,7 @@ commitpopup(struct wl_listener *listener, void *data)
 
 	if (!popup->base->initial_commit)
 		return;
+	destroynewpopup(&newpopup->destroy, NULL);
 
 	type = toplevel_from_wlr_surface(popup->base->surface, &client, &layer);
 	if (!popup->parent || type < 0)
@@ -127,17 +136,15 @@ commitpopup(struct wl_listener *listener, void *data)
 	popup->base->surface->data = wlr_scene_xdg_surface_create(
 			popup->parent->data, popup->base);
 	if ((layer && !layer->monitor) || (client && !client->monitor)) {
-		wl_list_remove(&listener->link);
-		free(listener);
 		wlr_xdg_popup_destroy(popup);
 		return;
 	}
+	if (client)
+		setopacity(client);
 	box = type == LayerShell ? layer->monitor->geometry : client->monitor->windowarea;
 	box.x -= (type == LayerShell ? layer->scene->node.x : client->geometry.x);
 	box.y -= (type == LayerShell ? layer->scene->node.y : client->geometry.y);
 	wlr_xdg_popup_unconstrain_from_box(popup, &box);
-	wl_list_remove(&listener->link);
-	free(listener);
 }
 
 /* four rects, top, bottom, left, right; each knows its owner, as xytonode asks */
@@ -214,8 +221,10 @@ createpopup(struct wl_listener *listener, void *data)
 {
 	/* This event is raised when a client (either xdg-shell or layer-shell)
 	 * creates a new popup. */
-	struct wlr_xdg_popup *popup = data;
-	LISTEN_STATIC(&popup->base->surface->events.commit, commitpopup);
+	NewPopup *newpopup = ecalloc(1, sizeof(*newpopup));
+	newpopup->popup = data;
+	LISTEN(&newpopup->popup->base->surface->events.commit, &newpopup->commit, commitpopup);
+	LISTEN(&newpopup->popup->events.destroy, &newpopup->destroy, destroynewpopup);
 }
 
 void
@@ -225,6 +234,16 @@ destroydecoration(struct wl_listener *listener, void *data)
 
 	wl_list_remove(&client->destroy_decoration.link);
 	wl_list_remove(&client->set_decoration_mode.link);
+}
+
+void
+destroynewpopup(struct wl_listener *listener, void *data)
+{
+	NewPopup *newpopup = wl_container_of(listener, newpopup, destroy);
+
+	wl_list_remove(&newpopup->commit.link);
+	wl_list_remove(&newpopup->destroy.link);
+	free(newpopup);
 }
 
 void
@@ -401,6 +420,7 @@ mapnotify(struct wl_listener *listener, void *data)
 		return;
 	}
 
+	setopacity(client);
 	createborder(client->border, client->scene, client, client->isurgent ? urgentcolor : bordercolor);
 
 	/* Initialize client geometry with room for border */
@@ -483,18 +503,28 @@ rootof(Client *client)
 	return client;
 }
 
+/* wlr_scene_node_for_each_buffer passes over the disabled nodes, and a hidden tab is one */
 static void
-setbufferopacity(struct wlr_scene_buffer *buffer, int x, int y, void *data)
+setnodeopacity(struct wlr_scene_node *node, float opacity)
 {
-	wlr_scene_buffer_set_opacity(buffer, *(float *)data);
+	struct wlr_scene_surface *surface;
+	struct wlr_scene_node *child;
+
+	if (node->type == WLR_SCENE_NODE_TREE) {
+		wl_list_for_each(child, &wlr_scene_tree_from_node(node)->children, link)
+			setnodeopacity(child, opacity);
+	} else if (node->type == WLR_SCENE_NODE_BUFFER
+			&& (surface = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node)))) {
+		wlr_scene_surface_set_opacity(surface, opacity);
+	}
 }
 
-/* On every buffer of the window: its surfaces and popups. A commit sets the surface's own
- * opacity back, so rendermon sets this again. */
+/* On every surface of the window: its own, its subsurfaces and its popups. wlroots keeps it across
+ * commits and gives it to new subsurfaces; a new popup needs it set. */
 void
 setopacity(Client *client)
 {
-	wlr_scene_node_for_each_buffer(&client->scene->node, setbufferopacity, &client->opacity);
+	setnodeopacity(&client->scene->node, client->opacity);
 }
 
 void

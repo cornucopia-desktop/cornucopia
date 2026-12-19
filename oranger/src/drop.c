@@ -23,6 +23,16 @@ typedef struct {
 	int failed; /* past its limit, or out of memory: none of it is taken */
 } Received;
 
+/* a drop's image, written on the worker's thread; the drop's items come once it is */
+typedef struct {
+	Job job;
+	char path[PATH_MAX];
+	Received uris, image;
+	int saved;
+	int side;
+	double x, y;
+} ImageSave;
+
 static struct {
 	enum { Idle, ReadingURIs, ReadingImage } state;
 	struct wlr_data_source *source; /* NULL once its client destroyed it */
@@ -78,54 +88,76 @@ isremote(const char *line)
 	return !strchr("#\r\n", *line) && strncmp(line, "file://", 7);
 }
 
-/* the received image as a new file, its URI in uri; returns 0 when it cannot be written */
-static int
-saveimage(char uri[URIMAX])
+/* each line of text/uri-list that is no comment, the remote ones as the image at path when there is one */
+static void
+takeuris(char *uris, const char *path, int side, double x, double y)
 {
-	static unsigned int saved;
-	char path[PATH_MAX];
-	int descriptor;
-	size_t written = 0;
-	ssize_t count;
+	char image[URIMAX];
+	char *line, *rest;
 
-	/* main refuses to start without XDG_RUNTIME_DIR */
-	snprintf(path, sizeof(path), "%s/oranger/drops/drop-%lld-%u.png", getenv("XDG_RUNTIME_DIR"),
-			(long long)time(NULL), saved++);
-	piece_parents_make(path, 0755);
-	if ((descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644)) >= 0) {
-		while (written < drop.image.length) {
-			count = write(descriptor, drop.image.bytes + written, drop.image.length - written);
-			if (count > 0)
-				written += (size_t)count;
-			else if (count == 0 || errno != EINTR)
-				break;
-		}
-		close(descriptor);
+	for (line = strtok_r(uris, "\r\n", &rest); line; line = strtok_r(NULL, "\r\n", &rest)) {
+		if (*line != '#' && !(path && isremote(line))) /* strtok_r drops blank lines */
+			additem(side, line, x, y);
 	}
-	if (written == drop.image.length) {
-		fileuri(uri, path);
-		return 1;
+	if (path) {
+		fileuri(image, path);
+		additem(side, image, x, y);
 	}
-	fprintf(stderr, "oranger: cannot write a dropped image to %s, so it is taken as a link\n", path);
-	if (descriptor >= 0)
-		unlink(path);
-	return 0;
+	itemschanged();
 }
 
-/* each line of text/uri-list that is no comment, the remote ones as the image when one came */
+static void
+saveimage(Job *job)
+{
+	ImageSave *save = wl_container_of(job, save, job);
+	int descriptor;
+
+	piece_parents_make(save->path, 0755);
+	if ((descriptor = open(save->path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644)) < 0)
+		return;
+	save->saved = writeall(descriptor, save->image.bytes, save->image.length);
+	close(descriptor);
+	if (!save->saved)
+		unlink(save->path);
+}
+
+static void
+imagesaved(Job *job)
+{
+	ImageSave *save = wl_container_of(job, save, job);
+
+	if (!save->saved)
+		fprintf(stderr, "oranger: cannot write a dropped image to %s, so it is taken as a link\n", save->path);
+	takeuris(save->uris.bytes, save->saved ? save->path : NULL, save->side, save->x, save->y);
+	free(save->uris.bytes);
+	free(save->image.bytes);
+	free(save);
+}
+
+/* the drop's items, at once or once its image is written */
 static void
 takedrop(void)
 {
-	char image[URIMAX];
-	int saved = drop.image.length && saveimage(image);
-	char *line, *rest;
+	static unsigned int saved;
+	ImageSave *save;
 
-	for (line = strtok_r(drop.uris.bytes, "\r\n", &rest); line; line = strtok_r(NULL, "\r\n", &rest)) {
-		if (*line != '#' && !(saved && isremote(line))) /* strtok_r drops blank lines */
-			additem(drop.side, line, drop.x, drop.y);
+	if (!drop.image.length) {
+		takeuris(drop.uris.bytes, NULL, drop.side, drop.x, drop.y);
+		return;
 	}
-	if (saved)
-		additem(drop.side, image, drop.x, drop.y);
+	save = ecalloc(1, sizeof(*save));
+	save->job.work = saveimage;
+	save->job.done = imagesaved;
+	/* main refuses to start without XDG_RUNTIME_DIR */
+	snprintf(save->path, sizeof(save->path), "%s/oranger/drops/drop-%lld-%u.png", getenv("XDG_RUNTIME_DIR"),
+			(long long)time(NULL), saved++);
+	save->uris = drop.uris;
+	save->image = drop.image;
+	save->side = drop.side;
+	save->x = drop.x;
+	save->y = drop.y;
+	drop.uris = drop.image = (Received){0}; /* the job's now */
+	queuejob(&save->job);
 }
 
 static int

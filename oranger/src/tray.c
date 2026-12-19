@@ -17,14 +17,41 @@ drawtray(Monitor *monitor, int side)
 	Tray *tray = &monitor->trays[side];
 	PixelBuffer *buffer;
 
-	if (!tray->box.width || !tray->box.height)
+	tray->stale = 0;
+	if (sideforms[side].holds != HoldsTray || !hasitems(side) || !tray->box.width || !tray->box.height) {
+		showpanecolor(&tray->pane, tray->box, scheme[0x1], trayopacity);
 		return;
-	buffer = createpixels(tray->box, monitor->wlr_output->scale);
+	}
+	buffer = createpixels(tray->box, tray->scale);
 	fill(buffer, (struct wlr_box){ 0, 0, buffer->width, buffer->height }, scheme[0x1]);
-	if (sideforms[side].holds == HoldsTray)
-		drawitems(monitor, side, buffer);
-	showpixels(tray->buffer, buffer, tray->box);
-	wlr_scene_buffer_set_opacity(tray->buffer, trayopacity);
+	drawitems(monitor, side, buffer);
+	showpanepixels(&tray->pane, buffer, tray->box);
+	wlr_scene_buffer_set_opacity(tray->pane.pixels, trayopacity);
+}
+
+/* the monitor's stale trays, just before its frame: however many changes came, each is drawn once */
+void
+drawtrays(Monitor *monitor)
+{
+	int side;
+	for (side = TrayLeft; side <= TrayRight; side++) {
+		if (monitor->trays[side].stale && sideshown(monitor, side))
+			drawtray(monitor, side);
+	}
+}
+
+/* the side is drawn again on every monitor, each at its next frame */
+void
+staletray(int side)
+{
+	Monitor *monitor;
+	wl_list_for_each(monitor, &monitors, link) {
+		if (monitor->trays[side].stale)
+			continue;
+		monitor->trays[side].stale = 1;
+		if (monitor->wlr_output->enabled && sideshown(monitor, side))
+			wlr_output_schedule_frame(monitor->wlr_output);
+	}
 }
 
 /* Half of the width a window area of (windows :aspect) leaves, counting both sides shown, so hiding
@@ -43,13 +70,17 @@ static void
 placetray(Monitor *monitor, int side, int width, LayerSurface *app, struct wlr_box *area)
 {
 	Tray *tray = &monitor->trays[side];
+	struct wlr_box box = *area;
 	int shown = sideshown(monitor, side);
 
-	tray->box = *area;
-	tray->box.width = width;
+	box.width = width;
 	if (side == TrayRight)
-		tray->box.x = area->x + area->width - width;
-	wlr_scene_node_set_enabled(&tray->buffer->node, shown);
+		box.x = area->x + area->width - width;
+	if (!wlr_box_equal(&tray->box, &box) || tray->scale != monitor->wlr_output->scale)
+		tray->stale = 1;
+	tray->box = box;
+	tray->scale = monitor->wlr_output->scale;
+	wlr_scene_node_set_enabled(&tray->pane.tree->node, shown);
 	if (app)
 		placesideapp(app, tray->box, shown);
 	if (!shown)
@@ -57,7 +88,8 @@ placetray(Monitor *monitor, int side, int width, LayerSurface *app, struct wlr_b
 	if (side == TrayLeft)
 		area->x += width;
 	area->width -= width;
-	drawtray(monitor, side);
+	if (tray->stale)
+		wlr_output_schedule_frame(monitor->wlr_output);
 }
 
 void
@@ -68,19 +100,6 @@ placetrays(Monitor *monitor, struct wlr_box *area, LayerSurface *const apps[2])
 	placetray(monitor, TrayLeft, width, apps[TrayLeft], area);
 	placetray(monitor, TrayRight, width, apps[TrayRight], area);
 	pushitems();
-}
-
-void
-drawtrays(void)
-{
-	Monitor *monitor;
-	int side;
-	wl_list_for_each(monitor, &monitors, link) {
-		for (side = TrayLeft; side <= TrayRight; side++) {
-			if (monitor->wlr_output->enabled && sideshown(monitor, side))
-				drawtray(monitor, side);
-		}
-	}
 }
 
 /* the shown tray of items under a layout point */

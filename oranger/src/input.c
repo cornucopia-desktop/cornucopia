@@ -831,6 +831,8 @@ xytonode(double layoutx, double layouty, struct wlr_surface **foundsurface,
 			if (!(scenesurface = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node))))
 				break;
 			surface = scenesurface->surface;
+		} else if (layer == LyrBottom && !node->data) {
+			break; /* a tray's color */
 		}
 		/* Walk the tree to find a node that knows the client */
 		for (ancestor = node; ancestor && !client; ancestor = &ancestor->parent->node)

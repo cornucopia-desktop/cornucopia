@@ -178,6 +178,8 @@ createlayersurface(struct wl_listener *listener, void *data)
 	layer->scene->node.data = layer->popups->node.data = layer;
 	createborder(layer->border, layer->scene, layer, bordercolor);
 
+	layer->framed = appborder(layer_surface->namespace);
+
 	wl_list_insert(&layer->monitor->layers[layer_surface->pending.layer],&layer->link);
 	wlr_surface_send_enter(surface, layer_surface->output);
 }
@@ -225,6 +227,24 @@ keyboardfocusnotify(struct wl_listener *listener, void *data)
 	}
 }
 
+/* after a reload: the (border ...) forms may have changed */
+void
+matchborders(void)
+{
+	Monitor *monitor;
+	LayerSurface *layer;
+	int index;
+
+	wl_list_for_each(monitor, &monitors, link) {
+		for (index = 0; index < (int)LENGTH(monitor->layers); index++) {
+			wl_list_for_each(layer, &monitor->layers[index], link) {
+				layer->framed = appborder(layer->layer_surface->namespace);
+				setlayerborder(layer);
+			}
+		}
+	}
+}
+
 /* a side's app fills the side, whatever size it asked */
 void
 placesideapp(LayerSurface *layer, struct wlr_box box, int shown)
@@ -241,7 +261,7 @@ void
 setlayerborder(LayerSurface *layer)
 {
 	struct wlr_surface *surface = layer->layer_surface->surface;
-	int width = appborder(layer->layer_surface->namespace) ? (int)borderpixels : 0;
+	int width = layer->framed ? (int)borderpixels : 0;
 
 	placeborder(layer->border, (struct wlr_box){ -width, -width,
 			surface->current.width + 2 * width, surface->current.height + 2 * width }, width);

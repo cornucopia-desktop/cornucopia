@@ -11,6 +11,8 @@ typedef struct {
 	char *label;
 	double x, y; /* the center */
 	double velocityx, velocityy;
+	int watch; /* its folder's; path items only */
+	int suspect; /* its folder changed, so its file may be gone */
 } Item;
 
 typedef struct {
@@ -27,8 +29,8 @@ extern ItemList itemlists[2]; /* TrayLeft, TrayRight */
 void freeitems(ItemList *list);
 Item makeitem(const char *uri, double x, double y);
 void forgethold(int side);
-void removeitem(int side, size_t index);
-void renameitems(const char *oldpath, const char *newpath);
+void takeout(int side, size_t index);
+int renameitems(const char *oldpath, const char *newpath);
 void stoppush(void);
 
 /* itemfiles.c */

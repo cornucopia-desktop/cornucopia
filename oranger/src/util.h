@@ -14,3 +14,5 @@ void die(const char *format, ...);
 void *ecalloc(size_t count, size_t size);
 void *erealloc(void *pointer, size_t size);
 int fd_set_nonblock(int descriptor);
+int writeall(int descriptor, const char *bytes, size_t length);
+int replacefile(const char *path, const char *text, size_t length);

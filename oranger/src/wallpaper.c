@@ -1,33 +1,26 @@
 /* See LICENSE file for copyright and license details. */
 #include <dirent.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <pthread.h>
 #include <sys/stat.h>
 #include "oranger.h"
 #include "forms.h"
 
-/* Each monitor's (wallpaper ...) under the background layer. Images are read on one worker
- * thread, in the order asked, which hands each finished task back through a pipe. */
+/* Each monitor's (wallpaper ...) under the background layer. The worker reads an image, or lists the
+ * ones a slideshow shows; a color needs neither. */
 
 typedef struct {
+	Job job;
 	struct wl_list link;
-	struct wl_list queuelink; /* while queued, under queuelock */
 	Monitor *monitor; /* NULL once the monitor is gone */
 	unsigned long serial;
 	WallpaperForm form;
 	char path[4096]; /* the file, for an :image, :folder or :list */
-	PixelBuffer *buffer; /* the monitor's size, made on the main thread, filled on the task's */
+	PixelBuffer *buffer; /* the monitor's size, made on the main thread, filled by the worker; NULL for a listing */
 	int read; /* the file decoded */
+	char **paths; /* a listing's */
+	size_t pathcount;
 } Task;
 
-static struct wl_list tasks; /* Task.link; the main thread's alone */
-static struct wl_list queue; /* Task.queuelink: the tasks the worker has not begun */
-static pthread_mutex_t queuelock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t queued = PTHREAD_COND_INITIALIZER;
-static int stopping; /* under queuelock */
-static pthread_t worker;
-static int taskpipe[2];
+static struct wl_list tasks = { &tasks, &tasks }; /* Task.link; the main thread's alone */
 
 EMBED(orangeslices, "assets/orange-slices-by-anastasiya-trefelova.png");
 static const char *const builtins[][2] = { [BuiltinOrangeSlices] = { orangeslices, orangeslicesend } };
@@ -38,8 +31,19 @@ scaleinto(PixelBuffer *buffer, const raster_image *image, struct wlr_box region,
 {
 	const uint8_t *pixel;
 	uint64_t sums[4], count;
+	const uint32_t *from;
+	uint32_t *to;
 	int row, column, top, bottom, left, right, sourcerow, sourcecolumn, channel;
 
+	if (region.width == into.width && region.height == into.height) {
+		for (row = 0; row < into.height; row++) {
+			from = &image->pixels[(size_t)(region.y + row) * image->width + region.x];
+			to = &buffer->pixels[(size_t)(into.y + row) * buffer->width + into.x];
+			for (column = 0; column < into.width; column++)
+				to[column] = premultiplied(from[column]);
+		}
+		return;
+	}
 	for (row = 0; row < into.height; row++) {
 		top = region.y + (int)((long)row * region.height / into.height);
 		bottom = MAX(top + 1, region.y + (int)((long)(row + 1) * region.height / into.height));
@@ -124,46 +128,42 @@ readimage(const Task *task, raster_image *image)
 }
 
 static void
-readtask(Task *task)
+readtask(Job *job)
 {
+	Task *task = wl_container_of(job, task, job);
 	raster_image image;
 
-	if (task->form.source == SourceColor) {
-		fill(task->buffer, (struct wlr_box){ 0, 0, task->buffer->width, task->buffer->height }, task->form.color);
-		task->read = 1;
-	} else if ((task->read = readimage(task, &image))) {
+	if ((task->read = readimage(task, &image))) {
 		/* (hole wallpaper-recolour :tags (oranger post-release-feature) :sev gap) an image of 16 colours or fewer is drawn as read; its colours should become the theme's base16 ones */
 		compose(task->buffer, &image, task->form.fit);
 		raster_free(&image);
 	}
 }
 
-/* the worker thread: each queued task read and handed back, until stopped or the pipe is gone */
-static void *
-readtasks(void *data)
+static void
+freepaths(char **paths, size_t count)
 {
-	Task *task;
-	ssize_t written;
+	size_t index;
+	for (index = 0; index < count; index++)
+		free(paths[index]);
+	free(paths);
+}
 
-	for (;;) {
-		pthread_mutex_lock(&queuelock);
-		while (wl_list_empty(&queue) && !stopping)
-			pthread_cond_wait(&queued, &queuelock);
-		if (stopping) {
-			pthread_mutex_unlock(&queuelock);
-			return NULL;
-		}
-		task = wl_container_of(queue.next, task, queuelink);
-		wl_list_remove(&task->queuelink);
-		pthread_mutex_unlock(&queuelock);
-		readtask(task);
-		while ((written = write(taskpipe[1], &task, sizeof(task))) < 0 && errno == EINTR)
-			;
-		if (written != sizeof(task)) {
-			fprintf(stderr, "oranger: cannot hand back a wallpaper, so no more are read\n");
-			return NULL;
-		}
-	}
+/* the buffer, when there is one, has been shown or dropped */
+static void
+freetask(Task *task)
+{
+	wl_list_remove(&task->link);
+	freepaths(task->paths, task->pathcount);
+	free(task);
+}
+
+static void
+droptask(Task *task)
+{
+	if (task->buffer)
+		wlr_buffer_drop(&task->buffer->base);
+	freetask(task);
 }
 
 /* the monitor's tasks the worker has not begun, dropped */
@@ -171,22 +171,34 @@ static void
 dropqueued(Monitor *monitor)
 {
 	Task *task, *next;
-	struct wl_list dropped;
 
-	wl_list_init(&dropped);
-	pthread_mutex_lock(&queuelock);
-	wl_list_for_each_safe(task, next, &queue, queuelink) {
-		if (task->monitor == monitor) {
-			wl_list_remove(&task->queuelink);
-			wl_list_insert(&dropped, &task->queuelink);
-		}
+	wl_list_for_each_safe(task, next, &tasks, link) {
+		if (task->monitor == monitor && canceljob(&task->job))
+			droptask(task);
 	}
-	pthread_mutex_unlock(&queuelock);
-	wl_list_for_each_safe(task, next, &dropped, queuelink) {
-		wl_list_remove(&task->link);
-		wlr_buffer_drop(&task->buffer->base);
-		free(task);
-	}
+}
+
+/* a task for the monitor's wallpaper, in place of any before it; the caller queues it */
+static Task *
+createtask(Monitor *monitor, void (*work)(Job *), void (*done)(Job *))
+{
+	Task *task = ecalloc(1, sizeof(*task));
+
+	dropqueued(monitor);
+	task->job.work = work;
+	task->job.done = done;
+	task->monitor = monitor;
+	task->serial = ++monitor->wallpaper.serial;
+	task->form = monitor->wallpaper.form;
+	wl_list_insert(&tasks, &task->link);
+	return task;
+}
+
+/* whether the wallpaper still waits for this task */
+static int
+wanted(const Task *task)
+{
+	return task->monitor && task->serial == task->monitor->wallpaper.serial;
 }
 
 int
@@ -195,27 +207,47 @@ slideshow(const WallpaperForm *form)
 	return form->source == SourceFolder || form->source == SourceList;
 }
 
-/* the file, built-in image or color drawn at the monitor's size, in place of the one shown when done */
+static void
+taskread(Job *job)
+{
+	Task *task = wl_container_of(job, task, job);
+	Monitor *monitor = task->monitor;
+
+	if (!wanted(task)) {
+		droptask(task);
+		return;
+	}
+	if (slideshow(&task->form))
+		wl_event_source_timer_update(monitor->wallpaper.timer, task->form.seconds * 1000);
+	if (!task->read) {
+		fprintf(stderr, "oranger: cannot read the wallpaper %s\n",
+				task->form.source == SourceBuiltin ? task->form.name : task->path);
+		droptask(task);
+		return;
+	}
+	showpanepixels(&monitor->wallpaper.pane, task->buffer, monitor->geometry);
+	freetask(task);
+}
+
+/* the file or built-in image drawn at the monitor's size, in place of the one shown when done; a color at once */
 static void
 drawwallpaper(Monitor *monitor)
 {
 	Wallpaper *wallpaper = &monitor->wallpaper;
-	Task *task = ecalloc(1, sizeof(*task));
+	Task *task;
 
-	dropqueued(monitor);
 	wallpaper->drawn = 1;
-	task->monitor = monitor;
-	task->serial = ++wallpaper->serial;
-	task->form = wallpaper->form;
+	wallpaper->width = scaled(monitor->geometry.width, monitor->wlr_output->scale);
+	wallpaper->height = scaled(monitor->geometry.height, monitor->wlr_output->scale);
+	if (wallpaper->form.source == SourceColor) {
+		dropqueued(monitor);
+		showpanecolor(&wallpaper->pane, monitor->geometry, wallpaper->form.color, 1);
+		return;
+	}
+	task = createtask(monitor, readtask, taskread);
 	snprintf(task->path, sizeof(task->path), "%s", wallpaper->path);
 	task->buffer = createpixels(monitor->geometry, monitor->wlr_output->scale);
-	wallpaper->width = task->buffer->width;
-	wallpaper->height = task->buffer->height;
-	wl_list_insert(&tasks, &task->link);
-	pthread_mutex_lock(&queuelock);
-	wl_list_insert(queue.prev, &task->queuelink);
-	pthread_cond_signal(&queued);
-	pthread_mutex_unlock(&queuelock);
+	queuejob(&task->job);
 }
 
 static void
@@ -232,53 +264,50 @@ comparepaths(const void *first, const void *second)
 }
 
 static void
-addpath(Wallpaper *wallpaper, const char *path)
+addpath(Task *task, const char *path)
 {
-	wallpaper->paths = erealloc(wallpaper->paths, (wallpaper->pathcount + 1) * sizeof(*wallpaper->paths));
-	wallpaper->paths[wallpaper->pathcount++] = strdup(path);
+	task->paths = erealloc(task->paths, (task->pathcount + 1) * sizeof(*task->paths));
+	task->paths[task->pathcount++] = strdup(path);
 }
 
 static void
 forgetpaths(Wallpaper *wallpaper)
 {
-	size_t index;
-	for (index = 0; index < wallpaper->pathcount; index++)
-		free(wallpaper->paths[index]);
-	free(wallpaper->paths);
+	freepaths(wallpaper->paths, wallpaper->pathcount);
 	wallpaper->paths = NULL;
 	wallpaper->pathcount = wallpaper->position = 0;
 }
 
 /* the files in the :folder, by name */
 static void
-listfolder(Wallpaper *wallpaper)
+listfolder(Task *task)
 {
-	DIR *folder = opendir(wallpaper->form.path);
+	DIR *folder = opendir(task->form.path);
 	struct dirent *entry;
 	struct stat status;
 	char path[8192];
 
 	if (!folder) {
-		fprintf(stderr, "oranger: cannot open the wallpaper folder %s\n", wallpaper->form.path);
+		fprintf(stderr, "oranger: cannot open the wallpaper folder %s\n", task->form.path);
 		return;
 	}
 	while ((entry = readdir(folder))) {
-		snprintf(path, sizeof(path), "%s/%s", wallpaper->form.path, entry->d_name);
+		snprintf(path, sizeof(path), "%s/%s", task->form.path, entry->d_name);
 		if (entry->d_name[0] != '.' && !stat(path, &status) && S_ISREG(status.st_mode))
-			addpath(wallpaper, path);
+			addpath(task, path);
 	}
 	closedir(folder);
-	qsort(wallpaper->paths, wallpaper->pathcount, sizeof(*wallpaper->paths), comparepaths);
+	qsort(task->paths, task->pathcount, sizeof(*task->paths), comparepaths);
 }
 
 /* the :list file's paths, one a line, in its order */
 static void
-listfile(Wallpaper *wallpaper)
+listfile(Task *task)
 {
-	char *text = piece_text_read(wallpaper->form.path, TEXTMAXIMUM), *line, *next, path[4096];
+	char *text = piece_text_read(task->form.path, TEXTMAXIMUM), *line, *next, path[4096];
 
 	if (!text) {
-		fprintf(stderr, "oranger: cannot read the wallpaper list %s\n", wallpaper->form.path);
+		fprintf(stderr, "oranger: cannot read the wallpaper list %s\n", task->form.path);
 		return;
 	}
 	for (line = text; *line; line = next) {
@@ -288,11 +317,21 @@ listfile(Wallpaper *wallpaper)
 		if (!*line)
 			continue;
 		if (forms_path(line, path, sizeof(path)))
-			addpath(wallpaper, path);
+			addpath(task, path);
 		else
-			fprintf(stderr, "oranger: %s: %s is neither a full path nor one starting with ~/\n", wallpaper->form.path, line);
+			fprintf(stderr, "oranger: %s: %s is neither a full path nor one starting with ~/\n", task->form.path, line);
 	}
 	free(text);
+}
+
+static void
+listpaths(Job *job)
+{
+	Task *task = wl_container_of(job, task, job);
+	if (task->form.source == SourceFolder)
+		listfolder(task);
+	else
+		listfile(task);
 }
 
 static void
@@ -308,35 +347,46 @@ shuffle(Wallpaper *wallpaper)
 	}
 }
 
+static void
+pathslisted(Job *job)
+{
+	Task *task = wl_container_of(job, task, job);
+	Wallpaper *wallpaper;
+
+	if (!wanted(task)) {
+		droptask(task);
+		return;
+	}
+	wallpaper = &task->monitor->wallpaper;
+	forgetpaths(wallpaper);
+	wallpaper->paths = task->paths;
+	wallpaper->pathcount = task->pathcount;
+	task->paths = NULL;
+	task->pathcount = 0;
+	if (wallpaper->form.order == OrderShuffle)
+		shuffle(wallpaper);
+	if (wallpaper->pathcount)
+		drawfile(task->monitor, wallpaper->paths[wallpaper->position++]);
+	else
+		fprintf(stderr, "oranger: %s holds no images, so the slideshow %s stops until :reload\n",
+				wallpaper->form.path, wallpaper->form.name);
+	freetask(task);
+}
+
 /* the slideshow's next image; at its end, the :folder or :list is read again */
 static void
 nextwallpaper(Monitor *monitor)
 {
 	Wallpaper *wallpaper = &monitor->wallpaper;
 
-	if (wallpaper->form.source == SourceImage) {
+	if (wallpaper->form.source == SourceImage)
 		drawfile(monitor, wallpaper->form.path);
-		return;
-	}
-	if (!slideshow(&wallpaper->form)) {
+	else if (!slideshow(&wallpaper->form))
 		drawwallpaper(monitor);
-		return;
-	}
-	if (wallpaper->position == wallpaper->pathcount) {
-		forgetpaths(wallpaper);
-		if (wallpaper->form.source == SourceFolder)
-			listfolder(wallpaper);
-		else
-			listfile(wallpaper);
-		if (wallpaper->form.order == OrderShuffle)
-			shuffle(wallpaper);
-	}
-	if (!wallpaper->pathcount) {
-		fprintf(stderr, "oranger: %s holds no images, so the slideshow %s stops until :reload\n",
-				wallpaper->form.path, wallpaper->form.name);
-		return;
-	}
-	drawfile(monitor, wallpaper->paths[wallpaper->position++]);
+	else if (wallpaper->position < wallpaper->pathcount)
+		drawfile(monitor, wallpaper->paths[wallpaper->position++]);
+	else
+		queuejob(&createtask(monitor, listpaths, pathslisted)->job);
 }
 
 static int
@@ -346,78 +396,22 @@ stepwallpaper(void *data)
 	return 0;
 }
 
-static void
-showtask(Monitor *monitor, Task *task)
-{
-	Wallpaper *wallpaper = &monitor->wallpaper;
-
-	if (task->read) {
-		showpixels(wallpaper->buffer, task->buffer, (struct wlr_box){ monitor->geometry.x, monitor->geometry.y,
-				monitor->geometry.width, monitor->geometry.height });
-	} else {
-		fprintf(stderr, "oranger: cannot read the wallpaper %s\n",
-				task->form.source == SourceBuiltin ? task->form.name : task->path);
-		wlr_buffer_drop(&task->buffer->base);
-	}
-	if (slideshow(&wallpaper->form))
-		wl_event_source_timer_update(wallpaper->timer, wallpaper->form.seconds * 1000);
-}
-
-static int
-taskdone(int descriptor, uint32_t mask, void *data)
-{
-	Task *task;
-
-	while (read(descriptor, &task, sizeof(task)) == sizeof(task)) {
-		wl_list_remove(&task->link);
-		if (task->monitor && task->serial == task->monitor->wallpaper.serial)
-			showtask(task->monitor, task);
-		else
-			wlr_buffer_drop(&task->buffer->base);
-		free(task);
-	}
-	return 0;
-}
-
-/* stops the slideshow and drops the image; a task under way is dropped when done */
+/* Stops the slideshow and drops the image; a task under way is dropped when done. One whose first
+ * listing is cut short starts anew when placed again. */
 static void
 stopwallpaper(Wallpaper *wallpaper)
 {
 	wallpaper->serial++;
 	wl_event_source_timer_update(wallpaper->timer, 0);
-	wlr_scene_buffer_set_buffer(wallpaper->buffer, NULL);
+	clearpane(&wallpaper->pane);
 	wallpaper->width = wallpaper->height = 0;
-}
-
-void
-startwallpapers(void)
-{
-	wl_list_init(&tasks);
-	wl_list_init(&queue);
-	if (pipe(taskpipe) || fcntl(taskpipe[0], F_SETFL, O_NONBLOCK) || fcntl(taskpipe[0], F_SETFD, FD_CLOEXEC)
-			|| fcntl(taskpipe[1], F_SETFD, FD_CLOEXEC))
-		die("oranger: cannot make the wallpaper pipe");
-	if (pthread_create(&worker, NULL, readtasks, NULL))
-		die("oranger: cannot start the wallpaper thread");
-	wl_event_loop_add_fd(event_loop, taskpipe[0], WL_EVENT_READABLE, taskdone, NULL);
-	srand((unsigned int)time(NULL));
-}
-
-/* the worker ends once its task under way is done; the queued ones go with their monitors */
-void
-stopwallpapers(void)
-{
-	pthread_mutex_lock(&queuelock);
-	stopping = 1;
-	pthread_cond_signal(&queued);
-	pthread_mutex_unlock(&queuelock);
-	pthread_join(worker, NULL);
+	wallpaper->hasform = wallpaper->drawn;
 }
 
 void
 createwallpaper(Monitor *monitor)
 {
-	monitor->wallpaper.buffer = wlr_scene_buffer_create(wallpapers, NULL);
+	monitor->wallpaper.pane = createpane(wallpapers);
 	monitor->wallpaper.timer = wl_event_loop_add_timer(event_loop, stepwallpaper, monitor);
 }
 
@@ -433,7 +427,7 @@ destroywallpaper(Monitor *monitor)
 	}
 	wl_event_source_remove(monitor->wallpaper.timer);
 	forgetpaths(&monitor->wallpaper);
-	wlr_scene_node_destroy(&monitor->wallpaper.buffer->node);
+	wlr_scene_node_destroy(&monitor->wallpaper.pane.tree->node);
 }
 
 static int
@@ -463,7 +457,7 @@ placewallpaper(Monitor *monitor)
 		wallpaper->hasform = wallpaper->drawn = 0;
 		return;
 	}
-	wlr_scene_node_set_position(&wallpaper->buffer->node, monitor->geometry.x, monitor->geometry.y);
+	wlr_scene_node_set_position(&wallpaper->pane.tree->node, monitor->geometry.x, monitor->geometry.y);
 	if (!wallpaper->hasform || !sameform(&wallpaper->form, &form)) {
 		wallpaper->serial++;
 		wl_event_source_timer_update(wallpaper->timer, 0);
@@ -472,8 +466,8 @@ placewallpaper(Monitor *monitor)
 		wallpaper->drawn = 0;
 		wallpaper->form = form;
 		nextwallpaper(monitor);
-	} else if (wallpaper->drawn && (wallpaper->width != (int)((float)monitor->geometry.width * monitor->wlr_output->scale + 0.5f)
-			|| wallpaper->height != (int)((float)monitor->geometry.height * monitor->wlr_output->scale + 0.5f))) {
+	} else if (wallpaper->drawn && (wallpaper->width != scaled(monitor->geometry.width, monitor->wlr_output->scale)
+			|| wallpaper->height != scaled(monitor->geometry.height, monitor->wlr_output->scale))) {
 		drawwallpaper(monitor);
 	}
 }

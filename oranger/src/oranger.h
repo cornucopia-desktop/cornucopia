@@ -110,6 +110,27 @@ typedef struct {
 	Arg argument;
 } Button;
 
+/* work that may block, done on the worker's thread and then handed back to the main one */
+typedef struct Job Job;
+struct Job {
+	struct wl_list link; /* while waiting */
+	int waiting;
+	void (*work)(Job *job); /* on the worker's thread */
+	void (*done)(Job *job); /* on the main thread; the job is its to free */
+};
+
+/* a place filled with one color or with pixels */
+typedef struct {
+	struct wlr_scene_tree *tree;
+	struct wlr_scene_rect *color;
+	struct wlr_scene_buffer *pixels;
+} Pane;
+
+typedef struct {
+	uint32_t codepoint;
+	uint8_t *coverage; /* a cell of the font's; NULL while the slot is unused */
+} Glyph;
+
 typedef struct Monitor Monitor;
 typedef struct {
 	/* Must keep this field first */
@@ -186,6 +207,7 @@ typedef struct {
 	struct wl_list link;
 	int mapped;
 	struct wlr_layer_surface_v1 *layer_surface;
+	int framed; /* a (border ...) form names it */
 
 	struct wl_listener destroy;
 	struct wl_listener unmap;
@@ -212,8 +234,10 @@ typedef struct {
 
 typedef struct {
 	struct wlr_box box; /* layout-relative; placed while hidden too */
-	struct wlr_scene_buffer *buffer;
+	float scale; /* the monitor's, when placed */
+	Pane pane;
 	int hidden;
+	int stale; /* drawn again at the monitor's next frame it is shown at */
 } Tray;
 
 enum { SourceImage, SourceFolder, SourceList, SourceColor, SourceBuiltin }; /* a wallpaper's :image, :folder, :list or :color; or built in */
@@ -235,7 +259,7 @@ typedef struct {
 
 /* a monitor's wallpaper; its slideshow steps through paths */
 typedef struct {
-	struct wlr_scene_buffer *buffer;
+	Pane pane;
 	struct wl_event_source *timer;
 	int hasform;
 	WallpaperForm form;
@@ -260,10 +284,12 @@ struct Monitor {
 	struct wlr_box windowarea; /* window area, layout-relative */
 	struct wlr_box tabrow; /* layout-relative, the cell row above windowarea */
 	struct wlr_scene_buffer *tabrowbuffer;
+	uint64_t tabrowhash; /* of all the row was drawn from; 0 to draw it again */
 	Tray trays[2]; /* TrayLeft, TrayRight */
 	Wallpaper wallpaper;
 	Font font; /* the tab row's, at this monitor's scale */
 	int fontloaded;
+	Glyph glyphs[256]; /* the font's, each at its codepoint's remainder */
 	struct wl_list layers[4]; /* LayerSurface.link */
 	uint32_t tag; /* the tag it shows, one bit */
 	uint32_t assignedtags; /* its form's :tags */
@@ -371,6 +397,7 @@ extern Key *keys;
 extern size_t keycount;
 extern Button *buttons;
 extern size_t buttoncount;
+void setcolor(float color[static 4], uint32_t rgba);
 int appborder(const char *appid);
 float appopacity(const char *appid);
 int monitorform(struct wlr_output *output, MonitorForm *form);
@@ -433,6 +460,7 @@ void arrangelayers(Monitor *monitor);
 void createlayersurface(struct wl_listener *listener, void *data);
 void focuslayer(LayerSurface *layer);
 void keyboardfocusnotify(struct wl_listener *listener, void *data);
+void matchborders(void);
 void placesideapp(LayerSurface *layer, struct wlr_box box, int shown);
 void unfocuslayer(void);
 
@@ -520,17 +548,25 @@ typedef struct {
 const raster_image *appicon(const char *appid, int32_t size);
 const raster_image *pathicon(const char *path, int32_t size);
 const raster_image *namedicon(const char *name, int32_t size);
+void seticontheme(const char *name);
 void forgeticons(void);
+void forgetdrawn(void);
 void loadfont(Monitor *monitor);
+void closefont(Monitor *monitor);
+int scaled(int length, float scale);
 PixelBuffer *createpixels(struct wlr_box box, float scale);
+uint32_t premultiplied(uint32_t rgba);
 PixelBuffer *imagepixels(const raster_image *image);
 void showpixels(struct wlr_scene_buffer *node, PixelBuffer *buffer, struct wlr_box box);
+Pane createpane(struct wlr_scene_tree *parent);
+void clearpane(Pane *pane);
+void showpanecolor(Pane *pane, struct wlr_box box, uint32_t rgba, float opacity);
+void showpanepixels(Pane *pane, PixelBuffer *buffer, struct wlr_box box);
 void fill(PixelBuffer *buffer, struct wlr_box box, uint32_t rgba);
 void fillbox(PixelBuffer *buffer, struct wlr_box box, shapes_box look);
-void drawglyph(PixelBuffer *buffer, const Font *font, int left, int top, uint32_t codepoint, uint32_t rgba);
 void drawimage(PixelBuffer *buffer, const raster_image *image, int left, int top);
 int labellength(const char *label);
-void drawlabel(PixelBuffer *buffer, const Font *font, const char *label, int left, int top, int columns, uint32_t rgba);
+void drawlabel(PixelBuffer *buffer, Monitor *monitor, const char *label, int left, int top, int columns, uint32_t rgba);
 
 /* drop.c */
 int dragitemout(int side, const char *uri, uint32_t action, PixelBuffer *picture, float scale);
@@ -538,6 +574,8 @@ int droponto(Monitor *monitor, int side, double x, double y);
 
 /* items.c */
 void additem(int side, const char *uri, double x, double y);
+void itemschanged(void);
+int hasitems(int side);
 void closeitems(void);
 void drawitems(Monitor *monitor, int side, PixelBuffer *buffer);
 void fileuri(char uri[URIMAX], const char *path);
@@ -551,7 +589,8 @@ void removeuri(int side, const char *uri);
 int rightpressitem(Monitor *monitor, int side, double x, double y, uint32_t time);
 
 /* tray.c */
-void drawtrays(void);
+void drawtrays(Monitor *monitor);
+void staletray(int side);
 void placetrays(Monitor *monitor, struct wlr_box *area, LayerSurface *const apps[2]);
 int trayat(Monitor *monitor, double x, double y, int *side);
 void toggletray(const Arg *argument);
@@ -561,8 +600,12 @@ int slideshow(const WallpaperForm *form);
 void createwallpaper(Monitor *monitor);
 void destroywallpaper(Monitor *monitor);
 void placewallpaper(Monitor *monitor);
-void startwallpapers(void);
-void stopwallpapers(void);
+
+/* worker.c */
+void queuejob(Job *job);
+int canceljob(Job *job);
+void startworker(void);
+void stopworker(void);
 
 /* tabrow.c */
 void drawtabrow(Monitor *monitor);

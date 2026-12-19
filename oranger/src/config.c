@@ -363,8 +363,8 @@ text(const char *kind, const char *key)
 	return value && value->type != FORMS_LIST ? value->text : NULL;
 }
 
-static void
-setcolor(float color[4], uint32_t rgba)
+void
+setcolor(float color[static 4], uint32_t rgba)
 {
 	color[0] = (float)((rgba >> 24) & 0xff) / 255.0f;
 	color[1] = (float)((rgba >> 16) & 0xff) / 255.0f;
@@ -1053,7 +1053,7 @@ listmonitors(void)
 		memcpy(new, old, before);
 		memcpy(new + before, listing, listinglength);
 		memcpy(new + before + listinglength, end, after);
-		if (piece_file_replace(configpath, new, before + listinglength + after)) {
+		if (replacefile(configpath, new, before + listinglength + after)) {
 			free(configwritten);
 			configwritten = new;
 		} else {
@@ -1170,7 +1170,7 @@ takeconfig(void)
 	borderpixels = (unsigned int)integer("look", "border", 0, INT_MAX);
 	takefont();
 	cellheight = (uint32_t)integer("look", "cells", 6, 200);
-	raster_icon_theme(text("look", "icons"));
+	seticontheme(text("look", "icons"));
 
 	readside(TrayLeft);
 	readside(TrayRight);
@@ -1249,7 +1249,6 @@ reload(const Arg *argument)
 {
 	forms_file *file = readfile(configpath);
 	Client *client, *focused = focustop(selectedmonitor);
-	Monitor *monitor;
 
 	if (!file)
 		return;
@@ -1269,12 +1268,10 @@ reload(const Arg *argument)
 		resize(client, client->geometry);
 	}
 	forgeticons();
-	wl_list_for_each(monitor, &monitors, link) {
-		arrangelayers(monitor);
-		arrange(monitor);
-	}
+	forgetdrawn();
+	matchborders();
 	configureinput();
-	configuremonitors();
+	configuremonitors(); /* arranges each monitor */
 	recolorall();
 	watchconfig();
 }

@@ -1,0 +1,135 @@
+diff -ru a/include/wlr/types/wlr_scene.h b/include/wlr/types/wlr_scene.h
+--- a/include/wlr/types/wlr_scene.h
++++ b/include/wlr/types/wlr_scene.h
+@@ -127,6 +127,7 @@
+ 
+ 	struct {
+ 		struct wlr_box clip;
++		float opacity; // the compositor's, without the client's alpha modifier
+ 
+ 		struct wlr_addon addon;
+ 
+@@ -444,6 +445,14 @@
+ 	struct wlr_scene_buffer *scene_buffer);
+ 
+ /**
++ * Set the compositor's opacity for this surface. It is multiplied with the
++ * client's alpha-modifier-v1 state and kept across surface commits. Subsurfaces
++ * added later start with their parent's.
++ */
++void wlr_scene_surface_set_opacity(struct wlr_scene_surface *scene_surface,
++	float opacity);
++
++/**
+  * Call wlr_surface_send_frame_done() if the surface is visible.
+  */
+ void wlr_scene_surface_send_frame_done(struct wlr_scene_surface *scene_surface,
+diff -ru a/types/scene/subsurface_tree.c b/types/scene/subsurface_tree.c
+--- a/types/scene/subsurface_tree.c
++++ b/types/scene/subsurface_tree.c
+@@ -198,13 +198,13 @@
+ };
+ 
+ static struct wlr_scene_subsurface_tree *scene_surface_tree_create(
+-	struct wlr_scene_tree *parent, struct wlr_surface *surface);
++	struct wlr_scene_tree *parent, struct wlr_surface *surface, float opacity);
+ 
+ static bool subsurface_tree_create_subsurface(
+ 		struct wlr_scene_subsurface_tree *parent,
+ 		struct wlr_subsurface *subsurface) {
+ 	struct wlr_scene_subsurface_tree *child = scene_surface_tree_create(
+-		parent->tree, subsurface->surface);
++		parent->tree, subsurface->surface, parent->scene_surface->opacity);
+ 	if (child == NULL) {
+ 		return false;
+ 	}
+@@ -236,7 +236,7 @@
+ };
+ 
+ static struct wlr_scene_subsurface_tree *scene_surface_tree_create(
+-		struct wlr_scene_tree *parent, struct wlr_surface *surface) {
++		struct wlr_scene_tree *parent, struct wlr_surface *surface, float opacity) {
+ 	struct wlr_scene_subsurface_tree *subsurface_tree =
+ 		calloc(1, sizeof(*subsurface_tree));
+ 	if (subsurface_tree == NULL) {
+@@ -253,6 +253,7 @@
+ 	if (subsurface_tree->scene_surface == NULL) {
+ 		goto error_scene_surface;
+ 	}
++	wlr_scene_surface_set_opacity(subsurface_tree->scene_surface, opacity);
+ 
+ 	subsurface_tree->surface = surface;
+ 
+@@ -306,7 +307,7 @@
+ struct wlr_scene_tree *wlr_scene_subsurface_tree_create(
+ 		struct wlr_scene_tree *parent, struct wlr_surface *surface) {
+ 	struct wlr_scene_subsurface_tree *subsurface_tree =
+-		scene_surface_tree_create(parent, surface);
++		scene_surface_tree_create(parent, surface, 1);
+ 	if (subsurface_tree == NULL) {
+ 		return NULL;
+ 	}
+diff -ru a/types/scene/surface.c b/types/scene/surface.c
+--- a/types/scene/surface.c
++++ b/types/scene/surface.c
+@@ -235,6 +235,16 @@
+ 	return a < b ? a : b;
+ }
+ 
++static void surface_update_opacity(struct wlr_scene_surface *scene_surface) {
++	float opacity = scene_surface->opacity;
++	const struct wlr_alpha_modifier_surface_v1_state *alpha_modifier_state =
++		wlr_alpha_modifier_v1_get_surface_state(scene_surface->surface);
++	if (alpha_modifier_state != NULL) {
++		opacity *= (float)alpha_modifier_state->multiplier;
++	}
++	wlr_scene_buffer_set_opacity(scene_surface->buffer, opacity);
++}
++
+ static void surface_reconfigure(struct wlr_scene_surface *scene_surface) {
+ 	struct wlr_scene_buffer *scene_buffer = scene_surface->buffer;
+ 	struct wlr_surface *surface = scene_surface->surface;
+@@ -280,13 +290,6 @@
+ 		return;
+ 	}
+ 
+-	float opacity = 1.0;
+-	const struct wlr_alpha_modifier_surface_v1_state *alpha_modifier_state =
+-		wlr_alpha_modifier_v1_get_surface_state(surface);
+-	if (alpha_modifier_state != NULL) {
+-		opacity = (float)alpha_modifier_state->multiplier;
+-	}
+-
+ 	enum wlr_color_transfer_function tf = WLR_COLOR_TRANSFER_FUNCTION_GAMMA22;
+ 	enum wlr_color_named_primaries primaries = WLR_COLOR_NAMED_PRIMARIES_SRGB;
+ 	const struct wlr_image_description_v1_data *img_desc =
+@@ -313,7 +316,7 @@
+ 	wlr_scene_buffer_set_source_box(scene_buffer, &src_box);
+ 	wlr_scene_buffer_set_dest_size(scene_buffer, width, height);
+ 	wlr_scene_buffer_set_transform(scene_buffer, state->transform);
+-	wlr_scene_buffer_set_opacity(scene_buffer, opacity);
++	surface_update_opacity(scene_surface);
+ 	wlr_scene_buffer_set_transfer_function(scene_buffer, tf);
+ 	wlr_scene_buffer_set_primaries(scene_buffer, primaries);
+ 	wlr_scene_buffer_set_color_encoding(scene_buffer, color_encoding);
+@@ -437,6 +440,7 @@
+ 
+ 	surface->buffer = scene_buffer;
+ 	surface->surface = wlr_surface;
++	surface->opacity = 1;
+ 	scene_buffer->point_accepts_input = scene_buffer_point_accepts_input;
+ 
+ 	surface->outputs_update.notify = handle_scene_buffer_outputs_update;
+@@ -462,6 +466,12 @@
+ 	return surface;
+ }
+ 
++void wlr_scene_surface_set_opacity(struct wlr_scene_surface *scene_surface,
++		float opacity) {
++	scene_surface->opacity = opacity;
++	surface_update_opacity(scene_surface);
++}
++
+ void scene_surface_set_clip(struct wlr_scene_surface *surface, struct wlr_box *clip) {
+ 	if (wlr_box_equal(clip, &surface->clip)) {
+ 		return;

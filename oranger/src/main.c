@@ -104,7 +104,7 @@ cleanup(void)
 	reportclose();
 	closeitems();
 	closeconfig();
-	stopwallpapers();
+	stopworker();
 #ifdef XWAYLAND
 	wlr_xwayland_destroy(xwayland);
 	xwayland = NULL;
@@ -126,6 +126,7 @@ cleanup(void)
 	/* Destroy after the wayland display (when the monitors are already destroyed)
 	   to avoid destroying them with an invalid scene output. */
 	wlr_scene_node_destroy(&scene->tree.node);
+	forgeticons();
 }
 
 void
@@ -186,6 +187,8 @@ gpureset(struct wl_listener *listener, void *data)
 	wl_list_for_each(monitor, &monitors, link) {
 		wlr_output_init_render(monitor->wlr_output, allocator, renderer);
 	}
+	forgetdrawn(); /* the textures went with the old renderer */
+	drawtabrows();
 
 	wlr_allocator_destroy(old_allocator);
 	wlr_renderer_destroy(old_renderer);
@@ -330,7 +333,8 @@ setup(void)
 	scene = wlr_scene_create();
 	root_background = wlr_scene_rect_create(&scene->tree, 0, 0, rootcolor);
 	wallpapers = wlr_scene_tree_create(&scene->tree);
-	startwallpapers();
+	startworker();
+	srand((unsigned int)time(NULL)); /* for the wallpapers' order */
 	for (index = 0; index < NUM_LAYERS; index++)
 		layers[index] = wlr_scene_tree_create(&scene->tree);
 	drag_icon = wlr_scene_tree_create(&scene->tree);

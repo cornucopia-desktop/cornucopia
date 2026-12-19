@@ -211,10 +211,11 @@ step(void *data)
 				/ (box->height * mainmonitor->wlr_output->scale);
 		pinned = (hold.state == Moving || hold.state == Dropped) && hold.side == side
 				? &itemlists[side].items[hold.index] : NULL;
-		moving |= pushstep(&itemlists[side], halfwidth, halfheight, pinned);
+		if (pushstep(&itemlists[side], halfwidth, halfheight, pinned)) {
+			moving = 1;
+			staletray(side);
+		}
 	}
-	if (moving)
-		drawtrays();
 	if (moving && ++steps < STEPLIMIT)
 		wl_event_source_timer_update(stepsource, STEPMILLISECONDS);
 	else
@@ -265,12 +266,28 @@ drawitems(Monitor *monitor, int side, PixelBuffer *buffer)
 		cellwidth = (int)monitor->font.cell_width;
 		columns = box.width / cellwidth;
 		length = MIN(labellength(item->label), columns);
-		drawlabel(buffer, &monitor->font, item->label, box.x + (box.width - length * cellwidth) / 2, box.y + size,
+		drawlabel(buffer, monitor, item->label, box.x + (box.width - length * cellwidth) / 2, box.y + size,
 				columns, scheme[0x5]);
 	}
 }
 
-/* a dropped URI: a new item at x, y, or the one already in the tray moved there */
+int
+hasitems(int side)
+{
+	return itemlists[side].count > 0;
+}
+
+/* Items came, left or were renamed: their folders are watched and the push runs. One call serves
+ * any number of them. */
+void
+itemschanged(void)
+{
+	watchfolders();
+	pushitems();
+}
+
+/* A dropped URI: a new item at x, y, or the one already in the tray moved there. itemschanged is
+ * due after the last one. */
 void
 additem(int side, const char *uri, double x, double y)
 {
@@ -283,14 +300,12 @@ additem(int side, const char *uri, double x, double y)
 		list->items = erealloc(list->items, (list->count + 1) * sizeof(*list->items));
 		item = &list->items[list->count++];
 		*item = makeitem(uri, x, y);
-		watchfolders();
 	}
 	item->x = x;
 	item->y = y;
 	item->velocityx = item->velocityy = 0;
 	list->moved = 1;
-	drawtrays();
-	pushitems();
+	staletray(side);
 }
 
 /* the item under a layout point, the one drawn last on top; returns whether one was there */
@@ -299,7 +314,7 @@ itemat(Monitor *monitor, int side, double x, double y, size_t *index)
 {
 	struct wlr_box tray = monitor->trays[side].box, box;
 	float scale = monitor->wlr_output->scale;
-	int width = (int)((float)tray.width * scale + 0.5f), height = (int)((float)tray.height * scale + 0.5f);
+	int width = scaled(tray.width, scale), height = scaled(tray.height, scale);
 
 	loadfont(monitor);
 	for (*index = itemlists[side].count; (*index)-- > 0;) {
@@ -328,8 +343,9 @@ pressitem(Monitor *monitor, int side, double x, double y, uint32_t button)
 	return 1;
 }
 
+/* itemschanged is due after the last one */
 void
-removeitem(int side, size_t index)
+takeout(int side, size_t index)
 {
 	ItemList *list = &itemlists[side];
 	Item *item = &list->items[index];
@@ -341,9 +357,14 @@ removeitem(int side, size_t index)
 	list->count--;
 	list->moved = 1;
 	forgethold(side);
-	watchfolders();
-	drawtrays();
-	pushitems();
+	staletray(side);
+}
+
+static void
+removeitem(int side, size_t index)
+{
+	takeout(side, index);
+	itemschanged();
 }
 
 static int
@@ -375,22 +396,25 @@ removelink(int side, const char *uri)
 }
 
 /* Path items of the old path take the new one, where they lie; ones already at the new path
- * leave, as the renamed file replaced theirs. */
-void
+ * leave, as the renamed file replaced theirs. Returns whether there were any; then itemschanged
+ * is due. */
+int
 renameitems(const char *oldpath, const char *newpath)
 {
 	char uri[URIMAX];
 	ItemList *list;
 	Item *item;
 	size_t index;
-	int side;
+	int side, changed = 0, watch;
 
 	fileuri(uri, newpath);
 	for (side = TrayLeft; side <= TrayRight; side++) {
 		list = &itemlists[side];
 		for (index = list->count; index-- > 0;) {
-			if (list->items[index].kind == ItemPath && !strcmp(list->items[index].path, newpath))
-				removeitem(side, index);
+			if (list->items[index].kind == ItemPath && !strcmp(list->items[index].path, newpath)) {
+				takeout(side, index);
+				changed = 1;
+			}
 		}
 		for (item = list->items; item < list->items + list->count; item++) {
 			if (item->kind != ItemPath || strcmp(item->path, oldpath))
@@ -398,12 +422,14 @@ renameitems(const char *oldpath, const char *newpath)
 			free(item->uri);
 			free(item->path);
 			free(item->label);
+			watch = item->watch;
 			*item = makeitem(uri, item->x, item->y);
-			list->moved = 1;
+			item->watch = watch;
+			list->moved = changed = 1;
+			staletray(side);
 		}
 	}
-	drawtrays();
-	pushitems();
+	return changed;
 }
 
 /* The second right press on one item within DOUBLEMILLISECONDS removes it; returns whether it did. */
@@ -463,7 +489,7 @@ moveitem(double x, double y)
 	item->x = MIN(1, MAX(0, (x - hold.tray.x) / hold.tray.width));
 	item->y = MIN(1, MAX(0, (y - hold.tray.y) / hold.tray.height));
 	itemlists[hold.side].moved = 1;
-	drawtrays();
+	staletray(hold.side);
 	pushitems();
 	return 0;
 }

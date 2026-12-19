@@ -77,9 +77,8 @@ readitems(int side)
 	free(list->written);
 	list->written = text;
 	list->moved = 0;
-	watchfolders();
-	drawtrays();
-	pushitems();
+	staletray(side);
+	itemschanged();
 }
 
 /* " and \ are percent-encoded, as a URI allows */
@@ -107,7 +106,7 @@ writeitems(int side)
 	}
 	fclose(stream);
 
-	if (!piece_file_replace(list->path, text, length)) {
+	if (!replacefile(list->path, text, length)) {
 		fprintf(stderr, "oranger: cannot write %s\n", list->path);
 		free(text);
 		return;
@@ -136,7 +135,7 @@ watchfolders(void)
 	size_t formercount = foldercount, index;
 	int watch, side;
 	char folder[PATH_MAX], *slash;
-	const Item *item;
+	Item *item;
 
 	if (watchdescriptor < 0)
 		return;
@@ -150,7 +149,7 @@ watchfolders(void)
 			if (!(slash = strrchr(folder, '/')))
 				continue;
 			slash[1] = '\0';
-			watch = inotify_add_watch(watchdescriptor, folder, FOLDEREVENTS);
+			item->watch = watch = inotify_add_watch(watchdescriptor, folder, FOLDEREVENTS);
 			if (watch < 0 || watch == statewatch || findwatch(folderwatches, foldercount, watch))
 				continue;
 			folderwatches = erealloc(folderwatches, (foldercount + 1) * sizeof(*folderwatches));
@@ -165,37 +164,57 @@ watchfolders(void)
 	free(former);
 }
 
-static void
+static int
 followrename(const struct inotify_event *event, const char *oldname)
 {
 	FolderWatch *folder = findwatch(folderwatches, foldercount, event->wd);
 	char oldpath[PATH_MAX], newpath[PATH_MAX];
 
 	if (!folder)
-		return;
+		return 0;
 	snprintf(oldpath, sizeof(oldpath), "%s%s", folder->folder, oldname);
 	snprintf(newpath, sizeof(newpath), "%s%s", folder->folder, event->name);
-	renameitems(oldpath, newpath);
+	return renameitems(oldpath, newpath);
 }
 
-/* path items whose path names nothing now leave */
+/* the path items in the event's folder, or all of them when events were lost */
 static void
-removegone(void)
+suspectitems(const struct inotify_event *event)
 {
-	struct stat status;
-	size_t index;
+	Item *item;
 	int side;
 
 	for (side = TrayLeft; side <= TrayRight; side++) {
-		for (index = itemlists[side].count; index-- > 0;) {
-			if (itemlists[side].items[index].kind == ItemPath && lstat(itemlists[side].items[index].path, &status)
-					&& (errno == ENOENT || errno == ENOTDIR))
-				removeitem(side, index);
-		}
+		for (item = itemlists[side].items; item < itemlists[side].items + itemlists[side].count; item++)
+			item->suspect |= event->mask & IN_Q_OVERFLOW || item->watch == event->wd;
 	}
 }
 
-/* a rename in one folder followed; returns whether the event may have taken a file away */
+/* suspect path items whose path names nothing now leave; returns whether any did */
+static int
+removegone(void)
+{
+	struct stat status;
+	Item *item;
+	size_t index;
+	int side, removed = 0;
+
+	for (side = TrayLeft; side <= TrayRight; side++) {
+		for (index = itemlists[side].count; index-- > 0;) {
+			item = &itemlists[side].items[index];
+			if (item->kind == ItemPath && item->suspect && lstat(item->path, &status)
+					&& (errno == ENOENT || errno == ENOTDIR)) {
+				takeout(side, index);
+				removed = 1;
+			} else {
+				item->suspect = 0;
+			}
+		}
+	}
+	return removed;
+}
+
+/* a rename in one folder followed; returns whether items changed */
 static int
 folderevent(const struct inotify_event *event)
 {
@@ -213,12 +232,11 @@ folderevent(const struct inotify_event *event)
 			if (movefroms[index].waiting && movefroms[index].cookie == event->cookie
 					&& movefroms[index].watch == event->wd) {
 				movefroms[index].waiting = 0;
-				followrename(event, movefroms[index].name);
-				break;
+				return followrename(event, movefroms[index].name);
 			}
 		}
 	}
-	return !(event->mask & IN_IGNORED);
+	return 0;
 }
 
 static int
@@ -229,13 +247,15 @@ changed(int descriptor, uint32_t mask, void *data)
 	char name[32];
 	ssize_t length;
 	char *at;
-	int side, foldersmoved = 0;
+	int side, itemsmoved = 0;
 
 	while ((length = read(descriptor, events, sizeof(events))) > 0) {
 		for (at = events; at < events + length; at += sizeof(*event) + event->len) {
 			event = (const struct inotify_event *)at;
 			if (event->wd != statewatch) {
-				foldersmoved |= folderevent(event);
+				itemsmoved |= folderevent(event);
+				if (!(event->mask & IN_IGNORED))
+					suspectitems(event);
 				continue;
 			}
 			for (side = TrayLeft; side <= TrayRight; side++) {
@@ -245,8 +265,8 @@ changed(int descriptor, uint32_t mask, void *data)
 			}
 		}
 	}
-	if (foldersmoved)
-		removegone();
+	if (removegone() || itemsmoved)
+		itemschanged();
 	return 0;
 }
 

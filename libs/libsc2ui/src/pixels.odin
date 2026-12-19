@@ -79,6 +79,7 @@ Thumbnail_State :: enum u8 {
     None,   // the file has none, or is not a regular file
 }
 
+// (hole sc2ui-pixel-eviction :tags (perf ui) :sev polish) pixel cache bumps to 128 MiB then wipes every cached image at once without madvise(MADV_DONTNEED); needs LRU eviction and a budget policy.
 // Starts a frame; a new cell size, a new font or a full pixel area starts the cache over.
 // Thumbnails answered since the last frame are taken.
 images_begin :: proc(images: ^Images, app: ^App) {

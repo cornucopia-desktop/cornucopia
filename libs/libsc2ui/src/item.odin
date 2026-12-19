@@ -305,6 +305,7 @@ path_source :: proc(size: i32, path: string) -> string {
     return fmt.tprintf("path %d %s", size, path)
 }
 
+// (hole third-party-thumbnails :tags (perf ui raster) :sev polish) path_icon queues thumbnails only for images and 3D models; showing pre-cached video/PDF thumbnails made by other apps needs a cheap cache-hit probe.
 // What a file's icon at size is so far. The thumbnail of an image or a 3D model is asked for at size
 // the first time it is drawn.
 @(private)

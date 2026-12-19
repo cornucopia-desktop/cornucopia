@@ -143,6 +143,7 @@ tab_make :: proc(pearuser: ^Pearuser, path: string, view: View_Kind) {
     case .Conf:
         text_tab_open(pearuser, path)
     case .Image:
+        // (hole pearuser-unreadable-image-tab :tags (perf pearuser) :sev polish) async image decode opens a tab showing the error instead of blocking to reject corrupt files; decide whether to auto-close the tab on decode failure.
         shown: image.Image
         image.open(&shown, path)
         tab_add(pearuser, shown)

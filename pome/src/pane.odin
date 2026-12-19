@@ -72,6 +72,7 @@ pane_run_of :: proc(pome: ^Pome, line: ^lua.State) -> (run: ^Run, ok: bool) {
     return
 }
 
+// (hole pome-pane-output-cap :tags (perf pome) :sev polish) pane keeps full stdout and stderr across up to 16 runs with no memory cap; needs a truncation policy or config key.
 // A line's last value: its run's output, else the status line.
 pane_output :: proc(pome: ^Pome, line: ^lua.State, value: string) {
     run, is_run := pane_run_of(pome, line)

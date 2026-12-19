@@ -99,6 +99,7 @@ pkg_fill :: proc(figer: ^Figer, query: string) {
     if query != text_string(&pkg_query) {
         pkg_query.length = copy(pkg_query.buffer[:], query)
         pkg.packages.cursor = 0
+        // (hole pkg-search-debounce :tags (perf figer) :sev polish) :pkg spawns xbps-query -Rs on every keystroke past 3 chars and re-runs xbps-install -Mun on every visit; needs a typing debounce or Enter trigger and an update TTL.
         if len(query) >= PKG_SEARCH_LENGTH {
             read_start(&pkg_search_read)
         }

@@ -489,7 +489,7 @@ weather_text :: proc(bar: ^Bar) -> string {
 
 // --------------------------------------------------------------- actions
 
-// (hole currant-proc-poll :tags (bar post-release-feature) :sev polish) processes_check crawls every /proc/<pid>/comm once a second to light :running actions and truncates names at 15 bytes; tracking spawned PIDs or reporting state over kipp avoids polling /proc.
+// (hole currant-proc-poll :tags (bar perf post-release-feature) :sev polish) processes_check crawls every /proc/<pid>/comm once a second to light :running actions and truncates names at 15 bytes; tracking spawned PIDs or reporting state over kipp avoids polling /proc.
 // Once a second: which of the actions' :running names have a process. A name is matched on the
 // 15 bytes the kernel keeps of it.
 processes_check :: proc(bar: ^Bar, now: i64) {

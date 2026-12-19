@@ -96,6 +96,7 @@ Line_Shown :: struct {
     number:                 int,
 }
 
+// (hole picker-size-walk :tags (perf pearuser pome) :sev polish) picker_open walks the folder tree synchronously on the UI thread to check the warning limit; needs async counting or a config cap.
 // fff's index moves to folder first. No popup is up.
 picker_open :: proc(host: ^Host, kind: Pick_Kind, folder: string, line: ^lua.State) {
     picker := new(Picker)

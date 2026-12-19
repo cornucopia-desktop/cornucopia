@@ -1053,6 +1053,7 @@ listmonitors(void)
 		memcpy(new, old, before);
 		memcpy(new + before, listing, listinglength);
 		memcpy(new + before + listinglength, end, after);
+		/* (hole oranger-config-async-fsync :tags (perf oranger) :sev polish) listmonitors writes oranger.conf without fsync to avoid blocking the compositor; move fsync to worker.c if power-loss durability is wanted. */
 		if (replacefile(configpath, new, before + listinglength + after)) {
 			free(configwritten);
 			configwritten = new;

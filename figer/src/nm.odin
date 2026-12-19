@@ -48,7 +48,7 @@ Nm_Report :: struct {
 }
 
 nm: Nm
-nm_read := Read(Nm_Part){begin = nm_read_begin, take = nm_take, show = nm_show}
+nm_read := Read(Nm_Part){begin = nm_read_begin, take = nm_take, show = nm_show, watched = true}
 nm_report: Nm_Report
 nm_watch: Watch
 nm_rescan: bool  // the next read waits for a fresh scan; else it takes NetworkManager's list
@@ -59,7 +59,7 @@ nm_wifi_profile: Maybe(string)  // of the read shown
 @(init)
 nm_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"nm", paged(nm_page, &nm, nm_start, nm_fill, nm_act), false})
+    append(&homes, Home{"nm", paged(nm_page, &nm, nm_start, nm_fill, nm_act, watched = true), false})
 }
 
 nm_start :: proc(figer: ^Figer) {
@@ -69,7 +69,7 @@ nm_start :: proc(figer: ^Figer) {
 
 nm_fill :: proc(figer: ^Figer, query: string) {
     if watch_changed(&nm_watch) {
-        read_start(&nm_read)
+        read_follow(&nm_read)
     }
     read_end(figer, &nm_read)
 }

@@ -5,6 +5,7 @@ package figer
 
 import "base:runtime"
 import "core:fmt"
+import "core:mem/virtual"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
@@ -38,7 +39,18 @@ Notif_Row :: union {
     Notif_Dismiss,
 }
 
-notif_opened: map[string]bool  // by topic, so one stays open while others come and go
+// What notif_rows was made from, and how many notifications it has.
+Notif_Made :: struct {
+    takes:          int,  // kippsrv_takes then; 0 to make them again
+    query:          Text,
+    columns:        int,
+    matched, total: int,
+}
+
+notif_rows: [dynamic]Notif_Row
+notif_made: Notif_Made
+notif_lines: virtual.Arena      // the bodies' lines, until the rows are made again
+notif_opened: map[string]bool   // by topic, so one stays open while others come and go
 notif_cursor: int               // a row of notif_rows
 notif_scroll: int               // the first row shown
 notif_marked: bool              // notif/request action=read went out
@@ -57,14 +69,18 @@ notif_frame :: proc(figer: ^Figer, query: string) {
     }
     mu.layout_row(ctx, {-1}, i32(area_rows(figer)))
     area := mu.layout_next(ctx)
-    topics, total := notif_topics(query)
+    columns := int(area.w) - NOTIF_INDENT
+    if notif_made.takes != kippsrv_takes || notif_made.columns != columns || text_string(&notif_made.query) != query {
+        notif_rows_make(query, columns)
+    }
+    rows := notif_rows[:]
+    matched, total := notif_made.matched, notif_made.total
     waiting := "nothing waiting"
     if total > 0 {
-        waiting = len(topics) == total ? fmt.tprintf("%d waiting", total) : fmt.tprintf("%d of %d match", len(topics), total)
+        waiting = matched == total ? fmt.tprintf("%d waiting", total) : fmt.tprintf("%d of %d match", matched, total)
     }
     mu.draw_text(ctx, nil, waiting, {area.x, area.y}, ui.color(colors[3]))
 
-    rows := notif_rows(topics, int(area.w) - NOTIF_INDENT)
     height := max(int(area.h) - 2, 1)
     presses := ui.navigation_presses(figer)
     notif_cursor = notif_stop(rows, notif_cursor, presses[.DOWN] > 0 ? 1 : presses[.UP] > 0 ? -1 : 0)
@@ -84,7 +100,11 @@ notif_frame :: proc(figer: ^Figer, query: string) {
 
 // The notif/ topics the query matches, by id, and how many there are in all.
 notif_topics :: proc(query: string) -> (topics: []string, total: int) {
-    matched := make([dynamic]string, context.temp_allocator)
+    Match :: struct {
+        id:    int,
+        topic: string,
+    }
+    matched := make([dynamic]Match, context.temp_allocator)
     wanted := strings.to_lower(query, context.temp_allocator)
     for topic, payload in kippsrv.facts {
         if !strings.has_prefix(topic, "notif/") {
@@ -93,36 +113,39 @@ notif_topics :: proc(query: string) -> (topics: []string, total: int) {
         total += 1
         haystack := strings.concatenate({kipp.value(payload, "summary"), "\n", kipp.value(payload, "app")}, context.temp_allocator)
         if strings.contains(strings.to_lower(haystack, context.temp_allocator), wanted) {
-            append(&matched, topic)
+            id, _ := strconv.parse_int(topic[len("notif/"):])
+            append(&matched, Match{id, topic})
         }
     }
-    slice.sort_by(matched[:], proc(first, second: string) -> bool { return notif_id(first) < notif_id(second) })
-    return matched[:], total
-}
-
-notif_id :: proc(topic: string) -> int {
-    id, _ := strconv.parse_int(topic[len("notif/"):])
-    return id
+    slice.sort_by(matched[:], proc(first, second: Match) -> bool { return first.id < second.id })
+    topics = make([]string, len(matched), context.temp_allocator)
+    for match, index in matched {
+        topics[index] = match.topic
+    }
+    return topics, total
 }
 
 // A head per notification, and under an opened one its body, Open when it has an exec=, and Dismiss.
-notif_rows :: proc(topics: []string, columns: int) -> []Notif_Row {
-    rows := make([dynamic]Notif_Row, context.temp_allocator)
+notif_rows_make :: proc(query: string, columns: int) {
+    topics, total := notif_topics(query)
+    notif_made = {takes = kippsrv_takes, columns = columns, matched = len(topics), total = total}
+    notif_made.query.length = copy(notif_made.query.buffer[:], query)
+    clear(&notif_rows)
+    virtual.arena_free_all(&notif_lines)
     for topic in topics {
-        append(&rows, Notif_Head{topic})
+        append(&notif_rows, Notif_Head{topic})
         if !notif_opened[topic] {
             continue
         }
         payload := kippsrv.facts[topic]
-        for line in text_wrap(kipp.value(payload, "body"), columns) {
-            append(&rows, Notif_Body{line})
+        for line in text_wrap(kipp.value(payload, "body"), columns, virtual.arena_allocator(&notif_lines)) {
+            append(&notif_rows, Notif_Body{line})
         }
         if kipp.value(payload, "exec") != "" {
-            append(&rows, Notif_Open{topic})
+            append(&notif_rows, Notif_Open{topic})
         }
-        append(&rows, Notif_Dismiss{topic})
+        append(&notif_rows, Notif_Dismiss{topic})
     }
-    return rows[:]
 }
 
 // The row the cursor stops on from row, step rows at a time past a body's lines; row when there is none.
@@ -171,6 +194,7 @@ notif_choose :: proc(figer: ^Figer, row: Notif_Row) {
     case Notif_Head:
         stored := row.topic in notif_opened ? row.topic : strings.clone(row.topic)
         notif_opened[stored] = !notif_opened[row.topic]
+        notif_made.takes = 0
     case Notif_Body:
     case Notif_Open:
         ui.shell_detach(kipp.value(kippsrv.facts[row.topic], "exec"))
@@ -188,22 +212,26 @@ notif_dismiss :: proc(figer: ^Figer, topic: string) {
 }
 
 // text in lines of at most columns cells, broken at a space where one is; a newline breaks too.
-text_wrap :: proc(text: string, columns: int) -> []string {
-    lines := make([dynamic]string, context.temp_allocator)
+text_wrap :: proc(text: string, columns: int, allocator: runtime.Allocator) -> []string {
+    lines := make([dynamic]string, allocator)
     paragraphs := text
     for paragraph in strings.split_lines_iterator(&paragraphs) {
-        line := strings.builder_make(context.temp_allocator)
+        line := strings.builder_make(allocator)
+        filled := 0
         words := paragraph
         for word in strings.fields_iterator(&words) {
-            width := ui.text_width(nil, strings.to_string(line))
-            if strings.builder_len(line) > 0 && int(width) + 1 + int(ui.text_width(nil, word)) > columns {
+            width := int(ui.text_width(nil, word))
+            if strings.builder_len(line) > 0 && filled + 1 + width > columns {
                 append(&lines, strings.to_string(line))
-                line = strings.builder_make(context.temp_allocator)
+                line = strings.builder_make(allocator)
+                filled = 0
             }
             if strings.builder_len(line) > 0 {
                 strings.write_byte(&line, ' ')
+                filled += 1
             }
             strings.write_string(&line, word)
+            filled += width
         }
         append(&lines, strings.to_string(line))
     }

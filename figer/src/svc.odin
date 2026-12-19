@@ -11,8 +11,8 @@ import "core:slice"
 import "core:strings"
 import terminal "libs:libterminal/src"
 
-// dinit's own defaults; /lib/dinit.d is /usr/lib/dinit.d on a merged /usr.
-SVC_FOLDERS :: [?]string{"/etc/dinit.d", "/run/dinit.d", "/usr/local/lib/dinit.d", "/lib/dinit.d"}
+// dinit's own defaults, then the boot links; /lib/dinit.d is /usr/lib/dinit.d on a merged /usr.
+SVC_FOLDERS :: [?]string{"/etc/dinit.d", "/run/dinit.d", "/usr/local/lib/dinit.d", "/lib/dinit.d", SVC_BOOT_ENABLED, SVC_BOOT_SYSTEM}
 SVC_BOOT_ENABLED :: "/etc/dinit.d/boot.d"     // the boot service's, where dinitctl enable links
 SVC_BOOT_SYSTEM :: "/usr/lib/dinit.d/boot.d"  // dinit-chimera's system service's; dinitctl changes none
 
@@ -57,11 +57,19 @@ Svc_Service :: struct {
 // What a job of a read is for.
 Svc_Part :: enum {
     List,
+    Files,
+}
+
+// What one read took.
+Svc_Report :: struct {
+    services: [dynamic]Svc_Service,  // the ones dinit has loaded
+    files:    map[string]struct{},   // the names of the service files
+    boot:     map[string]Svc_Boot,   // by the name of the link
 }
 
 svc: Svc
 svc_read := Read(Svc_Part){begin = svc_read_begin, take = svc_take, show = svc_show}
-svc_report: [dynamic]Svc_Service  // what the read running takes
+svc_report: Svc_Report
 svc_known: []Svc_Service           // of the read shown, sorted by name
 svc_rows: [dynamic]Svc_Row         // in the order of the outline's items
 svc_query: Text
@@ -121,8 +129,14 @@ svc_act :: proc(figer: ^Figer, event: Event) {
 // (hole svc-backends :tags (figer post-release-feature) :sev gap) svc drives dinit only; on a system run by runit or systemd every read fails.
 svc_read_begin :: proc() {
     allocator := read_allocator(&svc_read)
-    svc_report = make([dynamic]Svc_Service, allocator)
+    svc_report = {
+        services = make([dynamic]Svc_Service, allocator),
+        files    = make(map[string]struct{}, allocator),
+        boot     = make(map[string]Svc_Boot, allocator),
+    }
+    folders := SVC_FOLDERS
     read_job_start_as_root(&svc_read, .List, "dinitctl", "--system", "list")
+    read_work_start(&svc_read, .Files, svc_folders_list, ..folders[:])
 }
 
 svc_take :: proc(figer: ^Figer, part: Svc_Part, output: string, ran: bool) {
@@ -132,8 +146,27 @@ svc_take :: proc(figer: ^Figer, part: Svc_Part, output: string, ran: bool) {
     allocator := read_allocator(&svc_read)
     text := output
     for line in strings.split_lines_iterator(&text) {
-        if service, ok := svc_line_read(line, allocator); ok {
-            append(&svc_report, service)
+        switch part {
+        case .List:
+            if service, ok := svc_line_read(line, allocator); ok {
+                append(&svc_report.services, service)
+            }
+        case .Files:
+            slash := strings.last_index_byte(line, '/')
+            if slash < 0 {
+                continue
+            }
+            name := strings.clone(line[slash + 1:], allocator)
+            switch line[:slash] {
+            case SVC_BOOT_ENABLED:
+                svc_report.boot[name] = .Enabled
+            case SVC_BOOT_SYSTEM:
+                if name not_in svc_report.boot {
+                    svc_report.boot[name] = .System
+                }
+            case:
+                svc_report.files[name] = {}
+            }
         }
     }
 }
@@ -162,49 +195,42 @@ svc_line_read :: proc(line: string, allocator: runtime.Allocator) -> (service: S
 // Adds the service files dinit has not loaded, as stopped, and each one's boot link.
 svc_show :: proc() {
     allocator := read_allocator(&svc_read)
-    names := make([dynamic]string, context.temp_allocator)
-    for service in svc_report {
-        append(&names, service.name)
+    for service in svc_report.services {
+        delete_key(&svc_report.files, service.name)
     }
-    for folder in SVC_FOLDERS {
-        for name in svc_folder_names(folder) {
-            if !slice.contains(names[:], name) {
-                append(&names, name)
-                append(&svc_report, Svc_Service{name = strings.clone(name, allocator)})
-            }
-        }
+    for name in svc_report.files {
+        append(&svc_report.services, Svc_Service{name = name})
     }
-    enabled := svc_folder_names(SVC_BOOT_ENABLED)
-    system := svc_folder_names(SVC_BOOT_SYSTEM)
-    for &service in svc_report {
-        switch {
-        case slice.contains(enabled, service.name):
-            service.boot = .Enabled
-        case slice.contains(system, service.name):
-            service.boot = .System
-        }
+    for &service in svc_report.services {
+        service.boot = svc_report.boot[service.name]
         service.label = svc_label(service, allocator)
     }
-    slice.sort_by(svc_report[:], proc(first, second: Svc_Service) -> bool { return first.name < second.name })
-    svc_known = svc_report[:]
+    slice.sort_by(svc_report.services[:], proc(first, second: Svc_Service) -> bool { return first.name < second.name })
+    svc_known = svc_report.services[:]
     svc_filter()
 }
 
-// The names of a folder's files and links, until the frame's end; none when it is missing.
-svc_folder_names :: proc(folder: string) -> []string {
-    names := make([dynamic]string, context.temp_allocator)
-    entries, _ := os.read_all_directory_by_path(folder, context.temp_allocator)
-    for entry in entries {
-        if (entry.type == .Regular || entry.type == .Symlink) && !strings.has_prefix(entry.name, ".") {
-            append(&names, entry.name)
+// A job's work: the path of each file and link in its folders, one a line. A missing folder has none.
+svc_folders_list :: proc(job: ^Job) {
+    paths := strings.builder_make(runtime.heap_allocator())
+    for folder in job.command {
+        entries, _ := os.read_all_directory_by_path(folder, context.temp_allocator)
+        for entry in entries {
+            if (entry.type == .Regular || entry.type == .Symlink) && !strings.has_prefix(entry.name, ".") {
+                strings.write_string(&paths, folder)
+                strings.write_byte(&paths, '/')
+                strings.write_string(&paths, entry.name)
+                strings.write_byte(&paths, '\n')
+            }
         }
     }
-    return names[:]
+    job.output = paths.buf[:]
 }
 
 // The rows for the query: with none, what runs, failed or starts at boot; else the names with it.
 svc_filter :: proc() {
     clear(&svc.services.items)
+    svc.services.stale = true
     clear(&svc_rows)
     wanted := strings.to_lower(text_string(&svc_query), context.temp_allocator)
     for service in svc_known {

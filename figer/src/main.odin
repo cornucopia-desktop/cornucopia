@@ -34,7 +34,8 @@ Home :: struct {
     jump: bool,  // the 1 to 9 gutter, for a home of long lists
 }
 
-// A home whose page is its NAME.page: start runs the first time it shows, fill puts the query and
+// A home whose page is its NAME.page: start runs the first time it shows, or each time for a
+// watched one, whose watches stop when another home shows; fill puts the query and
 // the system into the record before the page draws, act takes each event after.
 Paged :: struct {
     controls: []Control,
@@ -42,6 +43,7 @@ Paged :: struct {
     start:    proc(figer: ^Figer),
     fill:     proc(figer: ^Figer, query: string),
     act:      proc(figer: ^Figer, event: Event),
+    watched:  bool,
 }
 
 // A home the forms do not fit, which draws the area itself.
@@ -49,8 +51,8 @@ Drawn :: struct {
     frame: proc(figer: ^Figer, query: string),
 }
 
-paged :: proc(page: Page($Record), record: ^Record, start: proc(figer: ^Figer), fill: proc(figer: ^Figer, query: string), act: proc(figer: ^Figer, event: Event)) -> Paged {
-    return {page.controls, record, start, fill, act}
+paged :: proc(page: Page($Record), record: ^Record, start: proc(figer: ^Figer), fill: proc(figer: ^Figer, query: string), act: proc(figer: ^Figer, event: Event), watched := false) -> Paged {
+    return {page.controls, record, start, fill, act, watched}
 }
 
 homes: [dynamic]Home
@@ -147,10 +149,11 @@ request_take :: proc(figer: ^Figer, query: string) {
 frame :: proc(app: ^ui.App) {
     figer := (^Figer)(app)
     ctx := figer.ctx
-    kippsrv_take()
-    for event in kippsrv.events {
-        if event.topic == "figer/request" {
-            request_take(figer, kipp.value(event.payload, "query"))
+    if kippsrv_take() {
+        for event in kippsrv.events {
+            if event.topic == "figer/request" {
+                request_take(figer, kipp.value(event.payload, "query"))
+            }
         }
     }
     jump_leave(figer)
@@ -192,12 +195,14 @@ frame :: proc(app: ^ui.App) {
 
 home_draw :: proc(figer: ^Figer) {
     home, rest := route(string(figer.query[:figer.query_length]))
-    if home.name != figer.shown {
+    entered := home.name != figer.shown
+    if entered {
+        watches_stop()
         figer.shown, figer.cursor = home.name, {}
     }
     switch body in home.body {
     case Paged:
-        if !homes_started[home.name] {
+        if !homes_started[home.name] || (entered && body.watched) {
             homes_started[home.name] = true
             body.start(figer)
         }

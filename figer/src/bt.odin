@@ -56,7 +56,7 @@ Bt_Report :: struct {
 }
 
 bt: Bt
-bt_read := Read(Bt_Part){begin = bt_read_begin, take = bt_take, show = bt_show}
+bt_read := Read(Bt_Part){begin = bt_read_begin, take = bt_take, show = bt_show, watched = true}
 bt_report: Bt_Report
 bt_watch: Watch
 bt_rows: [dynamic]Bt_Row             // in the order of the outline's items
@@ -65,7 +65,7 @@ bt_listed_found: [dynamic]Bt_Device  // in the order of the list's rows
 @(init)
 bt_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"bt", paged(bt_page, &bt, bt_start, bt_fill, bt_act), false})
+    append(&homes, Home{"bt", paged(bt_page, &bt, bt_start, bt_fill, bt_act, watched = true), false})
 }
 
 bt_start :: proc(figer: ^Figer) {
@@ -76,7 +76,7 @@ bt_start :: proc(figer: ^Figer) {
 
 bt_fill :: proc(figer: ^Figer, query: string) {
     if watch_changed(&bt_watch) {
-        read_start(&bt_read)
+        read_follow(&bt_read)
     }
     read_end(figer, &bt_read)
 }
@@ -216,6 +216,7 @@ bt_show :: proc() {
     allocator := read_allocator(&bt_read)
     bt.power = bt_report.power
     bt.devices.items = make([dynamic]Outline_Item, allocator)
+    bt.devices.stale = true
     bt.found.items = make([dynamic]ui.Item, allocator)
     bt_rows = make([dynamic]Bt_Row, allocator)
     bt_listed_found = make([dynamic]Bt_Device, allocator)

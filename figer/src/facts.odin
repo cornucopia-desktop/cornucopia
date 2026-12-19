@@ -4,6 +4,7 @@ package figer
 
 import "core:fmt"
 import "core:os"
+import "core:sync"
 import "core:sys/posix"
 import "core:time"
 import kipp "libs:libkipp/src"
@@ -13,6 +14,7 @@ KIPPSRV_PATTERNS :: [?]string{"notif/*", "tray/*", "weather/*", "figer/request"}
 ASK_WAIT :: 500 * time.Millisecond
 
 kippsrv: kipp.Facts
+kippsrv_takes := 1  // goes up when the facts can have changed, so rows made from them are made again
 
 kippsrv_start :: proc() {
     patterns := KIPPSRV_PATTERNS
@@ -58,9 +60,20 @@ kippsrv_path :: proc() -> string {
     return fmt.tprintf("%s/kippsrv.sock", os.get_env("XDG_RUNTIME_DIR", context.temp_allocator))
 }
 
-// From the tick: what came since the last.
-kippsrv_take :: proc() {
+// From the tick: what came since the last; false when nothing did.
+kippsrv_take :: proc() -> bool {
+    if !kippsrv_waiting() {
+        return false
+    }
     kipp.facts_take(&kippsrv)
+    kippsrv_takes += 1
+    return true
+}
+
+@(private = "file")
+kippsrv_waiting :: proc() -> bool {
+    sync.guard(&kippsrv.lock)
+    return kippsrv.fresh || len(kippsrv.lines) > 0
 }
 
 kippsrv_publish :: proc(topic: string, fields: ..string) -> bool {

@@ -9,6 +9,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:sync"
+import "core:sys/linux"
 import "core:thread"
 import ui "libs:libsc2ui/src"
 
@@ -16,6 +17,7 @@ import ui "libs:libsc2ui/src"
 // takes it with job_end.
 Job :: struct {
     command:      []string,
+    work:         proc(job: ^Job),  // run in place of a command, with command as its arguments; it sets output
     input:        [len(ui.Secret{}.buffer) + 1]u8,  // written to its stdin, then zeroed
     input_length: int,
     state:        os.Process_State,
@@ -25,15 +27,32 @@ Job :: struct {
     ended:        bool,  // set last, by the job's thread
 }
 
-// A command that runs while figer does and prints on each change of its system, as `pactl
+// A command that runs while its home shows and prints on each change of its system, as `pactl
 // subscribe` and `dbus-monitor` do. Its output runs a tick and marks it changed.
 Watch :: struct {
-    output:  ^os.File,
-    process: os.Process,
-    changed: bool,  // set by the watch's thread
+    ignored: string,  // a line with this is no change
+    changed: bool,    // set by the reader's thread
 }
 
-watches: [dynamic]^Watch  // each started one, until watches_stop
+// One run of a watch's command, freed by its own thread: a new run can start before this one's ends.
+@(private = "file")
+Watch_Reader :: struct {
+    watch:  ^Watch,
+    output: ^os.File,
+}
+
+@(private = "file")
+Folder :: struct {
+    events: linux.Fd,
+    folder: linux.Wd,
+}
+
+// What watches for the home shown: commands, and folders under inotify.
+@(private = "file")
+watching: [dynamic]union {
+    os.Process,
+    Folder,
+}
 
 // Says why a command failed: its last line on stderr, else on stdout, where bluetoothctl puts
 // its errors.
@@ -91,9 +110,14 @@ job_refuse :: proc(job: ^Job, reason: string) {
 
 @(private = "file")
 job_run :: proc(job: ^Job) {
-    if job.input_length > 0 {
+    defer free_all(context.temp_allocator)
+    switch {
+    case job.work != nil:
+        job.work(job)
+        job.state.success = true
+    case job.input_length > 0:
         job_run_with_input(job)
-    } else {
+    case:
         job.state, job.output, job.errors, job.error = os.process_exec({command = job.command}, runtime.heap_allocator())
     }
     sync.atomic_store(&job.ended, true)
@@ -149,9 +173,9 @@ job_free :: proc(job: ^Job) {
     free(job, allocator)
 }
 
-// Starts command; called from a home's start.
+// Starts command; called from a watched home's start.
 watch_start :: proc(figer: ^Figer, watch: ^Watch, command: ..string) {
-    reader, writer, error := os.pipe()
+    output, writer, error := os.pipe()
     if error != nil {
         say(figer, fmt.tprint(command[0], "did not start:", error))
         return
@@ -161,33 +185,70 @@ watch_start :: proc(figer: ^Figer, watch: ^Watch, command: ..string) {
     os.close(writer)
     if error != nil {
         say(figer, fmt.tprint(command[0], "did not start:", error))
-        os.close(reader)
+        os.close(output)
         return
     }
-    watch.output = reader
-    watch.process = process
-    append(&watches, watch)
-    ui.reader_start(watch, watch_wait)
+    append(&watching, process)
+    sync.atomic_store(&watch.changed, false)
+    reader := new(Watch_Reader, runtime.heap_allocator())
+    reader^ = {watch, output}
+    ui.reader_start(reader, watch_wait)
 }
 
-// Kills and reaps each watch's command; its reader then reads the end and stops.
-watches_stop :: proc() {
-    for watch in watches {
-        _ = os.process_kill(watch.process)  // one that already ended is still reaped
-        _, _ = os.process_wait(watch.process)
+// Watches folder; called from a watched home's start. Its changes are ui.watch_take's.
+watch_folder_start :: proc(watch: ^ui.Watch, folder: string) {
+    if watch.events == 0 {
+        ui.watch_open(watch)
     }
-    clear(&watches)
+    path := strings.clone_to_cstring(folder, context.temp_allocator)
+    added, error := linux.inotify_add_watch(watch.events, path, {.CLOSE_WRITE, .MOVED_TO, .CREATE, .DELETE})
+    if error == .NONE {
+        append(&watching, Folder{watch.events, added})
+        ui.watch_take(watch)
+    }
+}
+
+// Ends what watches for the home shown: each command is killed and reaped, and its reader then
+// reads the end and stops.
+watches_stop :: proc() {
+    for source in watching {
+        switch source in source {
+        case os.Process:
+            _ = os.process_kill(source)  // one that already ended is still reaped
+            _, _ = os.process_wait(source)
+        case Folder:
+            linux.inotify_rm_watch(source.events, source.folder)
+        }
+    }
+    clear(&watching)
+}
+
+// A change not taken yet has run its tick, so more output runs none.
+@(private = "file")
+watch_wait :: proc(reader: ^Watch_Reader) -> bool {
+    buffer: [4096]byte
+    for {
+        count, error := os.read(reader.output, buffer[:])
+        if count <= 0 || error != nil {
+            os.close(reader.output)
+            free(reader, runtime.heap_allocator())
+            return false
+        }
+        if watch_has_change(reader.watch, string(buffer[:count])) && !sync.atomic_exchange(&reader.watch.changed, true) {
+            return true
+        }
+    }
 }
 
 @(private = "file")
-watch_wait :: proc(watch: ^Watch) -> bool {
-    buffer: [4096]byte
-    count, error := os.read(watch.output, buffer[:])
-    if count <= 0 || error != nil {
-        return false
+watch_has_change :: proc(watch: ^Watch, output: string) -> bool {
+    text := output
+    for line in strings.split_lines_iterator(&text) {
+        if line != "" && (watch.ignored == "" || !strings.contains(line, watch.ignored)) {
+            return true
+        }
     }
-    sync.atomic_store(&watch.changed, true)
-    return true
+    return false
 }
 
 // True once after each change.

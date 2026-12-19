@@ -19,6 +19,11 @@ Env :: struct {
 // An open dir's form, buttons only.
 Env_Item :: struct {}
 
+// What a job of a read is for.
+Env_Part :: enum {
+    Missing,
+}
+
 Env_Variable :: enum {
     Editor,
     Browser,
@@ -39,6 +44,9 @@ ENV_ROWS := [Env_Variable]Env_Row {
 }
 
 env: Env
+env_read := Read(Env_Part){begin = env_read_begin, take = env_take, show = env_show_read}
+env_report: map[string]struct{}                  // the dirs that are missing, expanded
+env_missing: map[string]struct{}                 // of the read shown
 env_item: Env_Item
 env_directories: [dynamic]string                 // as written: "$HOME/bin", "/opt/bin"
 env_values: [Env_Variable]Text                   // a program, or empty for no line
@@ -57,9 +65,11 @@ env_start :: proc(figer: ^Figer) {
     desktop_entries_read()
     env_file_read()
     env_show()
+    read_start(&env_read)
 }
 
 env_fill :: proc(figer: ^Figer, query: string) {
+    read_end(figer, &env_read)
 }
 
 env_act :: proc(figer: ^Figer, event: Event) {
@@ -189,6 +199,7 @@ env_file_write :: proc(figer: ^Figer) {
         say(figer, "the environment changes at the next login")
     }
     env_show()
+    read_start(&env_read)
 }
 
 env_file_path :: proc() -> string {
@@ -201,7 +212,7 @@ env_writable :: proc(text: string) -> bool {
 }
 
 // Each variable's choices: "not set", the programs of the apps it offers, and the one set when
-// none of them is it. The dirs, "~/" for $HOME, missing ones marked.
+// none of them is it. Then the dirs.
 env_show :: proc() {
     for row, variable in ENV_ROWS {
         cycle := row.cycle
@@ -227,20 +238,65 @@ env_show :: proc() {
             }
         }
     }
+    env_path_show()
+}
+
+// The dirs, "~/" for $HOME, the ones the last read found missing marked.
+env_path_show :: proc() {
     clear(&env.path.items)
+    env.path.stale = true
     virtual.arena_free_all(&env_texts)
     for directory in env_directories {
-        shown, expanded := directory, directory
+        shown := directory
         if strings.has_prefix(directory, "$HOME") {
-            rest := directory[len("$HOME"):]
-            shown = strings.concatenate({"~", rest}, context.temp_allocator)
-            expanded = strings.concatenate({os.get_env("HOME", context.temp_allocator), rest}, context.temp_allocator)
+            shown = strings.concatenate({"~", directory[len("$HOME"):]}, context.temp_allocator)
         }
-        if !os.exists(expanded) {
+        if env_expand(directory) in env_missing {
             shown = strings.concatenate({shown, " · missing"}, context.temp_allocator)
         }
         append(&env.path.items, Outline_Item{key = directory, label = strings.clone(shown, virtual.arena_allocator(&env_texts)), record = &env_item})
     }
+}
+
+env_expand :: proc(directory: string) -> string {
+    if !strings.has_prefix(directory, "$HOME") {
+        return directory
+    }
+    return strings.concatenate({os.get_env("HOME", context.temp_allocator), directory[len("$HOME"):]}, context.temp_allocator)
+}
+
+// A dir on a slow or dead mount can block, so a job looks for them.
+env_read_begin :: proc() {
+    env_report = make(map[string]struct{}, read_allocator(&env_read))
+    expanded := make([dynamic]string, context.temp_allocator)
+    for directory in env_directories {
+        append(&expanded, env_expand(directory))
+    }
+    read_work_start(&env_read, .Missing, env_missing_list, ..expanded[:])
+}
+
+// A job's work: each of its dirs that is missing, one a line.
+env_missing_list :: proc(job: ^Job) {
+    missing := strings.builder_make(runtime.heap_allocator())
+    for directory in job.command {
+        if !os.exists(directory) {
+            strings.write_string(&missing, directory)
+            strings.write_byte(&missing, '\n')
+        }
+    }
+    job.output = missing.buf[:]
+}
+
+env_take :: proc(figer: ^Figer, part: Env_Part, output: string, ran: bool) {
+    text := output
+    for directory in strings.split_lines_iterator(&text) {
+        env_report[strings.clone(directory, read_allocator(&env_read))] = {}
+    }
+}
+
+env_show_read :: proc() {
+    env_missing = env_report
+    env_path_show()
 }
 
 // Once each.

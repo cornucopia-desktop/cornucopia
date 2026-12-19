@@ -25,8 +25,7 @@ desktop_entries_read :: proc() {
         return
     }
     desktop_entries_read_done = true
-    seen: map[string]bool
-    defer delete(seen)
+    seen := make(map[string]struct{}, context.temp_allocator)
     for folder in application_folders() {
         paths, _ := filepath.glob(strings.concatenate({folder, "/*.desktop"}, context.temp_allocator), context.temp_allocator)
         for path in paths {
@@ -34,7 +33,7 @@ desktop_entries_read :: proc() {
             if id in seen {
                 continue
             }
-            seen[strings.clone(id)] = true
+            seen[id] = {}
             if entry, valid := desktop_entry_read(path, id); valid {
                 append(&desktop_entries, entry)
             }
@@ -64,7 +63,7 @@ desktop_entry_read :: proc(path, id: string) -> (entry: Desktop_Entry, valid: bo
     if error != nil {
         return
     }
-    group, type := "", ""
+    group, type, name, exec, mime_types: string  // in data until the entry is known valid
     hidden := false
     text := string(data)
     for untrimmed in strings.split_lines_iterator(&text) {
@@ -81,9 +80,9 @@ desktop_entry_read :: proc(path, id: string) -> (entry: Desktop_Entry, valid: bo
         case "Type":
             type = strings.trim_space(value)
         case "Name":
-            entry.name = strings.clone(strings.trim_space(value))
+            name = strings.trim_space(value)
         case "Exec":
-            entry.exec = exec_clean(strings.trim_space(value))
+            exec = exec_clean(strings.trim_space(value))
         case "Terminal":
             entry.terminal = strings.trim_space(value) == "true"
         case "NoDisplay":
@@ -91,16 +90,22 @@ desktop_entry_read :: proc(path, id: string) -> (entry: Desktop_Entry, valid: bo
         case "Hidden":
             hidden = strings.trim_space(value) == "true"
         case "MimeType":
-            entry.mime_types = strings.split(strings.clone(strings.trim_right(strings.trim_space(value), ";")), ";")
+            mime_types = strings.trim_right(strings.trim_space(value), ";")
         }
     }
+    if type != "Application" || hidden || name == "" || exec == "" {
+        return
+    }
     entry.id = strings.clone(id)
-    return entry, type == "Application" && !hidden && entry.name != "" && entry.exec != ""
+    entry.name = strings.clone(name)
+    entry.exec = strings.clone(exec)
+    entry.mime_types = strings.split(strings.clone(mime_types), ";")
+    return entry, true
 }
 
-// Exec with its field codes taken out (figer opens no files) and %% as %.
+// Exec with its field codes taken out (figer opens no files) and %% as %, until the frame's end.
 exec_clean :: proc(exec: string) -> string {
-    cleaned := strings.builder_make()
+    cleaned := strings.builder_make(context.temp_allocator)
     for index := 0; index < len(exec); index += 1 {
         if exec[index] != '%' || index + 1 >= len(exec) {
             strings.write_byte(&cleaned, exec[index])

@@ -218,6 +218,7 @@ display_enabled_count :: proc() -> int {
 // The rows for the query: with none, every monitor.
 display_list :: proc() {
     clear(&display.monitors.items)
+    display.monitors.stale = true
     clear(&display_rows)
     virtual.arena_free_all(&display_texts)
     allocator := virtual.arena_allocator(&display_texts)

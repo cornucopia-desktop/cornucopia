@@ -11,6 +11,8 @@ Outline :: struct {
     items:    [dynamic]Outline_Item,
     form:     []Control,        // a page bound to each item's record; no text, secret, list or outline
     opened:   map[string]bool,  // by key, so an item stays open through a read and a query
+    rows:     [dynamic]Outline_Row,  // outline_rows's
+    stale:    bool,                  // items or opened changed since rows was made
     cursor:   int,              // the row, in outline_rows
     scroll:   int,              // eighths of a row
     followed: int,              // the cursor the view last followed
@@ -127,20 +129,25 @@ outline_flip :: proc(outline: ^Outline, row: int) {
     key := outline.items[row].key
     stored := key in outline.opened ? key : strings.clone(key)
     outline.opened[stored] = !outline.opened[key]
+    outline.stale = true
 }
 
-// An outline's rows, top to bottom, until the frame's end.
+// An outline's rows, top to bottom.
 outline_rows :: proc(outline: ^Outline) -> []Outline_Row {
-    rows := make([dynamic]Outline_Row, context.temp_allocator)
+    if !outline.stale {
+        return outline.rows[:]
+    }
+    outline.stale = false
+    clear(&outline.rows)
     for item, index in outline.items {
-        append(&rows, Outline_Item_Row{index})
+        append(&outline.rows, Outline_Item_Row{index})
         if outline.opened[item.key] {
             for control in 0 ..< len(outline.form) {
-                append(&rows, Outline_Form_Row{index, control})
+                append(&outline.rows, Outline_Form_Row{index, control})
             }
         }
     }
-    return rows[:]
+    return outline.rows[:]
 }
 
 outline_row_takes_cursor :: proc(outline: ^Outline, row: Outline_Row) -> bool {

@@ -57,25 +57,25 @@ Pactl_Volume :: struct {
 pw: Pw
 pw_sinks, pw_sources: [dynamic]Pactl_Device  // in the order of the cycles' choices
 pw_rows: []Pw_Row                             // in the order of the outline's items
-pw_watch: Watch
-pw_read := Read(Pw_Part){begin = pw_read_begin, take = pw_take, show = pw_show}
+pw_watch := Watch{ignored = " on client "}  // each pactl is a client, so a read would start the next
+pw_read := Read(Pw_Part){begin = pw_read_begin, take = pw_take, show = pw_show, watched = true}
 pw_report: Pw_Report
 
 @(init)
 pw_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"pw", paged(pw_page, &pw, pw_start, pw_fill, pw_act), false})
+    append(&homes, Home{"pw", paged(pw_page, &pw, pw_start, pw_fill, pw_act, watched = true), false})
 }
 
 pw_start :: proc(figer: ^Figer) {
     pw.streams.form = pw_item_page.controls
-    watch_start(figer, &pw_watch, "pactl", "subscribe")
+    watch_start(figer, &pw_watch, "env", "LC_ALL=C", "pactl", "subscribe")  // untranslated, for ignored
     read_start(&pw_read)
 }
 
 pw_fill :: proc(figer: ^Figer, query: string) {
     if watch_changed(&pw_watch) {
-        read_start(&pw_read)
+        read_follow(&pw_read)
     }
     read_end(figer, &pw_read)
 }
@@ -184,6 +184,7 @@ pw_show :: proc() {
     pw.output.choices = make([dynamic]string, allocator)
     pw.input.choices = make([dynamic]string, allocator)
     pw.streams.items = make([dynamic]Outline_Item, allocator)
+    pw.streams.stale = true
     if pw_report.failed {
         return
     }

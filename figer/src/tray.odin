@@ -5,6 +5,7 @@ package figer
 
 import "base:runtime"
 import "core:fmt"
+import "core:mem/virtual"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
@@ -38,7 +39,9 @@ tray: Tray
 tray_item: Text             // the query's item, whose menu is shown
 tray_levels: [dynamic]string // the entry ids opened, the top's "0" first
 tray_told: int              // how many levels kippsrv was told opened
-tray_rows: [dynamic]Tray_Row // each list row's, in its order; the tick's
+tray_rows: [dynamic]Tray_Row // each list row's, in its order
+tray_made: int              // the kippsrv_takes the rows were made at; 0 to make them again
+tray_labels: virtual.Arena  // the rows' labels, until they are made again
 
 @(init)
 tray_register :: proc "contextless" () {
@@ -57,15 +60,23 @@ tray_fill :: proc(figer: ^Figer, query: string) {
         tray_levels_clear()
         append(&tray_levels, strings.clone("0"))
         tray.entries.list.cursor = 0
+        tray_made = 0
     }
+    // some applications fill a level only when told it opens
+    for tray_item.length > 0 && tray_told < len(tray_levels) && tray_request("open", tray_levels[tray_told]) {
+        tray_told += 1
+    }
+    if tray_made == kippsrv_takes {
+        return
+    }
+    tray_made = kippsrv_takes
+    clear(&tray.entries.items)
+    clear(&tray_rows)
+    virtual.arena_free_all(&tray_labels)
     if tray_item.length == 0 {
         tray.title = "Applications"
         tray_applications_make()
         return
-    }
-    // some applications fill a level only when told it opens
-    for tray_told < len(tray_levels) && tray_request("open", tray_levels[tray_told]) {
-        tray_told += 1
     }
     item_topic := fmt.tprintf("tray/%s", text_string(&tray_item))
     title := kipp.value(kippsrv.facts[item_topic] or_else "", "title")
@@ -83,8 +94,6 @@ tray_levels_clear :: proc() {
 
 // Each registered item, by its title, with its icon as the bar draws it.
 tray_applications_make :: proc() {
-    clear(&tray.entries.items)
-    clear(&tray_rows)
     topics := make([dynamic]string, context.temp_allocator)
     for topic, payload in kippsrv.facts {
         if strings.has_prefix(topic, "tray/") && kipp.value(payload, "state") == "registered" {
@@ -113,33 +122,30 @@ tray_icon :: proc(payload: string) -> ui.Icon {
 
 // The open level's entries, by position, under a Back row in a submenu.
 tray_rows_make :: proc(item_topic: string) {
-    clear(&tray.entries.items)
-    clear(&tray_rows)
+    Placed :: struct {
+        position:    int,
+        id, payload: string,
+    }
     if len(tray_levels) > 1 {
         append(&tray_rows, Tray_Back{})
         append(&tray.entries.items, ui.Item{label = "‹ Back"})
     }
     prefix := fmt.tprintf("%s/menu/", item_topic)
     parent := tray_levels[len(tray_levels) - 1]
-    topics := make([dynamic]string, context.temp_allocator)
+    placed := make([dynamic]Placed, context.temp_allocator)
     for topic, payload in kippsrv.facts {
         if strings.has_prefix(topic, prefix) && kipp.value(payload, "parent") == parent {
-            append(&topics, topic)
+            position, _ := strconv.parse_int(kipp.value(payload, "position"))
+            append(&placed, Placed{position, topic[len(prefix):], payload})
         }
     }
-    slice.sort_by(topics[:], proc(first, second: string) -> bool { return tray_position(first) < tray_position(second) })
-    for topic in topics {
-        payload := kippsrv.facts[topic]
-        separator := kipp.value(payload, "kind") == "separator"
-        submenu := kipp.value(payload, "submenu") == "1"
-        append(&tray_rows, Tray_Entry{topic[len(prefix):], submenu, !separator && kipp.value(payload, "enabled") == "1"})
-        append(&tray.entries.items, ui.Item{label = separator ? "────────" : tray_label(payload, submenu)})
+    slice.sort_by(placed[:], proc(first, second: Placed) -> bool { return first.position < second.position })
+    for entry in placed {
+        separator := kipp.value(entry.payload, "kind") == "separator"
+        submenu := kipp.value(entry.payload, "submenu") == "1"
+        append(&tray_rows, Tray_Entry{entry.id, submenu, !separator && kipp.value(entry.payload, "enabled") == "1"})
+        append(&tray.entries.items, ui.Item{label = separator ? "────────" : tray_label(entry.payload, submenu)})
     }
-}
-
-tray_position :: proc(topic: string) -> int {
-    position, _ := strconv.parse_int(kipp.value(kippsrv.facts[topic], "position"))
-    return position
 }
 
 // "[x] Show hidden ›": the toggle, the label, and a mark for a submenu.
@@ -150,7 +156,7 @@ tray_label :: proc(payload: string, submenu: bool) -> string {
     case "check": mark = on ? "[x] " : "[ ] "
     case "radio": mark = on ? "(•) " : "( ) "
     }
-    return fmt.tprintf("%s%s%s", mark, kipp.value(payload, "label"), submenu ? " ›" : "")
+    return strings.concatenate({mark, kipp.value(payload, "label"), submenu ? " ›" : ""}, virtual.arena_allocator(&tray_labels))
 }
 
 tray_act :: proc(figer: ^Figer, event: Event) {
@@ -166,12 +172,14 @@ tray_act :: proc(figer: ^Figer, event: Event) {
         delete(pop(&tray_levels))
         tray_told = min(tray_told, len(tray_levels))
         tray.entries.list.cursor = 0
+        tray_made = 0
     case Tray_Entry:
         switch {
         case !row.selectable:
         case row.submenu:
             append(&tray_levels, strings.clone(row.id))
             tray.entries.list.cursor = 0
+            tray_made = 0
         case tray_request("click", row.id):
             ui.quit(figer)
         case:

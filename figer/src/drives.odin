@@ -22,7 +22,7 @@ Drives_Part :: enum {
 }
 
 drives: Drives
-drives_read := Read(Drives_Part){begin = drives_read_begin, take = drives_take, show = drives_show}
+drives_read := Read(Drives_Part){begin = drives_read_begin, take = drives_take, show = drives_show, watched = true}
 drives_report: []libdrives.Device
 drives_known: []libdrives.Device  // of the read shown
 drives_labels: []string  // each known device's row
@@ -33,7 +33,7 @@ drives_watch: Watch
 @(init)
 drives_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"drives", paged(drives_page, &drives, drives_start, drives_fill, drives_act), false})
+    append(&homes, Home{"drives", paged(drives_page, &drives, drives_start, drives_fill, drives_act, watched = true), false})
 }
 
 drives_start :: proc(figer: ^Figer) {
@@ -43,7 +43,7 @@ drives_start :: proc(figer: ^Figer) {
 
 drives_fill :: proc(figer: ^Figer, query: string) {
     if watch_changed(&drives_watch) {
-        read_start(&drives_read)
+        read_follow(&drives_read)
     }
     read_end(figer, &drives_read)
     if query != text_string(&drives_query) {

@@ -41,10 +41,6 @@ Pkg_Row :: struct {
     form:   Pkg_Item,
 }
 
-Pkg_Update :: struct {
-    name, version: string,  // the version the update brings
-}
-
 // What a job of a read is for.
 Pkg_Part :: enum {
     Installed,
@@ -58,21 +54,21 @@ Pkg_Part :: enum {
 // What the reads running take.
 Pkg_Report :: struct {
     installed:   [dynamic]Pkg_Package,
-    manual:      [dynamic]string,
-    held:        [dynamic]string,
+    manual:      map[string]struct{},
+    held:        map[string]struct{},
     orphans:     [dynamic]string,
-    updates:     [dynamic]Pkg_Update,
+    updates:     map[string]string,  // the version each brings, by name
     updates_ran: bool,
     found:       [dynamic]Pkg_Package,
 }
 
 pkg: Pkg = {updates = "reading", orphans = "reading"}
-pkg_read := Read(Pkg_Part){begin = pkg_read_begin, take = pkg_take, show = pkg_show}
-pkg_updates_read := Read(Pkg_Part){begin = pkg_updates_read_begin, take = pkg_take, show = pkg_updates_show}
+pkg_read := Read(Pkg_Part){begin = pkg_read_begin, take = pkg_take, show = pkg_show, watched = true}
+pkg_updates_read := Read(Pkg_Part){begin = pkg_updates_read_begin, take = pkg_take, show = pkg_updates_show, watched = true}
 pkg_search_read := Read(Pkg_Part){begin = pkg_search_read_begin, take = pkg_take, show = pkg_search_show}
 pkg_report: Pkg_Report
 pkg_installed: []Pkg_Package    // of the read shown, sorted by name
-pkg_updates: []Pkg_Update       // of the updates read shown
+pkg_updates: map[string]string  // of the updates read shown
 pkg_found: []Pkg_Package        // of the search shown, for a query that may be older
 pkg_rows: [dynamic]Pkg_Row        // in the order of the outline's items
 pkg_labels: virtual.Arena         // the items' labels, until the next filter
@@ -82,21 +78,20 @@ pkg_watch: ui.Watch
 @(init)
 pkg_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"pkg", paged(pkg_page, &pkg, pkg_start, pkg_fill, pkg_act), false})
+    append(&homes, Home{"pkg", paged(pkg_page, &pkg, pkg_start, pkg_fill, pkg_act, watched = true), false})
 }
 
 pkg_start :: proc(figer: ^Figer) {
     pkg.packages.form = pkg_item_page.controls
-    ui.watch_open(&pkg_watch)
-    ui.watch_add(&pkg_watch, PKG_DATABASE)
+    watch_folder_start(&pkg_watch, PKG_DATABASE)
     read_start(&pkg_read)
     read_start(&pkg_updates_read)
 }
 
 pkg_fill :: proc(figer: ^Figer, query: string) {
     if ui.watch_take(&pkg_watch) {
-        read_start(&pkg_read)
-        read_start(&pkg_updates_read)
+        read_follow(&pkg_read)
+        read_follow(&pkg_updates_read)
     }
     read_end(figer, &pkg_read)
     read_end(figer, &pkg_updates_read)
@@ -160,8 +155,8 @@ pkg_mark :: proc(figer: ^Figer, row: ^Pkg_Row, mode: string) {
 pkg_read_begin :: proc() {
     allocator := read_allocator(&pkg_read)
     pkg_report.installed = make([dynamic]Pkg_Package, allocator)
-    pkg_report.manual = make([dynamic]string, allocator)
-    pkg_report.held = make([dynamic]string, allocator)
+    pkg_report.manual = make(map[string]struct{}, allocator)
+    pkg_report.held = make(map[string]struct{}, allocator)
     pkg_report.orphans = make([dynamic]string, allocator)
     read_job_start(&pkg_read, .Installed, "xbps-query", "-l")
     read_job_start(&pkg_read, .Manual, "xbps-query", "-m")
@@ -171,7 +166,7 @@ pkg_read_begin :: proc() {
 
 // The repositories' index in memory, fresh each time, so it needs no root.
 pkg_updates_read_begin :: proc() {
-    pkg_report.updates = make([dynamic]Pkg_Update, read_allocator(&pkg_updates_read))
+    pkg_report.updates = make(map[string]string, read_allocator(&pkg_updates_read))
     pkg_report.updates_ran = false
     read_job_start(&pkg_updates_read, .Updates, "xbps-install", "-Mun")
 }
@@ -197,11 +192,17 @@ pkg_take :: proc(figer: ^Figer, part: Pkg_Part, output: string, ran: bool) {
                 append(&pkg_report.installed, installed)
             }
         case .Manual:
-            pkg_name_take(&pkg_report.manual, line)
+            if name, ok := pkg_name_read(line); ok {
+                pkg_report.manual[name] = {}
+            }
         case .Held:
-            pkg_name_take(&pkg_report.held, line)
+            if name, ok := pkg_name_read(line); ok {
+                pkg_report.held[name] = {}
+            }
         case .Orphans:
-            pkg_name_take(&pkg_report.orphans, line)
+            if name, ok := pkg_name_read(line); ok {
+                append(&pkg_report.orphans, name)
+            }
         case .Updates:
             // "NAME-VERSION ACTION ARCH REPOSITORY ...": an update, or a package it brings in
             fields := strings.fields(line, context.temp_allocator)
@@ -210,7 +211,7 @@ pkg_take :: proc(figer: ^Figer, part: Pkg_Part, output: string, ran: bool) {
             }
             if name, version, ok := pkg_name_version(fields[0]); ok {
                 allocator := read_allocator(&pkg_updates_read)
-                append(&pkg_report.updates, Pkg_Update{strings.clone(name, allocator), strings.clone(version, allocator)})
+                pkg_report.updates[strings.clone(name, allocator)] = strings.clone(version, allocator)
             }
         case .Search:
             if found, ok := pkg_line_read(line, read_allocator(&pkg_search_read)); ok {
@@ -229,10 +230,9 @@ pkg_line_read :: proc(line: string, allocator: runtime.Allocator) -> (read: Pkg_
 }
 
 // `-m`, `-H` and `-O` give one NAME-VERSION a line.
-pkg_name_take :: proc(names: ^[dynamic]string, line: string) {
-    if name, _, ok := pkg_name_version(strings.trim_space(line)); ok {
-        append(names, strings.clone(name, read_allocator(&pkg_read)))
-    }
+pkg_name_read :: proc(line: string) -> (name: string, ok: bool) {
+    name, _ = pkg_name_version(strings.trim_space(line)) or_return
+    return strings.clone(name, read_allocator(&pkg_read)), true
 }
 
 // "NAME-VERSION_REVISION": a version holds no '-', so the name is all before the last one.
@@ -246,8 +246,8 @@ pkg_name_version :: proc(pkgver: string) -> (name, version: string, ok: bool) {
 
 pkg_show :: proc() {
     for &installed in pkg_report.installed {
-        installed.manual = slice.contains(pkg_report.manual[:], installed.name)
-        installed.held = slice.contains(pkg_report.held[:], installed.name)
+        installed.manual = installed.name in pkg_report.manual
+        installed.held = installed.name in pkg_report.held
     }
     slice.sort_by(pkg_report.installed[:], proc(first, second: Pkg_Package) -> bool { return first.name < second.name })
     pkg_installed = pkg_report.installed[:]
@@ -266,7 +266,7 @@ pkg_updates_show :: proc() {
     case:
         pkg.updates = fmt.aprintf("%d to update", len(pkg_report.updates), allocator = allocator)
     }
-    pkg_updates = pkg_report.updates[:]
+    pkg_updates = pkg_report.updates
     pkg_filter()
 }
 
@@ -288,17 +288,19 @@ pkg_orphans_line :: proc(names: []string, allocator: runtime.Allocator) -> strin
 // description, then the repositories' others.
 pkg_filter :: proc() {
     clear(&pkg.packages.items)
+    pkg.packages.stale = true
     clear(&pkg_rows)
     virtual.arena_free_all(&pkg_labels)
     wanted := strings.to_lower(text_string(&pkg_query), context.temp_allocator)
-    for installed in pkg_installed {
-        if _, updatable := pkg_update_find(installed.name); wanted == "" && updatable {
-            pkg_list(installed)
+    if wanted == "" {
+        for installed in pkg_installed {
+            if installed.name in pkg_updates {
+                pkg_list(installed)
+            }
         }
     }
     for installed in pkg_installed {
-        _, updatable := pkg_update_find(installed.name)
-        if wanted == "" ? (installed.manual || pkg.packages.opened[installed.name]) && !updatable : pkg_matches(installed, wanted) {
+        if wanted == "" ? (installed.manual || pkg.packages.opened[installed.name]) && installed.name not_in pkg_updates : pkg_matches(installed, wanted) {
             pkg_list(installed)
         }
     }
@@ -328,20 +330,11 @@ pkg_is_installed :: proc(name: string) -> bool {
     return found
 }
 
-pkg_update_find :: proc(name: string) -> (version: string, found: bool) {
-    for update in pkg_updates {
-        if update.name == name {
-            return update.version, true
-        }
-    }
-    return
-}
-
 // "● ripgrep · 15.2.0_1 → 16.0.0_1 · held · dependency · Fast search tool"
 pkg_label :: proc(listed: Pkg_Package) -> string {
     parts := make([dynamic]string, context.temp_allocator)
     append(&parts, strings.concatenate({listed.installed ? "●" : "○", " ", listed.name}, context.temp_allocator))
-    if version, updatable := pkg_update_find(listed.name); updatable {
+    if version, updatable := pkg_updates[listed.name]; updatable {
         append(&parts, strings.concatenate({listed.version, " → ", version}, context.temp_allocator))
     } else {
         append(&parts, listed.version)

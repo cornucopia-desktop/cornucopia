@@ -22,7 +22,7 @@ Power_Part :: enum {
 }
 
 power: Power
-power_read := Read(Power_Part){begin = power_read_begin, take = power_take, show = power_show}
+power_read := Read(Power_Part){begin = power_read_begin, take = power_take, show = power_show, watched = true}
 power_report: Power  // what one read took
 power_watch: Watch
 power_armed: Maybe(string)  // the button whose next press does it
@@ -30,7 +30,7 @@ power_armed: Maybe(string)  // the button whose next press does it
 @(init)
 power_register :: proc "contextless" () {
     context = runtime.default_context()
-    append(&homes, Home{"power", paged(power_page, &power, power_start, power_fill, power_act), false})
+    append(&homes, Home{"power", paged(power_page, &power, power_start, power_fill, power_act, watched = true), false})
 }
 
 power_start :: proc(figer: ^Figer) {
@@ -40,7 +40,7 @@ power_start :: proc(figer: ^Figer) {
 
 power_fill :: proc(figer: ^Figer, query: string) {
     if watch_changed(&power_watch) {
-        read_start(&power_read)
+        read_follow(&power_read)
     }
     read_end(figer, &power_read)
 }

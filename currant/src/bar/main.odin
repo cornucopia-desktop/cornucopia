@@ -12,6 +12,7 @@ import "core:os"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
+import "core:sys/linux"
 import "core:time"
 import "core:unicode/utf8"
 import kipp "libs:libkipp/src"
@@ -111,6 +112,7 @@ Settings :: struct {
     tag_show:    Tag_Show,
     tag_label:   Tag_Label,
     date_format: cstring,
+    seconds:     bool,            // :format shows seconds, so the date changes within a minute
     mark_unread: string,
     mark_read:   string,
     date_run:    string,          // each :run, a shell command; empty for figer's home
@@ -126,8 +128,13 @@ Bar :: struct {
     arena:     virtual.Arena,     // the settings' strings, freed at each load
     lit:       map[string]bool,   // each action's :running, true while one by that name runs
     checked:   i64,               // the unix second /proc was last read in
+    clock:     linux.Fd,          // a timerfd, due when the date or a lit action can next change
     taken:     [dynamic]mu.Rect,  // the pieces drawn this tick, which later ones may not cover
+    // read once each tick
     tags:      [TAG_COUNT + 1]Tag,
+    tray:      []string,          // the registered items' topics
+    unread:    int,
+    date:      string,
     tag_label: Tag_Label,         // this tick's: :label, or numbers when that does not fit
 }
 
@@ -161,15 +168,26 @@ main :: proc() {
     subscriptions := SUBSCRIPTIONS
     kipp.facts_open(&bar.source, path, "currant", subscriptions[:])
     ui.reader_start(&bar.source, kipp.facts_wait)
-    ui.reader_start(&bar, second_wait)
+    bar.clock, _ = linux.timerfd_create(.REALTIME, {.CLOEXEC})
+    ui.reader_start(&bar.clock, clock_wait)
     os.exit(ui.run(&bar))
 }
 
-// On a reader thread: wakes the bar at each new second, for the clock and the lit actions.
-second_wait :: proc(bar: ^Bar) -> bool {
-    second := i64(time.Second)
-    time.sleep(time.Duration(second - time.to_unix_nanoseconds(time.now()) % second))
-    return true
+// TFD_TIMER_ABSTIME | TFD_TIMER_CANCEL_ON_SET; core:sys/linux names only the first
+CLOCK_FLAGS := transmute(linux.ITimer_Flags)u32(0b11)
+
+// Sets the clock to the next second while the date or a lit action needs it, else to the next minute.
+clock_set :: proc(bar: ^Bar, now: i64) {
+    step := i64(bar.settings.seconds || len(bar.lit) > 0 ? 1 : 60)
+    due := linux.ITimer_Spec{value = {time_sec = uint(now - now % step + step)}}
+    linux.timerfd_settime(bar.clock, CLOCK_FLAGS, &due, nil)
+}
+
+// On a reader thread: wakes the bar when the clock is due, or when the system's time is set.
+clock_wait :: proc(clock: ^linux.Fd) -> bool {
+    expirations: u64
+    _, error := linux.read(clock^, ([^]u8)(&expirations)[:size_of(expirations)])
+    return error == .NONE || error == .ECANCELED || error == .EINTR
 }
 
 // ---------------------------------------------------------------- config
@@ -188,6 +206,7 @@ config :: proc(app: ^ui.App, file: ^forms.File) {
     settings.tag_show = choice_read(setting_text(bar, file, "tags", "show"), TAG_SHOW_NAMES)
     settings.tag_label = choice_read(setting_text(bar, file, "tags", "label"), TAG_LABEL_NAMES)
     settings.date_format = strings.clone_to_cstring(setting_text(bar, file, "date", "format"))
+    settings.seconds = date_text(settings.date_format, 0) != date_text(settings.date_format, 1)
     settings.mark_unread = setting_text(bar, file, "mark", "unread")
     settings.mark_read = setting_text(bar, file, "mark", "read")
     settings.date_run = setting_text(bar, file, "date", "run")
@@ -273,8 +292,13 @@ action_find :: proc(bar: ^Bar, file: ^forms.File, name: string) -> (action: Acti
 frame :: proc(app: ^ui.App) {
     bar := (^Bar)(app)
     kipp.facts_take(&bar.source)
-    processes_check(bar)
+    now := time.to_unix_seconds(time.now())  // not libc.time, whose coarse clock can lag a due timer
+    clock_set(bar, now)
+    processes_check(bar, now)
     bar.tags = tags_read(bar.source.facts)
+    bar.tray = tray_items(bar.source.facts)
+    bar.unread = unread_count(bar.source.facts)
+    bar.date = date_text(bar.settings.date_format, now)
     bar.tag_label = bar.settings.tag_label
     clear(&bar.taken)
     columns := i32(app.screen.columns)
@@ -299,10 +323,9 @@ fill :: proc(bar: ^Bar, columns: i32) {
     if bar.settings.fill == "" {
         return
     }
-    ink := ui.color(ui.palette(bar)[DIM])
-    for column in 1 ..< columns - 1 {
-        mu.draw_text(bar.ctx, nil, bar.settings.fill, {column, 0}, ink)
-    }
+    count := max(columns - 2, 0) / max(ui.text_width(nil, bar.settings.fill), 1)
+    run := strings.repeat(bar.settings.fill, int(count), context.temp_allocator)
+    mu.draw_text(bar.ctx, nil, run, {1, 0}, ui.color(ui.palette(bar)[DIM]))
 }
 
 // Its pieces with a blank cell between each two.
@@ -365,8 +388,8 @@ piece_width :: proc(bar: ^Bar, piece: Piece) -> i32 {
     case Builtin:
         switch piece {
         case .TAGS: return tags_width(bar)
-        case .DATE: return ui.text_width(nil, date_text(bar))
-        case .TRAY: return 1 + i32(len(tray_items(bar))) * (ui.ICON_COLUMNS + 1)
+        case .DATE: return ui.text_width(nil, bar.date)
+        case .TRAY: return 1 + i32(len(bar.tray)) * (ui.ICON_COLUMNS + 1)
         case .MARK: return ui.text_width(nil, mark_text(bar))
         case .WEATHER: return ui.text_width(nil, weather_text(bar))
         case .NIGHTLIGHT: return 2
@@ -384,13 +407,12 @@ piece_draw :: proc(bar: ^Bar, piece: Piece, column: i32) {
         switch piece {
         case .TAGS: tags_draw(bar, column)
         case .DATE:
-            if .LEFT in button(bar, "date", column, date_text(bar), colors[TEXT], colors[BAR]) {
+            if .LEFT in button(bar, "date", column, bar.date, colors[TEXT], colors[BAR]) {
                 click_run(bar.settings.date_run, ":cal")
             }
         case .TRAY: tray_draw(bar, column)
         case .MARK:
-            unread := unread_count(bar) > 0
-            if .LEFT in button(bar, "mark", column, mark_text(bar), unread ? colors[ATTENTION] : colors[DIM], colors[BAR]) {
+            if .LEFT in button(bar, "mark", column, mark_text(bar), bar.unread > 0 ? colors[ATTENTION] : colors[DIM], colors[BAR]) {
                 click_run(bar.settings.mark_run, ":notif")
             }
         case .WEATHER:
@@ -430,11 +452,11 @@ clicked :: proc(bar: ^Bar, name: string, rect: mu.Rect) -> mu.Mouse_Set {
 
 // ------------------------------------------------ date, mark and weather
 
-// The date and time by :format; the day without its leading zero.
-date_text :: proc(bar: ^Bar) -> string {
-    now := libc.time(nil)
+// The date and time at a unix second by :format; the day without its leading zero.
+date_text :: proc(format: cstring, second: i64) -> string {
+    moment := libc.time_t(second)
     buffer: [128]u8
-    length := libc.strftime(raw_data(buffer[:]), len(buffer), bar.settings.date_format, libc.localtime(&now))
+    length := libc.strftime(raw_data(buffer[:]), len(buffer), format, libc.localtime(&moment))
     text := string(buffer[:length])
     // (hole currant-date-zero-strip :tags bar :sev gap) date_text unconditionally strips a '0' at byte index 4 assuming "%a %d ..."; custom :format strings like "%H:%M:%S" get mangled (14:00:00 -> 14:0:00). Use %-d in the default format instead.
     if len(text) > 4 && text[4] == '0' {
@@ -443,8 +465,8 @@ date_text :: proc(bar: ^Bar) -> string {
     return fmt.tprintf(" %s ", text)
 }
 
-unread_count :: proc(bar: ^Bar) -> (unread: int) {
-    for topic, payload in bar.source.facts {
+unread_count :: proc(facts: map[string]string) -> (unread: int) {
+    for topic, payload in facts {
         if strings.has_prefix(topic, "notif/") && kipp.value(payload, "read") != "1" {
             unread += 1
         }
@@ -453,7 +475,7 @@ unread_count :: proc(bar: ^Bar) -> (unread: int) {
 }
 
 mark_text :: proc(bar: ^Bar) -> string {
-    return fmt.tprintf(" %s ", unread_count(bar) > 0 ? bar.settings.mark_unread : bar.settings.mark_read)
+    return fmt.tprintf(" %s ", bar.unread > 0 ? bar.settings.mark_unread : bar.settings.mark_read)
 }
 
 // The sky's glyph and the temperature now; Nerd Font's "not available" glyph before kippsrv has any.
@@ -470,12 +492,11 @@ weather_text :: proc(bar: ^Bar) -> string {
 // (hole currant-proc-poll :tags (bar post-release-feature) :sev polish) processes_check crawls every /proc/<pid>/comm once a second to light :running actions and truncates names at 15 bytes; tracking spawned PIDs or reporting state over kipp avoids polling /proc.
 // Once a second: which of the actions' :running names have a process. A name is matched on the
 // 15 bytes the kernel keeps of it.
-processes_check :: proc(bar: ^Bar) {
-    second := time.to_unix_seconds(time.now())
-    if len(bar.lit) == 0 || second == bar.checked {
+processes_check :: proc(bar: ^Bar, now: i64) {
+    if len(bar.lit) == 0 || now == bar.checked {
         return
     }
-    bar.checked = second
+    bar.checked = now
     for name in bar.lit {
         bar.lit[name] = false
     }
@@ -483,15 +504,20 @@ processes_check :: proc(bar: ^Bar) {
     if error != nil {
         return
     }
+    unlit := len(bar.lit)
     for entry in entries {
+        if unlit == 0 {
+            return
+        }
         if entry.name[0] < '0' || entry.name[0] > '9' {
             continue
         }
         comm, _ := os.read_entire_file_from_path(fmt.tprintf("/proc/%s/comm", entry.name), context.temp_allocator)
         process := strings.trim_right(string(comm), "\n")
-        for name in bar.lit {
-            if name[:min(len(name), NAME_LIMIT)] == process {
+        for name, lit in bar.lit {
+            if !lit && name[:min(len(name), NAME_LIMIT)] == process {
                 bar.lit[name] = true
+                unlit -= 1
             }
         }
     }
@@ -613,9 +639,9 @@ tags_draw :: proc(bar: ^Bar, column: i32) {
 
 // ------------------------------------------------------------------ tray
 
-tray_items :: proc(bar: ^Bar) -> []string {
+tray_items :: proc(facts: map[string]string) -> []string {
     items := make([dynamic]string, context.temp_allocator)
-    for topic, payload in bar.source.facts {
+    for topic, payload in facts {
         if strings.has_prefix(topic, "tray/") && kipp.value(payload, "state") == "registered" {
             append(&items, topic)
         }
@@ -625,7 +651,7 @@ tray_items :: proc(bar: ^Bar) -> []string {
 }
 
 tray_draw :: proc(bar: ^Bar, column: i32) {
-    for topic, index in tray_items(bar) {
+    for topic, index in bar.tray {
         tray_item_draw(bar, topic, column + 1 + i32(index) * (ui.ICON_COLUMNS + 1))
     }
 }

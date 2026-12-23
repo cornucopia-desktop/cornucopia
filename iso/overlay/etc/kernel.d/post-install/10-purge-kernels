@@ -1,0 +1,7 @@
+#!/bin/sh
+# Void keeps every old kernel, each about 260 MB of /boot. This leaves the running one and the
+# installed ones, before 20-initramfs needs the room. $2 is the new kernel's version.
+
+# vkpurge takes an unanswered query as no kernel installed, and would remove the new one too.
+xbps-query -o "/boot/vmlinu[xz]-*" 2>/dev/null | grep -qF -- "-$2 " || exit 0
+exec vkpurge rm all

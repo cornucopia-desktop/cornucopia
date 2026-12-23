@@ -12,7 +12,8 @@ from headless import check
 FIRMWARE = "/usr/share/edk2/x64"
 MIB = 1 << 20
 PASSWORD = "correct horse"
-ESP_START, KEPT_START, TARGET_START = 1, 1025, 1089  # MiB, on the partition VM's disk
+ESP_SIZE = 2048
+ESP_START, KEPT_START, TARGET_START = 1, 2049, 2113  # MiB, on the partition VM's disk
 scratch = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(sys.argv[1])))  # on its disk: /tmp can be RAM
 
 
@@ -40,11 +41,11 @@ def region(folder, start, length):
 
 def partitions_make(folder):
     """An ESP, a partition of another system, and the target."""
-    layout = (f"label: gpt\nstart={ESP_START}MiB, size=1024MiB, type=U\n"
+    layout = (f"label: gpt\nstart={ESP_START}MiB, size={ESP_SIZE}MiB, type=U\n"
               f"start={KEPT_START}MiB, size=64MiB, type=L\nstart={TARGET_START}MiB, type=L\n")
     subprocess.run(["sfdisk", "-q", f"{folder}/disk.img"], input=layout, text=True, check=True)
     # Made apart: with --offset, mkfs.vfat sizes the clusters for the whole image.
-    subprocess.run(["mkfs.vfat", "-F", "32", "-C", f"{folder}/esp.img", str(1024 * MIB // 1024)], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["mkfs.vfat", "-F", "32", "-C", f"{folder}/esp.img", str(ESP_SIZE * MIB // 1024)], check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["dd", f"if={folder}/esp.img", f"of={folder}/disk.img", f"bs={MIB}", f"seek={ESP_START}", "conv=notrunc,sparse", "status=none"], check=True)
     with open(f"{folder}/disk.img", "r+b") as disk:
         disk.seek(KEPT_START * MIB)
@@ -104,6 +105,12 @@ def installed_boot(name, folder):
         check("root-is-asked" in serial.run("sudo -n true 2>/dev/null || echo root-is-''asked"), f"{name}: sudo asks the user's password")
         check("services-are-up" in serial.run("pgrep -x NetworkManager >/dev/null && echo services-are-''up"),
               f"{name}: NetworkManager runs")
+        serial.run(f"echo '{PASSWORD}' | sudo -S touch /boot/vmlinuz-6.1.0_1 /boot/initramfs-6.1.0_1.img")
+        serial.run("sudo xbps-reconfigure -f $(xbps-uhelper getpkgname $(xbps-query -o '/boot/vmlinuz-*' | cut -d: -f1))", 120)
+        kernels = serial.run("sudo ls /boot; uname -r | sed 's/^/running-/'")
+        running = re.search(r"running-([0-9]\S+)", kernels)
+        check(running and f"vmlinuz-{running[1]}" in kernels and f"initramfs-{running[1]}.img" in kernels and "6.1.0_1" not in kernels,
+              f"{name}: a kernel update removes the old kernel, and keeps the running one")
         serial.send(f"echo '{PASSWORD}' | sudo -S poweroff")
         try:
             serial.process.wait(60)

@@ -6,7 +6,8 @@
 # cornucopia
 
 The cornucopia desktop: oranger, kippsrv and figer, with currant's bar and pearuser for files.
-cornucopia system, the Void live ISO, is built by `iso/build-iso.sh`.
+cornucopia system is Void Linux with cornucopia on it, as a live ISO that installs itself. See
+[cornucopia system](#cornucopia-system).
 
     ./download-deps.sh
     ./build.sh                  # every piece; ./build.sh pearuser for one, and only the libs it links
@@ -24,6 +25,28 @@ A release, `cornucopia-01-f01.p01.o01.c01.d01-linux-x86_64.tar.gz` on GitHub, is
 
 The tag is the two digits in each `VERSION` file: the DE's own, then figer, pearuser, oranger,
 currant and the ISO. `./release.sh --notes "..."` makes one from the pushed commit.
+
+## cornucopia system
+
+`iso/build-iso.sh --release TAG` builds the ISO from a release, and `--tree` builds it from this tree.
+It needs docker, and the output is in `iso/out/`. With `--test`, the image is for QEMU only:
+`iso/run-qemu.sh` boots it, and `tests/iso/test.py` installs it in two VMs and boots the result.
+
+The live session opens figer on `:install`. To install the system:
+
+1. Start the computer from the ISO in UEFI mode.
+2. Press Enter on a disk or a partition, or double-click it, to select it. If you select a disk, the
+   installer erases all of it. If you select a partition, the installer erases only that partition.
+3. Type a user name, a machine name, a time zone and a password.
+4. Type the name of the disk or partition to confirm the erase, then press Install.
+5. When the step is "installed", press Reboot and remove the ISO.
+
+The root is btrfs, encrypted with LUKS2. The one password unlocks the disk and is the user's password.
+No network is necessary, because the installer copies the live image.
+
+The installer does not make or resize partitions. An install on a partition uses the EFI partition of
+the same disk. That EFI partition must have 512 MiB free, so the one that Windows makes is usually
+too small.
 
 ## Run
 
@@ -72,7 +95,7 @@ kippsrv and kippbus are static builds and need nothing.
 | `libs/libpearline/` | pearline, a command line that is bash plus Lua ops |
 | `tests/` | tests across pieces |
 | `tools/` | `bake`, a standalone's config with cornucopia's froms resolved, and `notices.sh` for `--license` |
-| `iso/` | cornucopia system's live ISO and a QEMU runner |
+| `iso/` | cornucopia system's live ISO, its installer and a QEMU runner |
 | `docker/` | the Void build container; its glibc is cornucopia's floor |
 | `assets/` | the ram |
 | `website/` | the project page, static; `build-fonts.sh` makes its fonts from `vendor/fonts` |

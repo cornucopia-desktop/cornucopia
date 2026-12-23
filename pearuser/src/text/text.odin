@@ -788,7 +788,7 @@ mouse_take :: proc(app: ^ui.App, text: ^Text, body: mu.Rect) -> (moved: bool) {
 
 @(private = "file")
 char_under :: proc(text: ^Text, body: mu.Rect, mouse: mu.Vec2) -> int {
-    line := text.top_line + int(mouse.y - body.y)
+    line := clamp(text.top_line + int(mouse.y - body.y), 0, helix.line_count(text.document) - 1)
     cell := text.left_cell + int(mouse.x - body.x)
     return char_of(text.document, {line, column_at(line_runes(text.document, line, max(cell + 1, 0)), cell)})
 }

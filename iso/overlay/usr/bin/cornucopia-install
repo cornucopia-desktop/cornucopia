@@ -1,0 +1,189 @@
+#!/bin/bash
+# Puts cornucopia system on a disk, from the live ISO. figer's :install runs it.
+#     cornucopia-install TARGET USER HOSTNAME TIMEZONE    the password is stdin's first line
+# TARGET a disk: all of it is erased, for a 1 GiB ESP and the root.
+# TARGET a partition: only it is erased; the ESP already on its disk is shared, never formatted.
+# The root is btrfs in LUKS2. The one password unlocks it and is the user's for sudo.
+# The log is /run/cornucopia-install.log; a line with "==> " is a step.
+set -euo pipefail
+
+image=/dev/mapper/live-base  # as built, without what the live session wrote
+root=/run/cornucopia-install
+live=$root.live
+log=$root.log
+mapper=cryptroot
+subvolumes="@:/ @home:/home @snapshots:/.snapshots @log:/var/log @pkg:/var/cache/xbps"
+options=noatime,compress=zstd:3
+esp_type=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
+root_size_min=$((16 << 30))
+esp_free_min=$((512 << 20))
+# What the image has for the live session only.
+live_only="usr/bin/cornucopia-install etc/xdg/autostart/cornucopia-install.desktop etc/rc.local usr/libexec/cornucopia-test"
+
+[ $# = 4 ] || { sed -n '2,7s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+target=$1 user=$2 hostname=$3 timezone=$4
+
+[ "$(id -u)" = 0 ] || { echo "needs root" >&2; exit 1; }
+exec 9>"$root.lock"
+flock -n 9 || { echo "an install is already running" >&2; exit 1; }
+
+# figer can close during an install, so nothing but the end goes to its pipes.
+exec 3>&2 >"$log" 2>&1
+problem=
+step() { echo "==> $*"; }
+die() { problem=$*; exit 1; }
+column() { lsblk -dnbo "$1" "$2" | tr -d ' '; }
+
+unmount() {
+	mountpoint -q "$root" && umount -R "$root"
+	[ ! -e "/dev/mapper/$mapper" ] || cryptsetup close "$mapper"
+	mountpoint -q "$live" && umount "$live"
+}
+finish() {
+	status=$?
+	set +e
+	unmount
+	[ "$status" = 0 ] && { step "installed"; return; }
+	problem=${problem:-$(tail -n 1 "$log")}
+	step "failed: $problem"
+	echo "$problem" >&3
+}
+trap finish EXIT
+
+# Every refusal comes before the first write.
+[ -d /sys/firmware/efi ] || die "this machine started in BIOS mode; start the ISO in UEFI mode"
+[ -b "$image" ] || die "no live image at $image"
+mount --mkdir -o ro "$image" "$live"
+[[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "the user name takes a to z, 0 to 9, _ and -, a letter first"
+! grep -q "^$user:" "$live/etc/passwd" || die "the system has its own user $user"
+[[ $hostname =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]] || die "the machine name takes letters, digits and dashes"
+[[ $timezone =~ ^[A-Za-z0-9_+/-]+$ && -f $live/usr/share/zoneinfo/$timezone ]] || die "no time zone $timezone, try Europe/Berlin"
+IFS= read -r password || die "no password"
+[ "${#password}" -ge 8 ] || die "the password needs 8 characters or more"
+
+[ -b "$target" ] || die "$target is not a disk or a partition"
+kind=$(column TYPE "$target")
+# lsblk also shows what is on an open LUKS or LVM of the target.
+[ -z "$(lsblk -nro MOUNTPOINTS "$target" | tr -d '[:space:]')" ] || die "$target is in use"
+[ "$(lsblk -nro TYPE "$target" | grep -cvxE 'disk|part')" = 0 ] || die "$target has an open LUKS, LVM or RAID on it"
+[ "$(column SIZE "$target")" -ge "$root_size_min" ] || die "$target is smaller than 16 GiB"
+case $kind in
+	disk) ;;
+	part)
+		disk=/dev/$(column PKNAME "$target")
+		esp=$(lsblk -nrpo NAME,PARTTYPE "$disk" | awk -v type="$esp_type" '$2 == type { print $1; exit }')
+		[ -n "$esp" ] || die "$disk has no EFI partition; choose the whole disk"
+		[ "$esp" != "$target" ] || die "$target is the EFI partition"
+		;;
+	*) die "$target is a $kind, not a disk or a partition" ;;
+esac
+
+if [ "$kind" = disk ]; then
+	step "partitioning $target"
+	wipefs -af "$target"
+	sfdisk --wipe always --wipe-partitions always "$target" <<-END
+		label: gpt
+		size=1GiB, type=$esp_type, name=CORNUCOPIA-EFI
+		type=CA7D7CCB-63ED-4C53-861C-1742536059CC, name=CORNUCOPIA
+	END
+	udevadm settle
+	{ read -r esp; read -r target; } < <(lsblk -nrpo NAME,TYPE "$target" | awk '$2 == "part" { print $1 }')
+	mkfs.vfat -F 32 -n CORNUCOPIA "$esp"
+fi
+
+mkdir -p "$root"
+if [ "$kind" = part ]; then
+	step "checking the EFI partition $esp"
+	mount "$esp" "$root"
+	# Two systems with /boot on one ESP overwrite each other's grub.cfg.
+	if [ -d "$root/grub" ] && [ ! -d "$root/EFI/cornucopia" ]; then
+		die "$esp holds the /boot of another system; choose the whole disk"
+	fi
+	[ "$(df -B1 --output=avail "$root" | tail -n 1)" -ge "$esp_free_min" ] ||
+		die "$esp has less than 512 MiB free; choose the whole disk"
+	umount "$root"
+fi
+
+step "encrypting $target"
+printf %s "$password" | cryptsetup luksFormat --type luks2 --batch-mode --key-file - "$target"
+printf %s "$password" | cryptsetup open --key-file - "$target" "$mapper"
+mkfs.btrfs -f -L cornucopia "/dev/mapper/$mapper"
+
+mount "/dev/mapper/$mapper" "$root"
+for pair in $subvolumes; do btrfs subvolume create "$root/${pair%%:*}"; done
+umount "$root"
+for pair in $subvolumes; do
+	mount --mkdir -o "$options,subvol=${pair%%:*}" "/dev/mapper/$mapper" "$root${pair#*:}"
+done
+
+step "copying the system"
+cp -a "$live/." "$root/"
+for path in $live_only; do rm -f "${root:?}/$path"; done
+# The kernel goes on the ESP, which grub reads without the password. FAT keeps no owners or modes.
+rm -rf "${root:?}/boot"
+mount --mkdir "$esp" "$root/boot"
+rm -f "$root"/boot/{vmlinuz,initramfs,config}-*_[0-9]*  # Void's names: an earlier cornucopia's
+cp -r --no-preserve=mode,ownership "$live/boot/." "$root/boot/"
+
+step "writing the settings"
+{
+	for pair in $subvolumes; do
+		echo "/dev/mapper/$mapper ${pair#*:} btrfs $options,subvol=${pair%%:*} 0 0"
+	done
+	echo "UUID=$(blkid -s UUID -o value "$esp") /boot vfat defaults,umask=0077 0 2"
+	echo "tmpfs /tmp tmpfs defaults,nosuid,nodev 0 0"
+} > "$root/etc/fstab"
+echo "$hostname" > "$root/etc/hostname"
+printf '127.0.0.1\tlocalhost\n::1\t\tlocalhost\n127.0.1.1\t%s\n' "$hostname" > "$root/etc/hosts"
+ln -sf "/usr/share/zoneinfo/$timezone" "$root/etc/localtime"
+# (hole install-keyboard :tags (distro post-release-feature) :sev gap) the installer sets no keyboard: the live session, the disk prompt and the installed session are all us.
+echo "KEYMAP=us" > "$root/etc/vconsole.conf"
+rm -f "$root/etc/machine-id" "$root/var/lib/dbus/machine-id"
+echo "%wheel ALL=(ALL:ALL) ALL" > "$root/etc/sudoers.d/wheel"
+chmod 440 "$root/etc/sudoers.d/wheel"
+# The disk's password is the user's, so tty1 does not ask for it again.
+echo "GETTY_ARGS=\"--noclear --autologin $user\"" > "$root/etc/default/agetty-tty1"
+# In a chroot, dracut looks at the live system, so hostonly drops crypt.
+cat > "$root/etc/dracut.conf.d/cornucopia.conf" <<-END
+	hostonly="no"
+	force_add_dracutmodules+=" crypt btrfs "
+END
+# A serial console of the live system is one of the installed system too.
+serial=$(grep -o 'console=ttyS[^ ]*' /proc/cmdline | head -n 1 || true)
+luks=$(cryptsetup luksUUID "$target")
+command_line="loglevel=4 rd.luks.uuid=$luks rd.luks.name=$luks=$mapper root=/dev/mapper/$mapper rootflags=subvol=@ rw${serial:+ console=tty0 $serial}"
+sed -i "s|^GRUB_CMDLINE_LINUX_DEFAULT=.*|GRUB_CMDLINE_LINUX_DEFAULT=\"$command_line\"|" "$root/etc/default/grub"
+grep -qF "$luks" "$root/etc/default/grub" || die "no GRUB_CMDLINE_LINUX_DEFAULT in /etc/default/grub"
+
+for system in dev proc sys; do
+	mount --rbind --make-rslave "/$system" "$root/$system"
+done
+inside() { chroot "$root" /usr/bin/env -i PATH=/usr/bin LANG=C "$@"; }
+
+step "making the user $user"
+inside useradd -m -G audio,video,wheel -s /bin/bash "$user"
+# Void's chpasswd sets nothing without -c, and says so to nobody.
+printf '%s:%s\n' "$user" "$password" | inside chpasswd -c SHA512
+inside passwd -S "$user" | grep -q " P " || die "the password of $user was not set"
+inside passwd -l root
+inside dbus-uuidgen > "$root/etc/machine-id"
+
+step "making the initramfs"
+kernel=$(ls "$root/usr/lib/modules" | sort -V | tail -n 1)
+initramfs=/boot/initramfs-$kernel.img
+inside dracut --force "$initramfs" "$kernel"
+modules=$(inside lsinitrd -m "$initramfs")
+for module in crypt btrfs; do
+	grep -qx "$module" <<< "$modules" || die "the initramfs has no $module"
+done
+
+step "installing the boot loader"
+fallback=no  # EFI/BOOT/BOOTX64.EFI, which firmware starts with no boot entry
+if [ ! -e "$root/boot/EFI/BOOT/BOOTX64.EFI" ]; then
+	inside grub-install --target=x86_64-efi --efi-directory=/boot --removable
+	fallback=yes
+fi
+inside grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=cornucopia ||
+	[ "$fallback" = yes ] || die "the firmware did not take a boot entry"
+inside grub-mkconfig -o /boot/grub/grub.cfg
+sync

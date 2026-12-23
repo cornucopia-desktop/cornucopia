@@ -2,14 +2,15 @@
 # Builds a Void live ISO with void-mklive in the cornucopia-void-glibc container, into iso/out/.
 # The image boots dinit-void in place of Void's runit. cornucopia goes into the overlay from a release
 # tarball, or from this tree built the same way; tty1 starts cornucopia-session.
-#     build-iso.sh --release X.Y.Z    the release's tarball, from GitHub
-#     build-iso.sh --tree             this tree, built and installed in the container
-# (hole iso-test-full :tags (distro post-release-feature) :sev gap) no --test or --full: every ISO carries all of Void's firmware, the test skel (mod alt, the mod+g bind) and rc.local's check and save shares.
+#     build-iso.sh --release X.Y.Z [--test]    the release's tarball, from GitHub
+#     build-iso.sh --tree [--test]             this tree, built and installed in the container
+# --test makes an image for QEMU: mod is alt, mod+g saves the screen, a serial console, the shares of
+# run-qemu.sh and tests/iso, and fast compression. Never publish one.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 usage() {
-	echo "usage: build-iso.sh --release X.Y.Z | --tree" >&2
+	echo "usage: build-iso.sh (--release X.Y.Z | --tree) [--test]" >&2
 	exit 1
 }
 mkdir -p "$root/iso/out"
@@ -24,9 +25,20 @@ case "${1:-}" in
 		# The release's own oranger.conf, for the QEMU copy below.
 		git -C "$root" fetch -q origin tag "$version"
 		git -C "$root" show "$version:oranger/src/oranger.conf" > "$root/iso/out/oranger-$version.conf"
-		source=release ;;
+		source=release
+		shift 2 ;;
 	--tree)
-		source=tree ;;
+		source=tree
+		shift ;;
+	*) usage ;;
+esac
+test=no
+name=cornucopia
+case "$*" in
+	"") ;;
+	--test)
+		test=yes
+		name=cornucopia-test ;;
 	*) usage ;;
 esac
 [ -f "$root/vendor/void-mklive/mklive.sh" ] || {
@@ -38,20 +50,23 @@ have=$(docker image inspect "$image" --format '{{index .Config.Labels "cornucopi
 [ "$have" = "$want" ] || docker build -t "$image" --label "cornucopia.dockerfile=$want" "$root/docker"
 
 # Lines, as the README's run list: oranger's libraries, the session, GL and Vulkan (lavapipe for
-# QEMU), cornucopia's defaults, actions.conf's tools and ddcutil, figer's homes' tools, then the ISO's
-# own apps.
+# QEMU), cornucopia's defaults, actions.conf's tools and ddcutil, figer's homes' tools, the ISO's own
+# apps, then what cornucopia-install runs and Intel's microcode. base-system brings the other firmware.
 # (hole iso-i2c-dev :tags (build post-release-feature) :sev gap) ddcutil ships, but nothing loads i2c-dev and its udev rule's uaccess is unchecked under elogind, so DDC/CI finds no monitor.
 PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-libudev libseat
 	libdisplay-info libliftoff libxcb xcb-util-wm xcb-util-renderutil xorg-server-xwayland
 	dinit dbus elogind pipewire wireplumber xdg-utils procps-ng util-linux curl
 	xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk
-	mesa-dri vulkan-loader mesa-vulkan-lavapipe mesa-vulkan-radeon mesa-vulkan-intel
+	mesa-dri vulkan-loader mesa-vulkan-lavapipe mesa-vulkan-radeon mesa-vulkan-intel mesa-vulkan-nouveau
 	foot adwaita-icon-theme
 	wf-recorder grim slurp wl-clipboard ddcutil
 	pulseaudio-utils upower power-profiles-daemon bluez NetworkManager udisks2
 	swaylock swayidle dejavu-fonts-ttf noto-fonts-emoji xdg-user-dirs
-	mpv mpv-mpris zathura zathura-pdf-mupdf helix yazi firefox mise git github-cli btop"
-iso=cornucopia-void-d$(cat "$root/iso/VERSION")-$(date +%Y%m%d)-x86_64.iso
+	mpv mpv-mpris zathura zathura-pdf-mupdf helix yazi firefox mise git github-cli btop
+	cryptsetup btrfs-progs dosfstools grub-x86_64-efi void-repo-nonfree intel-ucode"
+# (hole iso-publish :tags (distro pre-release) :sev gap) release.yml builds no ISO; it is built by hand, and nothing uploads it or writes its checksum.
+# (hole iso-cornucopia-update :tags (distro post-release-feature) :sev gap) cornucopia is in the image as files, not as an xbps package, so an installed system updates Void but never cornucopia.
+iso=$name-void-d$(cat "$root/iso/VERSION")-$(date +%Y%m%d)-x86_64.iso
 
 # The container's /dev is fixed at start, so loop nodes are made up front. /cornucopia is read-only, so the
 # tree is copied to /tmp/cornucopia without the host's build folders, whose glibc may be newer than Void's,
@@ -78,19 +93,30 @@ else
 	tar -C /tmp/overlay -xzf "/out/$TARBALL"
 	conf="/out/oranger-$VERSION.conf"
 fi
-# for testing in QEMU, which does not pass super through: mod is alt
-mkdir -p /tmp/overlay/etc/skel/.config/oranger /tmp/overlay/etc/skel/Projects
-sed "s/^  :mod super$/  :mod alt/" "$conf" > /tmp/overlay/etc/skel/.config/oranger/oranger.conf
-grep -q "^  :mod alt$" /tmp/overlay/etc/skel/.config/oranger/oranger.conf
-# website shots: mod+g saves the whole screen to ~/Pictures, which run-qemu.sh --save shares
-echo "(bind :keys \"mod+g\" (:action screenshot-screen))" >> /tmp/overlay/etc/skel/.config/oranger/oranger.conf
+mkdir -p /tmp/overlay/etc/skel/Projects
+squashfs=xz
+initramfs=xz
+console=console=tty0
+if [ "$TEST" = yes ]; then
+	squashfs=gzip
+	initramfs=gzip
+	console="console=tty0 console=ttyS0,115200"
+	cp -a iso/overlay-test/. /tmp/overlay/
+	# QEMU does not pass super through: mod is alt
+	mkdir -p /tmp/overlay/etc/skel/.config/oranger
+	sed "s/^  :mod super$/  :mod alt/" "$conf" > /tmp/overlay/etc/skel/.config/oranger/oranger.conf
+	grep -q "^  :mod alt$" /tmp/overlay/etc/skel/.config/oranger/oranger.conf
+	# website shots: mod+g saves the whole screen to ~/Pictures, which run-qemu.sh --save shares
+	echo "(bind :keys \"mod+g\" (:action screenshot-screen))" >> /tmp/overlay/etc/skel/.config/oranger/oranger.conf
+fi
 cp -a vendor/void-mklive /tmp/mklive
 cd /tmp/mklive
 # dinit-void enables dbus, elogind and the gettys, the serial one from console=; the overlay adds
 # adds the services the figer homes need, in usr/lib/dinit.d, and enables them in etc/dinit.d/boot.d,
 # where dinitctl disable can turn them off.
-./mklive.sh -a x86_64 -c /cache -p "$PKGS" -g runit-void -I /tmp/overlay \
-	-T cornucopia -C "live.user=cornucopia live.autologin console=tty0 console=ttyS0,115200" \
+./mklive.sh -a x86_64 -c /cache -s "$squashfs" -i "$initramfs" \
+	-r https://repo-default.voidlinux.org/current/nonfree -p "$PKGS" -g runit-void -I /tmp/overlay \
+	-T cornucopia -C "live.user=cornucopia live.autologin $console" \
 	-o /out/$ISO
 chown "$HOST_UID:$HOST_GID" /out/$ISO
 '
@@ -100,7 +126,7 @@ docker run --rm --privileged \
 	-v "$root/iso/out:/out" \
 	-v cornucopia-void-cache:/cache \
 	-e PKGS="$PKGS" -e ISO="$iso" \
-	-e SOURCE="$source" -e TARBALL="${tarball:-}" -e VERSION="${version:-}" \
+	-e SOURCE="$source" -e TEST="$test" -e TARBALL="${tarball:-}" -e VERSION="${version:-}" \
 	-e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
 	"$image" bash -c "$inner"
 

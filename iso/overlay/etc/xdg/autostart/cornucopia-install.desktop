@@ -1,0 +1,4 @@
+[Desktop Entry]
+Type=Application
+Name=Install cornucopia
+Exec=sc2 figer :install

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Puts cornucopia system on a disk, from the live ISO. figer's :install runs it.
 #     cornucopia-install TARGET USER HOSTNAME TIMEZONE    the password is stdin's first line
-# TARGET a disk: all of it is erased, for a 1 GiB ESP and the root.
+# TARGET a disk: all of it is erased, for a 2 GiB ESP and the root.
 # TARGET a partition: only it is erased; the ESP already on its disk is shared, never formatted.
 # The root is btrfs in LUKS2. The one password unlocks it and is the user's for sudo.
 # The log is /run/cornucopia-install.log; a line with "==> " is a step.
@@ -16,7 +16,7 @@ subvolumes="@:/ @home:/home @snapshots:/.snapshots @log:/var/log @pkg:/var/cache
 options=noatime,compress=zstd:3
 esp_type=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
 root_size_min=$((16 << 30))
-esp_free_min=$((512 << 20))
+esp_free_min=$((1 << 30))  # each kernel takes about 260 MB, and an update holds three
 # What the image has for the live session only.
 live_only="usr/bin/cornucopia-install etc/xdg/autostart/cornucopia-install.desktop etc/rc.local usr/libexec/cornucopia-test"
 
@@ -83,7 +83,7 @@ if [ "$kind" = disk ]; then
 	wipefs -af "$target"
 	sfdisk --wipe always --wipe-partitions always "$target" <<-END
 		label: gpt
-		size=1GiB, type=$esp_type, name=CORNUCOPIA-EFI
+		size=2GiB, type=$esp_type, name=CORNUCOPIA-EFI
 		type=CA7D7CCB-63ED-4C53-861C-1742536059CC, name=CORNUCOPIA
 	END
 	udevadm settle
@@ -100,7 +100,7 @@ if [ "$kind" = part ]; then
 		die "$esp holds the /boot of another system; choose the whole disk"
 	fi
 	[ "$(df -B1 --output=avail "$root" | tail -n 1)" -ge "$esp_free_min" ] ||
-		die "$esp has less than 512 MiB free; choose the whole disk"
+		die "$esp has less than 1 GiB free; choose the whole disk"
 	umount "$root"
 fi
 

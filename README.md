@@ -45,7 +45,7 @@ The root is btrfs, encrypted with LUKS2. The one password unlocks the disk and i
 No network is necessary, because the installer copies the live image.
 
 The installer does not make or resize partitions. An install on a partition uses the EFI partition of
-the same disk. That EFI partition must have 512 MiB free, so the one that Windows makes is usually
+the same disk. That EFI partition must have 1 GiB free, so the one that Windows makes is usually
 too small.
 
 ## Run

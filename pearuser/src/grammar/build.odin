@@ -1,5 +1,6 @@
 package grammar
 
+import "core:os"
 import "core:sync"
 import "core:thread"
 import ui "libs:libsc2ui/src"
@@ -38,7 +39,6 @@ build_problem :: proc(build: ^Build) -> string {
     return string(build.problem[:build.problem_length])
 }
 
-// Temp-allocated.
-library_path :: proc(grammar: string) -> string {
-    return helix.grammar_library(grammar)
+built :: proc(language: Language) -> bool {
+    return os.exists(helix.grammar_library(language.grammar))
 }

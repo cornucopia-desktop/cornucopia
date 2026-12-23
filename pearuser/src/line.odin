@@ -33,13 +33,12 @@ HOOKS :: host.Hooks {
     question_up = proc(host: ^host.Host) -> bool { return pearuser_from(host).question != nil },
     bind_in_scope = proc(app: ^host.Host, bind: host.Bind) -> bool {
         pearuser := pearuser_from(app)
-        shown, has_view := shown_view(pearuser)
-        return bind_in_scope(pearuser, bind, shown, has_view)
+        return bind_in_scope(pearuser, bind, shown_view(pearuser))
     },
 }
 
 // Where a line's bash runs and its relative paths start: the shown tab's folder. The workspace
-// terminal's, and that of the grammar tab, which has none, is the workspace. Temp-allocated.
+// terminal's is the workspace. Temp-allocated.
 line_folder :: proc(pearuser: ^Pearuser) -> string {
     if index, is_tab := pearuser.shown.(Tab_Index); is_tab {
         if folder, has_folder := tab_folder(&pearuser.tabs[index]); has_folder {

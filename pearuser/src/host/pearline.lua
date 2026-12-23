@@ -367,6 +367,12 @@ function pearline.pick_line()
     return host.pick.line(helpers.lines(line_input()))
 end
 
+-- Show every language helix knows, a * on those whose grammar is built: type to filter, enter
+-- builds one, and texts of it are colored.
+function pearline.show_grammars()
+    host.grammars.open()
+end
+
 -- Say WORDS, or the input, in the status line.
 function pearline.say(...)
     host.say(select("#", ...) > 0 and table.concat({ ... }, " ") or line_input())

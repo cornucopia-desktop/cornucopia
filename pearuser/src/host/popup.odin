@@ -7,6 +7,7 @@ import mu "../../../vendor/microui"
 import "../text"
 
 QUESTION_COLUMNS :: 40
+SIDE_COLUMNS :: 60
 
 // A folder past (pick :warning); yes indexes it and shows the picker.
 Index_Question :: struct {
@@ -23,11 +24,17 @@ Answer :: enum {
 // One at a time: the host's, or one of the app's.
 popup_up :: proc(host: ^Host) -> bool {
     _, asked := host.index_asked.?
-    return asked || host.save_asked != nil || host.reload_asked != nil || host.picker != nil || host.find != nil || host.hooks.question_up(host)
+    return asked || host.save_asked != nil || host.reload_asked != nil || host.picker != nil || host.find != nil || host.grammars != nil || host.hooks.question_up(host)
 }
 
-// The index question and the picker, while one is up; nothing under it gets this frame's keys.
-popups_draw :: proc(host: ^Host) {
+// Find's and the grammars' place, on the right of area.
+side_rect :: proc(area: mu.Rect) -> mu.Rect {
+    columns := clamp(i32(SIDE_COLUMNS), 4, max(area.w - 1, 4))  // its shadow's column inside the area
+    return {area.x + area.w - columns - 1, area.y + 1, columns, max(area.h - 2, 4)}
+}
+
+// Those that are up, the grammars' over area; nothing under one gets this frame's keys.
+popups_draw :: proc(host: ^Host, area: mu.Rect) {
     if question, asked := &host.index_asked.?; asked {
         index_question_draw(host, question)
         ui.input_take(host)
@@ -42,6 +49,7 @@ popups_draw :: proc(host: ^Host) {
         ui.input_take(host)
     }
     picker_draw(host)
+    grammars_draw(host, area)
 }
 
 // asked over yes and no buttons; enter is yes, escape no.

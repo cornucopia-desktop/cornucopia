@@ -98,7 +98,7 @@ frame :: proc(app: ^ui.App) {
     columns, rows := i32(pome.screen.columns), i32(pome.screen.rows)
     under := pome.command_line.typing ? max(rows / 3, 3) : 1  // the pane, its last row the strip
     area := mu.Rect{0, 0, columns, max(rows - under, 1)}
-    host.popups_draw(pome)
+    host.popups_draw(pome, area)
     find_popup_draw(pome, area)
     if shown, has_text := area_text(pome); has_text && !pome.command_line.typing {
         text.completion_keys_take(pome, shown)

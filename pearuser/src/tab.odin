@@ -8,15 +8,14 @@ import "core:time"
 import ui "libs:libsc2ui/src"
 import mu "../../vendor/microui"
 import "conf"
-import "grammar"
 import "image"
 import "listing"
 import "terminal"
 import "text"
 import "host"
 
-// Which view a file opens in, by extension. The grammar tab is opened by key, not by a file. A
-// listing renaming is the rename view.
+// Which view a file opens in, by extension. A listing
+// renaming is the rename view.
 View_Kind :: enum {
     Listing,
     Archive,
@@ -32,7 +31,6 @@ Tab_Kind :: enum {
     Files,
     Editor,
     Terminal,
-    Grammar,
     Overlay,
 }
 
@@ -40,7 +38,6 @@ KIND_NAMES := [Tab_Kind]string {
     .Files    = "files",
     .Editor   = "editor",
     .Terminal = "terminal",
-    .Grammar  = "grammar",
     .Overlay  = "overlay",
 }
 
@@ -49,7 +46,6 @@ KIND_COLORS := [Tab_Kind]int {
     .Files    = 0xD,
     .Editor   = 0xB,
     .Terminal = 0xE,
-    .Grammar  = 0xC,
     .Overlay  = 0xF,
 }
 
@@ -67,7 +63,6 @@ Tab_Body :: union #no_nil {
     conf.Conf,
     image.Image,
     terminal.Terminal,
-    grammar.Grammar,
 }
 
 // A folder is a listing; a file's view comes from the first view rule with its extension, else text.
@@ -262,8 +257,6 @@ tab_body_close :: proc(body: ^Tab_Body) {
         image.close(&shown)
     case terminal.Terminal:
         terminal.close(&shown)
-    case grammar.Grammar:
-        grammar.close(&shown)
     case conf.Conf:
     }
 }
@@ -295,28 +288,15 @@ tab_add :: proc(pearuser: ^Pearuser, body: Tab_Body) {
     pearuser.shown = Tab_Index(len(pearuser.tabs) - 1)
 }
 
-// The grammar tab's, opened if none is.
-grammar_tab_index :: proc(pearuser: ^Pearuser) -> Tab_Index {
-    for &tab, index in pearuser.tabs {
-        if _, is_grammar := tab.body.(grammar.Grammar); is_grammar {
-            return Tab_Index(index)
-        }
-    }
-    shown: grammar.Grammar
-    grammar.open(&shown)
-    tab_add(pearuser, shown)
-    return Tab_Index(len(pearuser.tabs) - 1)
-}
-
-// The workspace terminal is a terminal; the grammar tab has no view.
-shown_view :: proc(pearuser: ^Pearuser) -> (view: View_Kind, ok: bool) {
+// The workspace terminal is a terminal.
+shown_view :: proc(pearuser: ^Pearuser) -> View_Kind {
     switch index in pearuser.shown {
     case Workspace_Terminal:
-        return .Terminal, true
+        return .Terminal
     case Tab_Index:
         return tab_view(&pearuser.tabs[index])
     }
-    return {}, false
+    return .Terminal
 }
 
 // Each frame, after the steps that may show another tab.
@@ -358,8 +338,6 @@ tab_kind :: proc(tab: ^Tab) -> Tab_Kind {
         return .Editor
     case terminal.Terminal:
         return .Terminal
-    case grammar.Grammar:
-        return .Grammar
     case Lua_Overlay:
         return .Overlay
     }
@@ -391,28 +369,26 @@ ring :: proc(pearuser: ^Pearuser, kind: Tab_Kind) -> []Shown {
     return members[:]
 }
 
-// The grammar tab has no view rule, so none of these.
-tab_view :: proc(tab: ^Tab) -> (view: View_Kind, ok: bool) {
+tab_view :: proc(tab: ^Tab) -> View_Kind {
     switch &body in tab.body {
     case listing.Listing:
         if _, renaming := body.renaming.?; renaming {
-            return .Rename, true
+            return .Rename
         }
         if _, inside := listing.in_archive(&body); inside {
-            return .Archive, true
+            return .Archive
         }
-        return .Listing, true
+        return .Listing
     case text.Text, Lua_Overlay:
-        return .Text, true
+        return .Text
     case conf.Conf:
-        return .Conf, true
+        return .Conf
     case image.Image:
-        return .Image, true
+        return .Image
     case terminal.Terminal:
-        return .Terminal, true
-    case grammar.Grammar:
+        return .Terminal
     }
-    return {}, false
+    return .Listing
 }
 
 // A listing's own, a file's, a terminal's cwd. Temp-allocated.
@@ -460,10 +436,6 @@ tab_draw :: proc(pearuser: ^Pearuser, index: Tab_Index) {
         if bytes, refused := terminal.draw(pearuser, &body); refused {
             paste_ask(pearuser, pearuser.tabs[index].number, bytes)
         }
-    case grammar.Grammar:
-        if language, chosen := grammar.draw(pearuser, &body, host.slots_used(&pearuser.grammar_builds)); chosen {
-            host.grammar_build(pearuser, language)
-        }
     }
 }
 
@@ -485,7 +457,7 @@ listing_file_open :: proc(pearuser: ^Pearuser, index: Tab_Index, shown: ^listing
     }
 }
 
-// A terminal and the grammar tab have none; tab_folder gives a terminal's cwd.
+// A terminal has none; tab_folder gives a terminal's cwd.
 tab_path :: proc(tab: ^Tab) -> (path: string, ok: bool) {
     switch &body in tab.body {
     case listing.Listing:
@@ -498,7 +470,7 @@ tab_path :: proc(tab: ^Tab) -> (path: string, ok: bool) {
         return body.path, true
     case image.Image:
         return ui.path_string(&body.path), true
-    case terminal.Terminal, grammar.Grammar:
+    case terminal.Terminal:
     }
     return "", false
 }
@@ -513,9 +485,6 @@ tab_name :: proc(tab: ^Tab) -> string {
     }
     if path, ok := tab_path(tab); ok {
         return filepath.base(path)
-    }
-    if _, is_grammar := tab.body.(grammar.Grammar); is_grammar {
-        return "grammars"
     }
     return "terminal"
 }

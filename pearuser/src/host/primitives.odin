@@ -65,6 +65,7 @@ PRIMITIVES := [?]Primitive {
     {"language_servers", "rename_at", language_servers_rename_at},
     {"language_servers", "symbols", language_servers_symbols},
     // (hole lsp-code-actions :tags editor :sev gap) no op lists a server's code actions to run one through the edit picker.
+    {"grammars", "open", grammars_open_give},
     {"workspace", "folder", workspace_folder},
     {"pick", "file", pick_file},
     {"pick", "folder", pick_folder},
@@ -672,6 +673,18 @@ text_redo :: proc "c" (state: ^lua.State) -> c.int {
         redone = text.redo(&each) || redone
     }
     return give(state, redone)
+}
+
+// The grammars popup.
+@(private = "file")
+grammars_open_give :: proc "c" (state: ^lua.State) -> c.int {
+    context = lua_context()
+    host := host_of(state)
+    if popup_up(host) {
+        return fail(state, "answer the popup first")
+    }
+    grammars_open(host)
+    return 0
 }
 
 @(private = "file")

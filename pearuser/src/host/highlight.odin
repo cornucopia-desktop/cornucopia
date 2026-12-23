@@ -2,7 +2,6 @@
 package host
 
 import "core:fmt"
-import "core:os"
 import "core:path/filepath"
 import ui "libs:libsc2ui/src"
 import "../grammar"
@@ -32,9 +31,8 @@ highlight_start :: proc(host: ^Host, shown: ^text.Text) {
     if !known {
         return
     }
-    if !os.exists(grammar.library_path(language.grammar)) {
-        // (hole grammar-installer :tags (pearuser pome) :sev gap) grammars build only from pearuser's grammar tab; pome has no way, and pearuser's wants redoing.
-        say(host, fmt.tprintf("build %s in the grammar tab to color %s", language.name, filepath.base(path)))
+    if !grammar.built(language) {
+        say(host, fmt.tprintf("show_grammars builds %s, to color %s", language.name, filepath.base(path)))
         return
     }
     if problem, colored := text.highlight(shown, language); !colored {
@@ -43,14 +41,16 @@ highlight_start :: proc(host: ^Host, shown: ^text.Text) {
 }
 
 // A grammar built: every grammar is read again and the texts colored before, or of its language, are
-// colored again, so a language it injects into colors too. Whether one ended.
-grammar_builds_take :: proc(host: ^Host) -> (ended: bool) {
+// colored again, so a language it injects into colors too.
+grammar_builds_take :: proc(host: ^Host) {
     for build in slots_used(&host.grammar_builds) {
         if !grammar.build_done(build) {
             continue
         }
         defer slot_give(&host.grammar_builds, build)
-        ended = true
+        if host.grammars != nil {
+            grammars_built_read(host.grammars)
+        }
         name := build.language.name
         switch build.built {
         case .Failed:
@@ -70,5 +70,4 @@ grammar_builds_take :: proc(host: ^Host) -> (ended: bool) {
             }
         }
     }
-    return
 }

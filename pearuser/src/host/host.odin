@@ -36,6 +36,7 @@ Host :: struct {
     picker:    ^Picker,  // while a pick is asked
     scan_timer: ui.Timer,  // due when the picker searches a folder still scanned again; opened at the first pick
     find:      ^Find,  // while ctrl+f's popup is up
+    grammars:  ^Grammars,  // while its popup is up
     index_asked: Maybe(Index_Question),
     save_asked:  ^text.Text,  // a save over its changed file, until answered
     reload_asked: Maybe(Reload_Question),  // until answered

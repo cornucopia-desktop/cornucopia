@@ -38,7 +38,6 @@ PRIMITIVES := [?]host.Primitive {
     {"tabs", "make_terminal", tabs_make_terminal},
     {"tabs", "open_terminal", tabs_open_terminal},
     {"tabs", "make_listing", tabs_make_listing},
-    {"tabs", "grammars", tabs_grammars},
     {"tabs", "save", tabs_save},
     {"listing", "go", listing_go},
     {"listing", "selection", listing_selection},
@@ -222,7 +221,7 @@ tabs_close :: proc "c" (state: ^lua.State) -> c.int {
     return 0
 }
 
-// listing, archive, text, conf, image or terminal; the grammar tab has none.
+// listing, archive, text, conf, image or terminal.
 @(private = "file")
 tabs_view :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
@@ -231,14 +230,12 @@ tabs_view :: proc "c" (state: ^lua.State) -> c.int {
     case Workspace_Terminal:
         return host.give(state, VIEW_NAMES[.Terminal])
     case Tab_Index:
-        if view, has_view := tab_view(&pearuser.tabs[index]); has_view {
-            return host.give(state, VIEW_NAMES[view])
-        }
+        return host.give(state, VIEW_NAMES[tab_view(&pearuser.tabs[index])])
     }
-    return host.fail(state, "the grammar tab has no view")
+    return 0
 }
 
-// files, editor, terminal, grammar or overlay.
+// files, editor, terminal or overlay.
 @(private = "file")
 tabs_kind :: proc "c" (state: ^lua.State) -> c.int {
     context = host.lua_context()
@@ -282,7 +279,7 @@ kind_argument :: proc(state: ^lua.State, position: c.int) -> Tab_Kind {
     name := host.text_argument(state, position)
     kind, known := host.choice_read(name, KIND_NAMES)
     if !known {
-        host.fail(state, fmt.tprintf("%q is not files, editor, terminal, grammar or overlay", name))
+        host.fail(state, fmt.tprintf("%q is not files, editor, terminal or overlay", name))
     }
     return kind
 }
@@ -357,13 +354,6 @@ tabs_make_listing :: proc "c" (state: ^lua.State) -> c.int {
     }
     tab_listing(tab, folder)
     return 0
-}
-
-// The grammar tab's number, opening it if none is.
-@(private = "file")
-tabs_grammars :: proc "c" (state: ^lua.State) -> c.int {
-    context = host.lua_context()
-    return host.give(state, tab_number(grammar_tab_index(pearuser_of(state))))
 }
 
 // (tab, folder), inside an archive a listing holds too.

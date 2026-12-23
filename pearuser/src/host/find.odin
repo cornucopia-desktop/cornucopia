@@ -12,7 +12,6 @@ import "../helix"
 import "../listing"
 import "../text"
 
-FIND_COLUMNS :: 60
 FIND_QUERY_BYTES :: 256
 
 Find :: struct {
@@ -80,8 +79,7 @@ find_draw :: proc(host: ^Host, target: Find_Target, area: mu.Rect) -> (ended: bo
     find := host.find
     ctx := host.ctx
     presses := ui.navigation_presses(host)
-    columns := clamp(i32(FIND_COLUMNS), 4, max(area.w - 1, 4))  // its shadow's column inside the area
-    rect := mu.Rect{area.x + area.w - columns - 1, area.y + 1, columns, max(area.h - 2, 4)}
+    rect := side_rect(area)
     rows := int(rect.h) - 3  // the margins and the query
     ui.popup_begin_at(host, "find", rect)
     mu.layout_row(ctx, {-1}, 1)
@@ -117,7 +115,7 @@ find_draw :: proc(host: ^Host, target: Find_Target, area: mu.Rect) -> (ended: bo
     find.list.keys = .Never
     ui.list_follow(&find.list, rows)
     mu.layout_row(ctx, {-1}, -1)
-    item_columns := int(columns) - 3  // the popup's margins and the list's scrollbar
+    item_columns := int(rect.w) - 3  // the popup's margins and the list's scrollbar
     chosen := .SUBMIT in ui.list(host, &find.list, count + 1, Find_Rows{target, found, count, item_columns}, find_row)
     ui.popup_end(host)
     ui.input_take(host)

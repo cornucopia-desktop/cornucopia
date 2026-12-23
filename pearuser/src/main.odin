@@ -13,7 +13,6 @@ import mu "../../vendor/microui"
 import "archive"
 import "conf"
 import "dialog"
-import "grammar"
 import "helix"
 import "image"
 import "listing"
@@ -143,16 +142,10 @@ frame :: proc(app: ^ui.App) {
     archive_reads_take(pearuser)
     extractions_take(pearuser)
     drops_take(pearuser)
-    if host.grammar_builds_take(pearuser) {
-        for &tab in pearuser.tabs {
-            if shown, is_grammar := &tab.body.(grammar.Grammar); is_grammar {
-                grammar.built_read(shown)
-            }
-        }
-    }
+    host.grammar_builds_take(pearuser)
     host.language_servers_take(pearuser)
     question_draw(pearuser)
-    host.popups_draw(pearuser)
+    host.popups_draw(pearuser, pearuser.area_drawn)
     find_popup_draw(pearuser)
     completion_keys_take(pearuser)
     binds_take(pearuser)
@@ -283,7 +276,7 @@ shown_status :: proc(pearuser: ^Pearuser) -> string {
         return image.status(&body)
     case terminal.Terminal:
         return terminal.status(&body)
-    case grammar.Grammar, conf.Conf:
+    case conf.Conf:
     }
     return ""
 }
@@ -292,10 +285,7 @@ shown_status :: proc(pearuser: ^Pearuser) -> string {
 // action under the mouse is given back.
 button_row :: proc(pearuser: ^Pearuser, rect: mu.Rect) -> (hovered: Maybe(Action)) {
     ctx := pearuser.ctx
-    view, has_view := shown_view(pearuser)
-    if !has_view {
-        return
-    }
+    view := shown_view(pearuser)
     left := rect.x
     for entry, index in pearuser.configuration.row {
         switch entry in entry {

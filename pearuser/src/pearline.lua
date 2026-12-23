@@ -40,7 +40,7 @@ function pearline.previous_tab()
     helpers.ring_step(-1)
 end
 
--- Show the KIND tab shown last. KIND is files, editor, terminal, grammar or overlay.
+-- Show the KIND tab shown last. KIND is files, editor, terminal or overlay.
 function pearline.show_kind(kind)
     pearuser.tabs.show(pearuser.tabs.latest(kind))
 end
@@ -119,11 +119,6 @@ end
 -- Make FOLDER, or the shown tab's folder, the workspace: the workspace terminal cds there.
 function pearline.make_workspace(folder)
     pearuser.workspace.go(folder and host.paths.resolve(folder) or pearuser.tabs.folder(pearuser.tabs.shown()))
-end
-
--- Show the grammar tab, opening it if none is.
-function pearline.show_grammars()
-    pearuser.tabs.show(pearuser.tabs.grammars())
 end
 
 -- Go to FOLDER, or the input's, in the shown pearuser.listing.

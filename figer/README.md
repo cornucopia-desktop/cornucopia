@@ -10,7 +10,7 @@ sc2 program on libsc2ui, one binary. It has no config of its own: it takes the l
 
 The homes: `:apps`, `:pw` (audio), `:nm` (network), `:bt` (bluetooth), `:power`, `:display`,
 `:drives`, `:defaults` (the app for each kind of file), `:env` (PATH, EDITOR, BROWSER), `:pkg`
-(xbps), `:svc` (dinit), and the bar's: `:cal`, `:notif`, `:weather` and `:tray ITEM`, which read
+(xbps), `:svc` (dinit), `:install` (only on cornucopia system's live ISO), and the bar's: `:cal`, `:notif`, `:weather` and `:tray ITEM`, which read
 kippsrv. `figer :NAME [QUERY]` opens on that home; with one running, it hands that home to it over kippsrv
 and closes. `:pkg` and `:svc` run as root through sudo, which asks its password
 in the area once.

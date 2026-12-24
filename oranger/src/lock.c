@@ -1,5 +1,6 @@
 /* See LICENSE file for copyright and license details. */
 #include <fcntl.h>
+#include <pwd.h>
 #include "oranger.h"
 
 /* A locked session shows its lock client's surfaces, or oranger's own lock screen while it has no
@@ -11,7 +12,7 @@ static int answered(int descriptor, uint32_t mask, void *data);
 static void coversession(void);
 static void createlocksurface(struct wl_listener *listener, void *data);
 static void destroysessionlock(struct wl_listener *listener, void *data);
-static void drawlockline(PixelBuffer *buffer, Monitor *monitor, const char *text, int row, uint32_t color);
+static void drawlockline(PixelBuffer *buffer, Monitor *monitor, const lock_line *line, int row);
 static void freelock(SessionLock *lock);
 static void hidescreen(void);
 static const char *lockmark(void);
@@ -119,9 +120,8 @@ drawlock(Monitor *monitor)
 {
 	int columnwidth = MAX(1, (int)cellheight / 2);
 	struct wlr_box box = {.width = LOCK_COLUMNS * columnwidth, .height = LOCK_ROWS * (int)cellheight};
-	uint32_t background = scheme[0x0], text = scheme[0x5];
 	PixelBuffer *buffer;
-	int cellwidth, height;
+	int row;
 
 	if (!screenshows() || !monitor->wlr_output->enabled) {
 		wlr_scene_buffer_set_buffer(monitor->lockbuffer, NULL);
@@ -131,28 +131,24 @@ drawlock(Monitor *monitor)
 	box.y = monitor->geometry.y + (monitor->geometry.height - box.height) / 2;
 	loadfont(monitor);
 	buffer = createpixels(box, monitor->wlr_output->scale);
-	cellwidth = buffer->width / LOCK_COLUMNS;
-	height = buffer->height / LOCK_ROWS;
-	fill(buffer, (struct wlr_box){0, 0, buffer->width, buffer->height}, background);
-	fillbox(buffer, (struct wlr_box){0, LOCK_ROW_FIELD * height, LOCK_COLUMNS * cellwidth, height},
-			shapes_field(scheme[0x1], text, background));
-	drawlockline(buffer, monitor, shownview.clock, LOCK_ROW_CLOCK, text);
-	drawlockline(buffer, monitor, shownview.date, LOCK_ROW_DATE, scheme[0x4]);
-	drawlockline(buffer, monitor, shownview.typed, LOCK_ROW_FIELD, text);
-	drawlockline(buffer, monitor, shownview.message, LOCK_ROW_MESSAGE,
-			screen.stage == LOCK_CHECKING ? scheme[0x4] : scheme[0x8]);
+	fill(buffer, (struct wlr_box){0, 0, buffer->width, buffer->height}, scheme[LOCK_BACKGROUND]);
+	for (row = 0; row < LOCK_ROWS; row++)
+		drawlockline(buffer, monitor, &shownview.lines[row], row);
 	showpixels(monitor->lockbuffer, buffer, box);
 }
 
-/* centered in the row */
 void
-drawlockline(PixelBuffer *buffer, Monitor *monitor, const char *text, int row, uint32_t color)
+drawlockline(PixelBuffer *buffer, Monitor *monitor, const lock_line *line, int row)
 {
-	int length = labellength(text), cellwidth = (int)monitor->font.cell_width;
+	int length = labellength(line->text), cellwidth = (int)monitor->font.cell_width;
+	int height = buffer->height / LOCK_ROWS, width = buffer->width / LOCK_COLUMNS * LOCK_COLUMNS;
 
+	if (line->field)
+		fillbox(buffer, (struct wlr_box){0, row * height, width, height},
+				shapes_field(scheme[LOCK_FIELD], scheme[line->ink], scheme[LOCK_BACKGROUND]));
 	if (monitor->fontloaded)
-		drawlabel(buffer, monitor, text, (buffer->width - length * cellwidth) / 2,
-				row * (buffer->height / LOCK_ROWS), length, color);
+		drawlabel(buffer, monitor, line->text, (buffer->width - length * cellwidth) / 2,
+				row * height, length, scheme[line->ink]);
 }
 
 void
@@ -290,7 +286,9 @@ screenshows(void)
 void
 showscreen(void)
 {
-	lock_begin(&screen);
+	const struct passwd *user = getpwuid(getuid());
+
+	lock_begin(&screen, user ? user->pw_name : "", NULL);
 	clocksource = wl_event_loop_add_timer(event_loop, tick, NULL);
 	wl_event_source_timer_update(clocksource, CLOCKTICK);
 	drawlocks();

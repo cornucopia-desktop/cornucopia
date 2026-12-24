@@ -8,10 +8,11 @@
 #include <string.h>
 #include <unistd.h>
 
+enum { ROW_CLOCK = 0, ROW_DATE = 1, ROW_CAPTION = 3, ROW_FIELD = 4, ROW_MESSAGE = 6 };  // the message takes the rest
+
 #define CHECK_ARGUMENT "--check-password"
 #define SERVICE "login"  // every distro has it; a file of our own would lock a standalone out for good
 
-enum { ANSWER_RIGHT = 'y', ANSWER_WRONG = 'n', ANSWER_FAILED = 'e' };
 enum { KEY_BACKSPACE = 0x08, KEY_ENTER = 0x0D, KEY_CTRL_U = 0x15, KEY_ESCAPE = 0x1B, KEY_DELETE = 0x7F };
 
 // ---- the check's own process ----
@@ -61,30 +62,34 @@ static int converse(int count, const struct pam_message **messages, struct pam_r
     return PAM_SUCCESS;
 }
 
-static char password_check(char *password) {
-    const struct passwd *user = getpwuid(getuid());
+static char password_check(const char *user, char *password) {
     struct pam_conv conversation = {converse, password};
     pam_handle_t *handle = nullptr;
-    if (!user || pam_start(SERVICE, user->pw_name, &conversation, &handle) != PAM_SUCCESS)
-        return ANSWER_FAILED;
+    if (!user || pam_start(SERVICE, user, &conversation, &handle) != PAM_SUCCESS)
+        return LOCK_ANSWER_FAILED;
+    // pam_securetty refuses root without it.
+    const char *terminal = ttyname(STDERR_FILENO);
+    if (terminal)
+        pam_set_item(handle, PAM_TTY, terminal);
     int result = pam_authenticate(handle, 0);
     if (result == PAM_SUCCESS)
         pam_setcred(handle, PAM_REFRESH_CRED);
     pam_end(handle, result);
     switch (result) {
     case PAM_SUCCESS:
-        return ANSWER_RIGHT;
+        return LOCK_ANSWER_RIGHT;
+    case PAM_USER_UNKNOWN:  // as a wrong password, so no one learns which users exist
     case PAM_AUTH_ERR:
     case PAM_MAXTRIES:
     case PAM_PERM_DENIED:
-        return ANSWER_WRONG;
+        return LOCK_ANSWER_WRONG;
     default:
-        return ANSWER_FAILED;
+        return LOCK_ANSWER_FAILED;
     }
 }
 
 bool lock_check_ran(int count, char *const arguments[], int *status) {
-    if (count != 2 || strcmp(arguments[1], CHECK_ARGUMENT) != 0)
+    if (count < 2 || count > 3 || strcmp(arguments[1], CHECK_ARGUMENT) != 0)
         return false;
     *status = EXIT_FAILURE;
     // What a PAM module prints must not read as an answer.
@@ -92,19 +97,25 @@ bool lock_check_ran(int count, char *const arguments[], int *status) {
     if (answers < 0 || dup2(STDERR_FILENO, STDOUT_FILENO) < 0)
         return true;
     char password[LOCK_PASSWORD_CAPACITY + 1] = {0};
-    char answer = ANSWER_FAILED;
+    char answer = LOCK_ANSWER_FAILED;
+    const struct passwd *runner = getpwuid(getuid());
+    const char *user = count == 3 ? arguments[2] : runner ? runner->pw_name : nullptr;
     if (read_all(STDIN_FILENO, password, LOCK_PASSWORD_CAPACITY) >= 0)
-        answer = password_check(password);
+        answer = password_check(user, password);
     explicit_bzero(password, sizeof password);
-    if (write(answers, &answer, 1) == 1 && answer == ANSWER_RIGHT)
+    if (write(answers, &answer, 1) == 1 && answer == LOCK_ANSWER_RIGHT)
         *status = EXIT_SUCCESS;
     return true;
 }
 
 // ---- the lock ----
 
-static void password_forget(lock_state *lock) {
-    explicit_bzero(lock->password, sizeof lock->password);
+static bool asks_user(const lock_state *lock) {
+    return !lock->caption && !lock->user[0];
+}
+
+static void typed_forget(lock_state *lock) {
+    explicit_bzero(lock->typed, sizeof lock->typed);
     lock->length = 0;
 }
 
@@ -116,7 +127,8 @@ static void answer_close(lock_state *lock) {
 
 // Starts the check and returns where its answer comes, or -1. Whoever links this reaps the process.
 static int check_start(const lock_state *lock) {
-    char *arguments[] = {"lock", CHECK_ARGUMENT, nullptr};
+    char *pam[] = {"lock", CHECK_ARGUMENT, lock->caption ? nullptr : (char *)lock->user, nullptr};
+    char *const *arguments = lock->check ? lock->check : pam;
     int input[2], output[2];
     if (pipe2(input, O_CLOEXEC) < 0)
         return -1;
@@ -126,7 +138,7 @@ static int check_start(const lock_state *lock) {
         return -1;
     }
     // Before the fork: it fits a pipe, and no reader can be gone yet.
-    bool started = write(input[1], lock->password, lock->length) == (ssize_t)lock->length;
+    bool started = write(input[1], lock->typed, lock->length) == (ssize_t)lock->length;
     if (started) {
         pid_t process = fork();
         if (process == 0) {
@@ -145,14 +157,12 @@ static int check_start(const lock_state *lock) {
     return -1;
 }
 
-void lock_begin(lock_state *lock) {
-    password_forget(lock);
-    lock->stage = LOCK_TYPING;
-    lock->answer = -1;
+void lock_begin(lock_state *lock, const char *caption, char *const *check) {
+    *lock = (lock_state){.caption = caption, .check = check, .answer = -1};
 }
 
 void lock_end(lock_state *lock) {
-    password_forget(lock);
+    typed_forget(lock);
     answer_close(lock);
     lock->stage = LOCK_TYPING;
 }
@@ -162,10 +172,10 @@ static bool continues_character(char byte) {
 }
 
 static void character_erase(lock_state *lock) {
-    while (lock->length > 0 && continues_character(lock->password[lock->length - 1]))
-        lock->password[--lock->length] = 0;
+    while (lock->length > 0 && continues_character(lock->typed[lock->length - 1]))
+        lock->typed[--lock->length] = 0;
     if (lock->length > 0)
-        lock->password[--lock->length] = 0;
+        lock->typed[--lock->length] = 0;
 }
 
 static void character_add(lock_state *lock, uint32_t character) {
@@ -175,28 +185,40 @@ static void character_add(lock_state *lock, uint32_t character) {
     for (size_t index = count - 1; index > 0; index--, character >>= 6)
         bytes[index] = (char)(0x80 | (character & 0x3F));
     bytes[0] = (char)(leads[count] | character);
-    if (lock->length + count > sizeof lock->password)
+    size_t capacity = asks_user(lock) ? sizeof lock->user - 1 : sizeof lock->typed;
+    if (lock->length + count > capacity)
         return;
-    memcpy(lock->password + lock->length, bytes, count);
+    memcpy(lock->typed + lock->length, bytes, count);
     lock->length += count;
+}
+
+static void enter(lock_state *lock) {
+    if (asks_user(lock)) {
+        memcpy(lock->user, lock->typed, lock->length);
+    } else {
+        lock->answer = check_start(lock);
+        lock->stage = lock->answer >= 0 ? LOCK_CHECKING : LOCK_FAILED;
+        lock->reason[0] = 0;
+    }
+    typed_forget(lock);
 }
 
 void lock_type(lock_state *lock, uint32_t character) {
     if (!character || lock->stage == LOCK_CHECKING)
         return;
     lock->stage = LOCK_TYPING;
+    if (!lock->length && (character == KEY_BACKSPACE || character == KEY_ESCAPE))
+        memset(lock->user, 0, sizeof lock->user);
     switch (character) {
     case KEY_ENTER:
-        lock->answer = check_start(lock);
-        lock->stage = lock->answer >= 0 ? LOCK_CHECKING : LOCK_FAILED;
-        password_forget(lock);
+        enter(lock);
         break;
     case KEY_BACKSPACE:
         character_erase(lock);
         break;
     case KEY_ESCAPE:
     case KEY_CTRL_U:
-        password_forget(lock);
+        typed_forget(lock);
         break;
     default:
         if (character >= ' ' && character != KEY_DELETE)
@@ -205,34 +227,81 @@ void lock_type(lock_state *lock, uint32_t character) {
 }
 
 bool lock_answered(lock_state *lock) {
-    char answer = ANSWER_FAILED;  // kept when the check died before it answered
-    read_all(lock->answer, &answer, 1);
+    char    said[1 + sizeof lock->reason] = {LOCK_ANSWER_FAILED};  // kept when the check died before it answered
+    ssize_t count;
+    do
+        count = read(lock->answer, said, sizeof said - 1);
+    while (count < 0 && errno == EINTR);
     answer_close(lock);
-    lock->stage = answer == ANSWER_RIGHT ? LOCK_TYPING : answer == ANSWER_WRONG ? LOCK_WRONG : LOCK_FAILED;
-    return answer == ANSWER_RIGHT;
+    char answer = said[0];
+    // Another program's text: only what each font has, and no escape sequences.
+    for (size_t index = 0; index < sizeof lock->reason; index++) {
+        char byte = said[index + 1];
+        lock->reason[index] = !byte || (byte >= ' ' && byte < KEY_DELETE) ? byte : ' ';
+    }
+    lock->stage = answer == LOCK_ANSWER_RIGHT ? LOCK_TYPING : answer == LOCK_ANSWER_WRONG ? LOCK_WRONG : LOCK_FAILED;
+    return answer == LOCK_ANSWER_RIGHT;
+}
+
+// The typed user as it is, a password as dots; what does not fit is left out.
+static void typed_show(const lock_state *lock, char *text) {
+    static const char dot[] = "\u2022";
+    if (asks_user(lock)) {
+        memcpy(text, lock->typed, lock->length);
+        return;
+    }
+    int shown = 0;
+    for (size_t index = 0; index < lock->length && shown < LOCK_COLUMNS - 2; index++) {
+        if (continues_character(lock->typed[index]))
+            continue;
+        memcpy(text, dot, sizeof dot - 1);
+        text += sizeof dot - 1;
+        shown++;
+    }
+}
+
+// Over the rows from ROW_MESSAGE, broken between words; what does not fit is left out.
+static void message_show(const char *text, uint8_t ink, lock_view *view) {
+    for (int row = ROW_MESSAGE; row < LOCK_ROWS; row++) {
+        text += strspn(text, " ");
+        size_t length = strlen(text);
+        if (length > LOCK_COLUMNS) {
+            length = LOCK_COLUMNS;
+            while (length > 0 && text[length] != ' ')
+                length--;
+            if (!length)
+                length = LOCK_COLUMNS;
+        }
+        memcpy(view->lines[row].text, text, length);
+        view->lines[row].ink = ink;
+        text += length;
+    }
 }
 
 lock_view lock_look(const lock_state *lock, time_t now) {
+    enum { DIM = 0x4, TEXT = 0x5, RED = 0x8 };
     static const char *const messages[] = {
         [LOCK_TYPING] = "",
         [LOCK_CHECKING] = "checking",
         [LOCK_WRONG] = "wrong password",
         [LOCK_FAILED] = "the password check failed",
     };
-    static const char dot[] = "\u2022";
-    lock_view view = {0};
+    lock_view view = {.lines = {
+        [ROW_CLOCK] = {.ink = TEXT},
+        [ROW_DATE] = {.ink = DIM},
+        [ROW_CAPTION] = {.ink = DIM},
+        [ROW_FIELD] = {.ink = TEXT, .field = true},
+    }};
+    char *clock = view.lines[ROW_CLOCK].text, *date = view.lines[ROW_DATE].text;
     struct tm local;
     if (localtime_r(&now, &local)) {
-        strftime(view.clock, sizeof view.clock, "%H:%M", &local);
-        strftime(view.date, sizeof view.date, "%A %-d %B", &local);
+        strftime(clock, sizeof view.lines->text, "%H:%M", &local);
+        strftime(date, sizeof view.lines->text, "%A %-d %B", &local);
     }
-    strcpy(view.message, messages[lock->stage]);
-    size_t at = 0;
-    for (size_t index = 0; index < lock->length; index++) {
-        if (continues_character(lock->password[index]) || at + sizeof dot > sizeof view.typed)
-            continue;
-        memcpy(view.typed + at, dot, sizeof dot - 1);
-        at += sizeof dot - 1;
-    }
+    const char *whose = asks_user(lock) ? "user" : lock->caption ? lock->caption : lock->user;
+    strncpy(view.lines[ROW_CAPTION].text, whose, LOCK_COLUMNS);
+    typed_show(lock, view.lines[ROW_FIELD].text);
+    bool has_reason = lock->stage == LOCK_FAILED && lock->reason[0];
+    message_show(has_reason ? lock->reason : messages[lock->stage], lock->stage == LOCK_CHECKING ? DIM : RED, &view);
     return view;
 }

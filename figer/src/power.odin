@@ -64,6 +64,7 @@ power_act :: proc(figer: ^Figer, event: Event) {
                 say(figer, fmt.tprint("press again to", event.name))
                 return
             }
+            // (hole figer-reboot-powers-off :tags (figer distro) :sev gap) Reboot turns the machine off and it never starts again (seen on a ThinkPad T480s); the cause is not known. The path is loginctl reboot, elogind, /usr/bin/reboot, dinit-shutdown.
             read_change_start(&power_read, power_session_tool(), event.name)
         }
     }

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=pome
+Comment=Text, files and a terminal, one at a time
+Exec=sc2 pome %f
+Icon=accessories-text-editor
+Terminal=false
+Categories=Utility;TextEditor;

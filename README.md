@@ -5,7 +5,7 @@
 
 # cornucopia
 
-The cornucopia desktop: oranger, kippsrv and figer, with currant's bar and pearuser for files.
+The cornucopia desktop: oranger, kippsrv and figer, with currant's bar, pearuser for files and pome for text.
 cornucopia system is Void Linux with cornucopia on it, as a live ISO that installs itself. See
 [cornucopia system](#cornucopia-system).
 
@@ -20,7 +20,7 @@ oranger's libraries under Run. It links against the host's glibc. A release is b
 
 A release, `cornucopia-01-f01.p01.o01.c01.d01-linux-x86_64.tar.gz` on GitHub, is a `/usr` tree for
 `sudo tar -C / -xzf`. Beside it, figer, pearuser and oranger each come as one binary, which
-`--install` puts in `~/.local`. pearuser is only there, not in the tree. Every binary prints
+`--install` puts in `~/.local`. Every binary prints
 `--version`, `--license` and its README with `--readme`.
 
 The tag is the two digits in each `VERSION` file: the DE's own, then figer, pearuser, oranger,
@@ -83,6 +83,7 @@ kippsrv and kippbus are static builds and need nothing.
 | `currant/` | the status bar |
 | `figer/` | launcher and configurer |
 | `pearuser/` | files, text and images in tabs |
+| `pome/` | an editor, files or a terminal, one at a time, on pearuser's packages |
 | `libs/libsc2ui/` | UI library on sc2, and the theme reader |
 | `libs/libsc2fields/` | the fields memfd, both sides |
 | `libs/libkipp/` | kipp client |

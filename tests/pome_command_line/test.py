@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""pome's command line ghosts: only candidates that start with the last word are offered, best
-first; a folder's ends in /, an op's in a space; a word not begun has none. Usage: test.py. Needs
+"""pome's command line ghosts: the candidates that start with the last word are offered, best
+first, then the ops that match it any other way; a folder's ends in /, an op's in a space; a word not begun has none. Usage: test.py. Needs
 odin, cargo, and ../build.sh pome run once."""
 import os, shutil, subprocess, sys, tempfile
 
@@ -28,8 +28,13 @@ def ghosts(*texts):
 
 paths = ghosts("open ./al")[0]
 check(sorted(paths) == ["alpha/", "alpine.txt"], "only the entries that start with the word are offered; a folder's ends in /")
-check(ghosts("open ./sal")[0] == ["salad.txt"] and ghosts("open ./lad")[0] == [], "a candidate matching only fuzzily is not offered")
+check(ghosts("open ./sal")[0] == ["salad.txt"] and ghosts("open ./lad")[0] == [], "a path matching only fuzzily is not offered")
 check(all(name.startswith("pick") and name.endswith(" ") for name in ghosts("pick")[0]) and ghosts("pick")[0], "an op's name ends in a space")
+offered = ghosts("diag")[0]
+starts = [name.startswith("diag") for name in offered]
+check("next_diagnostic " in offered and starts == sorted(starts, reverse=True), "an op matching any other way is offered, after the names that start with the word")
+check("format " in ghosts("fmt")[0], "an op is offered for a short form, also when a program has that name")
+check(ghosts("undo")[0] == [], "an op's whole name has none")
 check(ghosts("open ./")[0] == [], "a word not begun has none")
 
 shutil.rmtree(scratch)

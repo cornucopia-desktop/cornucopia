@@ -22,12 +22,12 @@ alt+c opens the command line, a pearline line as in pearuser, with the pane abov
 entered there, one run at a time, with what each gave and said, stderr included. From the
 editor a line runs in the document's workspace, and %w is it; from files, in the listing's folder.
 The line is one row with no
-list: the best candidate that starts with the last word shows ghosted after the caret, up and
-down cycle it, tab puts it in; on an empty line, up and down step through the history. alt+shift+left and right step
+list: the best candidate that starts with the last word shows ghosted after the caret, then the ops
+that match it any other way (`fmt → format`), up and down cycle it, tab puts it in; on an empty line, up and down step through the history. alt+shift+left and right step
 the runs while it is open; esc closes both. `open PATH` shows a file; PATH:LINE:COL puts the
 caret there. Otherwise alt+shift+left and right go back and forward between places. Ops that
 list places into the pane, each row a link: `grep PATTERN [FOLDER]` (rg), `files [PATTERN]
-[FOLDER]` (fd), `references`, `symbols NAME` and `diagnostics` (the language servers').
+[FOLDER]` (fd), `references_at_caret`, `symbols NAME` and `diagnostics` (the language servers').
 Edits are lines too: `find TEXT` and `match REGEX` select every match, `put TEXT` (or its input,
 a line for each selection) goes in place of them, so `find foo && put bar` and `selection | sort |
 put`. `%s` is the selection (in files, the selected entries' paths), `%f` the shown file, `%l` the

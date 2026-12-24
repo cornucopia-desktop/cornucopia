@@ -28,7 +28,7 @@ step() {
 	case "$1" in
 		sc2) vendor/sc2/build.sh release ;;  # libsc2.a, and the FreeType objects libsc2ui and oranger take
 		wlroots)
-			[ -d vendor/wlroots/build ] || meson setup vendor/wlroots/build vendor/wlroots --buildtype=release \
+			[ -d vendor/wlroots/build ] || meson setup vendor/wlroots/build vendor/wlroots --buildtype=release -Dwerror=false \
 				-Ddefault_library=static -Dexamples=false -Dxwayland=enabled -Dxcb-errors=disabled \
 				-Dbackends=drm,libinput,x11 -Drenderers=gles2,vulkan -Dallocators=gbm,udmabuf
 			ninja -C vendor/wlroots/build ;;

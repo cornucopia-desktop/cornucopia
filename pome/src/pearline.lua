@@ -15,7 +15,7 @@ function pearline.files_up() pome.files.op("up") end
 -- In files: the folder read again, typed names, new rows and trash marks dropped.
 function pearline.files_reload() pome.files.op("reload") end
 -- In files: what git ignores shown, or left out again.
-function pearline.toggle_ignored() pome.files.op("ignored") end
+function pearline.ignored_toggle() pome.files.op("ignored") end
 -- In files: a new row under the caret's, made on save, a name ending in / a folder; nothing while
 -- the caret is inside a name, short of its end.
 function pearline.new_entry() pome.files.op("new") end
@@ -32,7 +32,7 @@ function pearline.cd_terminal() pome.files.op("cd") end
 function pearline.row_up() pome.files.op("row_up") end
 function pearline.row_down() pome.files.op("row_down") end
 -- In files: the caret's row marked to go to the trash on save, or unmarked.
-function pearline.toggle_trash() pome.files.op("trash") end
+function pearline.trash_toggle() pome.files.op("trash") end
 
 -- Every match of TEXT in the shown document selected; with no TEXT, a popup on the right, all then
 -- each match.
@@ -135,7 +135,7 @@ end
 
 -- Every reference to the name at the caret, from the shown text's language servers, one
 -- PATH:LINE:COLUMN each.
-function pearline.references()
+function pearline.references_at_caret()
     return helpers.places_listed(host.language_servers.references(host.shown()), "no references found")
 end
 

@@ -1,5 +1,5 @@
 // Edits the Lua overlay as a person does in its tab, with no window, and runs lines between.
-// The first line is the status line after edit_lua, then "plain text" and nothing more when the
+// The first line is the status line after lua_edit, then "plain text" and nothing more when the
 // user's file opened as plain text. Each step prints one line: the status line after it.
 // Usage: helper <workspace> <step>...
 //   edit <find> <replace>   the overlay's text with find replaced, then the save line ctrl+s runs
@@ -22,7 +22,7 @@ main :: proc() {
     ui.path_set(&host.workspace, os.args[1])
     pearhost.language_servers_start(&host)
     pearuser.lua_start(&host)
-    pearhost.line_start(&host, "edit_lua")
+    pearhost.line_start(&host, "lua_edit")
     fmt.println(pearhost.message_text(&host))
     overlay, is_overlay := &host.tabs[0].body.(pearuser.Lua_Overlay)
     if !is_overlay {

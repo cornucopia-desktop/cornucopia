@@ -177,7 +177,7 @@ end
 
 -- Comment the lines the selection or caret is on, or uncomment them when they all are, in the
 -- language at the caret.
-function pearline.toggle_comment()
+function pearline.comment_toggle()
     host.text.comment_toggle(host.shown())
 end
 
@@ -199,7 +199,7 @@ end
 
 -- The definition of the name at the caret, from the shown text's language servers, as
 -- PATH:LINE:COLUMN; of more than one, the one picked.
-function pearline.caret_word_definition()
+function pearline.definition_at_caret()
     local places = host.language_servers.definition(host.shown())
     if #places == 0 then error("no definition found", 0) end
     if #places == 1 then return places[1] end
@@ -215,7 +215,7 @@ end
 
 -- Rename the word at the shown text's caret to NEW wherever its language servers find it. The
 -- lines it changes are listed first; ctrl+enter applies them, escape changes nothing.
-function pearline.rename_caret_word(new)
+function pearline.rename_at_caret(new)
     host.say(host.language_servers.rename(host.shown(), new))
 end
 
@@ -232,7 +232,7 @@ end
 --DISABLED
 
 -- A reference to the name at the caret, picked, as PATH:LINE:COLUMN; its declaration is one.
-function pearline.caret_word_references()
+function pearline.references_at_caret()
     local places = host.language_servers.references(host.shown())
     if #places == 0 then error("no references found", 0) end
     return helpers.place_pick(places)
@@ -285,7 +285,7 @@ function pearline.select_around(what)
 end
 
 -- Keep the shown text's caret line in the middle of the view, or stop.
-function pearline.toggle_caret_centered()
+function pearline.center_caret_toggle()
     local shown = host.shown()
     if host.text.caret_centered(shown) then host.text.uncenter_caret(shown) else host.text.center_caret(shown) end
 end
@@ -355,7 +355,7 @@ end
 
 -- Find a line of a file under FOLDER, or the workspace, by its text. Gives PATH:LINE, the path
 -- relative to the workspace when inside it.
-function pearline.pick_grep(folder)
+function pearline.grep_pick(folder)
     local path, line = host.pick.grep(host.paths.resolve(folder or host.workspace.folder()))
     local workspace = host.workspace.folder():gsub("/+$", "") .. "/"
     if path:sub(1, #workspace) == workspace then path = path:sub(#workspace + 1) end
@@ -369,7 +369,7 @@ end
 
 -- Show every language helix knows, a * on those whose grammar is built: type to filter, enter
 -- builds one, and texts of it are colored.
-function pearline.show_grammars()
+function pearline.grammars_show()
     host.grammars.open()
 end
 
@@ -378,14 +378,14 @@ function pearline.say(...)
     host.say(select("#", ...) > 0 and table.concat({ ... }, " ") or line_input())
 end
 
--- Stage rename_caret_word, for the new name to follow.
+-- Stage rename_at_caret, for the new name to follow.
 function pearline.stage_rename()
-    host.command_line.stage("rename_caret_word")
+    host.command_line.stage("rename_at_caret")
 end
 
 -- Pick one of the binds that count here, by its keys, its line or what it does; its line is
 -- staged.
-function pearline.pick_bind()
+function pearline.binds_pick()
     host.command_line.stage(host.pick.row(host.binds.rows()))
 end
 

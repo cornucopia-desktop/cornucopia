@@ -32,7 +32,7 @@ highlight_start :: proc(host: ^Host, shown: ^text.Text) {
         return
     }
     if !grammar.built(language) {
-        say(host, fmt.tprintf("show_grammars builds %s, to color %s", language.name, filepath.base(path)))
+        say(host, fmt.tprintf("grammars_show builds %s, to color %s", language.name, filepath.base(path)))
         return
     }
     if problem, colored := text.highlight(shown, language); !colored {

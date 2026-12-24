@@ -66,8 +66,8 @@ corner_draw :: proc(pearuser: ^Pearuser, rect: mu.Rect) {
     corner_buttons := [?]Corner_Button {
         {'\U000f004d', "back", false},
         {'\U000f0054', "forward", false},
-        {'\U000f0570', "toggle_grid", is_listing && shown.list.shape == .Grid},
-        {'\U000f06fd', "toggle_sidebar", pearuser.sidebar_shown},
+        {'\U000f0570', "grid_toggle", is_listing && shown.list.shape == .Grid},
+        {'\U000f06fd', "sidebar_toggle", pearuser.sidebar_shown},
     }
     for button, index in corner_buttons {
         mu.layout_set_next(ctx, {rect.x + 3 * i32(index), rect.y, 2, 1}, false)

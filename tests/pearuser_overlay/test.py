@@ -3,7 +3,7 @@
 file as its replacement and used at once; toggle_op puts the shipped op back and yours again; an op
 taken out of the overlay, or edited back to the shipped one, leaves the user's file; a new op goes
 into it. Below a line, the overlay shows the rest of the user's file, saved as edited. An edit
-save cannot keep, outside the ops or taking out a shipped op, is refused. edit_lua shows its one
+save cannot keep, outside the ops or taking out a shipped op, is refused. lua_edit shows its one
 tab, named apart from the plain file. A --DISABLED shipped op is no op until the user's file has
 its own, so its word runs the program of that name; toggle_op copies it in, saving keeps it, and
 toggling again disables it. The shipped Lua never changes. A user's file with a syntax error opens as plain text, and saving it loads it. Usage: test.py. Needs odin, cargo, and ../build.sh run once for the libs."""
@@ -72,8 +72,8 @@ run("edit", MINE_SAY, SHIPPED_SAY)
 check("pearline.say(" not in user_text() and "pearline.shout(" in user_text(),
       "an op edited back to the shipped one leaves the user's file")
 
-status = run("line", "edit_lua", "tabs")
-check(status[2] == "1 pearline-overlay", "edit_lua again shows the one overlay tab, named apart from the plain file")
+status = run("line", "lua_edit", "tabs")
+check(status[2] == "1 pearline-overlay", "lua_edit again shows the one overlay tab, named apart from the plain file")
 
 with open(user_file, "w") as file:
     file.write('local loudness = "quiet"\nfunction pearline.shout() return loudness end\n')

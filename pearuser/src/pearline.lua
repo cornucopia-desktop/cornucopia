@@ -75,13 +75,13 @@ function pearline.close_tab(word)
 end
 
 -- Lock the shown tab, or unlock it: an unlocked listing or terminal follows the workspace.
-function pearline.toggle_lock()
+function pearline.lock_toggle()
     local shown = pearuser.tabs.shown()
     if pearuser.tabs.locked(shown) then pearuser.tabs.unlock(shown) else pearuser.tabs.lock(shown) end
 end
 
 -- Show the sidebar, or hide it.
-function pearline.toggle_sidebar()
+function pearline.sidebar_toggle()
     if pearuser.sidebar.shown() then pearuser.sidebar.hide() else pearuser.sidebar.show() end
 end
 
@@ -94,30 +94,30 @@ end
 
 -- Lay the shown tab's folder out as a grid, or as lines when it is one; the folders under it with
 -- no shape of their own follow it.
-function pearline.toggle_grid()
+function pearline.grid_toggle()
     local folder = pearuser.tabs.folder(pearuser.tabs.shown())
     pearuser.listing.set_shape(folder, pearuser.listing.shape(folder) == "grid" and "lines" or "grid")
 end
 
 -- Show the panel right of the area, or hide it.
-function pearline.toggle_preview()
+function pearline.preview_toggle()
     if pearuser.preview.shown() then pearuser.preview.hide() else pearuser.preview.show() end
 end
 
 -- Make the shown tab a shell in its folder.
-function pearline.make_terminal()
+function pearline.terminal_here()
     local shown = pearuser.tabs.shown()
     pearuser.tabs.make_terminal(shown, pearuser.tabs.folder(shown))
 end
 
 -- Make the shown tab a listing of its folder, unless it is a terminal running a job.
-function pearline.make_listing()
+function pearline.listing_here()
     local shown = pearuser.tabs.shown()
     pearuser.tabs.make_listing(shown, pearuser.tabs.folder(shown))
 end
 
 -- Make FOLDER, or the shown tab's folder, the workspace: the workspace terminal cds there.
-function pearline.make_workspace(folder)
+function pearline.workspace_set(folder)
     pearuser.workspace.go(folder and host.paths.resolve(folder) or pearuser.tabs.folder(pearuser.tabs.shown()))
 end
 
@@ -291,7 +291,7 @@ end
 
 -- Open your Lua over the shipped ops: each of yours in place of the shipped one of its name. A
 -- save writes your file; an edit to a shipped op makes it yours.
-function pearline.edit_lua()
+function pearline.lua_edit()
     pearuser.overlay.open()
 end
 

@@ -27,7 +27,7 @@ def run(query):
 
 
 before, colored, built, colored_after, names = run("JSON")
-check("show_grammars" in before and "json" in before and colored == "false", "a file whose grammar is not built names the op that builds it")
+check("grammars_show" in before and "json" in before and colored == "false", "a file whose grammar is not built names the op that builds it")
 check(built == "built json" and colored_after == "true", "an open file is colored once its grammar is built")
 check(names.split()[0] == "json" and "jsonnet" in names.split(), "the language named whole comes first, case aside")
 

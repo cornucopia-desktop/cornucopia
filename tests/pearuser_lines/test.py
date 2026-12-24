@@ -120,8 +120,8 @@ with open(config + "/pearuser/pearuser.conf", "w") as file:
 """)
 start, ran = run(f"shape_of '{workspace}'")
 check(ran[0][1] == "grid", "the user's shape of a folder comes before the built-in one")
-start, toggled_inner = run("toggle_grid", at=workspace + "/pictures")
-start, toggled_outer = run("toggle_grid")
+start, toggled_inner = run("grid_toggle", at=workspace + "/pictures")
+start, toggled_outer = run("grid_toggle")
 with open(config + "/pearuser/pearuser.conf") as file:
     shaped = file.read()
 check(shaped == f"""; mine
@@ -129,7 +129,7 @@ check(shaped == f"""; mine
 (listing :folder "/" :shape grid)
 (listing :folder "{workspace}" :shape lines)
 """ and toggled_inner[0][0] == "" and toggled_outer[0][0] == "",
-      "toggle_grid rewrites the folder's own form in its place, comments kept, else adds one at the end")
+      "grid_toggle rewrites the folder's own form in its place, comments kept, else adds one at the end")
 start, ran = run(f"shape_of '{workspace}/pictures/trips'", f"shape_of '{workspace}/pictures2'")
 check(ran[0][1] == "lines" and ran[1][1] == "lines", "the folders under a toggled folder follow it")
 

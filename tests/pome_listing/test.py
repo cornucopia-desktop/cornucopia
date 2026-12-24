@@ -73,7 +73,7 @@ check(run("at 3 4", "erase 1", "type q", "save")[-1][3].startswith("0 modes set"
 check(run("caret 2", "type \n", "save")[-1][3].startswith("not saved: a row was split or joined"), "a split row refuses the save")
 
 fresh()
-run("caret 3", "erase 5", "type renamed.txt", "caret 4", "toggle_trash", "caret 2", "new_entry", "type made/", "save")
+run("caret 3", "erase 5", "type renamed.txt", "caret 4", "trash_toggle", "caret 2", "new_entry", "type made/", "save")
 check(sorted(os.listdir(folder)) == [".hid", "made", "renamed.txt", "sub"], "a save renames, trashes and makes")
 check(os.path.exists(scratch + "/.local/share/Trash/files/c.txt"), "a trashed row's entry is in the trash")
 
@@ -101,7 +101,7 @@ subprocess.run(["git", "init", "-q", folder], check=True)
 with open(folder + "/.gitignore", "w") as file:
     file.write("c.txt\n")
 check("c.txt" not in names(run("files_reload")[-1][2]), "what git ignores is left out")
-check("c.txt" in names(run("toggle_ignored")[-1][2]), "and shown again on asking")
+check("c.txt" in names(run("ignored_toggle")[-1][2]), "and shown again on asking")
 check(not run("caret 2", "new_entry", "files_enter", "save")[-1][3].startswith("not saved"), "enter on a row with no entry splits nothing")
 open(folder + "/late.txt", "w").close()
 check("late2.txt" in names(run("touch late2.txt", "follow")[-1][2]), "an unedited listing follows its folder")

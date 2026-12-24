@@ -56,7 +56,7 @@ PRIMITIVES := [?]Primitive {
     {"text", "diagnostic_previous", text_diagnostic_previous},
     {"text", "complete", text_complete},
     {"language_servers", "diagnostics", language_servers_diagnostics},
-    // (hole definition-same-tab :tags editor :sev gap) (text :definition same-tab) is not read: caret_word_definition | open_tab always opens a new tab.
+    // (hole definition-same-tab :tags editor :sev gap) (text :definition same-tab) is not read: definition_at_caret | open_tab always opens a new tab.
     {"language_servers", "definition", language_servers_definition},
     {"language_servers", "references", language_servers_references},
     {"language_servers", "format", language_servers_format},

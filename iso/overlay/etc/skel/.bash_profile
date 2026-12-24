@@ -1,3 +1,5 @@
+# mise's tools, for shells and for apps the session starts.
+export PATH="$HOME/.local/share/mise/shims:$PATH"
 [ -f ~/.bashrc ] && . ~/.bashrc
 
 # (hole iso-greetd :tags (distro post-release-feature) :sev gap) tty1's getty autologin starts the session from here; greetd with tuigreet should, as a dinit service on vt 1, with initial_session for the live user.

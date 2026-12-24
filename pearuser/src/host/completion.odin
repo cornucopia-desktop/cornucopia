@@ -96,8 +96,6 @@ completion_fill_folder :: proc(completion: ^Completion, folder: string, hidden: 
 
 // The ops and the programs on PATH, or the shorthands, each with its description. A program named
 // as an op is left out: the op runs.
-// (hole op-name-matches :tags pearuser :sev gap) no test types what people reach for (def, refs, rename, fmt) and checks fff ranks the op they mean first.
-// (hole op-name-ranking :tags pearuser :sev polish :needs (op-name-matches)) an op the test finds ranked low has neither its name nor fff's scoring changed to put it first.
 completion_fill_names :: proc(host: ^Host, completion: ^Completion, names: Completed_Names) {
     if held, filled := completion.source.(Completed_Names); filled && held == names {
         return
@@ -238,7 +236,6 @@ completion_draw :: proc(host: ^Host, completion: ^Completion, field: ^Field, rec
 // Best first by fff's matcher, then folders first if (complete :folders-first), unless the query
 // has a period (.): that names a file; ops first if (complete :ops-first). An empty query keeps
 // the candidates' own order. At most COMPLETION_MATCHES are shown.
-@(private = "file")
 completion_match :: proc(host: ^Host, completion: ^Completion, kept, query: string) {
     clear(&completion.shown)
     if query == "" {

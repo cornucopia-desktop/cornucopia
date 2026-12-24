@@ -71,7 +71,7 @@ a.button:visited { color: var(--b05); }
 .page::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 1px var(--b03); pointer-events: none; }
 
 .band { display: grid; grid-template-columns: calc(8 * var(--column)) minmax(0, 1fr); gap: 0 calc(2 * var(--column)); padding: var(--row) calc(2 * var(--column)); clip-path: none; }
-.band .ram { width: calc(8 * var(--column)); height: calc(3 * var(--row)); object-fit: contain; }
+.band .logo { width: calc(8 * var(--column)); height: calc(3 * var(--row)); object-fit: contain; }
 .band h1 { font-size: 38.4px; line-height: calc(2 * var(--row)); color: var(--b06); }
 
 nav { display: flex; flex-wrap: wrap; gap: 0 var(--column); padding: var(--row) calc(2 * var(--column)); background: var(--b01); box-shadow: inset 0 -1px var(--b03); }

@@ -1,7 +1,4 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/ram-dark.png">
-  <img src="assets/ram.png" width="120" alt="the cornucopia ram">
-</picture>
+<img src="assets/goat-github-logo.svg" width="120" alt="the cornucopia goat">
 
 # cornucopia
 
@@ -100,7 +97,7 @@ kippsrv and kippbus are static builds and need nothing.
 | `console/` | the text console's look: its font and colors, and `ttylock`, the lock's screen for login and the disk's password |
 | `iso/` | cornucopia system's live ISO, its installer and a QEMU runner |
 | `docker/` | the Void build container; its glibc is cornucopia's floor |
-| `assets/` | the ram |
+| `assets/` | the goat and app logos |
 | `website/` | the project page, static; `build-fonts.sh` makes its fonts from `vendor/fonts` |
 | `patches/` | our changes to foreign code, applied by `./download-deps.sh` |
 | `vendor/` | sc2, forms (libforms and formjecter), kippsrv, kipp, microui, base16 schemes, nanosvg, stb, wlroots, void-mklive, dinit-void and the IosevkaTerm Nerd Font, filled by `./download-deps.sh` at pinned commits |

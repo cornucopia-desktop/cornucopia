@@ -1,6 +1,5 @@
 // liblock: a lock screen without its drawing. It holds the typed password, checks it with PAM, and says
 // what to show; the program that links it feeds it keys and draws the lines. No heap, no display code.
-// (hole sc2-lock :tags (distro post-release-feature) :sev gap) oranger's own lock is the only one on liblock; a standalone sc2 app needs a lock surface kind in sc2 and an Odin binding here.
 #ifndef LOCK_H
 #define LOCK_H
 

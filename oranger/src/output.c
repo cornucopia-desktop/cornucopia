@@ -41,6 +41,7 @@ cleanupmon(struct wl_listener *listener, void *data)
 	wlr_output_layout_remove(output_layout, monitor->wlr_output);
 	wlr_scene_output_destroy(monitor->scene_output);
 	wlr_scene_node_destroy(&monitor->tabrowbuffer->node);
+	wlr_scene_node_destroy(&monitor->lockbuffer->node);
 	wlr_scene_node_destroy(&monitor->trays[TrayLeft].pane.tree->node);
 	wlr_scene_node_destroy(&monitor->trays[TrayRight].pane.tree->node);
 	destroywallpaper(monitor);
@@ -124,6 +125,7 @@ createmon(struct wl_listener *listener, void *data)
 
 	/* updatemons() will resize and set correct position */
 	monitor->tabrowbuffer = wlr_scene_buffer_create(layers[LyrBottom], NULL);
+	monitor->lockbuffer = wlr_scene_buffer_create(layers[LyrBlock], NULL);
 	monitor->trays[TrayLeft].pane = createpane(layers[LyrBottom]);
 	monitor->trays[TrayRight].pane = createpane(layers[LyrBottom]);
 	createwallpaper(monitor);
@@ -325,18 +327,21 @@ rendermon(struct wl_listener *listener, void *data)
 	drawtrays(monitor);
 
 	/* Render if no XDG clients have an outstanding resize and are visible on
-	 * this monitor. */
+	 * this monitor. A lock waits for none. */
 	wl_list_for_each(client, &clients, link) {
-		if (client->resize && !client_get_parent(client) && client_is_rendered_on_mon(client, monitor) && !client_is_stopped(client))
+		if (!locked && client->resize && !client_get_parent(client) && client_is_rendered_on_mon(client, monitor) && !client_is_stopped(client))
 			goto skip;
 	}
 
-	if (!wlr_scene_output_needs_frame(monitor->scene_output))
+	if (!wlr_scene_output_needs_frame(monitor->scene_output)) {
+		lockframe(monitor);
 		goto skip;
+	}
 	options.color_transform = rendercolor(monitor);
 	if (wlr_scene_output_build_state(monitor->scene_output, &pending, &options)) {
 		setgamma(monitor, &pending);
-		wlr_output_commit_state(monitor->wlr_output, &pending);
+		if (wlr_output_commit_state(monitor->wlr_output, &pending))
+			lockframe(monitor);
 	}
 
 skip:
@@ -600,6 +605,7 @@ updatemons(struct wl_listener *listener, void *data)
 		if (monitor->wlr_output->enabled)
 			takeuptags(monitor);
 		placewallpaper(monitor);
+		drawlock(monitor);
 	}
 
 	if (selectedmonitor && selectedmonitor->wlr_output->enabled) {

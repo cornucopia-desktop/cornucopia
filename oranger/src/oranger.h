@@ -73,6 +73,7 @@
 
 #include "xdg-shell-protocol.h"
 #include "font.h"
+#include "lock.h"
 #include "raster.h"
 #include "shapes.h"
 #include "util.h"
@@ -280,6 +281,8 @@ struct Monitor {
 	struct wl_listener request_state;
 	struct wl_listener destroy_lock_surface;
 	struct wlr_session_lock_surface_v1 *lock_surface;
+	struct wlr_scene_buffer *lockbuffer; /* oranger's own lock screen */
+	int lockdrawn; /* a frame has gone out since the session locked */
 	struct wlr_box geometry; /* monitor area, layout-relative */
 	struct wlr_box windowarea; /* window area, layout-relative */
 	struct wlr_box tabrow; /* layout-relative, the cell row above windowarea */
@@ -485,8 +488,16 @@ int install(void);
 int uninstall(void);
 
 /* lock.c */
+extern int lockshown; /* locked, and no monitor shows the session any more */
 void destroylocksurface(struct wl_listener *listener, void *data);
+void drawlock(Monitor *monitor);
+void drawlocks(void);
+void lockframe(Monitor *monitor);
+int lockkey(uint32_t character);
+void locksettled(void);
+void lockscreen(const Arg *argument);
 void locksession(struct wl_listener *listener, void *data);
+int waslocked(void);
 
 /* main.c */
 extern int locked;
@@ -543,6 +554,7 @@ void report(void);
 void reportclose(void);
 void reportevent(struct kipp_record *record);
 void reportopen(void);
+int requestlock(void);
 void reporttrayopen(const char *uri, int side);
 
 /* draw.c */

@@ -459,7 +459,7 @@ keybinding(uint32_t modifiers, xkb_keysym_t symbol)
 	for (key = keys; key < keys + keycount; key++) {
 		if (CLEANMASK(modifiers) == CLEANMASK(key->modifiers)
 				&& xkb_keysym_to_lower(symbol) == xkb_keysym_to_lower(key->symbol)
-				&& key->function) {
+				&& key->function && (!locked || key->function == chvt)) {
 			key->function(&key->argument);
 			return 1;
 		}
@@ -487,9 +487,9 @@ keypress(struct wl_listener *listener, void *data)
 
 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
-	/* On _press_ if there is no active screen locker,
-	 * attempt to process a compositor keybinding. */
-	if (!locked && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+	/* On _press_ attempt to process a compositor keybinding, of which a locked
+	 * session has only vt. */
+	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
 		for (index = 0; !handled && index < unshiftedcount; index++)
 			handled = keybinding(modifiers, symbol = unshifted[index]);
 		for (index = 0; !handled && index < shiftedcount; index++)
@@ -507,6 +507,9 @@ keypress(struct wl_listener *listener, void *data)
 	}
 
 	if (handled)
+		return;
+	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED
+			&& lockkey(xkb_state_key_get_utf32(keyboard->xkb_state, keycode)))
 		return;
 
 	wlr_seat_set_keyboard(seat, &group->wlr_group->keyboard);
@@ -831,9 +834,9 @@ xytonode(double layoutx, double layouty, struct wlr_surface **foundsurface,
 	struct wlr_surface *surface = NULL;
 	Client *client = NULL;
 	LayerSurface *layersurface = NULL;
-	int layer;
+	int layer, lowest = locked ? LyrBlock : 0; /* nothing under a lock is found */
 
-	for (layer = NUM_LAYERS - 1; !surface && layer >= 0; layer--) {
+	for (layer = NUM_LAYERS - 1; !surface && layer >= lowest; layer--) {
 		if (!(node = wlr_scene_node_at(&layers[layer]->node, layoutx, layouty, nodex, nodey)))
 			continue;
 

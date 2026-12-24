@@ -8,8 +8,8 @@ monitors, with sway's rules. Left and right sides hold a tray of files and links
 ## Build
 
 wlroots 0.20, built static from `../vendor/wlroots`; wayland, xkbcommon, libinput, and xcb for
-XWayland; from the cornucopia tree, sc2's font and FreeType objects and libforms, libbase16, libshapes
-and libraster.
+XWayland; from the cornucopia tree, sc2's font and FreeType objects and libforms, libbase16, libshapes,
+libraster and liblock, which needs PAM's development files.
 
     ../build.sh     # once, for wlroots, sc2 and the libs
     ./build.sh      # builds build/oranger
@@ -35,16 +35,28 @@ to stderr.
 oranger prints dwl's status lines to its `-s` child, and serves kipp on
 `$XDG_RUNTIME_DIR/oranger.sock`: a reader gets a `version` line and every current fact (`focus`,
 `tag/<output>/<n>`, `title/<output>`, `app/<output>`, `client/<id>`, `dim/<output>`,
-`nightlight`, `stayawake`), then each change as a `retain` or a `delete`; a click on a tray item as
+`nightlight`, `stayawake`, `lock`), then each change as a `retain` or a `delete`; a click on a tray item as
 `publish tray/open uri= side=`, and a brightness key as `publish brightness/request monitor=
 action=set percent=|action=step by=`, for cornucopia's brightness source in kippsrv. Requests come in
 on the same connection: `publish oranger/tag tag=N`, `oranger/tab tab=N|+1|-1`,
 `oranger/move tab=N`, `oranger/tray side=left|right`, `oranger/nightlight action=on|off|toggle`,
-`oranger/stayawake action=on|off|toggle`,
+`oranger/stayawake action=on|off|toggle`, `oranger/lock`,
 `oranger/dim monitor=NAME action=set percent=N|action=step by=N`, `oranger/close`,
 `oranger/quit`. A reader
 whose socket buffer fills is dropped. `wm-oranger.lua` is a kippsrv source file, not oranger's:
 `../install.sh` puts it in kippsrv's `sources.d`, so kippsrv relays the socket as it is.
+
+## Lock
+
+`oranger --lock`, the bind `(:lock)` or `oranger/lock` on the socket locks the session. `--lock` returns
+once no monitor shows the session, so swayidle can run it before a sleep. The screen takes the login
+password, through PAM's `login` service.
+
+An `ext-session-lock-v1` client such as swaylock works too, and takes the place of oranger's screen. If
+it dies without unlocking, oranger's screen comes back. No request on the socket unlocks.
+
+While the session is locked, `(:vt N)` is the only bind that works. If oranger crashes, the next one in
+the same `$XDG_RUNTIME_DIR` starts locked, and `cornucopia-session` starts it.
 
 ## Credits
 

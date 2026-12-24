@@ -38,6 +38,13 @@ when starting.
 When stopping, it sends
 .Dv SIGTERM
 to the child process group and waits for it to exit.
+.Pp
+When given
+.Fl -lock ,
+.Nm
+asks the running
+.Nm
+to lock the session, and exits once no monitor shows it.
 .Sh CONFIGURATION
 .Nm
 reads

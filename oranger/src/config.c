@@ -46,6 +46,7 @@ static const Action actions[] = {
 	{ "brightness",   brightnessset,    brightnessstep, ArgumentPercent },
 	{ "nightlight",   setnightlight,    NULL,      ArgumentSwitch },
 	{ "stayawake",    setstayawake,     NULL,      ArgumentSwitch },
+	{ "lock",         lockscreen,       NULL,      ArgumentNone },
 	{ "vt",           chvt,             NULL,      ArgumentConsole },
 	{ "reload",       reload,           NULL,      ArgumentNone },
 	{ "quit",         quit,             NULL,      ArgumentNone },
@@ -1275,6 +1276,7 @@ reload(const Arg *argument)
 	configureinput();
 	configuremonitors(); /* arranges each monitor */
 	recolorall();
+	drawlocks();
 	watchconfig();
 }
 

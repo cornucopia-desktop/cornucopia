@@ -1,6 +1,7 @@
 /* See LICENSE file for copyright and license details. */
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 
@@ -8,6 +9,7 @@
 #include "oranger.h"
 
 #define FACTLIMIT 256
+#define LOCKPATIENCE 5 /* seconds; a monitor on another text console draws nothing */
 
 typedef struct {
 	char topic[KIPP_MAX_LINE];
@@ -157,6 +159,8 @@ obey(const struct kipp_message *message)
 			setdim(monitor, atoi(value));
 		else if (!strcmp(action, "step") && (value = kipp_value(message, "by")))
 			stepdim(monitor, atoi(value));
+	} else if (!strcmp(message->topic, "oranger/lock")) {
+		lockscreen(NULL);
 	} else if (!strcmp(message->topic, "oranger/quit")) {
 		quit(NULL);
 	}
@@ -329,6 +333,10 @@ report(void)
 	kipp_add(&record, "state", "%s", stayawake ? "on" : "off");
 	factset("stayawake", &record);
 
+	kipp_begin(&record, "retain", "lock");
+	kipp_add(&record, "state", "%s", lockshown ? "on" : "off");
+	factset("lock", &record);
+
 	/* what was not seen this time is gone */
 	for (index = factcount - 1; index >= 0; index--) {
 		if (facts[index].seen)
@@ -359,13 +367,60 @@ reportevent(struct kipp_record *record)
 		broadcast(kipp_text(record));
 }
 
+static void
+findsocket(void)
+{
+	snprintf(address.sun_path, sizeof(address.sun_path), "%s/oranger.sock", getenv("XDG_RUNTIME_DIR"));
+}
+
+static int
+sayslocked(const struct kipp_message *message)
+{
+	const char *state = kipp_value(message, "state");
+	return !strcmp(message->verb, "retain") && !strcmp(message->topic, "lock") && state && !strcmp(state, "on");
+}
+
+/* `oranger --lock`: asks the running oranger to lock, and returns once no monitor shows the session,
+ * so what waits for it, like swayidle before a sleep, is safe to go on. */
+int
+requestlock(void)
+{
+	struct kipp_client *client;
+	struct kipp_message message;
+	struct kipp_record record;
+	struct pollfd broker = {.events = POLLIN};
+	time_t deadline = time(NULL) + LOCKPATIENCE;
+	int received, shown = 0;
+
+	if (!getenv("XDG_RUNTIME_DIR"))
+		die("XDG_RUNTIME_DIR must be set");
+	findsocket();
+	if (!(client = kipp_open(address.sun_path, "lock"))) {
+		fprintf(stderr, "oranger: cannot reach %s: %s\n", address.sun_path, strerror(errno));
+		return EXIT_FAILURE;
+	}
+	broker.fd = kipp_descriptor(client);
+	kipp_begin(&record, "publish", "oranger/lock");
+	received = kipp_send(client, kipp_text(&record));
+	while (!shown && received >= 0 && time(NULL) < deadline) {
+		if ((received = kipp_receive(client, &message)) > 0)
+			shown = sayslocked(&message);
+		else if (received == 0)
+			poll(&broker, 1, 1000);
+	}
+	kipp_close(client);
+	if (!shown)
+		fprintf(stderr, "oranger: the lock did not show on every monitor\n");
+	return shown ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
 /* Another oranger already serving the path keeps it; this one serves nothing. */
 void
 reportopen(void)
 {
 	int probe;
 
-	snprintf(address.sun_path, sizeof(address.sun_path), "%s/oranger.sock", getenv("XDG_RUNTIME_DIR"));
+	findsocket();
 	probe = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
 	if (connect(probe, (struct sockaddr *)&address, sizeof(address)) == 0) {
 		close(probe);

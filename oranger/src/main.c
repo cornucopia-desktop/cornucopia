@@ -189,6 +189,7 @@ gpureset(struct wl_listener *listener, void *data)
 	}
 	forgetdrawn(); /* the textures went with the old renderer */
 	drawtabrows();
+	drawlocks();
 
 	wlr_allocator_destroy(old_allocator);
 	wlr_renderer_destroy(old_renderer);
@@ -257,6 +258,8 @@ run(char *startup_command)
 	if (!wlr_backend_start(backend))
 		die("startup: backend_start");
 	ordertags();
+	if (waslocked())
+		lockscreen(NULL);
 
 	/* Now that the socket exists and the backend is started, run the startup command */
 	if (startup_command) {
@@ -549,8 +552,12 @@ int
 main(int argumentcount, char *arguments[])
 {
 	char *startup_command = NULL;
-	int option;
+	int option, status;
 
+	if (lock_check_ran(argumentcount, arguments, &status))
+		return status;
+	if (argumentcount == 2 && !strcmp(arguments[1], "--lock"))
+		return requestlock();
 	if (argumentcount == 2 && !strcmp(arguments[1], "--install"))
 		return install();
 	if (argumentcount == 2 && !strcmp(arguments[1], "--uninstall"))
@@ -578,9 +585,10 @@ main(int argumentcount, char *arguments[])
 	readconfig();
 	setup();
 	run(startup_command);
+	locksettled();
 	cleanup();
 	return EXIT_SUCCESS;
 
 usage:
-	die("Usage: %s [-v] [-d] [-s startup command] | --install | --uninstall", arguments[0]);
+	die("Usage: %s [-v] [-d] [-s startup command] | --lock | --install | --uninstall", arguments[0]);
 }

@@ -399,7 +399,7 @@ fill(PixelBuffer *buffer, struct wlr_box box, uint32_t rgba)
 void
 fillbox(PixelBuffer *buffer, struct wlr_box box, shapes_box look)
 {
-	int line = shapes_line(buffer->height), x, y;
+	int line = shapes_line(box.height), x, y;
 	uint32_t color;
 	for (y = MAX(0, box.y); y < MIN(buffer->height, box.y + box.height); y++) {
 		for (x = MAX(0, box.x); x < MIN(buffer->width, box.x + box.width); x++) {

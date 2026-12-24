@@ -4,12 +4,12 @@
 
 fall_back() {
 	[ -t 0 ] && exec sh
-	exit "$1"
+	exit 1
 }
 
 if [ -z "$XDG_RUNTIME_DIR" ]; then
 	echo "cornucopia-session: XDG_RUNTIME_DIR is not set" >&2
-	fall_back 1
+	fall_back
 fi
 
 # Services, autostart and launches share the bus, so the whole session runs inside it.
@@ -73,6 +73,5 @@ until oranger -s cornucopia-startup >>"$log" 2>&1; do
 		continue
 	fi
 	echo "cornucopia-session: oranger failed; see $log" >&2
-	fall_back 1
+	fall_back
 done
-fall_back 0

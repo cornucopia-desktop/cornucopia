@@ -20,7 +20,7 @@ EMBED(defaultconfig, "build/oranger.conf");
 /* for when the configured scheme cannot be read */
 EMBED(defaultscheme, "../vendor/base16/gruvbox-dark.yaml");
 
-enum { ArgumentNone, ArgumentProgram, ArgumentAction, ArgumentTag, ArgumentPlace, ArgumentPercent, ArgumentSide, ArgumentTray, ArgumentNightlight, ArgumentConsole, ArgumentDrag };
+enum { ArgumentNone, ArgumentProgram, ArgumentAction, ArgumentTag, ArgumentPlace, ArgumentPercent, ArgumentSide, ArgumentTray, ArgumentSwitch, ArgumentConsole, ArgumentDrag };
 
 typedef struct {
 	const char *name;
@@ -44,7 +44,8 @@ static const Action actions[] = {
 	{ "send-monitor", tagmon,           NULL,      ArgumentSide },
 	{ "tray",         toggletray,       NULL,      ArgumentTray },
 	{ "brightness",   brightnessset,    brightnessstep, ArgumentPercent },
-	{ "nightlight",   setnightlight,    NULL,      ArgumentNightlight },
+	{ "nightlight",   setnightlight,    NULL,      ArgumentSwitch },
+	{ "stayawake",    setstayawake,     NULL,      ArgumentSwitch },
 	{ "vt",           chvt,             NULL,      ArgumentConsole },
 	{ "reload",       reload,           NULL,      ArgumentNone },
 	{ "quit",         quit,             NULL,      ArgumentNone },
@@ -83,10 +84,10 @@ static const Choice sides[] = {
 	{ "left", WLR_DIRECTION_LEFT }, { "right", WLR_DIRECTION_RIGHT }, { NULL, 0 } };
 const Choice traysides[] = { { "left", TrayLeft }, { "right", TrayRight }, { NULL, 0 } };
 static const Choice drags[] = { { "move", CurMove }, { "resize", CurResize }, { NULL, 0 } };
-const Choice nightlights[] = {
-	{ "on", NightlightOn }, { "off", NightlightOff }, { "toggle", NightlightToggle }, { NULL, 0 } };
+const Choice switches[] = {
+	{ "on", SwitchOn }, { "off", SwitchOff }, { "toggle", SwitchToggle }, { NULL, 0 } };
 static const Choice *const argumentchoices[] = {
-	[ArgumentSide] = sides, [ArgumentTray] = traysides, [ArgumentNightlight] = nightlights, [ArgumentDrag] = drags };
+	[ArgumentSide] = sides, [ArgumentTray] = traysides, [ArgumentSwitch] = switches, [ArgumentDrag] = drags };
 static const Choice holdings[] = { { "tray", HoldsTray }, { "nothing", HoldsNothing }, { NULL, 0 } };
 static const Choice toggles[] = { { "focused", ToggleFocused }, { "all", ToggleAll }, { NULL, 0 } };
 static const Choice trayclicks[] = {
@@ -519,7 +520,7 @@ readword(const forms_value *form, const forms_value *list, const Action *action,
 		return 1;
 	case ArgumentSide:
 	case ArgumentTray:
-	case ArgumentNightlight:
+	case ArgumentSwitch:
 	case ArgumentDrag:
 		if (!(choice = findchoice(argumentchoices[action->argument], word->text)))
 			break;

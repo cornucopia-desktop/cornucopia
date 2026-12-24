@@ -154,7 +154,13 @@ stepdim(Monitor *monitor, int by)
 void
 setnightlight(const Arg *argument)
 {
-	nightlight = argument->unsignedinteger == NightlightToggle ? !nightlight
-			: argument->unsignedinteger == NightlightOn;
+	nightlight = switched(nightlight, argument);
 	recolorall();
+}
+
+/* the state after on, off or toggle */
+int
+switched(int state, const Arg *argument)
+{
+	return argument->unsignedinteger == SwitchToggle ? !state : argument->unsignedinteger == SwitchOn;
 }

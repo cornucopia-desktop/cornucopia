@@ -2,7 +2,7 @@
 
 cornucopia's status bar, an sc2 program, read from kippsrv, or the socket its argument names. One
 file, `currant.conf`, sets it up in forms; its `(bar ...)` form lays out the
-bar in seven slots of pieces, the built-in ones (tags, date, tray, notification mark, weather, battery, night light) and
+bar in seven slots of pieces, the built-in ones (tags, date, tray, notification mark, weather, battery, night light, stay awake) and
 cornucopia's actions from `~/.config/cornucopia/actions.conf`; the look comes from cornucopia's `global.conf`. The bar
 writes the file to `~/.config/currant/` when none is there.
 

@@ -32,6 +32,8 @@ static int grabx, graby; /* client-relative */
 /* keyboard_group's keyboards and every pointer, which a reload configures again */
 static struct wl_list inputdevices = { &inputdevices, &inputdevices };
 
+int stayawake;
+
 void
 addinputdevice(struct wlr_input_device *device)
 {
@@ -160,7 +162,7 @@ buttonpress(struct wl_listener *listener, void *data)
 void
 checkidleinhibitor(struct wlr_surface *exclude)
 {
-	int inhibited = 0, unused_layoutx, unused_layouty;
+	int inhibited = stayawake, unused_layoutx, unused_layouty;
 	struct wlr_idle_inhibitor_v1 *inhibitor;
 	wl_list_for_each(inhibitor, &idle_inhibit_manager->inhibitors, link) {
 		struct wlr_surface *surface = wlr_surface_get_root_surface(inhibitor->surface);
@@ -173,6 +175,15 @@ checkidleinhibitor(struct wlr_surface *exclude)
 	}
 
 	wlr_idle_notifier_v1_set_inhibited(idle_notifier, inhibited);
+}
+
+/* (:stayawake on|off|toggle) */
+void
+setstayawake(const Arg *argument)
+{
+	stayawake = switched(stayawake, argument);
+	checkidleinhibitor(NULL);
+	printstatus();
 }
 
 /* the configured keymap, or xkb's default when the config names no such layout */

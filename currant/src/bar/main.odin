@@ -1,5 +1,5 @@
 // currant: cornucopia's status bar. One row on the top edge, laid out by currant.conf in seven slots of
-// pieces: the built-in ones (tags, date, tray, mark, weather, battery, nightlight) and cornucopia's actions. Facts come from
+// pieces: the built-in ones (tags, date, tray, mark, weather, battery, nightlight, stayawake) and cornucopia's actions. Facts come from
 // kippsrv.
 //
 //     currant [SOCKET]    kippsrv's socket; $XDG_RUNTIME_DIR/kippsrv.sock when none
@@ -64,6 +64,7 @@ Builtin :: enum {
     WEATHER,
     BATTERY,
     NIGHTLIGHT,
+    STAYAWAKE,
 }
 
 BUILTIN_NAMES := [Builtin]string {
@@ -74,6 +75,7 @@ BUILTIN_NAMES := [Builtin]string {
     .WEATHER = "weather",
     .BATTERY = "battery",
     .NIGHTLIGHT = "nightlight",
+    .STAYAWAKE = "stayawake",
 }
 
 // One of cornucopia's actions (actions.conf): a shell command with a name.
@@ -141,7 +143,7 @@ Bar :: struct {
     tag_label: Tag_Label,         // this tick's: :label, or numbers when that does not fit
 }
 
-SUBSCRIPTIONS :: [?]string{"tag/*", "client/*", "focus", "notif/*", "tray/*", "weather/now", "battery", "nightlight"}
+SUBSCRIPTIONS :: [?]string{"tag/*", "client/*", "focus", "notif/*", "tray/*", "weather/now", "battery", "nightlight", "stayawake"}
 
 Tag :: struct {
     shown_here, shown_elsewhere, occupied, urgent: bool,  // here is the focused monitor
@@ -401,7 +403,7 @@ piece_width :: proc(bar: ^Bar, piece: Piece) -> i32 {
         case .MARK: return ui.text_width(nil, mark_text(bar))
         case .WEATHER: return ui.text_width(nil, weather_text(bar))
         case .BATTERY: return ui.text_width(nil, battery_text(bar))
-        case .NIGHTLIGHT: return 2
+        case .NIGHTLIGHT, .STAYAWAKE: return 2
         }
     case Action:
         return 2
@@ -433,12 +435,8 @@ piece_draw :: proc(bar: ^Bar, piece: Piece, column: i32) {
             if .LEFT in button(bar, "battery", column, battery_text(bar), battery_low(bar) ? colors[ATTENTION] : colors[TEXT], colors[BAR]) {
                 click_run(bar.settings.battery_run, ":power")
             }
-        case .NIGHTLIGHT:
-            mu.layout_set_next(bar.ctx, {column, 0, 2, 1}, false)
-            lit := kipp.value(bar.source.facts["nightlight"] or_else "", "state") == "on"
-            if .SUBMIT in ui.glyph_button(bar, '\U000f050e', lit = lit) {
-                kipp.facts_publish(&bar.source, "oranger/nightlight", "action=toggle")
-            }
+        case .NIGHTLIGHT: switch_draw(bar, column, '\U000f050e', "nightlight")
+        case .STAYAWAKE:  switch_draw(bar, column, '\U000f0176', "stayawake")
         }
     case Action:
         glyph, _ := utf8.decode_rune_in_string(piece.glyph)
@@ -446,6 +444,15 @@ piece_draw :: proc(bar: ^Bar, piece: Piece, column: i32) {
         if .SUBMIT in ui.glyph_button(bar, glyph, lit = bar.lit[piece.running] or_else false) {
             ui.shell_detach(piece.run)
         }
+    }
+}
+
+// A button for one of oranger's on and off facts, lit while it is on.
+switch_draw :: proc(bar: ^Bar, column: i32, glyph: rune, fact: string) {
+    mu.layout_set_next(bar.ctx, {column, 0, 2, 1}, false)
+    lit := kipp.value(bar.source.facts[fact] or_else "", "state") == "on"
+    if .SUBMIT in ui.glyph_button(bar, glyph, lit = lit) {
+        kipp.facts_publish(&bar.source, fmt.tprintf("oranger/%s", fact), "action=toggle")
     }
 }
 

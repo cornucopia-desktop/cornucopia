@@ -146,8 +146,11 @@ obey(const struct kipp_message *message)
 			&& (choice = findchoice(traysides, value))) {
 		toggletray(&(Arg){.unsignedinteger = choice->value});
 	} else if (!strcmp(message->topic, "oranger/nightlight") && (value = kipp_value(message, "action"))
-			&& (choice = findchoice(nightlights, value))) {
+			&& (choice = findchoice(switches, value))) {
 		setnightlight(&(Arg){.unsignedinteger = choice->value});
+	} else if (!strcmp(message->topic, "oranger/stayawake") && (value = kipp_value(message, "action"))
+			&& (choice = findchoice(switches, value))) {
+		setstayawake(&(Arg){.unsignedinteger = choice->value});
 	} else if (!strcmp(message->topic, "oranger/dim") && (value = kipp_value(message, "monitor"))
 			&& (monitor = namedmonitor(value)) && (action = kipp_value(message, "action"))) {
 		if (!strcmp(action, "set") && (value = kipp_value(message, "percent")))
@@ -321,6 +324,10 @@ report(void)
 	kipp_begin(&record, "retain", "nightlight");
 	kipp_add(&record, "state", "%s", nightlight ? "on" : "off");
 	factset("nightlight", &record);
+
+	kipp_begin(&record, "retain", "stayawake");
+	kipp_add(&record, "state", "%s", stayawake ? "on" : "off");
+	factset("stayawake", &record);
 
 	/* what was not seen this time is gone */
 	for (index = factcount - 1; index >= 0; index--) {

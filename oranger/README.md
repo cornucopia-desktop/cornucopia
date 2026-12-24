@@ -35,11 +35,12 @@ to stderr.
 oranger prints dwl's status lines to its `-s` child, and serves kipp on
 `$XDG_RUNTIME_DIR/oranger.sock`: a reader gets a `version` line and every current fact (`focus`,
 `tag/<output>/<n>`, `title/<output>`, `app/<output>`, `client/<id>`, `dim/<output>`,
-`nightlight`), then each change as a `retain` or a `delete`; a click on a tray item as
+`nightlight`, `stayawake`), then each change as a `retain` or a `delete`; a click on a tray item as
 `publish tray/open uri= side=`, and a brightness key as `publish brightness/request monitor=
 action=set percent=|action=step by=`, for cornucopia's brightness source in kippsrv. Requests come in
 on the same connection: `publish oranger/tag tag=N`, `oranger/tab tab=N|+1|-1`,
 `oranger/move tab=N`, `oranger/tray side=left|right`, `oranger/nightlight action=on|off|toggle`,
+`oranger/stayawake action=on|off|toggle`,
 `oranger/dim monitor=NAME action=set percent=N|action=step by=N`, `oranger/close`,
 `oranger/quit`. A reader
 whose socket buffer fills is dropped. `wm-oranger.lua` is a kippsrv source file, not oranger's:

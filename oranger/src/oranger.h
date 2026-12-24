@@ -218,7 +218,7 @@ enum { TrayLeft, TrayRight };
 enum { HoldsTray, HoldsApp, HoldsNothing }; /* what a side's :holds names */
 enum { ToggleFocused, ToggleAll };
 enum { ClickOpen = 1, ClickRequest = 2 }; /* what a click on a tray item does; both may */
-enum { NightlightOn, NightlightOff, NightlightToggle };
+enum { SwitchOn, SwitchOff, SwitchToggle }; /* what (:nightlight ...) and (:stayawake ...) take */
 
 /* A word of a config or a request, and what it stands for; a table of them ends in a NULL name. */
 typedef struct {
@@ -354,11 +354,12 @@ struct wlr_color_transform *rendercolor(Monitor *monitor);
 void setdim(Monitor *monitor, int percent);
 void setgamma(Monitor *monitor, struct wlr_output_state *state);
 void setnightlight(const Arg *argument);
+int switched(int state, const Arg *argument);
 void stepdim(Monitor *monitor, int by);
 
 /* config.c */
 extern const Choice traysides[];
-extern const Choice nightlights[];
+extern const Choice switches[];
 const Choice *findchoice(const Choice *choices, const char *name);
 extern int followsmouse;
 extern int idlewhenhidden;
@@ -434,12 +435,14 @@ void xwaylandready(struct wl_listener *listener, void *data);
 #endif
 
 /* input.c */
+extern int stayawake;
 void axisnotify(struct wl_listener *listener, void *data);
 void buttonpress(struct wl_listener *listener, void *data);
 void checkidleinhibitor(struct wlr_surface *exclude);
 void createidleinhibitor(struct wl_listener *listener, void *data);
 KeyboardGroup *createkeyboardgroup(void);
 void configureinput(void);
+void setstayawake(const Arg *argument);
 void createpointerconstraint(struct wl_listener *listener, void *data);
 void cursorframe(struct wl_listener *listener, void *data);
 void destroykeyboardgroup(struct wl_listener *listener, void *data);

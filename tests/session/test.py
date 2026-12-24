@@ -121,6 +121,13 @@ try:
     sessions.append(start())
     read("probe")
     check(stop(sessions[-1], signal.SIGKILL), "when oranger crashes, the services stop and the session ends")
+
+    sessions.append(start())
+    read("probe")
+    locked = subprocess.run(["oranger", "--lock"], env=environment).returncode == 0
+    check(locked and not stop(sessions[-1], signal.SIGKILL), "when oranger crashes while locked, the session goes on")
+    check(subprocess.run(["oranger", "--lock"], env=environment).returncode == 0
+          and os.path.exists(scratch + "/runtime/oranger.locked"), "and a new oranger is there, locked")
 finally:
     for session in sessions:
         try:

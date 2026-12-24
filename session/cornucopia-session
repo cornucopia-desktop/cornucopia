@@ -64,8 +64,15 @@ fresh weather-cornucopia.lua "${XDG_DATA_HOME:-$HOME/.local/share}/kippsrv/sourc
 fresh fontconfig-cornucopia.conf "$config/fontconfig/conf.d/50-cornucopia.conf"
 formjecter >"$log" 2>&1
 
-if ! oranger -s cornucopia-startup >>"$log" 2>&1; then
+# A crash while locked starts oranger again, which begins locked: no shell and no open session is
+# reached. The traps keep the keyboard from ending this script between two orangers.
+trap : INT QUIT TSTP
+until oranger -s cornucopia-startup >>"$log" 2>&1; do
+	if [ -e "$XDG_RUNTIME_DIR/oranger.locked" ]; then
+		sleep 1
+		continue
+	fi
 	echo "cornucopia-session: oranger failed; see $log" >&2
 	fall_back 1
-fi
+done
 fall_back 0

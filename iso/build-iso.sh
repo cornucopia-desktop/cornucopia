@@ -64,6 +64,7 @@ PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-li
 	swaylock swayidle dejavu-fonts-ttf noto-fonts-emoji xdg-user-dirs
 	mpv mpv-mpris zathura zathura-pdf-mupdf helix yazi firefox mise git github-cli btop
 	cryptsetup btrfs-progs dosfstools grub-x86_64-efi void-repo-nonfree intel-ucode"
+# (hole iso-dkms-drivers :tags (distro post-release-feature) :sev gap) no out-of-tree driver ships or installs: the installer should find hardware that needs one (NVIDIA first), as omarchy does, and add its dkms package with the kernel headers.
 # (hole iso-toolchains :tags (build distro post-release-feature) :sev gap) an installed system cannot build cornucopia: it has none of docker/Dockerfile's compilers (gcc, odin, zig, rust, cargo-about), which should ship through mise, nor its build tools and -devel packages.
 # (hole iso-publish :tags (distro pre-release) :sev gap) release.yml builds no ISO; it is built by hand, and nothing uploads it or writes its checksum.
 # (hole iso-cornucopia-update :tags (distro post-release-feature) :sev gap) cornucopia is in the image as files, not as an xbps package, so an installed system updates Void but never cornucopia.

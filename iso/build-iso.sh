@@ -54,14 +54,14 @@ have=$(docker image inspect "$image" --format '{{index .Config.Labels "cornucopi
 # apps, then what cornucopia-install runs and Intel's microcode. base-system brings the other firmware.
 # (hole iso-i2c-dev :tags (build post-release-feature) :sev gap) ddcutil ships, but nothing loads i2c-dev and its udev rule's uaccess is unchecked under elogind, so DDC/CI finds no monitor.
 PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-libudev libseat
-	libdisplay-info libliftoff libxcb xcb-util-wm xcb-util-renderutil xorg-server-xwayland
+	libdisplay-info libliftoff pam libxcb xcb-util-wm xcb-util-renderutil xorg-server-xwayland
 	dinit dbus elogind pipewire wireplumber xdg-utils procps-ng util-linux curl
 	xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk
 	mesa-dri vulkan-loader mesa-vulkan-lavapipe mesa-vulkan-radeon mesa-vulkan-intel mesa-vulkan-nouveau
 	foot adwaita-icon-theme
 	wf-recorder grim slurp wl-clipboard ddcutil
 	pulseaudio-utils upower power-profiles-daemon bluez NetworkManager udisks2
-	swaylock swayidle dejavu-fonts-ttf noto-fonts-emoji xdg-user-dirs
+	swayidle dejavu-fonts-ttf noto-fonts-emoji xdg-user-dirs
 	mpv mpv-mpris zathura zathura-pdf-mupdf helix yazi firefox mise git github-cli btop
 	cryptsetup btrfs-progs dosfstools grub-x86_64-efi void-repo-nonfree intel-ucode"
 # (hole iso-dkms-drivers :tags (distro post-release-feature) :sev gap) no out-of-tree driver ships or installs: the installer should find hardware that needs one (NVIDIA first), as omarchy does, and add its dkms package with the kernel headers.

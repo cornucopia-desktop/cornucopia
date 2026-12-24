@@ -54,7 +54,7 @@ power_act :: proc(figer: ^Figer, event: Event) {
     case Press:
         switch event.name {
         case "lock":
-            ui.program_detach({"swaylock"})
+            ui.program_detach({"oranger", "--lock"})
             ui.quit(figer)
         case "suspend":
             read_change_start(&power_read, power_session_tool(), "suspend")

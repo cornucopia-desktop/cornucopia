@@ -1,4 +1,3 @@
 #!/bin/sh
-# (hole sc2-lock :tags (session distro post-release-feature) :sev gap) swaylock is the lock screen; an sc2 app should replace it. oranger serves ext-session-lock-v1 already; sc2 has no lock surface kind (one per monitor), and the app needs PAM.
 # Locks after five idle minutes and before sleep.
-exec swayidle -w timeout 300 'swaylock -f' before-sleep 'swaylock -f'
+exec swayidle -w timeout 300 'oranger --lock' before-sleep 'oranger --lock'

@@ -54,21 +54,21 @@ What cornucopia takes from the distro, by upstream name. `iso/build-iso.sh` list
 
 - **oranger:** wayland, libinput, libxkbcommon, libdrm, pixman, Mesa (EGL, GLES, GBM), the
   Vulkan loader, lcms2, libudev, libseat (with seatd, elogind or systemd-logind),
-  libdisplay-info, libliftoff, libxcb with xcb-util-wm and xcb-util-renderutil, and Xwayland.
+  libdisplay-info, libliftoff, PAM (the lock screen), libxcb with xcb-util-wm and xcb-util-renderutil, and Xwayland.
   wlroots is built in.
 - **sc2:** wayland, libxkbcommon, the Vulkan loader and a Vulkan driver.
 - **The session:** dbus, PipeWire and WirePlumber (stepped over when the login already runs
   them), xdg-utils (tray clicks), procps (`pgrep`), util-linux (`setsid`), curl (the weather); xdg-desktop-portal with its wlr and gtk backends
   (screen sharing, file pickers).
 - **cornucopia's defaults:** foot, started through xdg-terminal-exec (mod+Return and terminal autostart
-  entries); the Adwaita icon theme; swaylock with swayidle, which locks after five idle minutes; helix
+  entries); the Adwaita icon theme; swayidle, which locks after five idle minutes; helix
   and yazi, for the text console.
 - **`actions.conf`:** wf-recorder, grim, slurp, wl-clipboard.
 - **Brightness:** dbus-send, from dbus, and elogind or systemd-logind (a laptop's backlight);
   ddcutil, with the `i2c-dev` module loaded (another monitor's own, over DDC/CI). Without
   them oranger dims the colors.
 - **figer's homes:** pactl, from PulseAudio's utils (`:pw`); upower, power-profiles-daemon,
-  elogind's loginctl or systemd's systemctl, and swaylock (`:power`); BlueZ's bluetoothctl and
+  elogind's loginctl or systemd's systemctl (`:power`); BlueZ's bluetoothctl and
   bash (`:bt`); NetworkManager's nmcli (`:nm`); dbus-monitor, from dbus, for changes (`:power`,
   `:bt`); util-linux's lsblk and udisks2's udisksctl (`:drives`); xdg-utils' xdg-mime
   (`:defaults`); sudo with xbps (`:pkg`) and dinit's dinitctl (`:svc`).
@@ -92,6 +92,7 @@ kippsrv and kippbus are static builds and need nothing.
 | `libs/libshapes/` | the box shape and looks sc2 apps and oranger share |
 | `libs/libraster/` | pixels from files as RGBA: icons, images, thumbnails |
 | `libs/libterminal/` | a shell on a pty, read by libghostty-vt, for figer and pearuser |
+| `libs/liblock/` | the lock screen without its drawing: the password, PAM and the lines to show |
 | `libs/libdrives/` | disks as lsblk gives them, for figer and pearuser |
 | `libs/libpearline/` | pearline, a command line that is bash plus Lua ops |
 | `tests/` | tests across pieces |

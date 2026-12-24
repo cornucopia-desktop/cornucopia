@@ -14,7 +14,7 @@ usage: $(basename "$0") [--notes "text"] [--prerelease]
   --prerelease     mark the release as a pre-release
   --bump           raise the VERSION of each part changed since the last release, once
 
-The release tag is made of the VERSION files: the DE's own two digits (session/, pome/, the
+The release tag is made of the VERSION files: the DE's own two digits (session/, console/, pome/, the
 configs, install.sh, the pins), then figer, pearuser, oranger, currant and the ISO, as 01-f01.p01.o01.c01.d01.
 A part's version goes up once a release, when its files changed: its folder, and the libs and tools
 its build steps take. A release refuses while a changed part still holds its released version.
@@ -39,10 +39,10 @@ if ! command -v gh >/dev/null 2>&1; then
 	exit 1
 fi
 
-# part_paths PART: the files PART is built from. The pins, the configs and pome are the DE's own.
+# part_paths PART: the files PART is built from. The pins, the configs, console and pome are the DE's own.
 part_paths() {
 	case "$1" in
-		.) echo "session pome global.conf actions.conf install.sh download-deps.sh patches" ;;
+		.) echo "session console pome global.conf actions.conf install.sh download-deps.sh patches" ;;
 		iso) echo iso ;;
 		*)
 			eval "part_steps=\$${1}_steps"

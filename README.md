@@ -92,11 +92,12 @@ kippsrv and kippbus are static builds and need nothing.
 | `libs/libshapes/` | the box shape and looks sc2 apps and oranger share |
 | `libs/libraster/` | pixels from files as RGBA: icons, images, thumbnails |
 | `libs/libterminal/` | a shell on a pty, read by libghostty-vt, for figer and pearuser |
-| `libs/liblock/` | the lock screen without its drawing: the password, PAM and the lines to show |
+| `libs/liblock/` | the lock screen without its drawing: the password, its check and the layout, for oranger and `console/` |
 | `libs/libdrives/` | disks as lsblk gives them, for figer and pearuser |
 | `libs/libpearline/` | pearline, a command line that is bash plus Lua ops |
 | `tests/` | tests across pieces |
 | `tools/` | `bake`, a standalone's config with cornucopia's froms resolved, and `notices.sh` for `--license` |
+| `console/` | the text console's look: its font and colors, and `ttylock`, the lock's screen for login and the disk's password |
 | `iso/` | cornucopia system's live ISO, its installer and a QEMU runner |
 | `docker/` | the Void build container; its glibc is cornucopia's floor |
 | `assets/` | the ram |

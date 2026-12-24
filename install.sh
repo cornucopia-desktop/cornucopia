@@ -10,6 +10,11 @@ install -Dm755 -s oranger/build/oranger vendor/sc2/build/sc2 \
 	-t "$root/bin"
 install -Dm755 session/cornucopia-session session/cornucopia-startup session/cornucopia-autostart session/cornucopia-weather session/cornucopia-brightness \
 	-t "$root/bin"
+install -Dm755 -s console/build/ttylock -t "$root/libexec/cornucopia"
+install -Dm644 console/build/cornucopia.psf -t "$root/share/kbd/consolefonts"
+install -Dm644 console/build/boot.cmdline -t "$root/share/cornucopia"
+install -Dm755 console/dracut/module-setup.sh -t "$root/lib/dracut/modules.d/75cornucopia"
+install -Dm644 console/dracut/ask.sh -t "$root/lib/dracut/modules.d/75cornucopia"
 install -Dm644 oranger/src/oranger.1 -t "$root/share/man/man1"
 install -Dm644 session/cornucopia.desktop -t "$root/share/wayland-sessions"
 install -Dm644 pearuser/src/pearuser.desktop pome/src/pome.desktop -t "$root/share/applications"

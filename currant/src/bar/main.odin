@@ -1,5 +1,5 @@
 // currant: cornucopia's status bar. One row on the top edge, laid out by currant.conf in seven slots of
-// pieces: the built-in ones (tags, date, tray, mark, weather, nightlight) and cornucopia's actions. Facts come from
+// pieces: the built-in ones (tags, date, tray, mark, weather, battery, nightlight) and cornucopia's actions. Facts come from
 // kippsrv.
 //
 //     currant [SOCKET]    kippsrv's socket; $XDG_RUNTIME_DIR/kippsrv.sock when none
@@ -62,6 +62,7 @@ Builtin :: enum {
     TRAY,
     MARK,
     WEATHER,
+    BATTERY,
     NIGHTLIGHT,
 }
 
@@ -71,6 +72,7 @@ BUILTIN_NAMES := [Builtin]string {
     .TRAY = "tray",
     .MARK = "mark",
     .WEATHER = "weather",
+    .BATTERY = "battery",
     .NIGHTLIGHT = "nightlight",
 }
 
@@ -118,6 +120,7 @@ Settings :: struct {
     date_run:    string,          // each :run, a shell command; empty for figer's home
     mark_run:    string,
     weather_run: string,
+    battery_run: string,
 }
 
 Bar :: struct {
@@ -138,7 +141,7 @@ Bar :: struct {
     tag_label: Tag_Label,         // this tick's: :label, or numbers when that does not fit
 }
 
-SUBSCRIPTIONS :: [?]string{"tag/*", "client/*", "focus", "notif/*", "tray/*", "weather/now", "nightlight"}
+SUBSCRIPTIONS :: [?]string{"tag/*", "client/*", "focus", "notif/*", "tray/*", "weather/now", "battery", "nightlight"}
 
 Tag :: struct {
     shown_here, shown_elsewhere, occupied, urgent: bool,  // here is the focused monitor
@@ -212,6 +215,7 @@ config :: proc(app: ^ui.App, file: ^forms.File) {
     settings.date_run = setting_text(bar, file, "date", "run")
     settings.mark_run = setting_text(bar, file, "mark", "run")
     settings.weather_run = setting_text(bar, file, "weather", "run")
+    settings.battery_run = setting_text(bar, file, "battery", "run")
 }
 
 // :key's value in the first form of kind that has it: the user's file first, then the built-in one.
@@ -328,10 +332,11 @@ fill :: proc(bar: ^Bar, columns: i32) {
     mu.draw_text(bar.ctx, nil, run, {1, 0}, ui.color(ui.palette(bar)[DIM]))
 }
 
-// Its pieces with a blank cell between each two.
+// Its pieces with a blank cell between each two. A piece with nothing to show takes no cells.
 run_width :: proc(bar: ^Bar, slot: Slot) -> (width: i32) {
-    for piece, index in bar.settings.slots[slot] {
-        width += piece_width(bar, piece) + (index > 0 ? 1 : 0)
+    for piece in bar.settings.slots[slot] {
+        own := piece_width(bar, piece)
+        width += own + (own > 0 && width > 0 ? 1 : 0)
     }
     return
 }
@@ -344,6 +349,9 @@ run_draw :: proc(bar: ^Bar, slot: Slot, column: i32, direction: i32) {
     for index in 0 ..< len(pieces) {
         piece := pieces[direction > 0 ? index : len(pieces) - 1 - index]
         rect := piece_rect(bar, piece, column, direction)
+        if rect.w == 0 {
+            continue
+        }
         if builtin, is_builtin := piece.(Builtin); is_builtin && builtin == .TAGS && !fits(bar, rect) {
             bar.tag_label = .NUMBER
             rect = piece_rect(bar, piece, column, direction)
@@ -392,6 +400,7 @@ piece_width :: proc(bar: ^Bar, piece: Piece) -> i32 {
         case .TRAY: return 1 + i32(len(bar.tray)) * (ui.ICON_COLUMNS + 1)
         case .MARK: return ui.text_width(nil, mark_text(bar))
         case .WEATHER: return ui.text_width(nil, weather_text(bar))
+        case .BATTERY: return ui.text_width(nil, battery_text(bar))
         case .NIGHTLIGHT: return 2
         }
     case Action:
@@ -419,6 +428,10 @@ piece_draw :: proc(bar: ^Bar, piece: Piece, column: i32) {
             _, known := bar.source.facts["weather/now"]
             if .LEFT in button(bar, "weather", column, weather_text(bar), known ? colors[TEXT] : colors[DIM], colors[BAR]) {
                 click_run(bar.settings.weather_run, ":weather")
+            }
+        case .BATTERY:
+            if .LEFT in button(bar, "battery", column, battery_text(bar), battery_low(bar) ? colors[ATTENTION] : colors[TEXT], colors[BAR]) {
+                click_run(bar.settings.battery_run, ":power")
             }
         case .NIGHTLIGHT:
             mu.layout_set_next(bar.ctx, {column, 0, 2, 1}, false)
@@ -450,7 +463,7 @@ clicked :: proc(bar: ^Bar, name: string, rect: mu.Rect) -> mu.Mouse_Set {
     return bar.ctx.hover_id == id ? bar.ctx.mouse_pressed_bits : {}
 }
 
-// ------------------------------------------------ date, mark and weather
+// --------------------------------------- date, mark, weather and battery
 
 // The date and time at a unix second by :format; the day without its leading zero.
 date_text :: proc(format: cstring, second: i64) -> string {
@@ -485,6 +498,28 @@ weather_text :: proc(bar: ^Bar) -> string {
         return " \ue374 "
     }
     return fmt.tprintf(" %s %s°%s ", kipp.value(payload, "glyph"), kipp.value(payload, "temp"), kipp.value(payload, "degrees"))
+}
+
+BATTERY_LOW :: 15  // percent
+
+// A glyph and the percent; empty on a machine with no battery, which has no battery fact.
+battery_text :: proc(bar: ^Bar) -> string {
+    payload, known := bar.source.facts["battery"]
+    if !known {
+        return ""
+    }
+    glyph := battery_discharging(payload) ? '\U000f0079' : '\U000f0084'
+    return fmt.tprintf(" %c %s%% ", glyph, kipp.value(payload, "percent"))
+}
+
+battery_low :: proc(bar: ^Bar) -> bool {
+    payload := bar.source.facts["battery"] or_else ""
+    percent, _ := strconv.parse_int(kipp.value(payload, "percent"))
+    return battery_discharging(payload) && percent <= BATTERY_LOW
+}
+
+battery_discharging :: proc(payload: string) -> bool {
+    return kipp.value(payload, "state") == "discharging"
 }
 
 // --------------------------------------------------------------- actions

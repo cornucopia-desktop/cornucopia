@@ -96,6 +96,9 @@ else
 	conf="/out/oranger-$VERSION.conf"
 fi
 mkdir -p /tmp/overlay/etc/skel/Projects
+sed -i "s/^#FONT=.*/FONT=cornucopia/" /tmp/overlay/etc/rc.conf
+grep -q "^FONT=cornucopia$" /tmp/overlay/etc/rc.conf
+look=$(cat /tmp/overlay/usr/share/cornucopia/boot.cmdline)
 squashfs=xz
 initramfs=xz
 console=console=tty0
@@ -118,7 +121,7 @@ cd /tmp/mklive
 # where dinitctl disable can turn them off.
 ./mklive.sh -a x86_64 -c /cache -s "$squashfs" -i "$initramfs" \
 	-r https://repo-default.voidlinux.org/current/nonfree -p "$PKGS" -g runit-void -I /tmp/overlay \
-	-T cornucopia -C "live.user=cornucopia live.autologin $console" \
+	-T cornucopia -C "live.user=cornucopia live.autologin $look $console" \
 	-o /out/$ISO
 chown "$HOST_UID:$HOST_GID" /out/$ISO
 '

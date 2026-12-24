@@ -141,17 +141,24 @@ echo "KEYMAP=us" > "$root/etc/vconsole.conf"
 rm -f "$root/etc/machine-id" "$root/var/lib/dbus/machine-id"
 echo "%wheel ALL=(ALL:ALL) ALL" > "$root/etc/sudoers.d/wheel"
 chmod 440 "$root/etc/sudoers.d/wheel"
-# The disk's password is the user's, so tty1 does not ask for it again.
-echo "GETTY_ARGS=\"--noclear --autologin $user\"" > "$root/etc/default/agetty-tty1"
+# The disk's password is the user's, so tty1 asks for it again only after a logout.
+cat > "$root/etc/default/agetty-tty1" <<-END
+	if [ -e /run/agetty-tty1.started ]; then
+		GETTY_ARGS="--noissue --skip-login --login-program /usr/libexec/cornucopia/ttylock --login-options login"
+	else
+		: > /run/agetty-tty1.started
+		GETTY_ARGS="--noclear --autologin $user"
+	fi
+END
 # In a chroot, dracut looks at the live system, so hostonly drops crypt.
 cat > "$root/etc/dracut.conf.d/cornucopia.conf" <<-END
 	hostonly="no"
-	force_add_dracutmodules+=" crypt btrfs "
+	force_add_dracutmodules+=" crypt btrfs cornucopia "
 END
 # A serial console of the live system is one of the installed system too.
 serial=$(grep -o 'console=ttyS[^ ]*' /proc/cmdline | head -n 1 || true)
 luks=$(cryptsetup luksUUID "$target")
-command_line="loglevel=4 rd.luks.uuid=$luks rd.luks.name=$luks=$mapper root=/dev/mapper/$mapper rootflags=subvol=@ rw${serial:+ console=tty0 $serial}"
+command_line="$(cat "$root/usr/share/cornucopia/boot.cmdline") rd.luks.uuid=$luks rd.luks.name=$luks=$mapper root=/dev/mapper/$mapper rootflags=subvol=@ rw${serial:+ console=tty0 $serial}"
 sed -i "s|^GRUB_CMDLINE_LINUX_DEFAULT=.*|GRUB_CMDLINE_LINUX_DEFAULT=\"$command_line\"|" "$root/etc/default/grub"
 grep -qF "$luks" "$root/etc/default/grub" || die "no GRUB_CMDLINE_LINUX_DEFAULT in /etc/default/grub"
 
@@ -173,7 +180,7 @@ kernel=$(ls "$root/usr/lib/modules" | sort -V | tail -n 1)
 initramfs=/boot/initramfs-$kernel.img
 inside dracut --force "$initramfs" "$kernel"
 modules=$(inside lsinitrd -m "$initramfs")
-for module in crypt btrfs; do
+for module in crypt btrfs cornucopia; do
 	grep -qx "$module" <<< "$modules" || die "the initramfs has no $module"
 done
 

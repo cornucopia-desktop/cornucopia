@@ -1,0 +1,2 @@
+# Read by /usr/bin/init. No line for each service, only warnings and errors.
+set -- --quiet --console-level warn "$@"

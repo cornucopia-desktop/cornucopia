@@ -117,6 +117,7 @@ createmon(struct wl_listener *listener, void *data)
 	wlr_output_state_set_enabled(&state, 1);
 	wlr_output_commit_state(wlr_output, &state);
 	wlr_output_state_finish(&state);
+	recolor(monitor);
 
 	wl_list_insert(&monitors, &monitor->link);
 	printstatus();
@@ -316,10 +317,11 @@ rendermon(struct wl_listener *listener, void *data)
 	 * generally at the output's refresh rate (e.g. 60Hz). */
 	Monitor *monitor = wl_container_of(listener, monitor, frame);
 	Client *client;
-	struct wlr_output_state pending = {0};
+	struct wlr_output_state pending;
 	struct wlr_scene_output_state_options options = {0};
 	struct timespec now;
 
+	wlr_output_state_init(&pending);
 	drawtrays(monitor);
 
 	/* Render if no XDG clients have an outstanding resize and are visible on
@@ -329,8 +331,13 @@ rendermon(struct wl_listener *listener, void *data)
 			goto skip;
 	}
 
-	options.color_transform = monitorcolor(monitor);
-	wlr_scene_output_commit(monitor->scene_output, &options);
+	if (!wlr_scene_output_needs_frame(monitor->scene_output))
+		goto skip;
+	options.color_transform = rendercolor(monitor);
+	if (wlr_scene_output_build_state(monitor->scene_output, &pending, &options)) {
+		setgamma(monitor, &pending);
+		wlr_output_commit_state(monitor->wlr_output, &pending);
+	}
 
 skip:
 	/* Let clients know a frame has been rendered */

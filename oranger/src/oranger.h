@@ -296,6 +296,7 @@ struct Monitor {
 	int showsall; /* every tag that lives here, mod+0 */
 	int dim; /* percent; 100 is none */
 	struct wlr_color_transform *color; /* night light and dim; none while neither is on */
+	int coloruntested; /* the output has not taken this color yet */
 	int asleep;
 	int hasmm; /* its form's :mm, over the size the monitor gives */
 	int mm;
@@ -347,9 +348,11 @@ typedef struct {
 extern int nightlight;
 void brightnessset(const Arg *argument);
 void brightnessstep(const Arg *argument);
-struct wlr_color_transform *monitorcolor(Monitor *monitor);
+void recolor(Monitor *monitor);
 void recolorall(void);
+struct wlr_color_transform *rendercolor(Monitor *monitor);
 void setdim(Monitor *monitor, int percent);
+void setgamma(Monitor *monitor, struct wlr_output_state *state);
 void setnightlight(const Arg *argument);
 void stepdim(Monitor *monitor, int by);
 

@@ -2,12 +2,11 @@
 #include "kipp.h"
 #include "oranger.h"
 
-#define TABLESIZE 256
+#define RENDERTABLE 256 /* the table's size where the renderer applies it */
 #define DIMFLOOR 10 /* percent; a dimmed screen stays readable */
 
 static void brightnessrequest(const char *action, const char *key, int value);
 static double channel(double value);
-static void recolor(Monitor *monitor);
 static void whitepoint(int temperature, double *red, double *green, double *blue);
 
 int nightlight;
@@ -23,27 +22,37 @@ channel(double value)
 void
 recolor(Monitor *monitor)
 {
-	struct wlr_color_transform *stages[2];
-	uint16_t tables[3][TABLESIZE];
+	struct wlr_color_transform *encoding, *table;
+	size_t gammasize = wlr_output_get_gamma_size(monitor->wlr_output);
+	size_t index, size = gammasize ? gammasize : RENDERTABLE;
+	uint16_t *tables;
 	double shares[3] = {1, 1, 1};
-	int channelindex, index;
+	int channelindex;
 
 	wlr_color_transform_unref(monitor->color);
 	monitor->color = NULL;
+	monitor->coloruntested = 1;
 	if (nightlight)
 		whitepoint(nightlighttemperature, &shares[0], &shares[1], &shares[2]);
 	if (nightlight || monitor->dim < 100) {
+		tables = ecalloc(3 * size, sizeof(*tables));
 		for (channelindex = 0; channelindex < 3; channelindex++) {
-			for (index = 0; index < TABLESIZE; index++)
-				tables[channelindex][index] = (uint16_t)(65535.0 * index / (TABLESIZE - 1)
+			for (index = 0; index < size; index++)
+				tables[channelindex * size + index] = (uint16_t)(65535.0 * index / (size - 1)
 						* shares[channelindex] * monitor->dim / 100);
 		}
-		stages[0] = wlr_color_transform_init_linear_to_inverse_eotf(WLR_COLOR_TRANSFER_FUNCTION_GAMMA22);
-		stages[1] = wlr_color_transform_init_lut_3x1d(TABLESIZE, tables[0], tables[1], tables[2]);
-		if (stages[0] && stages[1])
-			monitor->color = wlr_color_transform_init_pipeline(stages, 2);
-		wlr_color_transform_unref(stages[0]);
-		wlr_color_transform_unref(stages[1]);
+		table = wlr_color_transform_init_lut_3x1d(size, tables, tables + size, tables + 2 * size);
+		free(tables);
+		if (gammasize) {
+			monitor->color = table;
+		} else {
+			encoding = wlr_color_transform_init_linear_to_inverse_eotf(WLR_COLOR_TRANSFER_FUNCTION_GAMMA22);
+			if (encoding && table)
+				monitor->color = wlr_color_transform_init_pipeline(
+						(struct wlr_color_transform *[]){encoding, table}, 2);
+			wlr_color_transform_unref(encoding);
+			wlr_color_transform_unref(table);
+		}
 	}
 	wlr_output_update_needs_frame(monitor->wlr_output);
 }
@@ -89,13 +98,33 @@ brightnessstep(const Arg *argument)
 	brightnessrequest("step", "by", argument->integer);
 }
 
-/* The color table for a frame: none while a client holds the monitor's gamma, as that one wins. */
+/* The color for the renderer to apply, on an output with no gamma table. Only wlroots' Vulkan
+ * renderer does. None while a client holds the monitor's gamma, as that one wins. */
 struct wlr_color_transform *
-monitorcolor(Monitor *monitor)
+rendercolor(Monitor *monitor)
 {
-	if (wlr_gamma_control_manager_v1_get_control(gamma_control_manager, monitor->wlr_output))
+	if (wlr_output_get_gamma_size(monitor->wlr_output)
+			|| wlr_gamma_control_manager_v1_get_control(gamma_control_manager, monitor->wlr_output))
 		return NULL;
 	return monitor->color;
+}
+
+/* The color into a frame's state, for the output's gamma table. One the output refuses is dropped,
+ * so the frame still shows. */
+void
+setgamma(Monitor *monitor, struct wlr_output_state *state)
+{
+	if (!wlr_output_get_gamma_size(monitor->wlr_output)
+			|| wlr_gamma_control_manager_v1_get_control(gamma_control_manager, monitor->wlr_output))
+		return;
+	wlr_output_state_set_color_transform(state, monitor->color);
+	if (monitor->coloruntested && monitor->color && !wlr_output_test_state(monitor->wlr_output, state)) {
+		fprintf(stderr, "oranger: %s refuses night light and dim\n", monitor->wlr_output->name);
+		wlr_color_transform_unref(monitor->color);
+		monitor->color = NULL;
+		wlr_output_state_set_color_transform(state, NULL);
+	}
+	monitor->coloruntested = 0;
 }
 
 void

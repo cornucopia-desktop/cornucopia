@@ -153,15 +153,7 @@ drop_take :: proc(app: ^App) -> (drop: Drop, dropped: bool) {
     if screen.paste_source != sc2.PASTE_DROP || screen.paste_data != sc2.DATA_PATHS {
         return
     }
-    paths := make([dynamic]string, context.temp_allocator)
-    rest := string(screen.paste[:min(screen.paste_length, sc2.PASTE_CAPACITY)])
-    for len(rest) > 0 {
-        path, _, after := strings.partition(rest, "\x00")
-        if path != "" {
-            append(&paths, strings.clone(path, context.temp_allocator))
-        }
-        rest = after
-    }
+    paths := ended_paths_read(string(screen.paste[:min(screen.paste_length, sc2.PASTE_CAPACITY)]))
     place := cell_at(&state.picture, screen.drop_column, screen.drop_row)
-    return {paths[:], place, Drop_Action(screen.drop_action)}, len(paths) > 0
+    return {paths, place, Drop_Action(screen.drop_action)}, len(paths) > 0
 }

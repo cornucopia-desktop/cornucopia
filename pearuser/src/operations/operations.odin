@@ -139,7 +139,7 @@ info_reserve :: proc(info, path: string) -> (name: string, ok: bool) {
     now := libc.time(nil)
     stamp: [32]u8
     length := libc.strftime(raw_data(stamp[:]), len(stamp), "%Y-%m-%dT%H:%M:%S", libc.localtime(&now))
-    contents := fmt.tprintf("[Trash Info]\nPath=%s\nDeletionDate=%s\n", path_escape(absolute), string(stamp[:length]))
+    contents := fmt.tprintf("[Trash Info]\nPath=%s\nDeletionDate=%s\n", ui.uri_path_escape(absolute), string(stamp[:length]))
     for number in 1 ..= 1000 {
         name = number == 1 ? base : fmt.tprintf("%s.%d", base, number)
         file, problem := os.open(fmt.tprintf("%s/%s.trashinfo", info, name), {.Write, .Create, .Excl})
@@ -158,21 +158,6 @@ info_reserve :: proc(info, path: string) -> (name: string, ok: bool) {
         return name, true
     }
     return
-}
-
-// The spec's Path: percent-escaped, / kept.
-@(private = "file")
-path_escape :: proc(path: string) -> string {
-    escaped := strings.builder_make(context.temp_allocator)
-    for character in transmute([]u8)path {
-        switch character {
-        case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '/', '-', '_', '.', '~':
-            strings.write_byte(&escaped, character)
-        case:
-            fmt.sbprintf(&escaped, "%%%02X", character)
-        }
-    }
-    return strings.to_string(escaped)
 }
 
 // Its stderr when it fails. Temp-allocated.

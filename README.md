@@ -1,6 +1,4 @@
-<img src="assets/goat-github-logo.svg" width="120" alt="the cornucopia goat">
-
-# cornucopia
+# <img src="assets/goat-github-logo.svg" width="64" align="center" alt="the cornucopia goat"> cornucopia
 
 The cornucopia desktop: oranger, kippsrv and figer, with currant's bar, pearuser for files and pome for text.
 cornucopia system is Void Linux with cornucopia on it, as a live ISO that installs itself. See

@@ -1,0 +1,6 @@
+# The image's default apps. figer's :defaults writes the user's own, which win, to ~/.config.
+[Default Applications]
+x-scheme-handler/http=org.ladybird.Ladybird.desktop
+x-scheme-handler/https=org.ladybird.Ladybird.desktop
+text/html=org.ladybird.Ladybird.desktop
+application/xhtml+xml=org.ladybird.Ladybird.desktop

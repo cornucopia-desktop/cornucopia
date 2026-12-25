@@ -16,6 +16,7 @@ static void maximizenotify(struct wl_listener *listener, void *data);
 static void requestdecorationmode(struct wl_listener *listener, void *data);
 static void setparent(struct wl_listener *listener, void *data);
 static void unmapnotify(struct wl_listener *listener, void *data);
+static void updateappid(struct wl_listener *listener, void *data);
 static void updatetitle(struct wl_listener *listener, void *data);
 #ifdef XWAYLAND
 static void activatex11(struct wl_listener *listener, void *data);
@@ -213,6 +214,7 @@ createnotify(struct wl_listener *listener, void *data)
 	LISTEN(&toplevel->events.request_fullscreen, &client->fullscreen, fullscreennotify);
 	LISTEN(&toplevel->events.request_maximize, &client->maximize, maximizenotify);
 	LISTEN(&toplevel->events.set_title, &client->set_title, updatetitle);
+	LISTEN(&toplevel->events.set_app_id, &client->set_appid, updateappid);
 	LISTEN(&toplevel->events.set_parent, &client->set_parent, setparent);
 }
 
@@ -253,6 +255,7 @@ destroynotify(struct wl_listener *listener, void *data)
 	Client *client = wl_container_of(listener, client, destroy);
 	wl_list_remove(&client->destroy.link);
 	wl_list_remove(&client->set_title.link);
+	wl_list_remove(&client->set_appid.link);
 	wl_list_remove(&client->set_parent.link);
 	wl_list_remove(&client->fullscreen.link);
 #ifdef XWAYLAND
@@ -612,6 +615,18 @@ unmapnotify(struct wl_listener *listener, void *data)
 	motionnotify(0, NULL, 0, 0, 0, 0);
 }
 
+/* sc2 swaps the app in a window, and the app id with it. */
+void
+updateappid(struct wl_listener *listener, void *data)
+{
+	Client *client = wl_container_of(listener, client, set_appid);
+	if (!client_surface(client) || !client_surface(client)->mapped)
+		return;
+	client->opacity = appopacity(client_get_appid(client));
+	setopacity(client);
+	printstatus();
+}
+
 void
 updatetitle(struct wl_listener *listener, void *data)
 {
@@ -702,6 +717,7 @@ createnotifyx11(struct wl_listener *listener, void *data)
 	LISTEN(&xwayland_surface->events.request_fullscreen, &client->fullscreen, fullscreennotify);
 	LISTEN(&xwayland_surface->events.set_hints, &client->set_hints, sethints);
 	LISTEN(&xwayland_surface->events.set_title, &client->set_title, updatetitle);
+	LISTEN(&xwayland_surface->events.set_class, &client->set_appid, updateappid);
 	LISTEN(&xwayland_surface->events.set_parent, &client->set_parent, setparent);
 }
 

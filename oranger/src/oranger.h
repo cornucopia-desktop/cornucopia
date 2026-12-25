@@ -157,6 +157,7 @@ typedef struct {
 	struct wl_listener unmap;
 	struct wl_listener destroy;
 	struct wl_listener set_title;
+	struct wl_listener set_appid;
 	struct wl_listener set_parent;
 	struct wl_listener fullscreen;
 	struct wl_listener set_decoration_mode;

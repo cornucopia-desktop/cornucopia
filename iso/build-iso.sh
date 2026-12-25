@@ -44,6 +44,18 @@ esac
 [ -f "$root/vendor/void-mklive/mklive.sh" ] || {
 	echo "build-iso.sh: no vendor/void-mklive. Run ./download-deps.sh." >&2; exit 1; }
 
+# Ladybird's newest release, unpinned as Void's packages are: its old ones are soon deleted. The Ubuntu
+# 24.04 package carries its own Qt, and its glibc is older than Void's.
+ladybird=$(curl -fsSL https://download.ladybird.org/releases.json | jq -er '.releases[0].downloads[]
+	| select(.name | endswith("~ubuntu24.04_amd64.deb")) | "\(.name) \(.url) \(.sha256)"') || {
+	echo "build-iso.sh: no Ladybird package in its releases.json" >&2; exit 1; }
+read -r ladybird_deb ladybird_url ladybird_sha256 <<END
+$ladybird
+END
+[ -f "$root/iso/out/$ladybird_deb" ] || curl -fsSL -o "$root/iso/out/$ladybird_deb" "$ladybird_url"
+echo "$ladybird_sha256  $root/iso/out/$ladybird_deb" | sha256sum -c - || {
+	rm -f "$root/iso/out/$ladybird_deb"; exit 1; }
+
 image=cornucopia-void-glibc
 want=$(sha256sum "$root/docker/Dockerfile" | cut -c1-16)
 have=$(docker image inspect "$image" --format '{{index .Config.Labels "cornucopia.dockerfile"}}' 2>/dev/null || true)
@@ -51,7 +63,8 @@ have=$(docker image inspect "$image" --format '{{index .Config.Labels "cornucopi
 
 # Lines, as the README's run list: oranger's libraries, the session, GL and Vulkan (lavapipe for
 # QEMU), cornucopia's defaults, actions.conf's tools and ddcutil, figer's homes' tools, the ISO's own
-# apps, then what cornucopia-install runs and Intel's microcode. base-system brings the other firmware.
+# apps, what Ladybird needs beyond those, then what cornucopia-install runs and Intel's microcode.
+# base-system brings the other firmware.
 # (hole iso-i2c-dev :tags (build post-release-feature) :sev gap) ddcutil ships, but nothing loads i2c-dev and its udev rule's uaccess is unchecked under elogind, so DDC/CI finds no monitor.
 PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-libudev libseat
 	libdisplay-info libliftoff pam libxcb xcb-util-wm xcb-util-renderutil xorg-server-xwayland
@@ -63,10 +76,12 @@ PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-li
 	pulseaudio-utils upower power-profiles-daemon bluez NetworkManager udisks2
 	swayidle dejavu-fonts-ttf noto-fonts-emoji xdg-user-dirs
 	mpv mpv-mpris zathura zathura-pdf-mupdf helix yazi firefox mise git github-cli btop
+	libatomic liberation-fonts-ttf
 	cryptsetup btrfs-progs dosfstools grub-x86_64-efi void-repo-nonfree intel-ucode"
 # (hole iso-dkms-drivers :tags (distro post-release-feature) :sev gap) no out-of-tree driver ships or installs: the installer should find hardware that needs one (NVIDIA first), as omarchy does, and add its dkms package with the kernel headers.
 # (hole iso-toolchains :tags (build distro post-release-feature) :sev gap) an installed system cannot build cornucopia: it has none of docker/Dockerfile's compilers (gcc, odin, zig, rust, cargo-about), which should ship through mise, nor its build tools and -devel packages.
 # (hole iso-publish :tags (distro pre-release) :sev gap) release.yml builds no ISO; it is built by hand, and nothing uploads it or writes its checksum.
+# (hole iso-ladybird-update :tags (distro pre-release) :sev gap) Ladybird is in the image as files, not as an xbps package, so an installed system never gets its security fixes, which come weekly.
 # (hole iso-cornucopia-update :tags (distro post-release-feature) :sev gap) cornucopia is in the image as files, not as an xbps package, so an installed system updates Void but never cornucopia.
 iso=$name-void-d$(cat "$root/iso/VERSION")-$(date +%Y%m%d)-x86_64.iso
 
@@ -87,6 +102,7 @@ cp -a iso/overlay/. /tmp/overlay/
 install -Dm755 vendor/xdg-terminal-exec/xdg-terminal-exec -t /tmp/overlay/usr/bin
 install -Dm644 vendor/xdg-terminal-exec/xdg-terminals.list -t /tmp/overlay/usr/share/xdg-terminal-exec
 install -Dm644 vendor/xdg-terminal-exec/LICENSE -t /tmp/overlay/usr/share/licenses/xdg-terminal-exec
+ar p "/out/$LADYBIRD_DEB" data.tar.xz | tar -C /tmp/overlay -xJf -
 if [ "$SOURCE" = tree ]; then
 	./build.sh
 	DESTDIR=/tmp/overlay ./install.sh
@@ -132,6 +148,7 @@ docker run --rm --privileged \
 	-v cornucopia-void-cache:/cache \
 	-e PKGS="$PKGS" -e ISO="$iso" \
 	-e SOURCE="$source" -e TEST="$test" -e TARBALL="${tarball:-}" -e VERSION="${version:-}" \
+	-e LADYBIRD_DEB="$ladybird_deb" \
 	-e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
 	"$image" bash -c "$inner"
 

@@ -63,7 +63,8 @@ have=$(docker image inspect "$image" --format '{{index .Config.Labels "cornucopi
 
 # Lines, as the README's run list: oranger's libraries, the session, GL and Vulkan (lavapipe for
 # QEMU), cornucopia's defaults, actions.conf's tools and ddcutil, figer's homes' tools, the ISO's own
-# apps, what Ladybird needs beyond those, then what cornucopia-install runs and Intel's microcode.
+# apps, what Ladybird needs beyond those, command line tools, compilers and build tools, the headers
+# docker/Dockerfile builds cornucopia with, then what cornucopia-install runs and Intel's microcode.
 # base-system brings the other firmware.
 # (hole iso-i2c-dev :tags (build post-release-feature) :sev gap) ddcutil ships, but nothing loads i2c-dev and its udev rule's uaccess is unchecked under elogind, so DDC/CI finds no monitor.
 PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-libudev libseat
@@ -77,9 +78,14 @@ PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-li
 	swayidle dejavu-fonts-ttf noto-fonts-emoji xdg-user-dirs
 	mpv mpv-mpris zathura zathura-pdf-mupdf helix yazi firefox mise git github-cli btop
 	libatomic liberation-fonts-ttf
+	socat wget rsync jq ripgrep fd fzf tmux zip unzip 7zip tree lsof strace psmisc
+	bind-utils openbsd-netcat mtr man-pages-devel bash-completion
+	base-devel clang llvm meson ninja cmake gdb shaderc
+	wlroots0.20-devel wayland-devel wayland-protocols libxkbcommon-devel libinput-devel
+	libxcb-devel xcb-util-wm-devel hwids Vulkan-Headers vulkan-loader-devel pam-devel
 	cryptsetup btrfs-progs dosfstools grub-x86_64-efi void-repo-nonfree intel-ucode"
 # (hole iso-dkms-drivers :tags (distro post-release-feature) :sev gap) no out-of-tree driver ships or installs: the installer should find hardware that needs one (NVIDIA first), as omarchy does, and add its dkms package with the kernel headers.
-# (hole iso-toolchains :tags (build distro post-release-feature) :sev gap) an installed system cannot build cornucopia: it has none of docker/Dockerfile's compilers (gcc, odin, zig, rust, cargo-about), which should ship through mise, nor its build tools and -devel packages.
+# (hole iso-toolchains :tags (build distro post-release-feature) :sev gap) an installed system cannot build cornucopia: it has mise but not docker/Dockerfile's odin, zig, rust and cargo-about.
 # (hole iso-publish :tags (distro pre-release) :sev gap) release.yml builds no ISO; it is built by hand, and nothing uploads it or writes its checksum.
 # (hole iso-ladybird-update :tags (distro pre-release) :sev gap) Ladybird is in the image as files, not as an xbps package, so an installed system never gets its security fixes, which come weekly.
 # (hole iso-cornucopia-update :tags (distro post-release-feature) :sev gap) cornucopia is in the image as files, not as an xbps package, so an installed system updates Void but never cornucopia.

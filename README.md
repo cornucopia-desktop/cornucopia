@@ -27,6 +27,10 @@ currant and the ISO. `./release.sh --notes "..."` makes one from the pushed comm
 It needs docker, and the output is in `iso/out/`. With `--test`, the image is for QEMU only:
 `iso/run-qemu.sh` boots it, and `tests/iso/test.py` installs it in two VMs and boots the result.
 
+The system ships gcc, clang, the build tools and headers that cornucopia needs, and common command line
+tools. It does not ship odin, zig, rust or cargo-about, which the build also needs. mise, which ships, can
+install the first three.
+
 The live session opens figer on `:install`. To install the system:
 
 1. Start the computer from the ISO in UEFI mode.

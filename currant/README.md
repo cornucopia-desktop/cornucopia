@@ -1,4 +1,4 @@
-# currant
+# <img src="../assets/currant-logo.svg" width="64" align="center" alt="the currant logo"> currant
 
 cornucopia's status bar, an sc2 program, read from kippsrv, or the socket its argument names. One
 file, `currant.conf`, sets it up in forms; its `(bar ...)` form lays out the

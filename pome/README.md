@@ -1,4 +1,4 @@
-# pome
+# <img src="../assets/apple-logo.svg" width="64" align="center" alt="the pome logo"> pome
 
 One view at a time, with no chrome, and a strip under it: the editor (alt+e), files (alt+f) or
 the terminal (alt+t). Each keeps its state while another shows: the listing stays in its folder,

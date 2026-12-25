@@ -1,4 +1,4 @@
-# oranger
+# <img src="../assets/orange-logo.svg" width="64" align="center" alt="the oranger logo"> oranger
 
 The window manager of the cornucopia desktop. A hard fork of [dwl] (9b11a49) on wlroots 0.20, with
 `dwl.c` split by job into `src/`. A window with no parent is a tab and fills the area under

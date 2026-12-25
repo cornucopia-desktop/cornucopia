@@ -1,4 +1,4 @@
-# figer
+# <img src="../assets/fig-logo.svg" width="64" align="center" alt="the figer logo"> figer
 
 Launcher and configurer: a query row, an area that a home or the terminal fills, and a CL. One
 sc2 program on libsc2ui, one binary. It has no config of its own: it takes the look from cornucopia's

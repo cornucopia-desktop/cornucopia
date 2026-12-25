@@ -1,4 +1,4 @@
-# pearuser
+# <img src="../assets/pear-logo.svg" width="64" align="center" alt="the pearuser logo"> pearuser
 
 Files, text and images in tabs: a file manager's chrome around whatever the file is. One sc2
 program on libsc2ui.

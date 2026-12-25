@@ -3,6 +3,6 @@ Type=Application
 Name=pearuser
 Comment=Files, text and images
 Exec=sc2 pearuser %F
-Icon=system-file-manager
+Icon=pearuser
 Terminal=false
 Categories=Utility;FileManager;TextEditor;

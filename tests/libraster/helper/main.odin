@@ -1,5 +1,6 @@
 // Prints `width height` of the image libraster finds, or exits 1 when it finds nothing.
 // Usage: helper path <path> <size>, helper thumbnail <path> <size>, helper name-in <folder> <name> <size>,
+// helper app <app id> <size>,
 // helper file <path> <column> <row> or helper memory <path> <column> <row> (the file at its own size,
 // read by libraster or from its bytes; prints `width height rrggbbaa` of that pixel),
 // helper type <name> (prints the type), or helper threads <size> <path>... (each path's thumbnail on
@@ -28,6 +29,9 @@ main :: proc() {
     case "thumbnail":
         size, _ := strconv.parse_int(os.args[3])
         found = raster.thumbnail(strings.clone_to_cstring(os.args[2]), i32(size), &image)
+    case "app":
+        size, _ := strconv.parse_int(os.args[3])
+        found = raster.icon_by_app(strings.clone_to_cstring(os.args[2]), i32(size), &image)
     case "name-in":
         size, _ := strconv.parse_int(os.args[4])
         found = raster.icon_by_name_in(strings.clone_to_cstring(os.args[2]), strings.clone_to_cstring(os.args[3]), i32(size), &image)

@@ -2,7 +2,8 @@
 """libraster and the shared thumbnail cache, as the freedesktop thumbnail spec has it: thumbnails it
 makes are ones other programs take, and it takes theirs, never one smaller than asked. Thumbnails are made from many threads at
 once, and a pipe named as an image is never opened. A tray application's own icon folder gives
-its icons, a file in it or a theme's folder under it of the size asked for. Usage: test.py. Needs odin."""
+its icons, a file in it or a theme's folder under it of the size asked for. An app id gives the icon
+its desktop entry names. Usage: test.py. Needs odin."""
 import hashlib, io, json, math, os, shutil, struct, subprocess, sys, tempfile, urllib.parse, zipfile, zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -241,6 +242,18 @@ write(application + "/flat.png", png(22, 22), 0)
 check(found("name-in", application, "flat", "16") == ["16", "16"], "a file in the application's folder is its icon")
 check(found("name-in", application, "themed", "16") == ["16", "8"] and found("name-in", application, "themed", "48") == ["48", "48"],
       "a theme's folders under the application's folder give the icon of the size asked for")
+
+# An app's window shows the icon its desktop entry names, found by the window's app id.
+applications, scalable = scratch + "/data/applications", scratch + "/data/icons/hicolor/scalable/apps"
+os.makedirs(applications)
+os.makedirs(scalable)
+with open(scratch + "/data/icons/hicolor/index.theme", "w") as file:
+    file.write("[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n\n"
+               "[scalable/apps]\nSize=128\nMinSize=8\nMaxSize=512\nType=Scalable\n")
+for app, logo in (("pearuser", "pear"), ("pome", "apple")):
+    shutil.copy(f"{repository}/{app}/src/{app}.desktop", applications)
+    shutil.copy(f"{repository}/assets/{logo}-logo.svg", f"{scalable}/{app}.svg")
+    check(found("app", app, "48") == ["48", "48"], f"{app}'s app id gives its logo")
 
 # 3D models: a file a slicer or a scanner wrote opens; anything else is refused, never read past its caps.
 models = scratch + "/models"

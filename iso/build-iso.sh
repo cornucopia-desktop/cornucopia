@@ -58,7 +58,7 @@ PKGS="wayland libxkbcommon libinput libdrm pixman libglvnd libgbm lcms2 eudev-li
 	dinit dbus elogind pipewire wireplumber xdg-utils procps-ng util-linux curl
 	xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk
 	mesa-dri vulkan-loader mesa-vulkan-lavapipe mesa-vulkan-radeon mesa-vulkan-intel mesa-vulkan-nouveau
-	foot adwaita-icon-theme
+	foot adwaita-icon-theme hicolor-icon-theme
 	wf-recorder grim slurp wl-clipboard ddcutil
 	pulseaudio-utils upower power-profiles-daemon bluez NetworkManager udisks2
 	swayidle dejavu-fonts-ttf noto-fonts-emoji xdg-user-dirs

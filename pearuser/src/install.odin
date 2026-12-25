@@ -14,6 +14,7 @@ import "history"
 // A config already there is the user's and stays.
 install :: proc(pearuser: ^Pearuser) -> int {
     installed := piece.install_binary("pearuser") && piece.install_file("pearuser", DESKTOP_ENTRY_PATH, DESKTOP_ENTRY)
+    installed &&= piece.install_file("pearuser", ICON_PATH, ICON)
     installed &&= piece.install_file("pearuser", DIALOG_SOURCE_PATH, DIALOG_SOURCE)
     if !installed {
         return 1
@@ -23,12 +24,12 @@ install :: proc(pearuser: ^Pearuser) -> int {
     return 0
 }
 
-// Every file pearuser owns: the binary, its desktop entry, its config, data and state folders. The
+// Every file pearuser owns: the binary, its desktop entry and icon, its config, data and state folders. The
 // grammars it built are in helix's runtime, which an installed helix shares: they go only when the
 // user says so.
 uninstall :: proc() -> int {
     paths := make([dynamic]string, context.temp_allocator)
-    append(&paths, "~/.local/bin/pearuser", DESKTOP_ENTRY_PATH, DIALOG_SOURCE_PATH, "~/.config/pearuser", "~/.local/share/pearuser")
+    append(&paths, "~/.local/bin/pearuser", DESKTOP_ENTRY_PATH, ICON_PATH, DIALOG_SOURCE_PATH, "~/.config/pearuser", "~/.local/share/pearuser")
     if history_path, found := history.path("pearuser"); found {
         append(&paths, os.dir(history_path))
     }
@@ -41,6 +42,9 @@ uninstall :: proc() -> int {
 // Launchers list it; figer hands an Exec starting with sc2 into its own window.
 DESKTOP_ENTRY :: #load("pearuser.desktop", string)
 DESKTOP_ENTRY_PATH :: "~/.local/share/applications/pearuser.desktop"
+
+ICON :: #load("../../assets/pear-logo.svg", string)
+ICON_PATH :: "~/.local/share/icons/hicolor/scalable/apps/pearuser.svg"
 
 // kippsrv runs it: each file dialog asked over kipp starts a pearuser to answer it.
 DIALOG_SOURCE :: #load("filechooser-pearuser.lua", string)

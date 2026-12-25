@@ -18,6 +18,10 @@ install -Dm644 console/dracut/ask.sh -t "$root/lib/dracut/modules.d/75cornucopia
 install -Dm644 oranger/src/oranger.1 -t "$root/share/man/man1"
 install -Dm644 session/cornucopia.desktop -t "$root/share/wayland-sessions"
 install -Dm644 pearuser/src/pearuser.desktop pome/src/pome.desktop -t "$root/share/applications"
+# Named by app_id, as icon lookups take them.
+for logo in currant:currant figer:fig oranger:orange pearuser:pear pome:apple; do
+	install -Dm644 "assets/${logo#*:}-logo.svg" "$root/share/icons/hicolor/scalable/apps/${logo%:*}.svg"
+done
 install -Dm644 session/cornucopia-portals.conf -t "$root/share/xdg-desktop-portal"
 install -Dm644 session/cornucopia-xdg-terminals.list -t "$root/share/xdg-terminal-exec"
 install -Dm644 global.conf actions.conf oranger/src/oranger.conf session/foot.ini session/sc2.conf session/formjecter.conf session/weather-cornucopia.lua session/fontconfig-cornucopia.conf \

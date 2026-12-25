@@ -42,7 +42,7 @@ fi
 # part_paths PART: the files PART is built from. The pins, the configs, console and pome are the DE's own.
 part_paths() {
 	case "$1" in
-		.) echo "session console pome global.conf actions.conf install.sh download-deps.sh patches" ;;
+		.) echo "session console pome global.conf actions.conf install.sh download-deps.sh patches assets" ;;
 		iso) echo iso ;;
 		*)
 			eval "part_steps=\$${1}_steps"

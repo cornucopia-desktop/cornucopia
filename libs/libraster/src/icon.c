@@ -13,7 +13,7 @@
 // The icon theme spec's lookup at scale 1: each theme's folders that match the size, else its
 // closest, then the themes it inherits, then hicolor, then /usr/share/pixmaps.
 
-enum { THEMES_MAXIMUM = 16, SECTIONS_MAXIMUM = 2048, INHERIT_DEPTH = 8, LINE_CAPACITY = 8192 };
+enum { THEMES_MAXIMUM = 16, SECTIONS_MAXIMUM = 2048, INHERIT_DEPTH = 8, LINE_CAPACITY = 8192, FOLDERS_CAPACITY = 65536 };
 
 static const char *const extensions[] = {"png", "svg"};
 
@@ -112,8 +112,9 @@ static void theme_load(const char *name, int depth) {
         char   name[NAME_MAX + 1];
     } sections[SECTIONS_MAXIMUM];
     int     section_count = 0;
-    char    folders[LINE_CAPACITY] = "", scaled[LINE_CAPACITY] = "", inherits[LINE_CAPACITY] = "";
-    char    line[LINE_CAPACITY];
+    static char folders[FOLDERS_CAPACITY], scaled[FOLDERS_CAPACITY], line[FOLDERS_CAPACITY];
+    folders[0] = scaled[0] = '\0';
+    char    inherits[LINE_CAPACITY] = "";
     bool    in_theme = false;
     Folder *section = nullptr;
     while (fgets(line, sizeof line, index_file)) {

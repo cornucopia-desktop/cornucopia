@@ -248,7 +248,9 @@ applications, scalable = scratch + "/data/applications", scratch + "/data/icons/
 os.makedirs(applications)
 os.makedirs(scalable)
 with open(scratch + "/data/icons/hicolor/index.theme", "w") as file:
-    file.write("[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n\n"
+    # As long a list as hicolor 0.18's, which names scalable/apps after 11 KB.
+    others = "".join(f"{size}x{size}/actions," for size in range(1000, 2000))
+    file.write(f"[Icon Theme]\nName=Hicolor\nDirectories={others}scalable/apps\n\n"
                "[scalable/apps]\nSize=128\nMinSize=8\nMaxSize=512\nType=Scalable\n")
 for app, logo in (("pearuser", "pear"), ("pome", "apple")):
     shutil.copy(f"{repository}/{app}/src/{app}.desktop", applications)

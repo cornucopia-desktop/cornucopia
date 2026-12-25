@@ -179,12 +179,44 @@ function pearline.trash(...)
     return pearuser.files.trash(paths)
 end
 
--- Move the selected entries, or the one at the cursor, to the trash. Gives where they are now.
-function pearline.trash_files()
+-- The selected entries' paths, else the cursor's entry's.
+function helpers.chosen_files()
     local shown = pearuser.tabs.shown()
     local paths = pearuser.listing.selection(shown)
     if #paths == 0 then paths = { pearuser.listing.cursor(shown) } end
-    return pearuser.files.trash(paths)
+    return paths
+end
+
+-- Move the selected entries, or the one at the cursor, to the trash. Gives where they are now.
+function pearline.trash_files()
+    return pearuser.files.trash(helpers.chosen_files())
+end
+
+-- Put the selected entries, or the one at the cursor, on the clipboard, for paste_files.
+function pearline.copy_files()
+    local paths = helpers.chosen_files()
+    pearuser.clipboard.set_files(paths)
+    helpers.files_cut = nil
+    host.say("to copy: " .. #paths)
+end
+
+-- Put the selected entries, or the one at the cursor, on the clipboard, for paste_files to move.
+function pearline.cut_files()
+    local paths = helpers.chosen_files()
+    pearuser.clipboard.set_files(paths)
+    helpers.files_cut = table.concat(paths, "\n")
+    host.say("to move: " .. #paths)
+end
+
+-- Copy the clipboard's files into the shown folder, or move them there when they were cut here;
+-- nothing is overwritten. Gives where they are now.
+function pearline.paste_files()
+    local folder = pearuser.tabs.folder(pearuser.tabs.shown())
+    local paths = pearuser.clipboard.files()
+    if table.concat(paths, "\n") ~= helpers.files_cut then return pearuser.files.copy(paths, folder) end
+    local moved = pearuser.files.move(paths, folder)
+    helpers.files_cut = nil
+    return moved
 end
 
 -- Rename the selected entries, or the one at the cursor, in place: every name is typed in at once,

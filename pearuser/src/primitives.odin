@@ -55,6 +55,8 @@ PRIMITIVES := [?]host.Primitive {
     {"files", "extract", files_extract},
     {"files", "trash", files_trash},
     {"files", "rename", files_rename},
+    {"clipboard", "set_files", clipboard_set_files},
+    {"clipboard", "files", clipboard_files},
     {"find", "open", find_open},
     {"drives", "at_cursor", drives_at_cursor},
     {"drives", "eject", drives_eject},
@@ -525,6 +527,50 @@ files_rename :: proc "c" (state: ^lua.State) -> c.int {
 @(private = "file")
 file_operation_start :: proc(state: ^lua.State, pearuser: ^Pearuser, name: string, paths: []string, work: File_Work) -> c.int {
     return file_run_wait(pearuser, state, name, paths, work)
+}
+
+// The line waiting for the clipboard's files.
+Files_Asked :: struct {
+    line: ^lua.State,
+}
+
+// (paths): files on the desktop's clipboard, as other file managers put them there.
+@(private = "file")
+clipboard_set_files :: proc "c" (state: ^lua.State) -> c.int {
+    context = host.lua_context()
+    ui.clipboard_paths_set(pearuser_of(state), host.texts_argument(state, 1))
+    return 0
+}
+
+// Waits for the clipboard's files; gives their paths. A line already waiting for them ends.
+@(private = "file")
+clipboard_files :: proc "c" (state: ^lua.State) -> c.int {
+    context = host.lua_context()
+    pearuser := pearuser_of(state)
+    host.waits_check(state, pearuser, "clipboard.files", false)
+    if !ui.clipboard_paths_request(pearuser) {
+        return host.fail(state, "no files on the clipboard")
+    }
+    if waiting, has := pearuser.files_asked.?; has {
+        host.line_drop(pearuser, waiting.line)
+    }
+    pearuser.files_asked = Files_Asked{state}
+    return host.line_wait(state)
+}
+
+// The line waiting for the clipboard's files goes on once they came.
+clipboard_files_take :: proc(pearuser: ^Pearuser) {
+    paths, answered := ui.clipboard_paths_take(pearuser)
+    asked, waiting := pearuser.files_asked.?
+    if !answered || !waiting {
+        return
+    }
+    pearuser.files_asked = nil
+    if len(paths) == 0 {
+        host.line_fail(pearuser, asked.line, "no local files came from the clipboard")
+        return
+    }
+    host.line_give(pearuser, asked.line, paths)
 }
 
 // (tab): ctrl+f's popup over it, the shown text or listing tab. It does not wait.

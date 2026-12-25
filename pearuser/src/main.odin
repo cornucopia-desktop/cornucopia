@@ -55,6 +55,7 @@ Pearuser :: struct { // fat struct gang
     tab_buttons:       [dynamic]Tab_Button,  // as last drawn, for a drag over the tab row
     area_drawn:        mu.Rect,  // as last drawn, for a drag over it
     drop_preference:   ui.Drop_Action,  // what a drop was last said to do, to tell the compositor's keys apart
+    files_asked:       Maybe(Files_Asked),
     request:           Maybe(Request),  // the file dialog pearuser answers, when started with --answer
 }
 
@@ -136,6 +137,7 @@ frame :: proc(app: ^ui.App) {
     }
     host.runs_take(pearuser)
     file_runs_take(pearuser)
+    clipboard_files_take(pearuser)
     workspace_terminal_output_take(pearuser)
     bash_check_take(pearuser)
     drives_take(pearuser)
@@ -301,6 +303,7 @@ button_row :: proc(pearuser: ^Pearuser, rect: mu.Rect) -> (hovered: Maybe(Action
             mu.layout_set_next(ctx, button, false)
             mu.push_id(ctx, uintptr(index))
             if .SUBMIT in ui.glyph_button(pearuser, glyph) {
+                mu.set_focus(ctx, 0)  // so a paste goes to the area, not the button
                 host.line_start(pearuser, entry.line)
             }
             mu.pop_id(ctx)

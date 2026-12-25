@@ -21,6 +21,7 @@ BOTH = {
 }
 MEANT = {
     "pearuser": BOTH | {
+        "cut": "cut_files",
         "grep": "grep_pick",
         "open": "open_tab",
         "close": "close_tab",

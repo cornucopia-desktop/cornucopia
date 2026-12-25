@@ -6,6 +6,7 @@
 //   toggle <find>           toggle_op with the caret on the first line holding find
 //   line <text>             runs a line
 //   tabs                    prints the tab count and the shown tab's name in place of the status line
+//   terminal                prints what lines gave the workspace terminal in place of the status line
 package main
 
 import "core:fmt"
@@ -47,6 +48,10 @@ main :: proc() {
             index += 2
         case "tabs":
             fmt.println(len(host.tabs), pearuser.tab_name(&host.tabs[host.shown.(pearuser.Tab_Index)]))
+            index += 1
+            continue
+        case "terminal":
+            fmt.println(strings.trim_space(strings.to_string(host.workspace_terminal_output)))
             index += 1
             continue
         case "line":

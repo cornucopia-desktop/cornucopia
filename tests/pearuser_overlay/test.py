@@ -98,13 +98,13 @@ check(status[0].startswith("syntax error, please fix: ") and status[1:] == ["pla
 
 os.makedirs(scratch + "/bin")
 with open(scratch + "/bin/rename_symbol", "w") as file:
-    file.write("#!/bin/sh\necho program >&2\nexit 1\n")  # a failed step's stderr is the status line
+    file.write("#!/bin/sh\necho program >&2\nexit 1\n")  # a program's stderr goes to the workspace terminal
 os.chmod(scratch + "/bin/rename_symbol", 0o755)
 programs = dict(environment, PATH=scratch + "/bin:" + os.environ["PATH"])
 with open(user_file, "w") as file:
     file.write("")
-status = run("line", "rename_symbol a b", environment=programs)
-check(status[1:] == ["program"], "a --DISABLED shipped op is no op: the program of its name runs")
+status = run("line", "rename_symbol a b", "terminal", environment=programs)
+check(status[2] == "program", "a --DISABLED shipped op is no op: the program of its name runs")
 with open(user_file, "w") as file:
     file.write('function pearline.rename_symbol(old, new) host.say("mine " .. old .. " " .. new) end\n')
 status = run("line", "rename_symbol a b", environment=programs)
@@ -117,8 +117,8 @@ check("function pearline.rename_symbol(" in user_text() and status[2] == "no lan
       "toggling a --DISABLED op copies it into the user's file, which enables it")
 run("edit", SHIPPED_SAY, MINE_SAY)
 check("function pearline.rename_symbol(" in user_text(), "saving the overlay keeps the enabled copy, though it is as shipped")
-status = run("toggle", "function pearline.rename_symbol(", "line", "rename_symbol a b", environment=programs)
-check("--IGNORE" in user_text() and status[2] == "program", "toggling it again disables it")
+status = run("toggle", "function pearline.rename_symbol(", "line", "rename_symbol a b", "terminal", environment=programs)
+check("--IGNORE" in user_text() and status[3] == "program", "toggling it again disables it")
 
 shutil.rmtree(scratch)
 sys.exit(1 if headless.failures else 0)

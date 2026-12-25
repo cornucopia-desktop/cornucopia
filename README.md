@@ -72,6 +72,7 @@ What cornucopia takes from the distro, by upstream name. `iso/build-iso.sh` list
   `:bt`); util-linux's lsblk and udisks2's udisksctl (`:drives`); xdg-utils' xdg-mime
   (`:defaults`); sudo with xbps (`:pkg`) and dinit's dinitctl (`:svc`).
 - **pearuser:** bash, for its command line; lsblk and udisksctl, for drives.
+- **pome:** bash, for its command line; ripgrep (`rg`), for `grep`; fd, for `files`.
 
 kippsrv and kippbus are static builds and need nothing.
 

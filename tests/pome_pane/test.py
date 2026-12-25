@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """pome's pearline pane: each line entered in the command line is a run, kept with what it gave
 and what it said; a bind's line is not one; back and forward step runs while the command line is
-typed in; the oldest run goes past the cap. Usage: test.py. Needs odin, cargo, and ../build.sh
-pome run once."""
+typed in; the oldest run goes past the cap. Usage: test.py. Needs odin, cargo, rg, fd, and
+../build.sh pome run once."""
 import os, shutil, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -20,8 +20,12 @@ with open(scratch + "/a.txt", "w") as file:
     file.write("one\n")
 
 
+config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+mise_config = os.environ.get("MISE_CONFIG_DIR") or config_home + "/mise"  # rg and fd can be mise's shims
+
+
 def run(*steps, opened="a.txt"):
-    environment = dict(os.environ, XDG_CONFIG_HOME=scratch + "/config")
+    environment = dict(os.environ, XDG_CONFIG_HOME=scratch + "/config", MISE_CONFIG_DIR=mise_config)
     output = subprocess.run([helper, f"{scratch}/{opened}", *steps], capture_output=True, timeout=30, cwd=scratch, env=environment).stdout.decode()
     return [tuple(row.split("\t")) for row in output.splitlines()]
 

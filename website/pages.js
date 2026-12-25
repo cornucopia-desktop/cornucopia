@@ -1,9 +1,10 @@
 // The nav's tabs show one page at a time; without scripts every page shows.
+// A section's id is not its hash, or the browser scrolls to it on load.
 const pages = ["home", "gallery", "applications", "download"];
 
 function showPage(name) {
   for (const page of pages) {
-    document.getElementById(page).hidden = page !== name;
+    document.getElementById("page-" + page).hidden = page !== name;
     document.getElementById("tab-" + page).setAttribute("aria-selected", String(page === name));
   }
   history.replaceState(null, "", "#" + name);

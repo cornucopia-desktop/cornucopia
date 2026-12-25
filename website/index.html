@@ -22,10 +22,10 @@
 
   <nav>
     <div class="tabs" role="tablist" aria-label="pages">
-      <button class="box button" role="tab" id="tab-home" aria-controls="home" aria-selected="true" data-page="home">Home</button>
-      <button class="box button" role="tab" id="tab-gallery" aria-controls="gallery" aria-selected="false" data-page="gallery">Gallery</button>
-      <button class="box button" role="tab" id="tab-applications" aria-controls="applications" aria-selected="false" data-page="applications">Applications</button>
-      <button class="box button" role="tab" id="tab-download" aria-controls="download" aria-selected="false" data-page="download">Download</button>
+      <button class="box button" role="tab" id="tab-home" aria-controls="page-home" aria-selected="true" data-page="home">Home</button>
+      <button class="box button" role="tab" id="tab-gallery" aria-controls="page-gallery" aria-selected="false" data-page="gallery">Gallery</button>
+      <button class="box button" role="tab" id="tab-applications" aria-controls="page-applications" aria-selected="false" data-page="applications">Applications</button>
+      <button class="box button" role="tab" id="tab-download" aria-controls="page-download" aria-selected="false" data-page="download">Download</button>
     </div>
     <a class="box button" href="https://github.com/cornucopia-desktop/cornucopia">Source</a>
   </nav>
@@ -36,20 +36,19 @@
         <h2 class="box title">Download</h2>
         <p>Release 01, a /usr tree for x86_64.</p>
         <p><button class="box button colored" style="--paint: var(--b0B)" data-page="download">Get 01</button></p>
-        <p class="dim">or one piece alone: figer, oranger, pearuser</p>
       </div>
       <div class="box panel">
         <h2 class="box title">Recent changes</h2>
         <ul>
-          <li><span class="dim">2026-12-01</span><br>pre-release holes: root password, lsp, non-utf8</li>
-          <li><span class="dim">2026-12-01</span><br>layer borders by namespace, shared border rects</li>
-          <li><span class="dim">2026-12-01</span><br>core:unicode cell widths, oket deps out</li>
-          <li><span class="dim">2026-12-01</span><br>iso apps: helix/yazi, mpv, zathura, emoji</li>
+          <li><span class="dim">2026-12-01</span> <a href="https://github.com/cornucopia-desktop/cornucopia/commit/a20f020">a20f020</a><br>pre-release holes: root password, lsp, non-utf8</li>
+          <li><span class="dim">2026-12-01</span> <a href="https://github.com/cornucopia-desktop/cornucopia/commit/1d13ca0">1d13ca0</a><br>layer borders by namespace, shared border rects</li>
+          <li><span class="dim">2026-12-01</span> <a href="https://github.com/cornucopia-desktop/cornucopia/commit/eaaf37b">eaaf37b</a><br>core:unicode cell widths, oket deps out</li>
+          <li><span class="dim">2026-12-01</span> <a href="https://github.com/cornucopia-desktop/cornucopia/commit/924ced1">924ced1</a><br>iso apps: helix/yazi, mpv, zathura, emoji</li>
         </ul>
       </div>
       <div class="box panel">
         <h2 class="box title">Elsewhere</h2>
-        <ul>
+        <ul class="links">
           <li><a href="https://github.com/cornucopia-desktop/cornucopia">Source on GitHub</a></li>
           <li><a href="https://github.com/cornucopia-desktop/cornucopia/issues">Report a bug</a></li>
           <li><a href="https://github.com/cornucopia-desktop/cornucopia/commits/main">All changes</a></li>
@@ -57,7 +56,7 @@
       </div>
       <div class="box panel">
         <h2 class="box title">Friends of cornucopia</h2>
-        <ul>
+        <ul class="links">
           <li><a href="https://www.lambda-symbolics.com/">lambda-symbolics.com</a></li>
           <li><a href="https://paths.place">paths.place</a></li>
         </ul>
@@ -65,44 +64,57 @@
     </aside>
 
     <main>
-      <section id="home" role="tabpanel" aria-labelledby="tab-home">
+      <section id="page-home" role="tabpanel" aria-labelledby="tab-home">
         <h2>What it is</h2>
-        <p>cornucopia is a Linux desktop environment on Wayland. It is four programs and the bus between them. oranger puts windows on the screen, currant is the bar along the top, figer starts apps and changes settings, and pearuser opens files. kippsrv carries what each one knows to the others.</p>
-        <div class="box field shot wide">screenshot: the desktop in QEMU, currant on top, three tabs in oranger<img src="shots/desktop.webp" alt="" loading="lazy" decoding="async"></div>
-        <p>Every piece draws in one monospace font and one base16 color scheme, both set in one file, ~/.config/cornucopia/global.conf. Change the scheme there and all of them change.</p>
-        <p>cornucopia system is a Void Linux live ISO with the desktop on it.</p>
+        <p>cornucopia is a set of Linux applications that share their config, their look and a very small toolkit, sc2. Together they make a Wayland desktop. cornucopia applications are designed to work on any distro.</p>
+        <ul>
+          <li><b>oranger</b> arranges windows as tabs</li>
+          <li><b>currant</b> is the status bar</li>
+          <li><b>figer</b> starts apps and changes settings</li>
+          <li><b>pearuser</b> is for files</li>
+          <li><b>pome</b> is for text</li>
+        </ul>
+        <div class="box field shot wide">screenshot: 2 tabs in oranger<img src="shots/desktop.webp" alt="" loading="lazy" decoding="async"></div>
+        <p>The color scheme, the font and the text size are in one file, ~/.config/cornucopia/global.conf. An edit there changes every application.</p>
+        <h2>The toolkit</h2>
+        <article class="entry"><div><header><img class="logo" src="https://raw.githubusercontent.com/cornucopia-desktop/sc2/main/assets/sc2-logo-on-dark.svg" alt=""><h3>sc2 <span>shared cell screen contract</span></h3></header><p>currant, figer, pearuser and pome are sc2 programs. A program describes its screen in shared memory, as cells of text and images. sc2 reads that memory, draws it with Vulkan and writes the input back.</p><p>The program makes no draw calls. It links libsc2, about 300 lines of C with no Wayland or GPU code in them. sc2 itself is one binary, under 1 MB.</p><p><a href="https://github.com/cornucopia-desktop/sc2">sc2 on GitHub</a></p></div></article>
       </section>
 
-      <section id="gallery" role="tabpanel" aria-labelledby="tab-gallery">
+      <section id="page-gallery" role="tabpanel" aria-labelledby="tab-gallery">
         <h2>Gallery</h2>
         <div class="gallery">
-          <figure><div class="box field shot">screenshot: the desktop, three tabs in oranger<img src="shots/desktop.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">the desktop, three tabs in oranger</figcaption></figure>
-          <figure><div class="box field shot">screenshot: files dragged from pearuser into a tray<img src="shots/oranger.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">files dragged from pearuser into a tray</figcaption></figure>
-          <figure><div class="box field shot">screenshot: the first frame after login<img src="shots/login.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">the first frame after login</figcaption></figure>
+          <figure><div class="box field shot">screenshot: 2 tabs in oranger<img src="shots/desktop.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">2 tabs in oranger</figcaption></figure>
+          <figure><div class="box field shot">screenshot: pearuser &gt; tray &gt; pearuser<img src="shots/oranger.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">pearuser &gt; tray &gt; pearuser</figcaption></figure>
+          <figure><div class="box field shot">screenshot: empty<img src="shots/login.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">empty</figcaption></figure>
           <figure><div class="box field shot">screenshot: foot, Firefox and pearuser as tabs<img src="shots/tabs.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">foot, Firefox and pearuser as tabs</figcaption></figure>
           <figure><div class="box field shot">screenshot: figer on :apps<img src="shots/figer-apps.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">figer on :apps</figcaption></figure>
           <figure><div class="box field shot">screenshot: figer on :nm<img src="shots/figer-nm.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">figer on :nm</figcaption></figure>
           <figure><div class="box field shot">screenshot: figer on :cal<img src="shots/figer-cal.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">figer on :cal</figcaption></figure>
-          <figure><div class="box field shot">screenshot: pearuser, a listing and its preview<img src="shots/pearuser-preview.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">pearuser, a listing and its preview</figcaption></figure>
+          <figure><div class="box field shot">screenshot: pearuser listing and preview<img src="shots/pearuser-preview.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">pearuser listing and preview</figcaption></figure>
           <figure><div class="box field shot">screenshot: pearuser, an image tab<img src="shots/pearuser.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">pearuser, an image tab</figcaption></figure>
-          <figure><div class="box field shot">screenshot: the same desktop in nord<img src="shots/nord.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">the same desktop in nord</figcaption></figure>
+          <figure><div class="box field shot">screenshot: cornucopia in nord theme<img src="shots/nord.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">cornucopia in nord theme</figcaption></figure>
           <figure><div class="box field shot">screenshot: kipp facts in a terminal<img src="shots/kipp.webp" alt="" loading="lazy" decoding="async"></div><figcaption class="dim">kipp facts in a terminal</figcaption></figure>
         </div>
       </section>
 
-      <section id="applications" role="tabpanel" aria-labelledby="tab-applications">
+      <section id="page-applications" role="tabpanel" aria-labelledby="tab-applications">
         <h2>The applications</h2>
         <div class="entries">
-          <article class="entry"><div><h3>oranger <span>tabbed window arranger</span></h3><p>Windows are tabs under the bar, with a file tray down each side. Drag files and links into a tray to keep them, and back out into any window.</p><p>A hard fork of dwl on wlroots 0.20.</p><p class="dim">~/.config/oranger/oranger.conf</p></div><div class="box field shot">screenshot: files dragged from pearuser into a tray<img src="shots/oranger.webp" alt="" loading="lazy" decoding="async"></div></article>
-          <article class="entry"><div><h3>currant <span>current status bar</span></h3><p>Tags, the date, the tray, the notification mark, the weather and your own actions, laid out in seven slots.</p><p class="dim">~/.config/currant/currant.conf</p></div><div class="box field shot bar">screenshot: the bar, close up<img src="shots/currant.webp" alt="" loading="lazy" decoding="async"></div></article>
-          <article class="entry"><div><h3>figer <span>configurer dmenu</span></h3><p>Type part of a name to find an app, or a colon and a home to change a setting: :nm for the network, :pw for audio. A home or a terminal fills the area under the query row, with a command line below it. There are homes for apps, audio, network, bluetooth, power, display, drives, default apps, environment, packages and services.</p><p class="dim">~/.config/cornucopia/global.conf</p></div><div class="box field shot">screenshot: figer on :apps<img src="shots/figer-apps.webp" alt="" loading="lazy" decoding="async"></div></article>
-          <article class="entry"><div><h3>pearuser <span>file peruser and editor</span></h3><p>Folders, text, images and archives in tabs, with a terminal tab and a preview panel. alt+p finds a file with fff.</p><p class="dim">~/.config/pearuser/pearuser.conf</p></div><div class="box field shot">screenshot: a folder, a text tab, an image<img src="shots/pearuser.webp" alt="" loading="lazy" decoding="async"></div></article>
+          <article class="entry"><div><header><img class="logo" src="logos/orange-logo.svg" alt=""><h3>oranger <span>tabbed window arranger</span></h3></header><p>Windows are tabs under the bar, with a file tray down each side. Drag files and links into a tray to keep them, and back out into any window.</p><p>A hard fork of dwl on wlroots 0.20.</p><p class="dim">~/.config/oranger/oranger.conf</p></div><div class="box field shot">screenshot: pearuser &gt; tray &gt; pearuser<img src="shots/oranger.webp" alt="" loading="lazy" decoding="async"></div></article>
+          <article class="entry"><div><header><img class="logo" src="logos/currant-logo.svg" alt=""><h3>currant <span>current status bar</span></h3></header><p>Tags, the date, the tray, the notification mark, the weather and your own actions, laid out in seven slots.</p><p class="dim">~/.config/currant/currant.conf</p></div><div class="box field shot bar">screenshot: the bar, close up<img src="shots/currant.webp" alt="" loading="lazy" decoding="async"></div></article>
+          <article class="entry"><div><header><img class="logo" src="logos/fig-logo.svg" alt=""><h3>figer <span>configurer dmenu</span></h3></header><p>Type part of a name to find an app, or a colon and a home to change a setting: :nm for the network, :pw for audio. A home or a terminal fills the area under the query row, with a command line below it. There are homes for apps, audio, network, bluetooth, power, display, drives, default apps, environment, packages and services.</p><p class="dim">~/.config/cornucopia/global.conf</p></div><div class="box field shot">screenshot: figer on :apps<img src="shots/figer-apps.webp" alt="" loading="lazy" decoding="async"></div></article>
+          <article class="entry"><div><header><img class="logo" src="logos/pear-logo.svg" alt=""><h3>pearuser <span>file peruser and editor</span></h3></header><p>Folders, text, images and archives in tabs, with a terminal tab and a preview panel. alt+p finds a file with fff.</p><p class="dim">~/.config/pearuser/pearuser.conf</p></div><div class="box field shot">screenshot: a folder, a text tab, an image<img src="shots/pearuser.webp" alt="" loading="lazy" decoding="async"></div></article>
+          <article class="entry"><div><header><img class="logo" src="logos/apple-logo.svg" alt=""><h3>pome <span>text, files and a terminal</span></h3></header><p>One view at a time, with no chrome: alt+e for the editor, alt+f for files, alt+t for the terminal. Each keeps its state while another shows. alt+c opens a command line. It is built on pearuser's packages.</p><p class="dim">~/.config/pome/pome.conf</p></div></article>
+        </div>
+        <h2>Under them</h2>
+        <div class="entries">
+          <article class="entry"><div><header><img class="logo" src="https://raw.githubusercontent.com/cornucopia-desktop/sc2/main/assets/sc2-logo-on-dark.svg" alt=""><h3>sc2 <span>shared cell screen contract</span></h3></header><p>The toolkit. It draws the other applications in windows, panels and popups.</p><p class="dim">~/.config/sc2/sc2.conf</p></div></article>
           <article class="entry"><div><h3>kippsrv <span>the bus</span></h3><p>Each piece publishes what it knows and reads what the others know, over one socket.</p><p class="dim">~/.local/share/kippsrv/sources.d</p></div><div class="box field shot">screenshot: kipp facts in a terminal<img src="shots/kipp.webp" alt="" loading="lazy" decoding="async"></div></article>
-          <article class="entry"><div><h3>cornucopia system <span>live ISO</span></h3><p>Void Linux with cornucopia on it. The live session can install it on a disk. Built by iso/build-iso.sh.</p><p class="dim">iso/</p></div></article>
+          <article class="entry"><div><header><img class="logo" src="goat-logo.svg" alt=""><h3>cornucopia system <span>live ISO</span></h3></header><p>Void Linux with cornucopia on it. The live session can install it on a disk. Built by iso/build-iso.sh.</p><p class="dim">iso/</p></div></article>
         </div>
       </section>
 
-      <section id="download" role="tabpanel" aria-labelledby="tab-download">
+      <section id="page-download" role="tabpanel" aria-labelledby="tab-download">
         <h2>Install</h2>
         <p>A release on <a href="https://github.com/cornucopia-desktop/cornucopia/releases/latest">GitHub</a> is a /usr tree, which tar unpacks over /.</p>
         <div class="box field shell"><pre>sudo tar -C / -xzf cornucopia-01-f01.p01.o01.c01.d01-linux-x86_64.tar.gz</pre></div>
@@ -119,7 +131,7 @@ sudo ./install.sh</pre></div>
     </main>
   </div>
 
-  <footer><span>cornucopia is free software under the GPLv3.</span><span>Last changed 2026-12-01</span></footer>
+  <footer><span>cornucopia is free software under the GPLv3.</span><span>Last changed 2026-12-25</span></footer>
 </div>
 </body>
 </html>

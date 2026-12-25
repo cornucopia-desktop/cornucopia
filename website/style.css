@@ -84,6 +84,10 @@ aside { display: grid; gap: var(--row); align-content: start; }
 aside .panel { padding: 0 var(--column) var(--row); display: grid; gap: var(--row); }
 aside h2 { margin: 0 calc(-1 * var(--column)); padding: 0 var(--column); color: var(--b06); }
 aside ul { display: grid; gap: var(--row); }
+/* one link a row, 2px between them that belong to neither */
+aside .links { gap: 0; }
+.links li { display: grid; justify-items: start; }
+.links a { margin: 1px 0; line-height: calc(var(--row) - 2px); overflow: clip; }
 
 main { display: grid; gap: var(--row); align-content: start; min-width: 0; container-type: inline-size; }
 main h2 { color: var(--b06); box-shadow: inset 0 -1px var(--b03); }
@@ -96,7 +100,9 @@ main section { display: grid; gap: var(--row); min-width: 0; }
 .entry h3 { color: var(--b06); }
 /* an entry with nothing to show takes the whole width */
 .entry > div:only-child { grid-column: 1 / -1; }
-.entry h3 span { color: var(--b04); font-weight: 400; }
+.entry h3 span { display: block; color: var(--b04); font-weight: 400; }
+.entry header { display: flex; gap: var(--column); }
+.entry .logo { flex: none; width: calc(4 * var(--column)); height: calc(2 * var(--row)); }
 .shot { display: grid; place-items: center; height: calc(8 * var(--row)); padding: 0 var(--column); text-align: center; color: var(--b04); overflow: hidden; }
 /* over the placeholder text; with alt="" a missing file draws nothing and the text shows */
 .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; cursor: zoom-in; }

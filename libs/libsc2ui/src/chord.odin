@@ -104,6 +104,20 @@ key_is_character :: proc(scancode: int) -> bool {
     return false
 }
 
+// Whether it is one of the ctrl chords microui's textbox takes.
+chord_edits_field :: proc(chord: Chord) -> bool {
+    if chord.modifiers - {.Shift} != {.Ctrl} {
+        return false
+    }
+    switch chord.scancode {
+    case 30, 45, 46, 47:  // a, x, c, v
+        return true
+    case 14, 102, 105, 106, 107, 111:  // BackSpace, Home, Left, Right, End, Delete
+        return true
+    }
+    return false
+}
+
 // Takes this tick's key presses and text, so no widget after sees them.
 input_take :: proc(app: ^App) {
     input := &container_of(app.ctx, State, "ctx").input

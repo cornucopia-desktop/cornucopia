@@ -24,19 +24,22 @@ binds_take :: proc(pearuser: ^Pearuser) {
     }
 }
 
-// A chord without alt or ctrl never steals what is typed: never while a field is typed in, and
-// while the area shows something that takes typed text, only in a bind for that view, for a key
-// that types no character, while the area has the keys.
+// A field typed in keeps the chords it edits with. A chord without alt or ctrl never steals what is
+// typed: never while a field is typed in, and while the area shows something that takes typed text,
+// only in a bind for that view, for a key that types no character, while the area has the keys.
 @(private = "file")
 bind_counts :: proc(pearuser: ^Pearuser, bind: host.Bind, shown: View_Kind) -> bool {
     if !bind_in_scope(pearuser, bind, shown) {
         return false
     }
     _, scoped := bind_view(bind)
+    field_typed := pearuser.path_bar.field.typing || pearuser.command_line.typing || request_name_typing(pearuser)
     switch {
+    case field_typed && ui.chord_edits_field(bind.chord):
+        return false
     case bind.chord.modifiers & {.Alt, .Ctrl} != {}:
         return true
-    case pearuser.path_bar.field.typing || pearuser.command_line.typing || request_name_typing(pearuser):
+    case field_typed:
         return false
     case !area_typed(pearuser):
         return true

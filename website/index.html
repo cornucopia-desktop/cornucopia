@@ -34,8 +34,8 @@
     <aside>
       <div class="box panel">
         <h2 class="box title">Download</h2>
-        <p>Release 01, a /usr tree for x86_64.</p>
-        <p><button class="box button colored" style="--paint: var(--b0B)" data-page="download">Get 01</button></p>
+        <p>For x86_64 Linux with glibc.</p>
+        <p><button class="box button colored" style="--paint: var(--b0B)" data-page="download">Download</button></p>
       </div>
       <div class="box panel" id="changes">
         <h2 class="box title">Recent changes</h2>
@@ -99,33 +99,43 @@
       <section id="page-applications" role="tabpanel" aria-labelledby="tab-applications">
         <h2>The applications</h2>
         <div class="entries">
-          <article class="entry"><div><header><img class="logo" src="logos/orange-logo.svg" alt=""><h3>oranger <span>tabbed window arranger</span></h3></header><p>Windows are tabs under the bar, with a file tray down each side. Drag files and links into a tray to keep them, and back out into any window.</p><p>A hard fork of dwl on wlroots 0.20.</p><p class="dim">~/.config/oranger/oranger.conf</p></div><div class="box field shot">screenshot: pearuser &gt; tray &gt; pearuser<img src="shots/oranger.webp" alt="" loading="lazy" decoding="async"></div></article>
-          <article class="entry"><div><header><img class="logo" src="logos/currant-logo.svg" alt=""><h3>currant <span>current status bar</span></h3></header><p>Tags, the date, the tray, the notification mark, the weather and your own actions, laid out in seven slots.</p><p class="dim">~/.config/currant/currant.conf</p></div><div class="box field shot bar">screenshot: the bar, close up<img src="shots/currant.webp" alt="" loading="lazy" decoding="async"></div></article>
-          <article class="entry"><div><header><img class="logo" src="logos/fig-logo.svg" alt=""><h3>figer <span>configurer dmenu</span></h3></header><p>Type part of a name to find an app, or a colon and a home to change a setting: :nm for the network, :pw for audio. A home or a terminal fills the area under the query row, with a command line below it. There are homes for apps, audio, network, bluetooth, power, display, drives, default apps, environment, packages and services.</p><p class="dim">~/.config/cornucopia/global.conf</p></div><div class="box field shot">screenshot: figer on :apps<img src="shots/figer-apps.webp" alt="" loading="lazy" decoding="async"></div></article>
-          <article class="entry"><div><header><img class="logo" src="logos/pear-logo.svg" alt=""><h3>pearuser <span>file peruser and editor</span></h3></header><p>Folders, text, images and archives in tabs, with a terminal tab and a preview panel. alt+p finds a file with fff.</p><p class="dim">~/.config/pearuser/pearuser.conf</p></div><div class="box field shot">screenshot: a folder, a text tab, an image<img src="shots/pearuser.webp" alt="" loading="lazy" decoding="async"></div></article>
-          <article class="entry"><div><header><img class="logo" src="logos/apple-logo.svg" alt=""><h3>pome <span>text, files and a terminal</span></h3></header><p>One view at a time, with no chrome: alt+e for the editor, alt+f for files, alt+t for the terminal. Each keeps its state while another shows. alt+c opens a command line. It is built on pearuser's packages.</p><p class="dim">~/.config/pome/pome.conf</p></div></article>
+          <article class="entry"><div><header><img class="logo" src="logos/orange-logo.svg" alt=""><h3>oranger <span>tabbed window arranger</span></h3></header><p>Windows are tabs under the bar, with a file tray down each side. Drag files and links into a tray to keep them, and back out into any window.</p><p>A hard fork of dwl on wlroots 0.20.</p></div><div class="box field shot">screenshot: pearuser &gt; tray &gt; pearuser<img src="shots/oranger.webp" alt="" loading="lazy" decoding="async"></div></article>
+          <article class="entry"><div><header><img class="logo" src="logos/currant-logo.svg" alt=""><h3>currant <span>current status bar</span></h3></header><p>Tags, the date, the tray, the notification mark, the weather and your own actions, laid out in seven slots.</p></div><div class="box field shot bar">screenshot: the bar, close up<img src="shots/currant.webp" alt="" loading="lazy" decoding="async"></div></article>
+          <article class="entry"><div><header><img class="logo" src="logos/fig-logo.svg" alt=""><h3>figer <span>configurer dmenu</span></h3></header><p>Type part of a name to find an app, or a colon and a home to change a setting: :nm for the network, :pw for audio. A home or a terminal fills the area under the query row, with a command line below it. There are homes for apps, audio, network, bluetooth, power, display, drives, default apps, environment, packages and services.</p></div><div class="box field shot">screenshot: figer on :apps<img src="shots/figer-apps.webp" alt="" loading="lazy" decoding="async"></div></article>
+          <article class="entry"><div><header><img class="logo" src="logos/pear-logo.svg" alt=""><h3>pearuser <span>file peruser and editor</span></h3></header><p>Folders, text, images and archives in tabs, with a terminal tab and a preview panel. alt+p finds a file with fff.</p></div><div class="box field shot">screenshot: a folder, a text tab, an image<img src="shots/pearuser.webp" alt="" loading="lazy" decoding="async"></div></article>
+          <article class="entry"><div><header><img class="logo" src="logos/apple-logo.svg" alt=""><h3>pome <span>text, files and a terminal</span></h3></header><p>One view at a time, with no chrome: alt+e for the editor, alt+f for files, alt+t for the terminal. Each keeps its state while another shows. alt+c opens a command line. It is built on pearuser's packages.</p></div></article>
         </div>
         <h2>Under them</h2>
         <div class="entries">
-          <article class="entry"><div><header><img class="logo" src="https://raw.githubusercontent.com/cornucopia-desktop/sc2/main/assets/sc2-logo-on-dark.svg" alt=""><h3>sc2 <span>shared cell screen contract</span></h3></header><p>The toolkit. It draws the other applications in windows, panels and popups.</p><p class="dim">~/.config/sc2/sc2.conf</p></div></article>
-          <article class="entry"><div><header><img class="logo" src="https://raw.githubusercontent.com/ItsNotPaths/kippsrv/main/assets/kippsrv.svg" alt=""><h3>kippsrv <span>the bus</span></h3></header><p>Each piece publishes what it knows and reads what the others know, over one socket.</p><p class="dim">~/.local/share/kippsrv/sources.d</p></div><div class="box field shot">screenshot: kipp facts in a terminal<img src="shots/kipp.webp" alt="" loading="lazy" decoding="async"></div></article>
-          <article class="entry"><div><header><img class="logo" src="goat-logo.svg" alt=""><h3>cornucopia system <span>live ISO</span></h3></header><p>Void Linux with cornucopia on it. The live session can install it on a disk. Built by iso/build-iso.sh.</p><p class="dim">iso/</p></div></article>
+          <article class="entry"><div><header><img class="logo" src="https://raw.githubusercontent.com/cornucopia-desktop/sc2/main/assets/sc2-logo-on-dark.svg" alt=""><h3>sc2 <span>shared cell screen contract</span></h3></header><p>The toolkit. It draws the other applications in windows, panels and popups.</p></div></article>
+          <article class="entry"><div><header><img class="logo" src="https://raw.githubusercontent.com/ItsNotPaths/kippsrv/main/assets/kippsrv.svg" alt=""><h3>kippsrv <span>the bus</span></h3></header><p>Each piece publishes what it knows and reads what the others know, over one socket.</p></div><div class="box field shot">screenshot: kipp facts in a terminal<img src="shots/kipp.webp" alt="" loading="lazy" decoding="async"></div></article>
+          <article class="entry"><div><header><img class="logo" src="goat-logo.svg" alt=""><h3>cornucopia system <span>live ISO</span></h3></header><p>Void Linux with cornucopia on it. The live session can install it on a disk. Built by iso/build-iso.sh.</p></div></article>
         </div>
       </section>
 
       <section id="page-download" role="tabpanel" aria-labelledby="tab-download">
-        <h2>Install</h2>
-        <p>A release on <a href="https://github.com/cornucopia-desktop/cornucopia/releases/latest">GitHub</a> is a /usr tree, which tar unpacks over /.</p>
-        <div class="box field shell"><pre>sudo tar -C / -xzf cornucopia-01-f01.p01.o01.c01.d01-linux-x86_64.tar.gz</pre></div>
-        <p>The release also has figer, oranger and pearuser as one binary each, which installs itself into ~/.local. pearuser is only released this way; the /usr tree does not have it.</p>
-        <div class="box field shell"><pre>chmod +x pearuser-01-linux-x86_64
-./pearuser-01-linux-x86_64 --install</pre></div>
-        <h2>Build</h2>
+        <h2>The desktop</h2>
+        <p>A release on <a href="https://github.com/cornucopia-desktop/cornucopia/releases">GitHub</a> has the whole desktop in one archive: oranger, currant, figer, pearuser, pome, sc2 and kippsrv. If there is no release yet, build it from source, below.</p>
+        <p>The archive is a /usr tree, which tar unpacks over /.</p>
+        <div class="box field shell"><pre>sudo tar -C / -xzf cornucopia-*-linux-x86_64.tar.gz</pre></div>
+        <p>Then choose cornucopia as the session when you log in. The libraries and programs it takes from your distro are in the <a href="https://github.com/cornucopia-desktop/cornucopia#run">README</a>.</p>
+        <h2>One application</h2>
+        <p>A release also has oranger, figer and pearuser as one binary each. --install puts it in ~/.local, and --uninstall takes it out.</p>
+        <div class="box field shell"><pre>chmod +x pearuser-*-linux-x86_64
+./pearuser-*-linux-x86_64 --install
+sc2 pearuser</pre></div>
+        <p>figer and pearuser run in sc2, which has its <a href="https://github.com/cornucopia-desktop/sc2/releases">own releases</a>. pome and currant come only with the whole desktop.</p>
+        <h2>Build from source</h2>
+        <p>This needs git and docker. The container has every build tool.</p>
         <div class="box field shell"><pre>git clone https://github.com/cornucopia-desktop/cornucopia
 cd cornucopia
-./download-deps.sh  <span class="dim"># needs zig 0.17</span>
-./build.sh          <span class="dim"># in the build container, docker/</span>
+docker build -t cornucopia-build docker
+docker run --rm -v "$PWD:/cornucopia" -w /cornucopia cornucopia-build \
+    sh -c './download-deps.sh &amp;&amp; ./build.sh'
 sudo ./install.sh</pre></div>
+        <h2>cornucopia system</h2>
+        <p>The live ISO is not in a release. After the build above, this makes it in iso/out/, with docker.</p>
+        <div class="box field shell"><pre>iso/build-iso.sh --tree</pre></div>
       </section>
     </main>
   </div>

@@ -41,3 +41,22 @@ for (const shot of document.querySelectorAll(".shot img")) {
   shot.addEventListener("click", open);
   shot.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } });
 }
+
+// The newest commits, from GitHub on each load; if it does not answer, the link in the page stays.
+async function showChanges() {
+  const response = await fetch("https://api.github.com/repos/cornucopia-desktop/cornucopia/commits?per_page=4");
+  if (!response.ok) return;
+  const rows = (await response.json()).map(({ sha, html_url, commit }) => {
+    const date = document.createElement("span");
+    date.className = "dim";
+    date.textContent = commit.committer.date.slice(0, 10);
+    const link = document.createElement("a");
+    link.href = html_url;
+    link.textContent = sha.slice(0, 7);
+    const row = document.createElement("li");
+    row.append(date, " ", link, document.createElement("br"), commit.message.split("\n")[0]);
+    return row;
+  });
+  document.querySelector("#changes ul").replaceChildren(...rows);
+}
+showChanges().catch(() => {});

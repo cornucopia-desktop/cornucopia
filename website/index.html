@@ -66,7 +66,7 @@
     <main>
       <section id="page-home" role="tabpanel" aria-labelledby="tab-home">
         <h2>What it is</h2>
-        <p>cornucopia is a set of Linux applications that share their config, their look and a very small toolkit, sc2. Together they make a Wayland desktop. cornucopia applications are designed to work on any distro.</p>
+        <p>cornucopia is a set of Linux applications that share one config, one look, a very small toolkit (sc2) and a message bus (kippsrv). Together they make a Wayland desktop. cornucopia applications are designed to work on any distro.</p>
         <ul>
           <li><b>oranger</b> arranges windows as tabs</li>
           <li><b>currant</b> is the status bar</li>
@@ -78,6 +78,8 @@
         <p>The color scheme, the font and the text size are in one file, ~/.config/cornucopia/global.conf. An edit there changes every application.</p>
         <h2>The toolkit</h2>
         <article class="entry"><div><header><img class="logo" src="https://raw.githubusercontent.com/cornucopia-desktop/sc2/main/assets/sc2-logo-on-dark.svg" alt=""><h3>sc2 <span>shared cell screen contract</span></h3></header><p>currant, figer, pearuser and pome are sc2 programs. A program describes its screen in shared memory, as cells of text and images. sc2 reads that memory, draws it with Vulkan and writes the input back.</p><p>The program makes no draw calls. It links libsc2, about 300 lines of C with no Wayland or GPU code in them. sc2 itself is one binary, under 1 MB.</p><p><a href="https://github.com/cornucopia-desktop/sc2">sc2 on GitHub</a></p></div></article>
+        <h2>The bus</h2>
+        <article class="entry"><div><header><img class="logo" src="https://raw.githubusercontent.com/ItsNotPaths/kippsrv/main/assets/kippsrv.svg" alt=""><h3>kippsrv <span>the bus</span></h3></header><p>The desktop shares its state through kippsrv, on one unix socket. A program publishes what it knows and subscribes to what it needs. kippsrv keeps the last value of each topic, so a program that starts late gets the current state first, then each change.</p><p>A message is one line of text: a verb, a topic and its fields, with tabs between them. This is a click on tag 3 in currant:</p><div class="box field shell"><pre>publish	oranger/tag	tag=3</pre></div><p>kippsrv passes it to oranger. oranger changes the tag and publishes the new state, and currant draws it.</p><p>kippbus, its companion, brings in D-Bus: the tray, notifications and file dialogs.</p><p>An application can bring its own Lua adapter. It puts the file in ~/.local/share/kippsrv/sources.d, and kippsrv picks it up automatically when it starts.</p><p><a href="https://github.com/ItsNotPaths/kippsrv">kippsrv on GitHub</a></p></div></article>
       </section>
 
       <section id="page-gallery" role="tabpanel" aria-labelledby="tab-gallery">
@@ -109,7 +111,7 @@
         <h2>Under them</h2>
         <div class="entries">
           <article class="entry"><div><header><img class="logo" src="https://raw.githubusercontent.com/cornucopia-desktop/sc2/main/assets/sc2-logo-on-dark.svg" alt=""><h3>sc2 <span>shared cell screen contract</span></h3></header><p>The toolkit. It draws the other applications in windows, panels and popups.</p><p class="dim">~/.config/sc2/sc2.conf</p></div></article>
-          <article class="entry"><div><h3>kippsrv <span>the bus</span></h3><p>Each piece publishes what it knows and reads what the others know, over one socket.</p><p class="dim">~/.local/share/kippsrv/sources.d</p></div><div class="box field shot">screenshot: kipp facts in a terminal<img src="shots/kipp.webp" alt="" loading="lazy" decoding="async"></div></article>
+          <article class="entry"><div><header><img class="logo" src="https://raw.githubusercontent.com/ItsNotPaths/kippsrv/main/assets/kippsrv.svg" alt=""><h3>kippsrv <span>the bus</span></h3></header><p>Each piece publishes what it knows and reads what the others know, over one socket.</p><p class="dim">~/.local/share/kippsrv/sources.d</p></div><div class="box field shot">screenshot: kipp facts in a terminal<img src="shots/kipp.webp" alt="" loading="lazy" decoding="async"></div></article>
           <article class="entry"><div><header><img class="logo" src="goat-logo.svg" alt=""><h3>cornucopia system <span>live ISO</span></h3></header><p>Void Linux with cornucopia on it. The live session can install it on a disk. Built by iso/build-iso.sh.</p><p class="dim">iso/</p></div></article>
         </div>
       </section>
